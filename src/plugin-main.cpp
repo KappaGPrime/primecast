@@ -1,5 +1,5 @@
 /*
-PrimeCast - le tue scene di OBS, ovunque
+Prime Broadcaster - le tue scene di OBS, ovunque
 Copyright (C) 2026 KappaGPrime
 
 This program is free software; you can redistribute it and/or modify
@@ -32,7 +32,7 @@ MODULE_EXPORT const char *obs_module_description(void)
 	return obs_module_text("Plugin.Description");
 }
 
-static PrimeCastDock *dock = nullptr;
+static Prime BroadcasterDock *dock = nullptr;
 
 static void on_frontend_event(enum obs_frontend_event event, void *)
 {
@@ -55,8 +55,8 @@ static void on_frontend_event(enum obs_frontend_event event, void *)
 bool obs_module_load(void)
 {
 	auto *main = static_cast<QMainWindow *>(obs_frontend_get_main_window());
-	dock = new PrimeCastDock(main);
-	if (!obs_frontend_add_dock_by_id("primecast", obs_module_text("Dock.Title"), dock)) {
+	dock = new Prime BroadcasterDock(main);
+	if (!obs_frontend_add_dock_by_id("prime-broadcaster", obs_module_text("Dock.Title"), dock)) {
 		obs_log(LOG_ERROR, "impossibile aggiungere il pannello");
 		delete dock;
 		dock = nullptr;

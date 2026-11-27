@@ -140,7 +140,7 @@ bool apply(const QString &name, const QByteArray &json, QString &error)
 		return false;
 	}
 
-	QString backup = file + ".primecast-backup";
+	QString backup = file + ".prime-broadcaster-backup";
 	QFile::remove(backup);
 	QFile::copy(file, backup);
 

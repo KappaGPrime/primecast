@@ -1,6 +1,6 @@
 #pragma once
 
-// Dati pubblici del progetto Supabase di PrimeCast.
+// Dati pubblici del progetto Supabase di Prime Broadcaster.
 // L'URL e la chiave "anon"/"publishable" sono pubbliche per definizione:
 // la sicurezza dei dati è garantita dalle regole RLS nel database (vedi supabase/schema.sql).
 #define PRIMECAST_SUPABASE_URL "https://bvevbmhbezygpfvoldqp.supabase.co"
@@ -15,4 +15,4 @@
 #define PRIMECAST_MAX_FILE_BYTES (50LL * 1024 * 1024)
 
 #define PRIMECAST_BUCKET "files"
-#define PRIMECAST_URI_PREFIX "primecast://"
+#define PRIMECAST_URI_PREFIX "primebroadcaster://"

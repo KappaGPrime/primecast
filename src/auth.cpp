@@ -50,7 +50,7 @@ QByteArray protect(const QByteArray &plain)
 #ifdef _WIN32
 	DATA_BLOB in{(DWORD)plain.size(), (BYTE *)plain.data()};
 	DATA_BLOB out{};
-	if (!CryptProtectData(&in, L"PrimeCast", nullptr, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN, &out))
+	if (!CryptProtectData(&in, L"Prime Broadcaster", nullptr, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN, &out))
 		return QByteArray();
 	QByteArray result((const char *)out.pbData, (int)out.cbData);
 	LocalFree(out.pbData);
@@ -106,11 +106,11 @@ QString serverMessage(const std::string &body)
 	return QString::fromStdString(body).left(200);
 }
 
-const char *PAGE_OK = "<!doctype html><html lang=\"it\"><meta charset=\"utf-8\"><title>PrimeCast</title>"
+const char *PAGE_OK = "<!doctype html><html lang=\"it\"><meta charset=\"utf-8\"><title>Prime Broadcaster</title>"
 		      "<body style=\"font-family:sans-serif;background:#18181b;color:#efeff1;text-align:center;"
 		      "padding-top:15vh\"><h1>Accesso completato</h1><p>Puoi chiudere questa pagina e tornare su "
 		      "OBS.</p></body></html>";
-const char *PAGE_ERR = "<!doctype html><html lang=\"it\"><meta charset=\"utf-8\"><title>PrimeCast</title>"
+const char *PAGE_ERR = "<!doctype html><html lang=\"it\"><meta charset=\"utf-8\"><title>Prime Broadcaster</title>"
 		       "<body style=\"font-family:sans-serif;background:#18181b;color:#efeff1;text-align:center;"
 		       "padding-top:15vh\"><h1>Accesso non riuscito</h1><p>Torna su OBS e riprova.</p></body></html>";
 

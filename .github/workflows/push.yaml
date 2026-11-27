@@ -41,12 +41,12 @@ jobs:
           set -e
           zip_file="$(find build -name '*-windows-x64.zip' | head -n 1)"
           if [ -z "${zip_file}" ]; then echo "Zip non trovato"; ls -R build; exit 1; fi
-          cp "${zip_file}" PrimeCast-Windows.zip
+          cp "${zip_file}" PrimeBroadcaster-Windows.zip
           if ! gh release view ultima > /dev/null 2>&1; then
-            gh release create ultima --prerelease --title "PrimeCast - ultima versione" \
+            gh release create ultima --prerelease --title "Prime Broadcaster - ultima versione" \
               --notes "Versione di prova compilata dall'ultimo aggiornamento del ramo main." --target main
           fi
-          gh release upload ultima PrimeCast-Windows.zip --clobber
+          gh release upload ultima PrimeBroadcaster-Windows.zip --clobber
 
   create-release:
     name: Create Release 🛫

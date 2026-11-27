@@ -1,4 +1,4 @@
--- PrimeCast: schema del database Supabase
+-- Prime Broadcaster: schema del database Supabase
 -- Da incollare una sola volta in Supabase -> SQL Editor -> New query -> Run.
 -- Si può rieseguire senza problemi: non cancella dati.
 

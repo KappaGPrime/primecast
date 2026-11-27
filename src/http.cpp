@@ -41,10 +41,10 @@ struct Handle {
 
 HINTERNET open_session()
 {
-	HINTERNET s = WinHttpOpen(L"PrimeCast/0.1", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME,
+	HINTERNET s = WinHttpOpen(L"PrimeBroadcaster/0.1", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME,
 				  WINHTTP_NO_PROXY_BYPASS, 0);
 	if (!s) // Windows più vecchi di 8.1 non conoscono AUTOMATIC_PROXY
-		s = WinHttpOpen(L"PrimeCast/0.1", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME,
+		s = WinHttpOpen(L"PrimeBroadcaster/0.1", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME,
 				WINHTTP_NO_PROXY_BYPASS, 0);
 	return s;
 }
@@ -139,7 +139,7 @@ HttpResponse http_request(const std::string &method, const std::string &url, con
 
 #else
 
-// Per ora PrimeCast è solo per Windows: su macOS/Linux arriverà la versione con libcurl.
+// Per ora Prime Broadcaster è solo per Windows: su macOS/Linux arriverà la versione con libcurl.
 HttpResponse http_request(const std::string &, const std::string &, const HttpHeaders &, const std::string &)
 {
 	HttpResponse res;
