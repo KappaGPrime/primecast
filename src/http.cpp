@@ -1,0 +1,150 @@
+#include "http.hpp"
+
+#ifdef _WIN32
+
+#include <windows.h>
+#include <winhttp.h>
+
+#ifndef WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY
+#define WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY 4
+#endif
+
+namespace {
+
+std::wstring widen(const std::string &s)
+{
+	if (s.empty())
+		return std::wstring();
+	int n = MultiByteToWideChar(CP_UTF8, 0, s.data(), (int)s.size(), nullptr, 0);
+	std::wstring out(n, L'\0');
+	MultiByteToWideChar(CP_UTF8, 0, s.data(), (int)s.size(), out.data(), n);
+	return out;
+}
+
+std::string last_error(const char *what)
+{
+	return std::string(what) + " (codice " + std::to_string(GetLastError()) + ")";
+}
+
+struct Handle {
+	HINTERNET h = nullptr;
+	explicit Handle(HINTERNET handle) : h(handle) {}
+	~Handle()
+	{
+		if (h)
+			WinHttpCloseHandle(h);
+	}
+	Handle(const Handle &) = delete;
+	Handle &operator=(const Handle &) = delete;
+	operator HINTERNET() const { return h; }
+};
+
+HINTERNET open_session()
+{
+	HINTERNET s = WinHttpOpen(L"PrimeCast/0.1", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME,
+				  WINHTTP_NO_PROXY_BYPASS, 0);
+	if (!s) // Windows più vecchi di 8.1 non conoscono AUTOMATIC_PROXY
+		s = WinHttpOpen(L"PrimeCast/0.1", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME,
+				WINHTTP_NO_PROXY_BYPASS, 0);
+	return s;
+}
+
+} // namespace
+
+HttpResponse http_request(const std::string &method, const std::string &url, const HttpHeaders &headers,
+			  const std::string &body)
+{
+	HttpResponse res;
+	std::wstring wurl = widen(url);
+
+	URL_COMPONENTS uc{};
+	uc.dwStructSize = sizeof(uc);
+	uc.dwSchemeLength = (DWORD)-1;
+	uc.dwHostNameLength = (DWORD)-1;
+	uc.dwUrlPathLength = (DWORD)-1;
+	uc.dwExtraInfoLength = (DWORD)-1;
+	if (!WinHttpCrackUrl(wurl.c_str(), 0, 0, &uc)) {
+		res.error = last_error("Indirizzo non valido");
+		return res;
+	}
+
+	std::wstring host(uc.lpszHostName, uc.dwHostNameLength);
+	std::wstring path(uc.lpszUrlPath, uc.dwUrlPathLength);
+	if (uc.lpszExtraInfo)
+		path.append(uc.lpszExtraInfo, uc.dwExtraInfoLength);
+	if (path.empty())
+		path = L"/";
+	bool secure = uc.nScheme == INTERNET_SCHEME_HTTPS;
+
+	Handle session(open_session());
+	if (!session) {
+		res.error = last_error("WinHttpOpen non riuscito");
+		return res;
+	}
+	WinHttpSetTimeouts(session, 15000, 30000, 120000, 120000);
+
+	Handle connect(WinHttpConnect(session, host.c_str(), uc.nPort, 0));
+	if (!connect) {
+		res.error = last_error("Connessione non riuscita");
+		return res;
+	}
+
+	std::wstring wmethod = widen(method);
+	Handle request(WinHttpOpenRequest(connect, wmethod.c_str(), path.c_str(), nullptr, WINHTTP_NO_REFERER,
+					  WINHTTP_DEFAULT_ACCEPT_TYPES, secure ? WINHTTP_FLAG_SECURE : 0));
+	if (!request) {
+		res.error = last_error("Richiesta non creata");
+		return res;
+	}
+
+	std::wstring header_block;
+	for (const auto &[name, value] : headers)
+		header_block += widen(name) + L": " + widen(value) + L"\r\n";
+
+	BOOL sent = WinHttpSendRequest(request, header_block.empty() ? WINHTTP_NO_ADDITIONAL_HEADERS : header_block.c_str(),
+				       header_block.empty() ? 0 : (DWORD)-1L,
+				       body.empty() ? WINHTTP_NO_REQUEST_DATA : (LPVOID)body.data(), (DWORD)body.size(),
+				       (DWORD)body.size(), 0);
+	if (!sent || !WinHttpReceiveResponse(request, nullptr)) {
+		res.error = last_error("Nessuna risposta dal server (controlla la connessione)");
+		return res;
+	}
+
+	DWORD status = 0;
+	DWORD size = sizeof(status);
+	WinHttpQueryHeaders(request, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX,
+			    &status, &size, WINHTTP_NO_HEADER_INDEX);
+	res.status = (int)status;
+
+	for (;;) {
+		DWORD available = 0;
+		if (!WinHttpQueryDataAvailable(request, &available)) {
+			res.error = last_error("Lettura della risposta interrotta");
+			return res;
+		}
+		if (available == 0)
+			break;
+		size_t old = res.body.size();
+		res.body.resize(old + available);
+		DWORD read = 0;
+		if (!WinHttpReadData(request, res.body.data() + old, available, &read)) {
+			res.error = last_error("Lettura della risposta interrotta");
+			return res;
+		}
+		res.body.resize(old + read);
+	}
+
+	return res;
+}
+
+#else
+
+// Per ora PrimeCast è solo per Windows: su macOS/Linux arriverà la versione con libcurl.
+HttpResponse http_request(const std::string &, const std::string &, const HttpHeaders &, const std::string &)
+{
+	HttpResponse res;
+	res.error = "Sistema operativo non ancora supportato";
+	return res;
+}
+
+#endif

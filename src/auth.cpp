@@ -1,0 +1,412 @@
+#include "auth.hpp"
+#include "config.hpp"
+#include "http.hpp"
+
+#include <obs-module.h>
+#include <util/platform.h>
+
+#include <QByteArray>
+#include <QCryptographicHash>
+#include <QDateTime>
+#include <QDesktopServices>
+#include <QFile>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QPointer>
+#include <QRandomGenerator>
+#include <QTcpServer>
+#include <QTcpSocket>
+#include <QTimer>
+#include <QUrl>
+#include <QUrlQuery>
+
+#include <thread>
+
+#ifdef _WIN32
+#include <windows.h>
+#include <wincrypt.h>
+#include <dpapi.h>
+#endif
+
+namespace {
+
+QString configFile(const char *name)
+{
+	char *dir = obs_module_config_path("");
+	if (dir) {
+		os_mkdirs(dir);
+		bfree(dir);
+	}
+	char *path = obs_module_config_path(name);
+	QString out = QString::fromUtf8(path ? path : "");
+	bfree(path);
+	return out;
+}
+
+// Il token di accesso viene salvato cifrato con l'account Windows (DPAPI):
+// copiato su un altro PC o letto da un altro utente non serve a niente.
+QByteArray protect(const QByteArray &plain)
+{
+#ifdef _WIN32
+	DATA_BLOB in{(DWORD)plain.size(), (BYTE *)plain.data()};
+	DATA_BLOB out{};
+	if (!CryptProtectData(&in, L"PrimeCast", nullptr, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN, &out))
+		return QByteArray();
+	QByteArray result((const char *)out.pbData, (int)out.cbData);
+	LocalFree(out.pbData);
+	return result;
+#else
+	return plain;
+#endif
+}
+
+QByteArray unprotect(const QByteArray &data)
+{
+#ifdef _WIN32
+	DATA_BLOB in{(DWORD)data.size(), (BYTE *)data.data()};
+	DATA_BLOB out{};
+	if (!CryptUnprotectData(&in, nullptr, nullptr, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN, &out))
+		return QByteArray();
+	QByteArray result((const char *)out.pbData, (int)out.cbData);
+	LocalFree(out.pbData);
+	return result;
+#else
+	return data;
+#endif
+}
+
+QString randomVerifier()
+{
+	static const char chars[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~";
+	QString out;
+	for (int i = 0; i < 64; i++)
+		out += QChar(chars[QRandomGenerator::system()->bounded(66)]);
+	return out;
+}
+
+QString pickName(const QJsonObject &user)
+{
+	QJsonObject meta = user.value("user_metadata").toObject();
+	for (const char *key : {"nickname", "preferred_username", "name", "full_name", "user_name", "slug"}) {
+		QString v = meta.value(key).toString();
+		if (!v.isEmpty())
+			return v;
+	}
+	return user.value("email").toString();
+}
+
+QString serverMessage(const std::string &body)
+{
+	QJsonObject o = QJsonDocument::fromJson(QByteArray::fromStdString(body)).object();
+	for (const char *key : {"error_description", "msg", "message", "error"}) {
+		QString v = o.value(key).toString();
+		if (!v.isEmpty())
+			return v;
+	}
+	return QString::fromStdString(body).left(200);
+}
+
+const char *PAGE_OK = "<!doctype html><html lang=\"it\"><meta charset=\"utf-8\"><title>PrimeCast</title>"
+		      "<body style=\"font-family:sans-serif;background:#18181b;color:#efeff1;text-align:center;"
+		      "padding-top:15vh\"><h1>Accesso completato</h1><p>Puoi chiudere questa pagina e tornare su "
+		      "OBS.</p></body></html>";
+const char *PAGE_ERR = "<!doctype html><html lang=\"it\"><meta charset=\"utf-8\"><title>PrimeCast</title>"
+		       "<body style=\"font-family:sans-serif;background:#18181b;color:#efeff1;text-align:center;"
+		       "padding-top:15vh\"><h1>Accesso non riuscito</h1><p>Torna su OBS e riprova.</p></body></html>";
+
+} // namespace
+
+Auth &Auth::instance()
+{
+	static Auth *auth = new Auth();
+	return *auth;
+}
+
+Auth::Auth()
+{
+	load();
+}
+
+void Auth::load()
+{
+	QFile f(configFile("session.dat"));
+	if (!f.open(QIODevice::ReadOnly))
+		return;
+	QJsonObject o = QJsonDocument::fromJson(unprotect(f.readAll())).object();
+	std::lock_guard<std::mutex> lock(mutex);
+	access = o.value("access").toString();
+	refresh = o.value("refresh").toString();
+	expiresAt = (qint64)o.value("expires_at").toDouble();
+	uid = o.value("uid").toString();
+	name = o.value("name").toString();
+}
+
+void Auth::save()
+{
+	QJsonObject o;
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		o["access"] = access;
+		o["refresh"] = refresh;
+		o["expires_at"] = (double)expiresAt;
+		o["uid"] = uid;
+		o["name"] = name;
+	}
+	QFile f(configFile("session.dat"));
+	if (f.open(QIODevice::WriteOnly | QIODevice::Truncate))
+		f.write(protect(QJsonDocument(o).toJson(QJsonDocument::Compact)));
+}
+
+void Auth::clear()
+{
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		access.clear();
+		refresh.clear();
+		expiresAt = 0;
+		uid.clear();
+		name.clear();
+	}
+	QFile::remove(configFile("session.dat"));
+}
+
+bool Auth::loggedIn()
+{
+	std::lock_guard<std::mutex> lock(mutex);
+	return !refresh.isEmpty() && !uid.isEmpty();
+}
+
+QString Auth::displayName()
+{
+	std::lock_guard<std::mutex> lock(mutex);
+	return name;
+}
+
+QString Auth::userId()
+{
+	std::lock_guard<std::mutex> lock(mutex);
+	return uid;
+}
+
+bool Auth::applyTokenResponse(const std::string &body, QString &error)
+{
+	QJsonObject o = QJsonDocument::fromJson(QByteArray::fromStdString(body)).object();
+	QString newAccess = o.value("access_token").toString();
+	QString newRefresh = o.value("refresh_token").toString();
+	if (newAccess.isEmpty() || newRefresh.isEmpty()) {
+		error = obs_module_text("Error.BadServerReply");
+		return false;
+	}
+	qint64 exp = (qint64)o.value("expires_at").toDouble();
+	if (exp <= 0)
+		exp = QDateTime::currentSecsSinceEpoch() + o.value("expires_in").toInt(3600);
+
+	QJsonObject user = o.value("user").toObject();
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		access = newAccess;
+		refresh = newRefresh;
+		expiresAt = exp;
+		if (!user.isEmpty()) {
+			uid = user.value("id").toString();
+			name = pickName(user);
+		}
+	}
+	save();
+	return true;
+}
+
+QString Auth::accessToken(QString &error)
+{
+	QString currentRefresh;
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		if (refresh.isEmpty()) {
+			error = obs_module_text("Error.NotLoggedIn");
+			return QString();
+		}
+		if (!access.isEmpty() && expiresAt - 120 > QDateTime::currentSecsSinceEpoch())
+			return access;
+		currentRefresh = refresh;
+	}
+
+	QJsonObject req;
+	req["refresh_token"] = currentRefresh;
+	HttpResponse res = http_request("POST",
+					std::string(PRIMECAST_SUPABASE_URL) + "/auth/v1/token?grant_type=refresh_token",
+					{{"apikey", PRIMECAST_SUPABASE_KEY}, {"Content-Type", "application/json"}},
+					QJsonDocument(req).toJson(QJsonDocument::Compact).toStdString());
+	if (!res.error.empty()) {
+		error = QString::fromStdString(res.error);
+		return QString();
+	}
+	if (res.status >= 400 && res.status < 500) {
+		// sessione scaduta o revocata: bisogna rifare l'accesso
+		clear();
+		QMetaObject::invokeMethod(this, [this]() { emit changed(); }, Qt::QueuedConnection);
+		error = obs_module_text("Error.SessionExpired");
+		return QString();
+	}
+	if (!res.ok()) {
+		error = serverMessage(res.body);
+		return QString();
+	}
+	if (!applyTokenResponse(res.body, error))
+		return QString();
+
+	std::lock_guard<std::mutex> lock(mutex);
+	return access;
+}
+
+void Auth::logout()
+{
+	QString token;
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		token = access;
+	}
+	clear();
+	emit changed();
+
+	if (!token.isEmpty()) {
+		std::thread([token]() {
+			http_request("POST", std::string(PRIMECAST_SUPABASE_URL) + "/auth/v1/logout",
+				     {{"apikey", PRIMECAST_SUPABASE_KEY},
+				      {"Authorization", "Bearer " + token.toStdString()}});
+		}).detach();
+	}
+}
+
+void Auth::startLogin(std::function<void(bool, QString)> done)
+{
+	cancelLogin();
+	loginDone = std::move(done);
+
+	server = new QTcpServer(this);
+	if (!server->listen(QHostAddress::LocalHost, PRIMECAST_OAUTH_PORT)) {
+		delete server;
+		server = nullptr;
+		finishLogin(false, obs_module_text("Error.PortBusy"));
+		return;
+	}
+
+	connect(server, &QTcpServer::newConnection, this, [this]() {
+		while (server && server->hasPendingConnections()) {
+			QTcpSocket *socket = server->nextPendingConnection();
+			connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
+			connect(socket, &QTcpSocket::readyRead, this, [this, socket]() {
+				QByteArray buf = socket->property("buf").toByteArray() + socket->readAll();
+				socket->setProperty("buf", buf);
+				if (!buf.contains("\r\n\r\n"))
+					return;
+
+				QByteArray line = buf.left(buf.indexOf("\r\n"));
+				QList<QByteArray> parts = line.split(' ');
+				QUrl url(QString::fromUtf8(parts.size() > 1 ? parts[1] : QByteArray("/")));
+
+				if (url.path() != "/callback") {
+					socket->write("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+					socket->disconnectFromHost();
+					return;
+				}
+
+				QUrlQuery query(url);
+				QString code = query.queryItemValue("code");
+				QString err = query.queryItemValue("error_description", QUrl::FullyDecoded);
+
+				QByteArray page = code.isEmpty() ? PAGE_ERR : PAGE_OK;
+				socket->write("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nConnection: close\r\n"
+					      "Content-Length: " +
+					      QByteArray::number(page.size()) + "\r\n\r\n" + page);
+				socket->disconnectFromHost();
+
+				if (server) {
+					server->close();
+					server->deleteLater();
+					server = nullptr;
+				}
+
+				if (code.isEmpty()) {
+					finishLogin(false, err.isEmpty() ? QString(obs_module_text("Error.LoginCancelled"))
+									 : err);
+					return;
+				}
+
+				QString v = verifier;
+				QPointer<Auth> self(this);
+				std::thread([self, code, v]() {
+					QJsonObject req;
+					req["auth_code"] = code;
+					req["code_verifier"] = v;
+					HttpResponse res = http_request(
+						"POST", std::string(PRIMECAST_SUPABASE_URL) + "/auth/v1/token?grant_type=pkce",
+						{{"apikey", PRIMECAST_SUPABASE_KEY}, {"Content-Type", "application/json"}},
+						QJsonDocument(req).toJson(QJsonDocument::Compact).toStdString());
+					if (!self)
+						return;
+					QMetaObject::invokeMethod(
+						self.data(),
+						[self, res]() {
+							if (!self)
+								return;
+							QString error;
+							if (!res.error.empty())
+								self->finishLogin(false, QString::fromStdString(res.error));
+							else if (!res.ok())
+								self->finishLogin(false, serverMessage(res.body));
+							else if (!self->applyTokenResponse(res.body, error))
+								self->finishLogin(false, error);
+							else
+								self->finishLogin(true, QString());
+						},
+						Qt::QueuedConnection);
+				}).detach();
+			});
+		}
+	});
+
+	timeout = new QTimer(this);
+	timeout->setSingleShot(true);
+	connect(timeout, &QTimer::timeout, this, [this]() { finishLogin(false, obs_module_text("Error.LoginTimeout")); });
+	timeout->start(5 * 60 * 1000);
+
+	verifier = randomVerifier();
+	QByteArray challenge = QCryptographicHash::hash(verifier.toUtf8(), QCryptographicHash::Sha256)
+				       .toBase64(QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals);
+
+	QUrl url(QString(PRIMECAST_SUPABASE_URL) + "/auth/v1/authorize");
+	QUrlQuery q;
+	q.addQueryItem("provider", "twitch");
+	q.addQueryItem("redirect_to", PRIMECAST_OAUTH_REDIRECT);
+	q.addQueryItem("code_challenge", QString::fromLatin1(challenge));
+	q.addQueryItem("code_challenge_method", "s256");
+	url.setQuery(q);
+
+	if (!QDesktopServices::openUrl(url))
+		finishLogin(false, obs_module_text("Error.BrowserOpen"));
+}
+
+void Auth::cancelLogin()
+{
+	if (server) {
+		server->close();
+		server->deleteLater();
+		server = nullptr;
+	}
+	if (timeout) {
+		timeout->stop();
+		timeout->deleteLater();
+		timeout = nullptr;
+	}
+	loginDone = nullptr;
+}
+
+void Auth::finishLogin(bool ok, const QString &error)
+{
+	auto done = std::move(loginDone);
+	cancelLogin();
+	if (ok)
+		emit changed();
+	if (done)
+		done(ok, error);
+}

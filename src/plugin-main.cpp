@@ -1,0 +1,74 @@
+/*
+PrimeCast - le tue scene di OBS, ovunque
+Copyright (C) 2026 KappaGPrime
+
+This program is free software; you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation; either version 2 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License along
+with this program. If not, see <https://www.gnu.org/licenses/>
+*/
+
+#include <obs-frontend-api.h>
+#include <obs-module.h>
+#include <plugin-support.h>
+
+#include <QMainWindow>
+
+#include "dock.hpp"
+
+OBS_DECLARE_MODULE()
+OBS_MODULE_USE_DEFAULT_LOCALE(PLUGIN_NAME, "en-US")
+
+MODULE_EXPORT const char *obs_module_description(void)
+{
+	return obs_module_text("Plugin.Description");
+}
+
+static PrimeCastDock *dock = nullptr;
+
+static void on_frontend_event(enum obs_frontend_event event, void *)
+{
+	switch (event) {
+	case OBS_FRONTEND_EVENT_FINISHED_LOADING:
+	case OBS_FRONTEND_EVENT_SCENE_COLLECTION_CHANGED:
+	case OBS_FRONTEND_EVENT_SCENE_COLLECTION_LIST_CHANGED:
+	case OBS_FRONTEND_EVENT_SCENE_COLLECTION_RENAMED:
+		if (dock)
+			dock->refreshLocal();
+		break;
+	case OBS_FRONTEND_EVENT_EXIT:
+		dock = nullptr;
+		break;
+	default:
+		break;
+	}
+}
+
+bool obs_module_load(void)
+{
+	auto *main = static_cast<QMainWindow *>(obs_frontend_get_main_window());
+	dock = new PrimeCastDock(main);
+	if (!obs_frontend_add_dock_by_id("primecast", obs_module_text("Dock.Title"), dock)) {
+		obs_log(LOG_ERROR, "impossibile aggiungere il pannello");
+		delete dock;
+		dock = nullptr;
+		return false;
+	}
+	obs_frontend_add_event_callback(on_frontend_event, nullptr);
+	obs_log(LOG_INFO, "plugin caricato (versione %s)", PLUGIN_VERSION);
+	return true;
+}
+
+void obs_module_unload(void)
+{
+	obs_frontend_remove_event_callback(on_frontend_event, nullptr);
+	dock = nullptr;
+}

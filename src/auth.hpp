@@ -1,0 +1,54 @@
+#pragma once
+
+#include <QObject>
+#include <QString>
+
+#include <functional>
+#include <mutex>
+
+class QTcpServer;
+class QTimer;
+
+// Sessione dell'utente: login con Twitch tramite Supabase (OAuth con PKCE),
+// salvataggio cifrato del token sul PC e rinnovo automatico.
+class Auth : public QObject {
+	Q_OBJECT
+
+public:
+	static Auth &instance();
+
+	bool loggedIn();
+	QString displayName();
+	QString userId();
+
+	// Dal thread di lavoro: restituisce un token valido (lo rinnova se scaduto). Vuoto se non collegato.
+	QString accessToken(QString &error);
+
+	// Dal thread dell'interfaccia: apre il browser per l'accesso con Twitch.
+	void startLogin(std::function<void(bool ok, QString error)> done);
+	void cancelLogin();
+	void logout();
+
+signals:
+	void changed();
+
+private:
+	Auth();
+	void load();
+	void save();
+	void clear();
+	bool applyTokenResponse(const std::string &body, QString &error);
+	void finishLogin(bool ok, const QString &error);
+
+	std::mutex mutex;
+	QString access;
+	QString refresh;
+	qint64 expiresAt = 0;
+	QString uid;
+	QString name;
+
+	QTcpServer *server = nullptr;
+	QTimer *timeout = nullptr;
+	QString verifier;
+	std::function<void(bool, QString)> loginDone;
+};
