@@ -3,8 +3,8 @@
 // Dati pubblici del progetto Supabase di PrimeCast.
 // L'URL e la chiave "anon"/"publishable" sono pubbliche per definizione:
 // la sicurezza dei dati è garantita dalle regole RLS nel database (vedi supabase/schema.sql).
-#define PRIMECAST_SUPABASE_URL "https://DA-IMPOSTARE.supabase.co"
-#define PRIMECAST_SUPABASE_KEY "DA-IMPOSTARE"
+#define PRIMECAST_SUPABASE_URL "https://bvevbmhbezygpfvoldqp.supabase.co"
+#define PRIMECAST_SUPABASE_KEY "sb_publishable_xiLPU6FCcOZJRvAVbFcYSg_kuIFgY0X"
 
 // Porta locale usata solo durante il login per ricevere la risposta di Twitch/Supabase.
 // Va aggiunta in Supabase -> Authentication -> URL Configuration -> Redirect URLs.
