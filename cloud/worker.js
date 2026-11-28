@@ -1,4 +1,4 @@
-// Prime Broadcaster - custode dei file grandi su Cloudflare R2.
+// Prime Broadcaster - custode dei file grandi su Cloudflare R2 (pubblicato da Workers Builds).
 //
 // Il plugin non ha nessuna chiave di R2: manda il token dell'accesso con Twitch (Supabase),
 // il custode lo verifica e lascia leggere e scrivere a ciascuno solo i propri file
