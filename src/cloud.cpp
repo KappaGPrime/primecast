@@ -104,16 +104,27 @@ QDateTime parseTime(QString s)
 	return dt.toLocalTime();
 }
 
+} // namespace
+
+namespace cloud {
+
 QString humanSize(qint64 bytes)
 {
+	if (bytes >= 1024LL * 1024 * 1024)
+		return QString::number(bytes / (1024.0 * 1024.0 * 1024.0), 'f', 2) + " GB";
 	if (bytes >= 1024 * 1024)
 		return QString::number(bytes / (1024.0 * 1024.0), 'f', 1) + " MB";
 	return QString::number(qMax<qint64>(1, bytes / 1024)) + " KB";
 }
 
-} // namespace
-
-namespace cloud {
+QByteArray replacePaths(const QByteArray &collectionJson, const QMap<QString, QString> &paths)
+{
+	if (paths.isEmpty())
+		return collectionJson;
+	QJsonObject o = QJsonDocument::fromJson(collectionJson).object();
+	o = mapStrings(o, [&](const QString &s) { return paths.value(s, s); }).toObject();
+	return QJsonDocument(o).toJson(QJsonDocument::Indented);
+}
 
 bool list(std::vector<CloudCollection> &out, QString &error)
 {
@@ -167,6 +178,7 @@ bool upload(const QString &name, const QByteArray &collectionJson, const Progres
 	// 2) carica ogni file (una volta sola: il nome nel cloud è l'impronta SHA-256 del contenuto)
 	QMap<QString, QString> pathToUri;
 	QJsonObject files;
+	QJsonArray localFiles;
 	qint64 total = collectionJson.size();
 	int index = 0;
 	for (const QString &path : paths) {
@@ -175,7 +187,13 @@ bool upload(const QString &name, const QByteArray &collectionJson, const Progres
 		progress(QString(obs_module_text("Progress.UploadFile")).arg(index).arg(paths.size()).arg(fi.fileName()));
 
 		if (fi.size() > PRIMECAST_MAX_FILE_BYTES) {
-			warnings << QString(obs_module_text("Warn.TooBig")).arg(fi.fileName(), humanSize(fi.size()));
+			// troppo grande per il cloud: resta su questo PC, sull'altro lo ritroviamo per nome e dimensione
+			QJsonObject local;
+			local["path"] = path;
+			local["name"] = fi.fileName();
+			local["size"] = (double)fi.size();
+			localFiles.append(local);
+			warnings << QString(obs_module_text("Warn.KeptLocal")).arg(fi.fileName(), humanSize(fi.size()));
 			continue;
 		}
 		QFile f(path);
@@ -223,6 +241,7 @@ bool upload(const QString &name, const QByteArray &collectionJson, const Progres
 	payload["format"] = 1;
 	payload["collection"] = collection;
 	payload["files"] = files;
+	payload["local"] = localFiles;
 
 	QJsonObject row;
 	row["user_id"] = uid;
@@ -245,8 +264,9 @@ bool upload(const QString &name, const QByteArray &collectionJson, const Progres
 }
 
 bool download(const QString &name, QByteArray &collectionJson, const Progress &progress, QStringList &warnings,
-	      QString &error)
+	      std::vector<LocalFile> &missing, QString &error)
 {
+	missing.clear();
 	QString token, uid;
 	if (!tokenAndUser(token, uid, error))
 		return false;
@@ -311,6 +331,17 @@ bool download(const QString &name, QByteArray &collectionJson, const Progress &p
 			     return keyToPath.value(s.mid(prefix.size()), s);
 		     }).toObject();
 	collection["name"] = name;
+
+	for (const QJsonValue &v : payload.value("local").toArray()) {
+		QJsonObject o = v.toObject();
+		LocalFile lf;
+		lf.path = o.value("path").toString();
+		lf.name = o.value("name").toString();
+		lf.size = (qint64)o.value("size").toDouble();
+		QFileInfo here(lf.path);
+		if (!(here.isFile() && here.size() == lf.size))
+			missing.push_back(lf);
+	}
 
 	collectionJson = QJsonDocument(collection).toJson(QJsonDocument::Indented);
 	return true;

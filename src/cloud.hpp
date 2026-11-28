@@ -2,6 +2,7 @@
 
 #include <QByteArray>
 #include <QDateTime>
+#include <QMap>
 #include <QString>
 #include <QStringList>
 
@@ -12,6 +13,13 @@ struct CloudCollection {
 	QString name;
 	QString device;
 	QDateTime updated;
+	qint64 size = 0;
+};
+
+// File troppo grande per il cloud: resta sul PC e va ritrovato sull'altro.
+struct LocalFile {
+	QString path;
+	QString name;
 	qint64 size = 0;
 };
 
@@ -28,8 +36,14 @@ bool upload(const QString &name, const QByteArray &collectionJson, const Progres
 	    QString &error);
 
 // Scarica una raccolta e i suoi file in locale; restituisce il JSON pronto per OBS.
+// In missing finiscono i file grandi rimasti sull'altro PC e non trovati allo stesso percorso.
 bool download(const QString &name, QByteArray &collectionJson, const Progress &progress, QStringList &warnings,
-	      QString &error);
+	      std::vector<LocalFile> &missing, QString &error);
+
+// Sostituisce nel JSON i percorsi indicati (vecchio -> nuovo).
+QByteArray replacePaths(const QByteArray &collectionJson, const QMap<QString, QString> &paths);
+
+QString humanSize(qint64 bytes);
 
 bool remove(const QString &name, QString &error);
 

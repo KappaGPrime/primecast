@@ -63,6 +63,13 @@ bool obs_module_load(void)
 		return false;
 	}
 	obs_frontend_add_event_callback(on_frontend_event, nullptr);
+	obs_frontend_add_tools_menu_item(
+		obs_module_text("Dock.Title"),
+		[](void *) {
+			if (dock)
+				dock->showDock();
+		},
+		nullptr);
 	obs_log(LOG_INFO, "plugin caricato (versione %s)", PLUGIN_VERSION);
 	return true;
 }

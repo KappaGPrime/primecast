@@ -6,7 +6,16 @@
 #include <obs-frontend-api.h>
 #include <obs-module.h>
 
+#include <QDir>
+#include <QDirIterator>
+#include <QDockWidget>
+#include <QFile>
+#include <QFileDialog>
+#include <QFileInfo>
 #include <QGroupBox>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QToolButton>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QListWidget>
@@ -31,11 +40,66 @@ bool configured()
 	return !QString(PRIMECAST_SUPABASE_URL).contains("DA-IMPOSTARE");
 }
 
+QString settingsFile()
+{
+	char *path = obs_module_config_path("settings.json");
+	QString out = QString::fromUtf8(path ? path : "");
+	bfree(path);
+	return out;
+}
+
+QString largeFilesFolder()
+{
+	QFile f(settingsFile());
+	if (!f.open(QIODevice::ReadOnly))
+		return QString();
+	return QJsonDocument::fromJson(f.readAll()).object().value("large_files_folder").toString();
+}
+
+void setLargeFilesFolder(const QString &folder)
+{
+	QJsonObject o;
+	QFile in(settingsFile());
+	if (in.open(QIODevice::ReadOnly))
+		o = QJsonDocument::fromJson(in.readAll()).object();
+	in.close();
+	o["large_files_folder"] = folder;
+	QFile out(settingsFile());
+	if (out.open(QIODevice::WriteOnly | QIODevice::Truncate))
+		out.write(QJsonDocument(o).toJson());
+}
+
+QString findByNameAndSize(const QString &folder, const QString &name, qint64 size)
+{
+	if (folder.isEmpty() || !QFileInfo(folder).isDir())
+		return QString();
+	QDirIterator it(folder, {name}, QDir::Files, QDirIterator::Subdirectories);
+	while (it.hasNext()) {
+		QString path = it.next();
+		if (QFileInfo(path).size() == size)
+			return path;
+	}
+	return QString();
+}
+
 } // namespace
 
 PrimeCastDock::PrimeCastDock(QWidget *parent) : QWidget(parent)
 {
 	auto *root = new QVBoxLayout(this);
+
+	auto *top = new QHBoxLayout();
+	top->addStretch(1);
+	auto *closeButton = new QToolButton(this);
+	closeButton->setText(QString::fromUtf8("\u2715"));
+	closeButton->setToolTip(T("Dock.CloseTip"));
+	closeButton->setAutoRaise(true);
+	top->addWidget(closeButton);
+	root->addLayout(top);
+	connect(closeButton, &QToolButton::clicked, this, [this]() {
+		if (auto *dock = qobject_cast<QDockWidget *>(parentWidget()))
+			dock->close();
+	});
 
 	auto *accountBox = new QGroupBox(T("Account.Title"), this);
 	auto *accountLayout = new QVBoxLayout(accountBox);
@@ -97,6 +161,39 @@ PrimeCastDock::PrimeCastDock(QWidget *parent) : QWidget(parent)
 PrimeCastDock::~PrimeCastDock()
 {
 	Auth::instance().cancelLogin();
+}
+
+void PrimeCastDock::showDock()
+{
+	if (auto *dock = qobject_cast<QDockWidget *>(parentWidget())) {
+		dock->show();
+		dock->raise();
+		dock->activateWindow();
+	}
+}
+
+QMap<QString, QString> PrimeCastDock::locateLargeFiles(const std::vector<LocalFile> &missing, QStringList &warnings)
+{
+	QMap<QString, QString> fixes;
+	QString folder = largeFilesFolder();
+	for (const LocalFile &lf : missing) {
+		QString found = findByNameAndSize(folder, lf.name, lf.size);
+		if (found.isEmpty() &&
+		    QMessageBox::question(this, T("Dock.Title"),
+					  T("Confirm.FindLarge").arg(lf.name, cloud::humanSize(lf.size))) == QMessageBox::Yes) {
+			found = QFileDialog::getOpenFileName(this, T("Dialog.FindLarge").arg(lf.name), folder,
+							     lf.name + " (" + lf.name + ");;* (*)");
+			if (!found.isEmpty()) {
+				folder = QFileInfo(found).absolutePath();
+				setLargeFilesFolder(folder);
+			}
+		}
+		if (found.isEmpty())
+			warnings << T("Warn.LargeMissing").arg(lf.name);
+		else
+			fixes.insert(lf.path, QDir::fromNativeSeparators(found));
+	}
+	return fixes;
 }
 
 void PrimeCastDock::runAsync(std::function<void()> work, std::function<void()> done)
@@ -309,6 +406,7 @@ void PrimeCastDock::onUseClicked()
 	auto warnings = std::make_shared<QStringList>();
 	auto error = std::make_shared<QString>();
 	auto ok = std::make_shared<bool>(false);
+	auto missing = std::make_shared<std::vector<LocalFile>>();
 	QPointer<PrimeCastDock> self(this);
 	Progress progress = [self](const QString &text) {
 		if (!self)
@@ -321,13 +419,15 @@ void PrimeCastDock::onUseClicked()
 			},
 			Qt::QueuedConnection);
 	};
-	runAsync([=]() { *ok = cloud::download(name, *json, progress, *warnings, *error); },
-		 [this, name, json, warnings, error, ok]() {
+	runAsync([=]() { *ok = cloud::download(name, *json, progress, *warnings, *missing, *error); },
+		 [this, name, json, warnings, error, ok, missing]() {
 			 setBusy(false);
 			 if (!*ok) {
 				 setStatus(*error, true);
 				 return;
 			 }
+			 if (!missing->empty())
+				 *json = cloud::replacePaths(*json, locateLargeFiles(*missing, *warnings));
 			 QString applyError;
 			 if (!collections::apply(name, *json, applyError)) {
 				 setStatus(applyError, true);

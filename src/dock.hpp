@@ -2,6 +2,7 @@
 
 #include "cloud.hpp"
 
+#include <QMap>
 #include <QWidget>
 
 #include <functional>
@@ -19,6 +20,7 @@ public:
 	~PrimeCastDock() override;
 
 	void refreshLocal();
+	void showDock();
 
 private:
 	void refreshAccount();
@@ -32,6 +34,8 @@ private:
 	void setStatus(const QString &text, bool error = false);
 	void showResult(const QString &message, const QStringList &warnings);
 	QString selectedName() const;
+	// Ritrova sul PC i file grandi rimasti fuori dal cloud (cartella ricordata o scelta dall'utente).
+	QMap<QString, QString> locateLargeFiles(const std::vector<LocalFile> &missing, QStringList &warnings);
 
 	// Esegue work in un thread di lavoro e poi done nel thread dell'interfaccia.
 	void runAsync(std::function<void()> work, std::function<void()> done);
