@@ -43,16 +43,20 @@ VIAddVersionKey /LANG=1040 "LegalCopyright" "GPL-2.0"
 Var ObsPlugins
 
 ; OBS deve essere chiuso, altrimenti il file del plugin è in uso e non si può sostituire.
-!macro WAIT_OBS_CLOSED
-  check_obs_${__LINE__}:
+!macro WAIT_OBS_CLOSED_FN PREFIX
+Function ${PREFIX}WaitObsClosed
+  retry:
   nsExec::ExecToStack '"$SYSDIR\cmd.exe" /c tasklist /FI "IMAGENAME eq obs64.exe" /NH | find /I "obs64.exe"'
   Pop $0
   Pop $1
   ${If} $0 == 0
-    MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "OBS Studio è aperto.$\r$\n$\r$\nChiudilo e poi premi Riprova." IDRETRY check_obs_${__LINE__}
+    MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "OBS Studio è aperto.$\r$\n$\r$\nChiudilo e poi premi Riprova." IDRETRY retry
     Abort
   ${EndIf}
+FunctionEnd
 !macroend
+!insertmacro WAIT_OBS_CLOSED_FN ""
+!insertmacro WAIT_OBS_CLOSED_FN "un."
 
 Function .onInit
   SetShellVarContext all
@@ -60,7 +64,7 @@ Function .onInit
 FunctionEnd
 
 Section "Plugin"
-  !insertmacro WAIT_OBS_CLOSED
+  Call WaitObsClosed
 
   ; Vecchie versioni (anche col nome di prova PrimeCast) e file della versione precedente
   RMDir /r "$ObsPlugins\primecast"
@@ -89,7 +93,7 @@ Function un.onInit
 FunctionEnd
 
 Section "Uninstall"
-  !insertmacro WAIT_OBS_CLOSED
+  Call un.WaitObsClosed
   RMDir /r "$ObsPlugins\prime-broadcaster"
   DeleteRegKey HKLM "${UNINST_KEY}"
 SectionEnd
