@@ -398,7 +398,8 @@ void Auth::startLogin(std::function<void(bool, QString)> done)
 	q.addQueryItem("code_challenge", QString::fromLatin1(challenge));
 	q.addQueryItem("code_challenge_method", "s256");
 	// Insieme all'accesso, il permesso di cambiare categoria e titolo (niente secondo passaggio)
-	q.addQueryItem("scopes", "user:read:email channel:manage:broadcast");
+	q.addQueryItem("scopes", "user:read:email channel:manage:broadcast moderator:read:followers "
+				 "channel:read:subscriptions bits:read");
 	// Twitch mostra sempre la pagina di conferma con «Non sei tu?»: così si può cambiare account.
 	q.addQueryItem("force_verify", "true");
 	url.setQuery(q);

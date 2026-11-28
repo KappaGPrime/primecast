@@ -38,7 +38,7 @@ import java.util.concurrent.TimeUnit
 class RegiaChannel(val ownerId: String, val login: String, val name: String, val own: Boolean)
 
 // Sezione "Regia": comandi di OBS (scene, audio, fonti, diretta) e chat, secondo i permessi.
-class RegiaController(private val activity: AppCompatActivity, root: View) {
+class RegiaController(private val activity: AppCompatActivity, private val root: View) {
     companion object {
         // Permessi che il proprietario può dare a ogni regista (stessi nomi del custode).
         val PERMS = listOf(
@@ -65,6 +65,9 @@ class RegiaController(private val activity: AppCompatActivity, root: View) {
     private val controlsScroll: View = root.findViewById(R.id.regiaControlsScroll)
     private val chatScroll: ScrollView = root.findViewById(R.id.regiaChatScroll)
     private val chatBox: LinearLayout = root.findViewById(R.id.regiaChat)
+    private val feedScroll: View = root.findViewById(R.id.regiaFeedScroll)
+    private val feedBox: LinearLayout = root.findViewById(R.id.regiaFeed)
+    private var feedKey = ""
     private val liveRow: View = root.findViewById(R.id.regiaLiveRow)
     private val streamButton: MaterialButton = root.findViewById(R.id.regiaStream)
     private val recordButton: MaterialButton = root.findViewById(R.id.regiaRecord)
@@ -116,6 +119,7 @@ class RegiaController(private val activity: AppCompatActivity, root: View) {
             when (prefs.getString("regiaView", "both")) {
                 "controls" -> R.id.viewControls
                 "chat" -> R.id.viewChat
+                "feed" -> R.id.viewFeed
                 else -> R.id.viewBoth
             }
         )
@@ -125,6 +129,7 @@ class RegiaController(private val activity: AppCompatActivity, root: View) {
                 "regiaView", when (id) {
                     R.id.viewControls -> "controls"
                     R.id.viewChat -> "chat"
+                    R.id.viewFeed -> "feed"
                     else -> "both"
                 }
             ).apply()
@@ -389,15 +394,74 @@ class RegiaController(private val activity: AppCompatActivity, root: View) {
 
         val mode = viewGroup.checkedButtonId
         val chatAllowed = c != null && (c.own || can("chat")) && c.login.isNotEmpty()
-        val showControls = mode != R.id.viewChat || !chatAllowed
-        val showChat = chatAllowed && mode != R.id.viewControls
+        val showFeed = mode == R.id.viewFeed
+        val showControls = !showFeed && (mode != R.id.viewChat || !chatAllowed)
+        val showChat = !showFeed && chatAllowed && mode != R.id.viewControls
+        feedScroll.visibility = if (showFeed) View.VISIBLE else View.GONE
         controlsScroll.visibility = if (showControls) View.VISIBLE else View.GONE
         chatScroll.visibility = if (showChat) View.VISIBLE else View.GONE
-        viewGroup.visibility = if (chatAllowed) View.VISIBLE else View.GONE
+        viewGroup.visibility = View.VISIBLE
+        root.findViewById<View>(R.id.viewChat).visibility = if (chatAllowed) View.VISIBLE else View.GONE
+        root.findViewById<View>(R.id.viewBoth).visibility = if (chatAllowed) View.VISIBLE else View.GONE
         if (showChat && started && visible && c != null) chat.start(c.login) else chat.stop()
 
         renderControls()
+        renderFeed()
         renderStatus()
+    }
+
+    // Feed attività (lo stesso del pannello in OBS)
+    private fun renderFeed() {
+        val arr = state?.optJSONArray("feed") ?: JSONArray()
+        val key = arr.toString()
+        if (key == feedKey) return
+        feedKey = key
+        feedBox.removeAllViews()
+        if (arr.length() == 0) {
+            val t = TextView(activity)
+            t.text = "Nessun evento per ora (il feed si attiva da OBS: pannello «Feed Prime Broadcaster»)."
+            t.setTextColor(ContextCompat.getColor(activity, R.color.pb_text_dim))
+            feedBox.addView(t)
+            return
+        }
+        val colors = mapOf(
+            "follow" to ("Follow" to 0xFF9CC1FF.toInt()), "sub" to ("Sub" to 0xFFCBB2FF.toInt()),
+            "gift" to ("Regalo" to 0xFFCBB2FF.toInt()), "bits" to ("Bit" to 0xFF7EE6F0.toInt()),
+            "raid" to ("Raid" to 0xFFFFC27A.toInt()), "tip" to ("Donazione" to 0xFF8FF0B0.toInt()),
+        )
+        val now = System.currentTimeMillis() / 1000
+        for (i in 0 until arr.length()) {
+            val e = arr.getJSONObject(i)
+            val (label, color) = colors[e.optString("t")] ?: ("" to Color.WHITE)
+            val tv = TextView(activity)
+            val sb = SpannableStringBuilder()
+            var start = sb.length
+            sb.append(e.optString("n"))
+            sb.setSpan(StyleSpan(Typeface.BOLD), start, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            sb.append("  ")
+            start = sb.length
+            sb.append(label)
+            sb.setSpan(ForegroundColorSpan(color), start, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            sb.setSpan(StyleSpan(Typeface.BOLD), start, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            val ago = now - e.optLong("at")
+            sb.append("  ·  " + when {
+                ago < 60 -> "ora"
+                ago < 3600 -> "${ago / 60} min"
+                ago < 86400 -> "${ago / 3600} h"
+                else -> "${ago / 86400} g"
+            })
+            sb.append("\n").append(e.optString("w"))
+            val m = e.optString("m")
+            if (m.isNotEmpty()) sb.append("\n“").append(m).append("”")
+            tv.text = sb
+            tv.textSize = 14f
+            tv.setTextColor(ContextCompat.getColor(activity, R.color.pb_text))
+            tv.setPadding(dp(10), dp(8), dp(10), dp(8))
+            tv.setBackgroundColor(if (e.optBoolean("b")) 0xFF2A2540.toInt() else 0xFF262832.toInt())
+            val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+            lp.bottomMargin = dp(6)
+            feedBox.addView(tv, lp)
+        }
     }
 
     private fun renderStatus() {

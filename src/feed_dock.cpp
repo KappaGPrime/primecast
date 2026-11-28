@@ -1,0 +1,445 @@
+#include "feed_dock.hpp"
+#include "feed.hpp"
+#include "twitch_web.hpp"
+
+#include <obs-module.h>
+
+#include <QCheckBox>
+#include <QDateTime>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QDoubleSpinBox>
+#include <QFormLayout>
+#include <QGridLayout>
+#include <QHBoxLayout>
+#include <QInputDialog>
+#include <QLabel>
+#include <QLineEdit>
+#include <QLocale>
+#include <QMessageBox>
+#include <QPushButton>
+#include <QScrollArea>
+#include <QShowEvent>
+#include <QSpinBox>
+#include <QTimer>
+#include <QToolButton>
+#include <QVBoxLayout>
+
+namespace {
+
+QString L(const char *key)
+{
+	return QString::fromUtf8(obs_module_text(key));
+}
+
+struct Kind {
+	const char *id;
+	const char *label; // chiave di testo
+	const char *bg;
+	const char *fg;
+};
+
+const Kind KINDS[] = {
+	{"follow", "Feed.Kind.Follow", "#2b3b5c", "#9cc1ff"}, {"sub", "Feed.Kind.Sub", "#3b2b5c", "#cbb2ff"},
+	{"gift", "Feed.Kind.Gift", "#3b2b5c", "#cbb2ff"},     {"bits", "Feed.Kind.Bits", "#1f4a4f", "#7ee6f0"},
+	{"raid", "Feed.Kind.Raid", "#4f3a1f", "#ffc27a"},     {"tip", "Feed.Kind.Tip", "#1f4f30", "#8ff0b0"}};
+
+const Kind *kindOf(const QString &id)
+{
+	for (const Kind &k : KINDS)
+		if (id == k.id)
+			return &k;
+	return &KINDS[0];
+}
+
+QString ago(qint64 t)
+{
+	qint64 s = QDateTime::currentSecsSinceEpoch() - t;
+	if (s < 60)
+		return L("Feed.Now");
+	if (s < 3600)
+		return QString("%1 min").arg(s / 60);
+	if (s < 86400)
+		return QString("%1 h").arg(s / 3600);
+	return QString("%1 g").arg(s / 86400);
+}
+
+const char *COLORS[] = {"#c2410c", "#0e7490", "#6d28d9", "#7c3aed", "#1d4ed8", "#15803d", "#475569", "#be185d"};
+
+} // namespace
+
+FeedDock::FeedDock(QWidget *parent) : QWidget(parent)
+{
+	setObjectName("pbFeed");
+	setStyleSheet("#pbFeed { background: #1f2129; }"
+		      "#pbFeed QLabel { color: #e6e7ee; }"
+		      "#pbCard { background: #262832; border: 1px solid #2e313c; border-radius: 10px; }"
+		      "#pbBig { background: #2a2540; border: 1px solid #6d5bd0; border-radius: 10px; }"
+		      "#pbStat { background: #272a34; border-radius: 8px; }");
+	auto *root = new QVBoxLayout(this);
+	root->setContentsMargins(0, 0, 0, 0);
+	root->setSpacing(0);
+
+	// In alto: LIVE, durata, spettatori
+	header = new QWidget(this);
+	auto *hl = new QVBoxLayout(header);
+	hl->setContentsMargins(12, 12, 12, 10);
+	hl->setSpacing(8);
+	auto *top = new QHBoxLayout();
+	liveDot = new QLabel(QString::fromUtf8("●"), header);
+	liveText = new QLabel(header);
+	liveText->setStyleSheet("font-weight: bold;");
+	viewers = new QLabel(header);
+	viewers->setStyleSheet("font-size: 20px; font-weight: bold;");
+	auto *vlabel = new QLabel(L("Feed.Viewers"), header);
+	vlabel->setStyleSheet("color: #a9abb8; font-size: 12px;");
+	top->addWidget(liveDot);
+	top->addWidget(liveText);
+	top->addStretch(1);
+	top->addWidget(viewers);
+	top->addWidget(vlabel);
+	hl->addLayout(top);
+
+	counters = new QWidget(header);
+	auto *grid = new QGridLayout(counters);
+	grid->setContentsMargins(0, 0, 0, 0);
+	grid->setSpacing(6);
+	auto stat = [&](int col, const char *key) {
+		auto *box = new QWidget(counters);
+		box->setObjectName("pbStat");
+		box->setAttribute(Qt::WA_StyledBackground);
+		auto *v = new QVBoxLayout(box);
+		v->setContentsMargins(8, 5, 8, 5);
+		v->setSpacing(0);
+		auto *t = new QLabel(L(key), box);
+		t->setStyleSheet("color: #a9abb8; font-size: 11px;");
+		auto *n = new QLabel("0", box);
+		n->setStyleSheet("font-size: 15px; font-weight: bold;");
+		v->addWidget(t);
+		v->addWidget(n);
+		grid->addWidget(box, 0, col);
+		return n;
+	};
+	cFollow = stat(0, "Feed.Kind.Follow");
+	cSub = stat(1, "Feed.Kind.Sub");
+	cBits = stat(2, "Feed.Kind.Bits");
+	cPeak = stat(3, "Feed.Peak");
+	hl->addWidget(counters);
+
+	auto *chipRow = new QWidget(header);
+	chips = new QHBoxLayout(chipRow);
+	chips->setContentsMargins(0, 0, 0, 0);
+	chips->setSpacing(5);
+	hl->addWidget(chipRow);
+	root->addWidget(header);
+
+	auto *line = new QWidget(this);
+	line->setFixedHeight(1);
+	line->setStyleSheet("background: #2e313c;");
+	root->addWidget(line);
+
+	status = new QLabel(this);
+	status->setWordWrap(true);
+	status->setStyleSheet("color: #ffc27a; padding: 8px 12px;");
+	root->addWidget(status);
+
+	auto *scroll = new QScrollArea(this);
+	scroll->setWidgetResizable(true);
+	scroll->setFrameShape(QFrame::NoFrame);
+	scroll->setStyleSheet("QScrollArea { background: #1f2129; }");
+	auto *list = new QWidget(scroll);
+	list->setStyleSheet("background: #1f2129;");
+	rows = new QVBoxLayout(list);
+	rows->setContentsMargins(10, 8, 10, 8);
+	rows->setSpacing(6);
+	rows->addStretch(1);
+	scroll->setWidget(list);
+	root->addWidget(scroll, 1);
+
+	auto *line2 = new QWidget(this);
+	line2->setFixedHeight(1);
+	line2->setStyleSheet("background: #2e313c;");
+	root->addWidget(line2);
+	auto *foot = new QHBoxLayout();
+	foot->setContentsMargins(12, 6, 12, 6);
+	footer = new QLabel(this);
+	footer->setStyleSheet("color: #a9abb8; font-size: 12px;");
+	auto *settings = new QPushButton(L("Feed.Settings"), this);
+	settings->setCursor(Qt::PointingHandCursor);
+	settings->setStyleSheet(
+		"QPushButton { color: #b9a3ff; background: transparent; border: none; font-weight: bold; }"
+		"QPushButton:hover { color: #d6c9ff; }");
+	foot->addWidget(footer, 1);
+	foot->addWidget(settings);
+	root->addLayout(foot);
+	connect(settings, &QPushButton::clicked, this, [this]() { openSettings(); });
+
+	connect(&Feed::instance(), &Feed::changed, this, [this]() { rebuild(); });
+	connect(&Feed::instance(), &Feed::statsChanged, this, [this]() { refreshStats(); });
+	clock = new QTimer(this);
+	connect(clock, &QTimer::timeout, this, [this]() { refreshStats(); });
+	clock->start(1000);
+	rebuild();
+	refreshStats();
+}
+
+void FeedDock::showEvent(QShowEvent *event)
+{
+	QWidget::showEvent(event);
+	// La prima volta: donazioni in euro di StreamElements? (si può rifiutare)
+	if (!Feed::instance().settings().seAsked)
+		QTimer::singleShot(400, this, [this]() { askStreamElements(); });
+}
+
+void FeedDock::askStreamElements()
+{
+	FeedSettings s = Feed::instance().settings();
+	if (s.seAsked)
+		return;
+	s.seAsked = true;
+	Feed::instance().setSettings(s);
+	QMessageBox box(this);
+	box.setWindowTitle(L("Feed.Title"));
+	box.setText(L("Feed.SeAsk"));
+	QPushButton *yes = box.addButton(L("Feed.SeConnect"), QMessageBox::AcceptRole);
+	box.addButton(L("Feed.SeNo"), QMessageBox::RejectRole);
+	box.exec();
+	if (box.clickedButton() == yes)
+		openSettings();
+}
+
+void FeedDock::refreshStats()
+{
+	Feed &f = Feed::instance();
+	FeedSettings s = f.settings();
+	header->setVisible(s.showHeader);
+	counters->setVisible(s.showCounters);
+	if (f.live) {
+		qint64 secs = QDateTime::currentSecsSinceEpoch() - f.liveSince;
+		liveDot->setStyleSheet("color: #e5484d; font-size: 14px;");
+		liveText->setText(QString("LIVE  %1:%2:%3")
+					  .arg(secs / 3600)
+					  .arg((secs / 60) % 60, 2, 10, QChar('0'))
+					  .arg(secs % 60, 2, 10, QChar('0')));
+		liveText->setStyleSheet("color: #ff8a8d; font-weight: bold;");
+	} else {
+		liveDot->setStyleSheet("color: #5c5f6b; font-size: 14px;");
+		liveText->setText(L("Feed.Offline"));
+		liveText->setStyleSheet("color: #a9abb8; font-weight: bold;");
+	}
+	viewers->setText(QString::number(f.viewers));
+	cFollow->setText("+" + QString::number(f.sessionFollows));
+	cSub->setText("+" + QString::number(f.sessionSubs));
+	cBits->setText(QLocale(QLocale::Italian).toString(f.sessionBits));
+	cPeak->setText(QString::number(f.peak));
+}
+
+void FeedDock::rebuild()
+{
+	Feed &f = Feed::instance();
+	FeedSettings s = f.settings();
+
+	// Filtri a pillola
+	while (QLayoutItem *it = chips->takeAt(0)) {
+		delete it->widget();
+		delete it;
+	}
+	for (const Kind &k : KINDS) {
+		bool off = s.hidden.contains(k.id);
+		auto *b = new QPushButton(L(k.label));
+		b->setCursor(Qt::PointingHandCursor);
+		b->setStyleSheet(
+			QString("QPushButton { font-size: 11px; font-weight: bold; padding: 4px 8px;"
+				" border-radius: 12px; border: 1px solid %1; background: %2; color: %3; }")
+				.arg(off ? "#3a3d4a" : k.fg, off ? "transparent" : k.bg, off ? "#8b8d99" : k.fg));
+		QString id = k.id;
+		connect(b, &QPushButton::clicked, this, [id]() { Feed::instance().toggleType(id); });
+		chips->addWidget(b);
+	}
+	chips->addStretch(1);
+
+	status->setText(f.status());
+	status->setVisible(!f.status().isEmpty());
+
+	// Eventi
+	while (rows->count() > 1) {
+		QLayoutItem *it = rows->takeAt(0);
+		delete it->widget();
+		delete it;
+	}
+	std::vector<FeedEvent> v = f.visible();
+	int shown = 0;
+	for (const FeedEvent &e : v) {
+		if (++shown > 120)
+			break;
+		const Kind *k = kindOf(e.type);
+		auto *card = new QWidget();
+		card->setObjectName(e.big ? "pbBig" : "pbCard");
+		card->setAttribute(Qt::WA_StyledBackground);
+		auto *h = new QHBoxLayout(card);
+		h->setContentsMargins(10, 9, 10, 9);
+		h->setSpacing(10);
+
+		auto *av = new QLabel(card);
+		av->setFixedSize(36, 36);
+		QPixmap pm = f.avatar(e);
+		if (!pm.isNull()) {
+			pm.setDevicePixelRatio(2.0);
+			av->setPixmap(pm);
+		} else {
+			uint hash = qHash(e.login.isEmpty() ? e.name : e.login);
+			av->setText(e.name.left(1).toUpper());
+			av->setAlignment(Qt::AlignCenter);
+			av->setStyleSheet(
+				QString("background: %1; color: white; border-radius: 18px; font-weight: bold;")
+					.arg(COLORS[hash % 8]));
+		}
+		h->addWidget(av, 0, Qt::AlignTop);
+
+		auto *mid = new QVBoxLayout();
+		mid->setSpacing(2);
+		auto *nameRow = new QHBoxLayout();
+		nameRow->setSpacing(6);
+		auto *name = new QLabel(e.name, card);
+		name->setStyleSheet("font-weight: bold; font-size: 13px;");
+		auto *tag = new QLabel(L(k->label), card);
+		tag->setStyleSheet(QString("font-size: 10px; font-weight: bold; padding: 1px 5px; border-radius: 4px;"
+					   " background: %1; color: %2;")
+					   .arg(k->bg, k->fg));
+		nameRow->addWidget(name);
+		nameRow->addWidget(tag);
+		nameRow->addStretch(1);
+		mid->addLayout(nameRow);
+		auto *what = new QLabel(e.what, card);
+		what->setStyleSheet("color: #c9cad4; font-size: 12px;");
+		mid->addWidget(what);
+		if (!e.msg.isEmpty()) {
+			auto *msg = new QLabel(QString::fromUtf8("“%1”").arg(e.msg), card);
+			msg->setWordWrap(true);
+			msg->setStyleSheet("color: #a9abb8; font-size: 12px; font-style: italic;");
+			mid->addWidget(msg);
+		}
+		h->addLayout(mid, 1);
+
+		auto *right = new QVBoxLayout();
+		right->setSpacing(6);
+		auto *time = new QLabel(ago(e.time), card);
+		time->setStyleSheet("color: #8b8d99; font-size: 11px;");
+		right->addWidget(time, 0, Qt::AlignRight);
+		if (!e.seId.isEmpty()) {
+			auto *replay = new QToolButton(card);
+			replay->setText(QString::fromUtf8("↻"));
+			replay->setToolTip(L("Feed.Replay"));
+			replay->setCursor(Qt::PointingHandCursor);
+			replay->setStyleSheet(
+				"QToolButton { border: 1px solid #3a3d4a; background: #272a34; color: #e6e7ee;"
+				" border-radius: 6px; min-width: 26px; min-height: 26px; }");
+			FeedEvent copy = e;
+			connect(replay, &QToolButton::clicked, this, [copy]() { Feed::instance().replay(copy); });
+			right->addWidget(replay, 0, Qt::AlignRight);
+		}
+		right->addStretch(1);
+		h->addLayout(right);
+		rows->insertWidget(rows->count() - 1, card);
+	}
+	footer->setText(L("Feed.Footer").arg(v.size()));
+}
+
+void FeedDock::openSettings()
+{
+	FeedSettings s = Feed::instance().settings();
+	QDialog dlg(this);
+	dlg.setWindowTitle(L("Feed.Settings"));
+	auto *form = new QFormLayout(&dlg);
+	QList<QPair<QString, QCheckBox *>> types;
+	for (const Kind &k : KINDS) {
+		auto *c = new QCheckBox(L(k.label), &dlg);
+		c->setChecked(!s.hidden.contains(k.id));
+		types << qMakePair(QString(k.id), c);
+		form->addRow(types.size() == 1 ? L("Feed.Show") : QString(), c);
+	}
+	auto *minBits = new QSpinBox(&dlg);
+	minBits->setRange(1, 1000000);
+	minBits->setValue(s.minBits);
+	form->addRow(L("Feed.MinBits"), minBits);
+	auto *minRaid = new QSpinBox(&dlg);
+	minRaid->setRange(1, 100000);
+	minRaid->setValue(s.minRaid);
+	form->addRow(L("Feed.MinRaid"), minRaid);
+	auto *minTip = new QDoubleSpinBox(&dlg);
+	minTip->setRange(0, 100000);
+	minTip->setValue(s.minTip);
+	form->addRow(L("Feed.MinTip"), minTip);
+	auto *highlight = new QDoubleSpinBox(&dlg);
+	highlight->setRange(0.5, 100000);
+	highlight->setValue(s.highlight);
+	form->addRow(L("Feed.Highlight"), highlight);
+	auto *bots = new QCheckBox(L("Feed.HideBots"), &dlg);
+	bots->setChecked(s.hideBots);
+	form->addRow(QString(), bots);
+	auto *group = new QCheckBox(L("Feed.GroupGifts"), &dlg);
+	group->setChecked(s.groupGifts);
+	form->addRow(QString(), group);
+	auto *head = new QCheckBox(L("Feed.ShowHeader"), &dlg);
+	head->setChecked(s.showHeader);
+	form->addRow(L("Feed.Top"), head);
+	auto *count = new QCheckBox(L("Feed.ShowCounters"), &dlg);
+	count->setChecked(s.showCounters);
+	form->addRow(QString(), count);
+	auto *phone = new QCheckBox(L("Feed.OnPhone"), &dlg);
+	phone->setChecked(s.onPhone);
+	form->addRow(QString(), phone);
+
+	// StreamElements: donazioni in euro e avvisi da rimandare
+	auto *seRow = new QHBoxLayout();
+	auto *seState = new QLabel(s.seToken.isEmpty() ? L("Feed.SeOff") : L("Feed.SeOn"), &dlg);
+	auto *seButton = new QPushButton(s.seToken.isEmpty() ? L("Feed.SeConnect") : L("Feed.SeDisconnect"), &dlg);
+	seRow->addWidget(seState, 1);
+	seRow->addWidget(seButton);
+	form->addRow("StreamElements", seRow);
+	QString token = s.seToken;
+	connect(seButton, &QPushButton::clicked, &dlg, [&]() {
+		if (!token.isEmpty()) {
+			token.clear();
+			seState->setText(L("Feed.SeOff"));
+			seButton->setText(L("Feed.SeConnect"));
+			return;
+		}
+		// Accesso a StreamElements nella finestra di OBS, poi si incolla il codice «JWT Token»
+		twitchweb::open("https://streamelements.com/dashboard/account/channels", "StreamElements", QString());
+		bool ok = false;
+		QString t = QInputDialog::getText(&dlg, "StreamElements", L("Feed.SePaste"), QLineEdit::Password,
+						  QString(), &ok)
+				    .trimmed();
+		twitchweb::close();
+		if (ok && t.count('.') == 2) {
+			token = t;
+			seState->setText(L("Feed.SeOn"));
+			seButton->setText(L("Feed.SeDisconnect"));
+		} else if (ok) {
+			QMessageBox::warning(&dlg, "StreamElements", L("Feed.SeBadToken"));
+		}
+	});
+
+	auto *buttons = new QDialogButtonBox(QDialogButtonBox::Save | QDialogButtonBox::Cancel, &dlg);
+	form->addRow(buttons);
+	connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+	connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+	if (dlg.exec() != QDialog::Accepted)
+		return;
+	s.hidden.clear();
+	for (const auto &p : types)
+		if (!p.second->isChecked())
+			s.hidden << p.first;
+	s.minBits = minBits->value();
+	s.minRaid = minRaid->value();
+	s.minTip = minTip->value();
+	s.highlight = highlight->value();
+	s.hideBots = bots->isChecked();
+	s.groupGifts = group->isChecked();
+	s.showHeader = head->isChecked();
+	s.showCounters = count->isChecked();
+	s.onPhone = phone->isChecked();
+	s.seToken = token;
+	Feed::instance().setSettings(s);
+}

@@ -67,6 +67,13 @@ target_sources(
     src/twitch_web.hpp
     src/micdevice.cpp
     src/micdevice.hpp
+    src/websocket.hpp
+    src/feed.cpp
+    src/feed.hpp
+    src/feed_dock.cpp
+    src/feed_dock.hpp
+    src/chat_dock.cpp
+    src/chat_dock.hpp
     src/config.hpp
 )
 

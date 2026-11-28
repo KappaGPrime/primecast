@@ -3,7 +3,9 @@
 #include <QDialog>
 #include <QObject>
 #include <QPointer>
+#include <QJsonObject>
 #include <QString>
+#include <QStringList>
 
 #include <mutex>
 
@@ -44,6 +46,12 @@ public:
 	bool setCategory(const QString &gameId);
 	bool setTitle(const QString &title);
 
+	// Feed attività: servono i permessi in più (follow, sub, bit). Da un thread di lavoro.
+	bool hasFeedScopes();
+	QString broadcasterId();
+	QString wsToken();
+	bool helix(const char *method, const QString &pathAndQuery, const QJsonObject &body, QJsonObject *out);
+
 signals:
 	void changed();
 	void message(const QString &text);
@@ -63,8 +71,9 @@ private:
 	QString userId;
 	QString userLogin;
 	qint64 expiresAt = 0;
-	QString mode;          // "login" (insieme all'accesso) o "device" (codice di Twitch)
-	QString loginClientId; // app Twitch dell'accesso (quella di Supabase)
+	QString mode; // "login" (insieme all'accesso) o "device" (codice di Twitch)
+	QString loginClientId;
+	QStringList grantedScopes; // app Twitch dell'accesso (quella di Supabase)
 	bool busy = false;
 	QPointer<QDialog> linkWindow;
 };

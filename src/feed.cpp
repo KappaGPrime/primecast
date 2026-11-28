@@ -1,0 +1,806 @@
+#include "feed.hpp"
+#include "config.hpp"
+#include "http.hpp"
+#include "twitch.hpp"
+#include "websocket.hpp"
+
+#include <obs-frontend-api.h>
+#include <obs-module.h>
+#include <plugin-support.h>
+#include <util/platform.h>
+
+#include <QApplication>
+#include <QCryptographicHash>
+#include <QDateTime>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonDocument>
+#include <QLocale>
+#include <QMetaObject>
+#include <QPainter>
+#include <QPainterPath>
+#include <QTimer>
+
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <mutex>
+#include <thread>
+
+#ifdef _WIN32
+#include <wincrypt.h>
+#endif
+
+namespace {
+
+QString L(const char *key)
+{
+	return QString::fromUtf8(obs_module_text(key));
+}
+
+QString configFile(const char *name)
+{
+	char *path = obs_module_config_path(name);
+	QString out = QString::fromUtf8(path ? path : "");
+	bfree(path);
+	return out;
+}
+
+QByteArray protect(const QByteArray &plain)
+{
+#ifdef _WIN32
+	DATA_BLOB in{(DWORD)plain.size(), (BYTE *)plain.data()};
+	DATA_BLOB out{};
+	if (!CryptProtectData(&in, L"Prime Broadcaster", nullptr, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN, &out))
+		return QByteArray();
+	QByteArray r((const char *)out.pbData, (int)out.cbData);
+	LocalFree(out.pbData);
+	return r;
+#else
+	return plain;
+#endif
+}
+
+QByteArray unprotect(const QByteArray &data)
+{
+#ifdef _WIN32
+	DATA_BLOB in{(DWORD)data.size(), (BYTE *)data.data()};
+	DATA_BLOB out{};
+	if (!CryptUnprotectData(&in, nullptr, nullptr, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN, &out))
+		return QByteArray();
+	QByteArray r((const char *)out.pbData, (int)out.cbData);
+	LocalFree(out.pbData);
+	return r;
+#else
+	return data;
+#endif
+}
+
+qint64 now()
+{
+	return QDateTime::currentSecsSinceEpoch();
+}
+
+qint64 parseTime(const QString &iso)
+{
+	QDateTime t = QDateTime::fromString(iso, Qt::ISODateWithMs);
+	if (!t.isValid())
+		t = QDateTime::fromString(iso, Qt::ISODate);
+	return t.isValid() ? t.toSecsSinceEpoch() : now();
+}
+
+QString tierName(const QString &tier)
+{
+	if (tier == "2000")
+		return "Tier 2";
+	if (tier == "3000")
+		return "Tier 3";
+	if (tier.compare("prime", Qt::CaseInsensitive) == 0)
+		return "Prime";
+	return "Tier 1";
+}
+
+QString number(double v)
+{
+	return QLocale(QLocale::Italian).toString((qlonglong)v);
+}
+
+const QStringList KNOWN_BOTS = {"streamelements",
+				"nightbot",
+				"moobot",
+				"streamlabs",
+				"soundalerts",
+				"commanderroot",
+				"wizebot",
+				"fossabot",
+				"sery_bot",
+				"kofistreambot",
+				"botrixoficial",
+				"streamstickers",
+				"pokemoncommunitygame"};
+
+struct Worker {
+	std::mutex mutex;
+	std::condition_variable cv;
+	bool stop = false;
+	std::thread eventsub;
+	std::thread se;
+	std::thread stats;
+	pbws::WebSocket *subWs = nullptr;
+	pbws::WebSocket *seWs = nullptr;
+	std::atomic<bool> seWanted{false};
+	QString seToken;
+};
+
+Worker *w = nullptr;
+
+bool waitStop(int seconds)
+{
+	std::unique_lock<std::mutex> lock(w->mutex);
+	w->cv.wait_for(lock, std::chrono::seconds(seconds), [] { return w->stop; });
+	return w->stop;
+}
+
+} // namespace
+
+Feed &Feed::instance()
+{
+	static Feed f;
+	return f;
+}
+
+// --- impostazioni e storico ---------------------------------------------------------------------
+
+void Feed::load()
+{
+	QFile f(configFile("feed.json"));
+	if (f.open(QIODevice::ReadOnly)) {
+		QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();
+		QJsonObject s = o.value("settings").toObject();
+		cfg.hidden = s.value("hidden").toVariant().toStringList();
+		cfg.minBits = s.value("minBits").toInt(1);
+		cfg.minRaid = s.value("minRaid").toInt(1);
+		cfg.minTip = s.value("minTip").toDouble(0);
+		cfg.highlight = s.value("highlight").toDouble(5);
+		cfg.hideBots = s.value("hideBots").toBool(true);
+		cfg.groupGifts = s.value("groupGifts").toBool(true);
+		cfg.sound = s.value("sound").toBool(false);
+		cfg.showHeader = s.value("showHeader").toBool(true);
+		cfg.showCounters = s.value("showCounters").toBool(true);
+		cfg.onPhone = s.value("onPhone").toBool(true);
+		cfg.seAsked = s.value("seAsked").toBool(false);
+		qint64 limit = now() - 7 * 24 * 3600;
+		for (const auto &v : o.value("events").toArray()) {
+			QJsonObject e = v.toObject();
+			FeedEvent ev;
+			ev.id = e.value("id").toString();
+			ev.type = e.value("type").toString();
+			ev.userId = e.value("uid").toString();
+			ev.login = e.value("login").toString();
+			ev.name = e.value("name").toString();
+			ev.what = e.value("what").toString();
+			ev.msg = e.value("msg").toString();
+			ev.avatarUrl = e.value("avatar").toString();
+			ev.seId = e.value("se").toString();
+			ev.value = e.value("value").toDouble();
+			ev.time = (qint64)e.value("time").toDouble();
+			if (ev.time >= limit)
+				list.push_back(ev);
+		}
+	}
+	QFile t(configFile("se.dat"));
+	if (t.open(QIODevice::ReadOnly))
+		cfg.seToken = QString::fromUtf8(unprotect(t.readAll()));
+}
+
+void Feed::save()
+{
+	QJsonObject s;
+	s["hidden"] = QJsonArray::fromStringList(cfg.hidden);
+	s["minBits"] = cfg.minBits;
+	s["minRaid"] = cfg.minRaid;
+	s["minTip"] = cfg.minTip;
+	s["highlight"] = cfg.highlight;
+	s["hideBots"] = cfg.hideBots;
+	s["groupGifts"] = cfg.groupGifts;
+	s["sound"] = cfg.sound;
+	s["showHeader"] = cfg.showHeader;
+	s["showCounters"] = cfg.showCounters;
+	s["onPhone"] = cfg.onPhone;
+	s["seAsked"] = cfg.seAsked;
+	QJsonArray arr;
+	for (const FeedEvent &e : list) {
+		QJsonObject o;
+		o["id"] = e.id;
+		o["type"] = e.type;
+		o["uid"] = e.userId;
+		o["login"] = e.login;
+		o["name"] = e.name;
+		o["what"] = e.what;
+		o["msg"] = e.msg;
+		o["avatar"] = e.avatarUrl;
+		o["se"] = e.seId;
+		o["value"] = e.value;
+		o["time"] = (double)e.time;
+		arr.append(o);
+	}
+	QJsonObject o;
+	o["settings"] = s;
+	o["events"] = arr;
+	QFile f(configFile("feed.json"));
+	if (f.open(QIODevice::WriteOnly | QIODevice::Truncate))
+		f.write(QJsonDocument(o).toJson(QJsonDocument::Compact));
+	QFile t(configFile("se.dat"));
+	if (cfg.seToken.isEmpty())
+		t.remove();
+	else if (t.open(QIODevice::WriteOnly | QIODevice::Truncate))
+		t.write(protect(cfg.seToken.toUtf8()));
+}
+
+void Feed::setSettings(const FeedSettings &s)
+{
+	bool seChanged = s.seToken != cfg.seToken;
+	cfg = s;
+	save();
+	if (seChanged && w) {
+		std::lock_guard<std::mutex> lock(w->mutex);
+		w->seToken = cfg.seToken;
+		w->seWanted = !cfg.seToken.isEmpty();
+		if (w->seWs)
+			w->seWs->abort();
+		if (w->subWs) // con StreamElements gli eventi arrivano da lì (e si possono rimandare)
+			w->subWs->abort();
+	}
+	emit changed();
+}
+
+void Feed::toggleType(const QString &type)
+{
+	if (cfg.hidden.contains(type))
+		cfg.hidden.removeAll(type);
+	else
+		cfg.hidden << type;
+	save();
+	emit changed();
+}
+
+bool Feed::isBig(const FeedEvent &e) const
+{
+	double h = std::max(0.5, cfg.highlight);
+	if (e.type == "bits")
+		return e.value / 100.0 >= h;
+	if (e.type == "tip")
+		return e.value >= h;
+	if (e.type == "gift")
+		return e.value * 4.0 >= h;
+	if (e.type == "raid")
+		return e.value >= 10;
+	return false;
+}
+
+std::vector<FeedEvent> Feed::visible() const
+{
+	std::vector<FeedEvent> out;
+	for (auto it = list.rbegin(); it != list.rend(); ++it) {
+		const FeedEvent &e = *it;
+		if (cfg.hidden.contains(e.type))
+			continue;
+		if (e.type == "bits" && e.value < cfg.minBits)
+			continue;
+		if (e.type == "raid" && e.value < cfg.minRaid)
+			continue;
+		if (e.type == "tip" && e.value < cfg.minTip)
+			continue;
+		if (cfg.hideBots && e.type == "follow") {
+			QString l = e.login.toLower();
+			if (KNOWN_BOTS.contains(l) || l.endsWith("bot") || l.endsWith("_bot"))
+				continue;
+		}
+		FeedEvent c = e;
+		c.big = isBig(e);
+		out.push_back(c);
+	}
+	return out;
+}
+
+void Feed::add(FeedEvent e)
+{
+	if (e.id.isEmpty())
+		e.id = QString::number(QDateTime::currentMSecsSinceEpoch()) + e.type + e.login;
+	for (const FeedEvent &x : list)
+		if (x.id == e.id)
+			return;
+	if (e.time == 0)
+		e.time = now();
+	list.push_back(e);
+	std::sort(list.begin(), list.end(), [](const FeedEvent &a, const FeedEvent &b) { return a.time < b.time; });
+	qint64 limit = now() - 7 * 24 * 3600;
+	while (!list.empty() && (list.front().time < limit || list.size() > 600))
+		list.erase(list.begin());
+	// contatori della sessione (dall'inizio della live, o da quando OBS è aperto)
+	if (e.time >= (liveSince ? liveSince : now() - 60)) {
+		if (e.type == "follow")
+			sessionFollows++;
+		else if (e.type == "sub")
+			sessionSubs++;
+		else if (e.type == "gift")
+			sessionSubs += (int)e.value;
+		else if (e.type == "bits")
+			sessionBits += (int)e.value;
+	}
+	save();
+	if (!e.avatarUrl.isEmpty() || !e.userId.isEmpty())
+		fetchAvatar(e.userId.isEmpty() ? e.login : e.userId, e.avatarUrl);
+	emit changed();
+	emit statsChanged();
+}
+
+void Feed::setStatus(const QString &s)
+{
+	statusText = s;
+	emit changed();
+}
+
+// --- avatar --------------------------------------------------------------------------------------
+
+QPixmap Feed::avatar(const FeedEvent &e)
+{
+	QString key = e.userId.isEmpty() ? e.login : e.userId;
+	return avatars.value(key);
+}
+
+void Feed::fetchAvatar(const QString &key, const QString &knownUrl)
+{
+	if (key.isEmpty() || avatars.contains(key) || avatarPending.contains(key))
+		return;
+	avatarPending << key;
+	QString dir = configFile("avatars");
+	QDir().mkpath(dir);
+	QString file = dir + "/" +
+		       QString::fromLatin1(QCryptographicHash::hash(key.toUtf8(), QCryptographicHash::Sha1).toHex()) +
+		       ".img";
+	std::thread([this, key, knownUrl, file]() {
+		QString url = knownUrl;
+		if (!QFileInfo(file).isFile() ||
+		    QFileInfo(file).lastModified().secsTo(QDateTime::currentDateTime()) > 7 * 24 * 3600) {
+			if (url.isEmpty() && Twitch::instance().linked()) {
+				QJsonObject out;
+				bool numeric = false;
+				key.toLongLong(&numeric);
+				if (Twitch::instance().helix("GET", (numeric ? "users?id=" : "users?login=") + key, {},
+							     &out)) {
+					QJsonArray d = out.value("data").toArray();
+					if (!d.isEmpty())
+						url = d.at(0).toObject().value("profile_image_url").toString();
+				}
+			}
+			if (!url.isEmpty())
+				http_download(url.toStdString(), {}, QDir::toNativeSeparators(file).toStdWString(),
+					      nullptr);
+		}
+		QMetaObject::invokeMethod(this, [this, key, file]() {
+			avatarPending.removeAll(key);
+			QPixmap src(file);
+			if (src.isNull())
+				return;
+			const int size = 72; // nitida anche su schermi ad alta densità
+			QPixmap round(size, size);
+			round.fill(Qt::transparent);
+			QPainter p(&round);
+			p.setRenderHint(QPainter::Antialiasing);
+			QPainterPath path;
+			path.addEllipse(0, 0, size, size);
+			p.setClipPath(path);
+			p.drawPixmap(0, 0, size, size, src);
+			p.end();
+			avatars[key] = round;
+			emit changed();
+		});
+	}).detach();
+}
+
+// --- Twitch: EventSub (WebSocket) ------------------------------------------------------------------
+
+static bool subscribe(const QString &session, const char *type, const char *version, const QJsonObject &condition)
+{
+	QJsonObject transport;
+	transport["method"] = "websocket";
+	transport["session_id"] = session;
+	QJsonObject body;
+	body["type"] = type;
+	body["version"] = version;
+	body["condition"] = condition;
+	body["transport"] = transport;
+	return Twitch::instance().helix("POST", "eventsub/subscriptions", body, nullptr);
+}
+
+static FeedEvent fromEventSub(const QString &type, const QJsonObject &ev, const QString &msgId)
+{
+	FeedEvent e;
+	e.id = "es-" + msgId;
+	e.userId = ev.value("user_id").toString();
+	e.login = ev.value("user_login").toString();
+	e.name = ev.value("user_name").toString();
+	if (type == "channel.follow") {
+		e.type = "follow";
+		e.what = L("Feed.Follow");
+		e.time = parseTime(ev.value("followed_at").toString());
+	} else if (type == "channel.subscribe") {
+		e.type = "sub";
+		e.value = 1;
+		e.what = L("Feed.Sub").arg(tierName(ev.value("tier").toString()));
+		if (ev.value("is_gift").toBool())
+			e.type = "giftsub"; // il singolo sub regalato (di solito raggruppato)
+	} else if (type == "channel.subscription.message") {
+		e.type = "sub";
+		int months = ev.value("cumulative_months").toInt(1);
+		e.value = months;
+		e.what = L("Feed.Resub").arg(tierName(ev.value("tier").toString())).arg(months);
+		e.msg = ev.value("message").toObject().value("text").toString();
+	} else if (type == "channel.subscription.gift") {
+		e.type = "gift";
+		int total = ev.value("total").toInt(1);
+		e.value = total;
+		e.what = L("Feed.Gift").arg(total);
+		if (ev.value("is_anonymous").toBool() || e.name.isEmpty())
+			e.name = L("Feed.Anonymous");
+	} else if (type == "channel.cheer") {
+		e.type = "bits";
+		int bits = ev.value("bits").toInt();
+		e.value = bits;
+		e.what = L("Feed.Bits").arg(number(bits));
+		e.msg = ev.value("message").toString();
+		if (ev.value("is_anonymous").toBool() || e.name.isEmpty())
+			e.name = L("Feed.Anonymous");
+	} else if (type == "channel.raid") {
+		e.type = "raid";
+		e.userId = ev.value("from_broadcaster_user_id").toString();
+		e.login = ev.value("from_broadcaster_user_login").toString();
+		e.name = ev.value("from_broadcaster_user_name").toString();
+		int viewers = ev.value("viewers").toInt();
+		e.value = viewers;
+		e.what = L("Feed.Raid").arg(viewers);
+	}
+	return e;
+}
+
+static void eventSubLoop()
+{
+	Feed &feed = Feed::instance();
+	QString url = "wss://eventsub.wss.twitch.tv/ws";
+	int backoff = 3;
+	while (!w->stop) {
+		if (w->seWanted || !Twitch::instance().linked() || !Twitch::instance().hasFeedScopes()) {
+			if (!w->seWanted)
+				QMetaObject::invokeMethod(&feed, [&feed]() {
+					if (!Twitch::instance().linked() || !Twitch::instance().hasFeedScopes())
+						feed.setStatus(L("Feed.NeedTwitch"));
+				});
+			if (waitStop(10))
+				break;
+			continue;
+		}
+		pbws::WebSocket ws;
+		{
+			std::lock_guard<std::mutex> lock(w->mutex);
+			if (w->stop)
+				break;
+			w->subWs = &ws;
+		}
+		std::string err;
+		bool reconnecting = false;
+		if (ws.open(url.toStdString(), "", err)) {
+			std::string text;
+			while (ws.receive(text)) {
+				QJsonObject m = QJsonDocument::fromJson(QByteArray::fromStdString(text)).object();
+				QJsonObject meta = m.value("metadata").toObject();
+				QJsonObject payload = m.value("payload").toObject();
+				QString kind = meta.value("message_type").toString();
+				if (kind == "session_welcome") {
+					backoff = 3;
+					if (reconnecting)
+						continue; // le iscrizioni passano da sole alla nuova sessione
+					QString session = payload.value("session").toObject().value("id").toString();
+					QString me = Twitch::instance().broadcasterId();
+					QJsonObject cond;
+					cond["broadcaster_user_id"] = me;
+					QJsonObject followCond = cond;
+					followCond["moderator_user_id"] = me;
+					QJsonObject raidCond;
+					raidCond["to_broadcaster_user_id"] = me;
+					bool ok = subscribe(session, "channel.follow", "2", followCond);
+					ok = subscribe(session, "channel.subscribe", "1", cond) && ok;
+					ok = subscribe(session, "channel.subscription.message", "1", cond) && ok;
+					ok = subscribe(session, "channel.subscription.gift", "1", cond) && ok;
+					ok = subscribe(session, "channel.cheer", "1", cond) && ok;
+					ok = subscribe(session, "channel.raid", "1", raidCond) && ok;
+					QMetaObject::invokeMethod(&feed, [&feed, ok]() {
+						feed.setStatus(ok ? QString() : L("Feed.PartialTwitch"));
+					});
+				} else if (kind == "session_reconnect") {
+					url = payload.value("session").toObject().value("reconnect_url").toString();
+					reconnecting = true;
+					break;
+				} else if (kind == "notification") {
+					QString type = meta.value("subscription_type").toString();
+					FeedEvent e = fromEventSub(type, payload.value("event").toObject(),
+								   meta.value("message_id").toString());
+					if (!e.type.isEmpty() && e.type != "giftsub")
+						QMetaObject::invokeMethod(&feed, [&feed, e]() { feed.add(e); });
+				} else if (kind == "revocation") {
+					obs_log(LOG_WARNING, "feed: iscrizione revocata (%s)",
+						payload.value("subscription")
+							.toObject()
+							.value("type")
+							.toString()
+							.toUtf8()
+							.constData());
+				}
+			}
+		} else {
+			obs_log(LOG_WARNING, "feed: EventSub non raggiungibile (%s)", err.c_str());
+		}
+		{
+			std::lock_guard<std::mutex> lock(w->mutex);
+			w->subWs = nullptr;
+		}
+		ws.close();
+		if (!reconnecting) {
+			url = "wss://eventsub.wss.twitch.tv/ws";
+			if (waitStop(backoff))
+				break;
+			backoff = std::min(backoff * 2, 60);
+		}
+	}
+}
+
+// --- StreamElements (socket.io) ---------------------------------------------------------------------
+
+static FeedEvent fromStreamElements(const QJsonObject &a)
+{
+	FeedEvent e;
+	QString type = a.value("type").toString();
+	QJsonObject d = a.value("data").toObject();
+	e.seId = a.value("_id").toString();
+	e.id = "se-" + e.seId;
+	e.time = parseTime(a.value("createdAt").toString());
+	e.name = d.value("displayName").toString(d.value("username").toString());
+	e.login = d.value("username").toString().toLower();
+	e.avatarUrl = d.value("avatar").toString();
+	e.msg = d.value("message").toString();
+	double amount = d.value("amount").toDouble();
+	if (type == "follower") {
+		e.type = "follow";
+		e.what = L("Feed.Follow");
+	} else if (type == "subscriber") {
+		if (d.value("gifted").toBool() && !d.value("sender").toString().isEmpty() && amount <= 1) {
+			e.type = "giftsub";
+		} else if (d.value("bulkGifted").toBool() || (d.value("gifted").toBool() && amount > 1)) {
+			e.type = "gift";
+			e.name = d.value("sender").toString(e.name);
+			e.value = std::max(1.0, amount);
+			e.what = L("Feed.Gift").arg((int)e.value);
+		} else {
+			e.type = "sub";
+			e.value = std::max(1.0, amount);
+			QString tier = tierName(d.value("tier").toString());
+			e.what = amount > 1 ? L("Feed.Resub").arg(tier).arg((int)amount) : L("Feed.Sub").arg(tier);
+		}
+	} else if (type == "cheer") {
+		e.type = "bits";
+		e.value = amount;
+		e.what = L("Feed.Bits").arg(number(amount));
+	} else if (type == "tip") {
+		e.type = "tip";
+		e.value = amount;
+		QString cur = d.value("currency").toString("EUR");
+		e.what =
+			QLocale(QLocale::Italian).toCurrencyString(amount, cur == "EUR" ? QString::fromUtf8("€") : cur);
+	} else if (type == "raid" || type == "host") {
+		e.type = "raid";
+		e.value = amount;
+		e.what = L("Feed.Raid").arg((int)amount);
+	}
+	return e;
+}
+
+static void streamElementsLoop()
+{
+	Feed &feed = Feed::instance();
+	int backoff = 3;
+	while (!w->stop) {
+		QString token;
+		{
+			std::lock_guard<std::mutex> lock(w->mutex);
+			token = w->seToken;
+		}
+		if (token.isEmpty()) {
+			if (waitStop(5))
+				break;
+			continue;
+		}
+		pbws::WebSocket ws;
+		{
+			std::lock_guard<std::mutex> lock(w->mutex);
+			if (w->stop)
+				break;
+			w->seWs = &ws;
+		}
+		std::string err;
+		std::atomic<bool> alive{true};
+		std::thread pinger;
+		if (ws.open("wss://realtime.streamelements.com/socket.io/?cluster=main&EIO=3&transport=websocket", "",
+			    err)) {
+			// socket.io: «2» ogni 20 secondi tiene vivo il collegamento
+			pinger = std::thread([&]() {
+				while (alive && !w->stop) {
+					for (int i = 0; i < 20 && alive && !w->stop; i++)
+						std::this_thread::sleep_for(std::chrono::seconds(1));
+					if (alive && !ws.send("2"))
+						break;
+				}
+			});
+			std::string text;
+			while (ws.receive(text)) {
+				QString t = QString::fromStdString(text);
+				if (t.startsWith("40")) {
+					QJsonObject auth;
+					auth["method"] = "jwt";
+					auth["token"] = token;
+					QJsonArray msg{QString("authenticate"), auth};
+					ws.send("42" + QJsonDocument(msg).toJson(QJsonDocument::Compact).toStdString());
+				} else if (t.startsWith("42")) {
+					QJsonArray arr = QJsonDocument::fromJson(t.mid(2).toUtf8()).array();
+					QString name = arr.at(0).toString();
+					if (name == "authenticated") {
+						backoff = 3;
+						QMetaObject::invokeMethod(&feed, [&feed]() {
+							feed.seOnline = true;
+							feed.setStatus(QString());
+						});
+					} else if (name == "unauthorized") {
+						QMetaObject::invokeMethod(&feed, [&feed]() {
+							feed.seOnline = false;
+							feed.setStatus(L("Feed.SeBadToken"));
+						});
+						break;
+					} else if (name == "event") {
+						FeedEvent e = fromStreamElements(arr.at(1).toObject());
+						if (!e.type.isEmpty() && e.type != "giftsub")
+							QMetaObject::invokeMethod(&feed, [&feed, e]() { feed.add(e); });
+					}
+				}
+			}
+		}
+		alive = false;
+		if (pinger.joinable())
+			pinger.join();
+		{
+			std::lock_guard<std::mutex> lock(w->mutex);
+			w->seWs = nullptr;
+		}
+		ws.close();
+		QMetaObject::invokeMethod(&feed, [&feed]() { feed.seOnline = false; });
+		if (waitStop(backoff))
+			break;
+		backoff = std::min(backoff * 2, 60);
+	}
+}
+
+void Feed::replay(const FeedEvent &e)
+{
+	if (e.seId.isEmpty() || cfg.seToken.isEmpty())
+		return;
+	QString token = cfg.seToken;
+	QString id = e.seId;
+	std::thread([token, id]() {
+		HttpHeaders h{{"Authorization", "Bearer " + token.toStdString()}, {"Content-Type", "application/json"}};
+		HttpResponse me = http_request("GET", "https://api.streamelements.com/kappa/v2/channels/me", h);
+		QString channel =
+			QJsonDocument::fromJson(QByteArray::fromStdString(me.body)).object().value("_id").toString();
+		bool ok = false;
+		if (!channel.isEmpty())
+			ok = http_request("POST",
+					  "https://api.streamelements.com/kappa/v2/activities/" +
+						  channel.toStdString() + "/" + id.toStdString() + "/replay",
+					  h, "{}")
+				     .ok();
+		obs_log(LOG_INFO, "feed: avviso rimandato %s", ok ? "ok" : "non riuscito");
+	}).detach();
+}
+
+// --- spettatori e live --------------------------------------------------------------------------------
+
+static void statsLoop()
+{
+	Feed &feed = Feed::instance();
+	while (!w->stop) {
+		if (Twitch::instance().linked()) {
+			QJsonObject out;
+			QString me = Twitch::instance().broadcasterId();
+			if (!me.isEmpty() && Twitch::instance().helix("GET", "streams?user_id=" + me, {}, &out)) {
+				QJsonArray d = out.value("data").toArray();
+				bool live = !d.isEmpty();
+				int viewers = live ? d.at(0).toObject().value("viewer_count").toInt() : 0;
+				qint64 since = live ? parseTime(d.at(0).toObject().value("started_at").toString()) : 0;
+				QMetaObject::invokeMethod(&feed, [&feed, live, viewers, since]() {
+					if (live && !feed.live) { // nuova live: contatori da zero
+						feed.sessionFollows = feed.sessionSubs = feed.sessionBits = 0;
+						feed.peak = 0;
+					}
+					feed.live = live;
+					feed.liveSince = since;
+					feed.viewers = viewers;
+					feed.peak = std::max(feed.peak, viewers);
+					emit feed.statsChanged();
+				});
+			}
+		}
+		if (waitStop(30))
+			break;
+	}
+}
+
+QJsonArray Feed::recentJson(int n) const
+{
+	QJsonArray arr;
+	if (!cfg.onPhone)
+		return arr;
+	std::vector<FeedEvent> v = visible();
+	for (int i = 0; i < (int)v.size() && i < n; i++) {
+		QJsonObject o;
+		o["t"] = v[i].type;
+		o["n"] = v[i].name;
+		o["w"] = v[i].what;
+		o["m"] = v[i].msg;
+		o["at"] = (double)v[i].time;
+		o["b"] = v[i].big;
+		arr.append(o);
+	}
+	return arr;
+}
+
+void Feed::start()
+{
+	if (w)
+		return;
+	load();
+	w = new Worker();
+	w->seToken = cfg.seToken;
+	w->seWanted = !cfg.seToken.isEmpty();
+	w->eventsub = std::thread(eventSubLoop);
+	w->se = std::thread(streamElementsLoop);
+	w->stats = std::thread(statsLoop);
+	connect(&Twitch::instance(), &Twitch::changed, this, [this]() {
+		if (w) {
+			std::lock_guard<std::mutex> lock(w->mutex);
+			if (w->subWs)
+				w->subWs->abort();
+		}
+		emit changed();
+	});
+	for (const FeedEvent &e : list)
+		fetchAvatar(e.userId.isEmpty() ? e.login : e.userId, e.avatarUrl);
+}
+
+void Feed::shutdown()
+{
+	if (!w)
+		return;
+	{
+		std::lock_guard<std::mutex> lock(w->mutex);
+		w->stop = true;
+		if (w->subWs)
+			w->subWs->abort();
+		if (w->seWs)
+			w->seWs->abort();
+	}
+	w->cv.notify_all();
+	for (std::thread *t : {&w->eventsub, &w->se, &w->stats})
+		if (t->joinable())
+			t->join();
+	delete w;
+	w = nullptr;
+}

@@ -125,8 +125,31 @@ void twitchweb::close()
 		win.dialog->close();
 }
 
+static QList<QPointer<QCefWidget>> panels;
+
+QWidget *twitchweb::createBrowser(QWidget *parent, const QString &url)
+{
+	if (!ensureCef())
+		return nullptr;
+	QCefWidget *web = cef->create_widget(parent, url.toStdString(), cookies);
+	panels << web;
+	return web;
+}
+
+void twitchweb::setUrl(QWidget *browser, const QString &url)
+{
+	for (const auto &p : panels)
+		if (p && p.data() == browser)
+			p->setURL(url.toStdString());
+}
+
 void twitchweb::shutdown()
 {
+	// Prima i pannelli con il browser (es. la chat), poi la finestra e i cookie
+	for (const auto &p : panels)
+		if (p)
+			delete p.data();
+	panels.clear();
 	if (win.dialog) {
 		if (win.web)
 			delete win.web.data();

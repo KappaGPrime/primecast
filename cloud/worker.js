@@ -1,3 +1,4 @@
+import { CHAT_HTML } from './chat.js';
 // Prime Broadcaster - custode dei file grandi su Cloudflare R2 (pubblicato da Workers Builds).
 //
 // Il plugin non ha nessuna chiave di R2: manda il token dell'accesso con Twitch (Supabase),
@@ -85,6 +86,11 @@ export default {
 		if (parts[0] !== 'v1') return error(404, 'non trovato');
 		if (parts[1] === 'regia') return regiaConnect(request, env, url);
 		// Impostazioni pubbliche per il plugin e l'app (cambiano senza aggiornarli)
+		// Pagina della chat con tutte le emote (pannello «Chat Prime Broadcaster»)
+		if (parts[1] === 'chat')
+			return new Response(CHAT_HTML, {
+				headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'public, max-age=300' },
+			});
 		if (parts[1] === 'config') return json({ twitch_client_id: env.TWITCH_CLIENT_ID || '' });
 
 		const uid = await userId(request, env);

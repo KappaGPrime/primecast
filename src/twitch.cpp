@@ -29,7 +29,8 @@
 namespace {
 
 // Permessi chiesti a Twitch: leggere e cambiare titolo, categoria e tag del canale.
-const char *SCOPES = "channel:manage:broadcast";
+const char *SCOPES = "channel:manage:broadcast moderator:read:followers channel:read:subscriptions bits:read";
+const char *EDIT_SCOPE = "channel:manage:broadcast";
 
 QString configFile()
 {
@@ -123,6 +124,7 @@ void Twitch::load()
 	expiresAt = (qint64)o.value("exp").toDouble();
 	mode = o.value("mode").toString("device");
 	loginClientId = o.value("lcid").toString();
+	grantedScopes = o.value("scopes").toVariant().toStringList();
 }
 
 void Twitch::save()
@@ -135,6 +137,7 @@ void Twitch::save()
 	o["exp"] = (double)expiresAt;
 	o["mode"] = mode;
 	o["lcid"] = loginClientId;
+	o["scopes"] = QJsonArray::fromStringList(grantedScopes);
 	QFile f(configFile());
 	if (f.open(QIODevice::WriteOnly | QIODevice::Truncate))
 		f.write(protect(QJsonDocument(o).toJson(QJsonDocument::Compact)));
@@ -236,6 +239,7 @@ void Twitch::startLink()
 				userId = vo.value("user_id").toString();
 				userLogin = vo.value("login").toString();
 				mode = "device";
+				grantedScopes = vo.value("scopes").toVariant().toStringList();
 				save();
 			}
 			obs_log(LOG_INFO, "twitch: collegato come %s",
@@ -262,7 +266,7 @@ void Twitch::useLoginTokens(const QString &acc, const QString &ref)
 		if (!v.ok())
 			return;
 		// Serve il permesso per categoria e titolo; senza, resta la riserva col codice
-		bool canEdit = vo.value("scopes").toArray().contains(QJsonValue(QString(SCOPES)));
+		bool canEdit = vo.value("scopes").toArray().contains(QJsonValue(QString(EDIT_SCOPE)));
 		if (!canEdit) {
 			obs_log(LOG_INFO, "twitch: l'accesso non include il permesso per la categoria");
 			return;
@@ -275,6 +279,7 @@ void Twitch::useLoginTokens(const QString &acc, const QString &ref)
 			userId = vo.value("user_id").toString();
 			userLogin = vo.value("login").toString();
 			loginClientId = vo.value("client_id").toString();
+			grantedScopes = vo.value("scopes").toVariant().toStringList();
 			mode = "login";
 			save();
 		}
@@ -460,5 +465,41 @@ bool Twitch::setTitle(const QString &title)
 	HttpResponse r =
 		http_request("PATCH", "https://api.twitch.tv/helix/channels?broadcaster_id=" + uid.toStdString(),
 			     helixHeaders(id, tok), QJsonDocument(body).toJson(QJsonDocument::Compact).toStdString());
+	return r.ok();
+}
+
+bool Twitch::hasFeedScopes()
+{
+	std::lock_guard<std::mutex> lock(mutex);
+	for (const char *sc : {"moderator:read:followers", "channel:read:subscriptions", "bits:read"})
+		if (!grantedScopes.contains(QString::fromLatin1(sc)))
+			return false;
+	return !refreshToken.isEmpty();
+}
+
+QString Twitch::broadcasterId()
+{
+	std::lock_guard<std::mutex> lock(mutex);
+	return userId;
+}
+
+QString Twitch::wsToken()
+{
+	return token();
+}
+
+bool Twitch::helix(const char *method, const QString &pathAndQuery, const QJsonObject &body, QJsonObject *out)
+{
+	QString tok = token();
+	QString id = clientId();
+	if (tok.isEmpty() || id.isEmpty())
+		return false;
+	HttpResponse r = http_request(
+		method, "https://api.twitch.tv/helix/" + pathAndQuery.toStdString(), helixHeaders(id, tok),
+		body.isEmpty() ? std::string() : QJsonDocument(body).toJson(QJsonDocument::Compact).toStdString());
+	if (out)
+		*out = parse(r.body);
+	if (!r.ok())
+		obs_log(LOG_WARNING, "twitch: %s %s -> %d", method, pathAndQuery.toUtf8().constData(), r.status);
 	return r.ok();
 }
