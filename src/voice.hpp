@@ -3,6 +3,8 @@
 #include <QObject>
 #include <QString>
 
+#include <functional>
+
 class QTimer;
 
 // Comandi vocali in OBS: "Regia, scena Gioco", "Regia, scena numero due", "Regia, muta il microfono".
@@ -31,6 +33,22 @@ private:
 	QString sceneKey;
 	void setStatus(const QString &text);
 	void handle(const QString &heard, bool trusted);
+	void confirmAction(const QString &text, int seconds, std::function<void()> action, bool editable = false);
+	void runPending();
+	void cancelPending();
+	void editPending();
+	void applyTitle(const QString &title, bool now);
+	void applyCategory(const QString &said, bool now);
+	void startDictation(int mode);
+	std::function<void()> pendingAction;
+	QString pendingText;
+	QString pendingValue;
+	int pendingLeft = 0;
+	int pendingEditMode = 0; // 1 titolo, 2 categoria
+	bool pendingEditable = false;
+	QTimer *pendingTimer = nullptr;
+	int dictationMode = 0; // 1 titolo, 2 categoria
+	qint64 dictationUntil = 0;
 	qint64 lastCommandMs = 0;
 
 	bool on = false;

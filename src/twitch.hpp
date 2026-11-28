@@ -42,6 +42,7 @@ public:
 	Channel channel();
 	Category search(const QString &query);
 	bool setCategory(const QString &gameId);
+	bool setTitle(const QString &title);
 
 signals:
 	void changed();

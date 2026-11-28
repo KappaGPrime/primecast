@@ -1,6 +1,7 @@
 #include "voice.hpp"
 #include "assistant.hpp"
 #include "media_tools.hpp"
+#include "twitch.hpp"
 
 #include <obs-frontend-api.h>
 #include <obs-module.h>
@@ -9,6 +10,10 @@
 
 #include <QDateTime>
 #include <QDir>
+#include <QDockWidget>
+#include <QInputDialog>
+#include <QLineEdit>
+#include <QMainWindow>
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonArray>
@@ -24,6 +29,7 @@
 #include <algorithm>
 #include <condition_variable>
 #include <cstring>
+#include <functional>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -301,10 +307,7 @@ void Voice::start()
 		on = QJsonDocument::fromJson(f.readAll()).object().value("enabled").toBool(false);
 	timer = new QTimer(this);
 	// Se cambia il microfono in onda ci si sposta su quello nuovo; se cambiano le scene, le parole
-	connect(timer, &QTimer::timeout, this, [this]() {
-		attachMic();
-		updateGrammar();
-	});
+	connect(timer, &QTimer::timeout, this, [this]() { attachMic(); });
 	timer->start(3000);
 	if (on)
 		QTimer::singleShot(3000, this, [this]() { startEngine(); });
@@ -423,9 +426,7 @@ void Voice::startEngine()
 				g = e->grammar;
 				e->grammarChanged = false;
 			}
-			void *r = (vosk.recognizer_new_grm && !g.empty())
-					  ? vosk.recognizer_new_grm(model, 16000.0f, g.c_str())
-					  : vosk.recognizer_new(model, 16000.0f);
+			void *r = vosk.recognizer_new(model, 16000.0f); // vocabolario completo (titoli, categorie)
 			if (r && vosk.set_words)
 				vosk.set_words(r, 1); // sicurezza di ogni parola, per scartare i dubbi
 			return r;
@@ -459,18 +460,15 @@ void Voice::startEngine()
 			if (vosk.accept_s(rec, chunk.data(), (int)chunk.size())) {
 				QJsonObject r = QJsonDocument::fromJson(QByteArray(vosk.result(rec))).object();
 				QString text = r.value("text").toString().trimmed();
-				// Regole severe: si esegue solo una frase fatta tutta di parole dei comandi, che inizia con
-				// «regia», detta in modo chiaro. Tutto il resto viene solo mostrato, mai eseguito.
+				// Un comando vale solo se la frase inizia con «regia», detta in modo chiaro.
+				// (Il resto della frase si capisce per intero: serve per titoli e categorie.)
 				QJsonArray list = r.value("result").toArray();
-				bool trusted = list.size() >= 2 && list.size() <= 7 && !text.contains("[unk]");
-				for (int i = 0; trusted && i < list.size(); i++) {
-					QJsonObject w = list.at(i).toObject();
-					double conf = w.value("conf").toDouble();
-					QString word = w.value("word").toString();
-					if (i == 0 && (word != "regia" || conf < 0.95))
-						trusted = false;
-					if (conf < 0.8)
-						trusted = false;
+				bool trusted = false;
+				if (!list.isEmpty()) {
+					QJsonObject w = list.at(0).toObject();
+					QString first = w.value("word").toString();
+					trusted = (first == "regia" || first == "reggia") &&
+						  w.value("conf").toDouble() >= 0.85;
 				}
 				if (!text.isEmpty())
 					QMetaObject::invokeMethod(this,
@@ -507,26 +505,298 @@ void Voice::stopEngine()
 	ready = false;
 }
 
-// "regia scena gioco", "o bi esse cambia scena numero due", "regia spegni il microfono", ...
+// ================================================================================================
+// Comandi: «Regia, …»
+// ================================================================================================
+
+namespace {
+
+QString norm(const QString &s)
+{
+	return speakable(s);
+}
+
+// Primo verbo che compare nella frase: decide se accendere (true) o spegnere (false).
+int verbSense(const QStringList &words)
+{
+	static const QStringList on = {"avvia",     "inizia",   "comincia",  "parti",     "partire",   "attiva",
+				       "abilita",   "riattiva", "riabilita", "accendi",   "riaccendi", "apri",
+				       "mostra",    "rimetti",  "sblocca",   "smuta",     "vai",       "fai",
+				       "metti",     "fammi",    "attivami",  "abilitami", "aprimi",    "mostrami",
+				       "accendimi", "avviami"};
+	static const QStringList off = {"termina",   "ferma",      "chiudi",  "stoppa",   "interrompi",  "spegni",
+					"disattiva", "disabilita", "finisci", "concludi", "nascondi",    "togli",
+					"muta",      "silenzia",   "blocca",  "chiudimi", "disattivami", "disabilitami",
+					"spegnimi",  "nascondimi", "toglimi", "fermami",  "terminami"};
+	for (const QString &w : words) {
+		if (on.contains(w))
+			return 1;
+		if (off.contains(w))
+			return 0;
+	}
+	return -1;
+}
+
+// Testo dopo una parola chiave, senza le parole di collegamento iniziali.
+QString after(const QStringList &words, const QStringList &keys)
+{
+	static const QStringList filler = {"in",      "a", "la",  "il",    "lo",    "di",   "su", "con", "che", "sia",
+					   "diventa", "e", "per", "nuova", "nuovo", "come", "le", "i",   "gli"};
+	int at = -1;
+	for (int i = 0; i < (int)words.size(); i++)
+		if (keys.contains(words[i])) {
+			at = i;
+			break;
+		}
+	if (at < 0)
+		return QString();
+	QStringList rest = words.mid(at + 1);
+	while (!rest.isEmpty() && filler.contains(rest.first()))
+		rest.removeFirst();
+	return rest.join(' ');
+}
+
+// Il nome più simile tra quelli dati (-1 se nessuno è abbastanza vicino).
+int bestMatch(const QString &said, const QStringList &names, double minimum = 0.6)
+{
+	QString key = phonetic(said);
+	if (key.isEmpty())
+		return -1;
+	int best = -1;
+	double bestSim = 0;
+	for (int i = 0; i < (int)names.size(); i++) {
+		QString k = phonetic(names[i]);
+		if (k.isEmpty())
+			continue;
+		double sim = 1.0 - (double)distance(key, k) / (double)std::max(key.size(), k.size());
+		// Anche "contiene": «chat» trova «Chat di Twitch»
+		if (k.contains(key) && key.size() >= 3)
+			sim = std::max(sim, 0.8);
+		if (sim > bestSim) {
+			bestSim = sim;
+			best = i;
+		}
+	}
+	return bestSim >= minimum ? best : -1;
+}
+
+QString micon()
+{
+	return QString::fromUtf8("\U0001f399️ ");
+}
+
+struct AudioPick {
+	QStringList names;
+	std::vector<obs_source_t *> sources;
+};
+
+bool collectAudio(void *param, obs_source_t *src)
+{
+	if (!(obs_source_get_output_flags(src) & OBS_SOURCE_AUDIO))
+		return true;
+	auto *p = static_cast<AudioPick *>(param);
+	p->names << QString::fromUtf8(obs_source_get_name(src));
+	p->sources.push_back(obs_source_get_ref(src));
+	return true;
+}
+
+struct ItemPick {
+	QStringList names;
+	std::vector<obs_sceneitem_t *> items;
+};
+
+bool collectItem(obs_scene_t *, obs_sceneitem_t *item, void *param)
+{
+	auto *p = static_cast<ItemPick *>(param);
+	p->names << QString::fromUtf8(obs_source_get_name(obs_sceneitem_get_source(item)));
+	obs_sceneitem_addref(item);
+	p->items.push_back(item);
+	if (obs_scene_t *group = obs_group_from_source(obs_sceneitem_get_source(item)))
+		obs_scene_enum_items(group, collectItem, param);
+	return true;
+}
+
+} // namespace
+
+// Azione importante (diretta, registrazione, categoria, titolo): riquadro con conto alla rovescia e
+// tasto Annulla, così un comando capito male si ferma in tempo.
+void Voice::confirmAction(const QString &text, int seconds, std::function<void()> action, bool editable)
+{
+	cancelPending();
+	pendingAction = std::move(action);
+	pendingText = text;
+	pendingLeft = seconds;
+	auto update = [this]() {
+		Assistant::instance().showPrompt(
+			"voice-action", pendingText + "\n" + L("Voice.Countdown").arg(pendingLeft),
+			pendingEditable ? QStringList{L("Voice.Now"), L("Voice.Edit"), L("Voice.Cancel")}
+					: QStringList{L("Voice.Now"), L("Voice.Cancel")},
+			[this](int button) {
+				if (button == 0)
+					runPending();
+				else if (pendingEditable && button == 1)
+					editPending();
+				else
+					cancelPending();
+			});
+	};
+	pendingEditable = editable;
+	update();
+	if (!pendingTimer) {
+		pendingTimer = new QTimer(this);
+		connect(pendingTimer, &QTimer::timeout, this, [this, update]() {
+			if (--pendingLeft <= 0)
+				runPending();
+			else
+				update();
+		});
+	}
+	pendingTimer->start(1000);
+}
+
+void Voice::runPending()
+{
+	if (pendingTimer)
+		pendingTimer->stop();
+	Assistant::instance().hidePrompt("voice-action");
+	auto action = std::move(pendingAction);
+	pendingAction = nullptr;
+	if (action)
+		action();
+}
+
+void Voice::cancelPending()
+{
+	if (pendingTimer)
+		pendingTimer->stop();
+	pendingAction = nullptr;
+	pendingEditMode = 0;
+	Assistant::instance().hidePrompt("voice-action");
+}
+
+void Voice::editPending()
+{
+	if (pendingTimer)
+		pendingTimer->stop();
+	auto *main = static_cast<QWidget *>(obs_frontend_get_main_window());
+	bool ok = false;
+	QString text = QInputDialog::getText(main, L("Voice.EditTitle"), L("Voice.EditLabel"), QLineEdit::Normal,
+					     pendingValue, &ok);
+	if (!ok) {
+		cancelPending();
+		return;
+	}
+	pendingValue = text;
+	int mode = pendingEditMode;
+	cancelPending();
+	if (mode == 1)
+		applyTitle(text, true);
+	else if (mode == 2)
+		applyCategory(text, true);
+}
+
+void Voice::applyTitle(const QString &title, bool now)
+{
+	QString t = title.trimmed();
+	if (t.isEmpty())
+		return;
+	auto save = [this, t]() {
+		std::thread([this, t]() {
+			bool ok = Twitch::instance().setTitle(t);
+			QMetaObject::invokeMethod(this, [ok, t]() {
+				Assistant::instance().toast(ok ? L("Voice.TitleDone").arg(t) : L("Voice.TwitchFailed"));
+			});
+		}).detach();
+	};
+	if (now) {
+		save();
+		return;
+	}
+	confirmAction(L("Voice.TitleAsk").arg(t), 5, save, true);
+	pendingValue = t;
+	pendingEditMode = 1;
+}
+
+void Voice::applyCategory(const QString &said, bool now)
+{
+	QString query = said.trimmed();
+	if (query.isEmpty())
+		return;
+	Assistant::instance().toast(micon() + L("Voice.Searching").arg(query));
+	std::thread([this, query, now]() {
+		Twitch::Category cat = Twitch::instance().search(query);
+		QMetaObject::invokeMethod(this, [this, cat, query, now]() {
+			if (cat.id.isEmpty()) {
+				Assistant::instance().toast(L("Voice.CategoryNotFound").arg(query));
+				return;
+			}
+			auto save = [this, cat]() {
+				std::thread([this, cat]() {
+					bool ok = Twitch::instance().setCategory(cat.id);
+					QMetaObject::invokeMethod(this, [ok, cat]() {
+						Assistant::instance().toast(ok ? L("Voice.CategoryDone").arg(cat.name)
+									       : L("Voice.TwitchFailed"));
+					});
+				}).detach();
+			};
+			if (now) {
+				save();
+				return;
+			}
+			confirmAction(L("Voice.CategoryAsk").arg(cat.name, query), 5, save, true);
+			pendingValue = query;
+			pendingEditMode = 2;
+		});
+	}).detach();
+}
+
+// Dopo «Regia, cambia il titolo» senza dire quale: la frase successiva (senza «regia») è il titolo.
+void Voice::startDictation(int mode)
+{
+	cancelPending();
+	dictationMode = mode;
+	dictationUntil = QDateTime::currentMSecsSinceEpoch() + 15000;
+	Assistant::instance().showPrompt("voice-action",
+					 micon() + L(mode == 1 ? "Voice.SayTitle" : "Voice.SayCategory"),
+					 {L("Voice.Cancel")}, [this](int) {
+						 dictationMode = 0;
+						 Assistant::instance().hidePrompt("voice-action");
+					 });
+}
+
 void Voice::handle(const QString &heard, bool trusted)
 {
 	if (!on)
 		return;
-	// Si mostra nel pannello l'ultima frase capita: aiuta a vedere come il modello sente i comandi
-	QString shown = QString(heard).remove("[unk]").simplified();
-	if (!shown.isEmpty() && ready)
-		setStatus(L("Voice.Listening").arg(micName) + "\n" + L("Voice.LastHeard").arg(shown) +
-			  (trusted ? QString() : " " + L("Voice.Ignored")));
+	QString text = QString(heard).remove("[unk]").simplified().toLower();
+	if (!text.isEmpty() && ready)
+		setStatus(L("Voice.Listening").arg(micName) + "\n" + L("Voice.LastHeard").arg(text) +
+			  (trusted || dictationMode ? QString() : " " + L("Voice.Ignored")));
+	if (text.isEmpty())
+		return;
+
+	// Titolo o categoria dettati dopo la richiesta
+	if (dictationMode && !trusted) {
+		int mode = dictationMode;
+		dictationMode = 0;
+		Assistant::instance().hidePrompt("voice-action");
+		if (QDateTime::currentMSecsSinceEpoch() > dictationUntil)
+			return;
+		if (mode == 1)
+			applyTitle(text, false);
+		else
+			applyCategory(text, false);
+		return;
+	}
 	if (!trusted)
 		return;
-	// Al massimo un comando ogni 3 secondi
+	dictationMode = 0;
+
 	qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
-	if (nowMs - lastCommandMs < 3000)
+	if (nowMs - lastCommandMs < 1500)
 		return;
-	QStringList words = heard.toLower().split(' ', Qt::SkipEmptyParts);
-	if (words.isEmpty() || words.first() != "regia")
-		return;
-	words.removeFirst();
+	QStringList words = text.split(' ', Qt::SkipEmptyParts);
+	words.removeFirst(); // «regia»
 	if (words.isEmpty())
 		return;
 	auto has = [&](std::initializer_list<const char *> list) {
@@ -535,65 +805,184 @@ void Voice::handle(const QString &heard, bool trusted)
 				return true;
 		return false;
 	};
+	int sense = verbSense(words);
+	lastCommandMs = nowMs;
 
-	// Microfono: muta / spegni / disattiva / chiudi / silenzia / togli il microfono / metti muto
-	//            accendi / attiva / riattiva / riaccendi / rimetti / apri il microfono / togli il muto / smuta
-	if (has({"microfono", "muto", "smuta"})) {
-		bool unmute = has({"accendi", "attiva", "riattiva", "abilita", "riabilita", "rimetti", "riaccendi",
-				   "apri", "sblocca", "smuta"}) ||
-			      (has({"togli"}) && has({"muto"}));
-		bool mute =
-			!unmute &&
-			(has({"muta", "spegni", "disattiva", "disabilita", "chiudi", "silenzia", "blocca", "togli"}) ||
-			 (has({"metti"}) && has({"muto"})));
-		if (!unmute && !mute)
-			return;
-		lastCommandMs = nowMs;
-		obs_enum_sources(setMicMuted, &mute);
-		Assistant::instance().toast(QString::fromUtf8("\U0001f399️ ") +
-					    L(mute ? "Voice.DidMicOff" : "Voice.DidMicOn"));
+	// Annulla quello che sta per succedere
+	if (has({"annulla", "lascia", "stop"}) && words.size() <= 3) {
+		cancelPending();
+		dictationMode = 0;
+		Assistant::instance().toast(micon() + L("Voice.Cancelled"));
 		return;
 	}
 
-	// Scena: serve sempre la parola «scena» (es. «regia, metti la scena due», «regia, scena gioco»)
-	if (!has({"scena", "scene"}))
+	// Diretta
+	if (has({"trasmissione", "diretta", "live", "streaming", "stream"})) {
+		bool start = sense != 0;
+		bool active = obs_frontend_streaming_active();
+		if (start == active) {
+			Assistant::instance().toast(micon() + L(active ? "Voice.AlreadyLive" : "Voice.AlreadyOff"));
+			return;
+		}
+		confirmAction(micon() + L(start ? "Voice.StreamStart" : "Voice.StreamStop"), 3, [start]() {
+			if (start)
+				obs_frontend_streaming_start();
+			else
+				obs_frontend_streaming_stop();
+		});
 		return;
-	// Scena: metti / cambia / seleziona / passa / vai / mostra / apri / porta (la) scena X, scena numero N
-	static const QStringList filler = SCENE_WORDS;
-	QStringList rest;
-	for (const QString &w : words)
-		if (!filler.contains(w) || numberOf(w) > 0)
-			rest << w;
-	QStringList scenes = sceneNames();
-	int index = -1;
-	if (rest.size() == 1 && numberOf(rest[0]) > 0)
-		index = numberOf(rest[0]) - 1;
-	if (index < 0 && !rest.isEmpty()) {
-		QString said = phonetic(rest.join(' '));
-		double best = 0;
-		for (int i = 0; i < (int)scenes.size(); i++) {
-			QString key = phonetic(scenes[i]);
-			if (key.isEmpty() || said.isEmpty())
-				continue;
-			double sim = 1.0 - (double)distance(said, key) / (double)std::max(said.size(), key.size());
-			if (sim > best) {
-				best = sim;
-				index = i;
+	}
+
+	// Registrazione
+	if (has({"registrazione", "registra", "registrare"})) {
+		bool start = sense != 0;
+		if (start == obs_frontend_recording_active())
+			return;
+		confirmAction(micon() + L(start ? "Voice.RecordStart" : "Voice.RecordStop"), 3, [start]() {
+			if (start)
+				obs_frontend_recording_start();
+			else
+				obs_frontend_recording_stop();
+		});
+		return;
+	}
+
+	// Modalità studio
+	if (has({"studio"})) {
+		bool enable = sense != 0;
+		obs_frontend_set_preview_program_mode(enable);
+		Assistant::instance().toast(micon() + L(enable ? "Voice.StudioOn" : "Voice.StudioOff"));
+		return;
+	}
+
+	// Categoria e titolo di Twitch
+	if (has({"categoria", "gioco"}) && !has({"scena", "fonte"})) {
+		if (!Twitch::instance().linked()) {
+			Assistant::instance().toast(L("Voice.NeedTwitch"));
+			return;
+		}
+		QString what = after(words, {"categoria"});
+		if (what.isEmpty())
+			startDictation(2);
+		else
+			applyCategory(what, false);
+		return;
+	}
+	if (has({"titolo"})) {
+		if (!Twitch::instance().linked()) {
+			Assistant::instance().toast(L("Voice.NeedTwitch"));
+			return;
+		}
+		QString what = after(words, {"titolo"});
+		if (what.isEmpty())
+			startDictation(1);
+		else
+			applyTitle(what, false);
+		return;
+	}
+
+	// Pannelli di OBS (chat, scene, statistiche, Prime Broadcaster, ...)
+	if (has({"pannello", "pannelli", "finestra"})) {
+		QString what = after(words, {"pannello", "pannelli", "finestra"});
+		auto *main = static_cast<QMainWindow *>(obs_frontend_get_main_window());
+		QList<QDockWidget *> docks = main ? main->findChildren<QDockWidget *>() : QList<QDockWidget *>();
+		QStringList titles;
+		for (QDockWidget *dw : docks)
+			titles << dw->windowTitle();
+		// "statistiche" → "Statistiche", "chat" → "Chat", "audio" → "Mixer audio", ...
+		int i = bestMatch(what, titles);
+		if (i < 0) {
+			Assistant::instance().toast(L("Voice.PanelNotFound").arg(what));
+			return;
+		}
+		bool show = sense != 0;
+		docks[i]->setVisible(show);
+		if (show) {
+			docks[i]->raise();
+			docks[i]->activateWindow();
+		}
+		Assistant::instance().toast(micon() +
+					    L(show ? "Voice.PanelShown" : "Voice.PanelHidden").arg(titles[i]));
+		return;
+	}
+
+	// Microfono
+	if (has({"microfono", "muto", "smuta"})) {
+		bool unmute = (has({"togli"}) && has({"muto"})) || has({"smuta"}) || sense == 1;
+		if (has({"metti"}) && has({"muto"}))
+			unmute = false;
+		if (sense < 0 && !has({"muto", "smuta"}))
+			return;
+		bool mute = !unmute;
+		obs_enum_sources(setMicMuted, &mute);
+		Assistant::instance().toast(micon() + L(mute ? "Voice.DidMicOff" : "Voice.DidMicOn"));
+		return;
+	}
+
+	// Fonti: «disattiva la fonte audio Discord», «nascondi la fonte cattura schermo»
+	if (has({"fonte", "fonti", "sorgente"})) {
+		if (sense < 0)
+			return;
+		bool audio = has({"audio"});
+		QString what = after(words, audio ? QStringList{"audio"} : QStringList{"fonte", "fonti", "sorgente"});
+		bool enable = sense == 1;
+		// Prima le fonti della scena in onda (mostra/nascondi), poi quelle audio (muto)
+		if (!audio) {
+			ItemPick items;
+			if (obs_source_t *cur = obs_frontend_get_current_scene()) {
+				if (obs_scene_t *sc = obs_scene_from_source(cur))
+					obs_scene_enum_items(sc, collectItem, &items);
+				obs_source_release(cur);
+			}
+			int i = bestMatch(what, items.names);
+			if (i >= 0)
+				obs_sceneitem_set_visible(items.items[i], enable);
+			for (obs_sceneitem_t *it : items.items)
+				obs_sceneitem_release(it);
+			if (i >= 0) {
+				Assistant::instance().toast(
+					micon() +
+					L(enable ? "Voice.SourceShown" : "Voice.SourceHidden").arg(items.names[i]));
+				return;
 			}
 		}
-		if (best < 0.6)
-			index = -1;
-	}
-	if (index < 0 || index >= (int)scenes.size()) {
-		if (has({"scena", "metti", "cambia", "seleziona", "passa", "vai", "mostra"}))
-			Assistant::instance().toast(L("Voice.NotUnderstood").arg(heard));
+		AudioPick sources;
+		obs_enum_sources(collectAudio, &sources);
+		int i = bestMatch(what, sources.names);
+		if (i >= 0)
+			obs_source_set_muted(sources.sources[i], !enable);
+		for (obs_source_t *src : sources.sources)
+			obs_source_release(src);
+		if (i >= 0)
+			Assistant::instance().toast(
+				micon() + L(enable ? "Voice.AudioOn" : "Voice.AudioOff").arg(sources.names[i]));
+		else
+			Assistant::instance().toast(L("Voice.SourceNotFound").arg(what));
 		return;
 	}
-	obs_source_t *scene = obs_get_source_by_name(scenes[index].toUtf8().constData());
-	if (scene) {
-		lastCommandMs = nowMs;
-		obs_frontend_set_current_scene(scene);
-		obs_source_release(scene);
-		Assistant::instance().toast(QString::fromUtf8("\U0001f399️ ") + L("Voice.DidScene").arg(scenes[index]));
+
+	// Scena: serve la parola «scena» (es. «regia, metti la scena due», «regia, scena gioco»)
+	if (has({"scena", "scene"})) {
+		QString what = after(words, {"scena", "scene"});
+		QStringList w2 = what.split(' ', Qt::SkipEmptyParts);
+		if (!w2.isEmpty() && w2.first() == "numero")
+			w2.removeFirst();
+		QStringList scenes = sceneNames();
+		int index = -1;
+		if (w2.size() == 1 && numberOf(w2[0]) > 0)
+			index = numberOf(w2[0]) - 1;
+		if (index < 0)
+			index = bestMatch(w2.join(' '), scenes);
+		if (index < 0 || index >= (int)scenes.size()) {
+			Assistant::instance().toast(L("Voice.NotUnderstood").arg(text));
+			return;
+		}
+		obs_source_t *scene = obs_get_source_by_name(scenes[index].toUtf8().constData());
+		if (scene) {
+			obs_frontend_set_current_scene(scene);
+			obs_source_release(scene);
+			Assistant::instance().toast(micon() + L("Voice.DidScene").arg(scenes[index]));
+		}
+		return;
 	}
 }

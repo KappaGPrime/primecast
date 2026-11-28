@@ -4,6 +4,8 @@
 #include <QString>
 #include <QStringList>
 
+#include <functional>
+
 // Assistente dello streamer: tiene d'occhio OBS e avvisa (in rosso, in un angolo dell'anteprima)
 // solo quando qualcosa non va davvero: microfono mutato mentre parli, microfono che non manda
 // niente, gioco senza audio, webcam o telefono con l'immagine ferma. Fa anche il controllo a inizio
@@ -30,6 +32,11 @@ public:
 
 	// Messaggio breve (es. conferma di un comando vocale).
 	void toast(const QString &text);
+
+	// Riquadro con tasti (es. conto alla rovescia di un comando vocale). Se c'è già, cambia solo il testo.
+	void showPrompt(const QString &key, const QString &text, const QStringList &buttons,
+			std::function<void(int)> onButton);
+	void hidePrompt(const QString &key);
 
 	// Avvisi attivi, per la regia sul telefono.
 	QStringList alerts() const;

@@ -535,6 +535,26 @@ void Assistant::toast(const QString &text)
 	QTimer::singleShot(2500, d->overlay, [key]() { removeCard(key); });
 }
 
+void Assistant::showPrompt(const QString &key, const QString &text, const QStringList &buttons,
+			   std::function<void(int)> onButton)
+{
+	if (!d)
+		return;
+	std::vector<CardButton> list;
+	for (int i = 0; i < (int)buttons.size(); i++)
+		list.push_back({buttons[i], [onButton, i]() {
+					if (onButton)
+						onButton(i);
+				}});
+	showCard(key, text, false, list, 0);
+}
+
+void Assistant::hidePrompt(const QString &key)
+{
+	if (d)
+		removeCard(key);
+}
+
 QStringList Assistant::alerts() const
 {
 	QStringList out;

@@ -443,3 +443,22 @@ bool Twitch::setCategory(const QString &gameId)
 			     helixHeaders(id, tok), QJsonDocument(body).toJson(QJsonDocument::Compact).toStdString());
 	return r.ok();
 }
+
+bool Twitch::setTitle(const QString &title)
+{
+	QString tok = token();
+	QString id = clientId();
+	QString uid;
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		uid = userId;
+	}
+	if (tok.isEmpty() || id.isEmpty())
+		return false;
+	QJsonObject body;
+	body["title"] = title.left(140);
+	HttpResponse r =
+		http_request("PATCH", "https://api.twitch.tv/helix/channels?broadcaster_id=" + uid.toStdString(),
+			     helixHeaders(id, tok), QJsonDocument(body).toJson(QJsonDocument::Compact).toStdString());
+	return r.ok();
+}
