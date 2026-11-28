@@ -383,6 +383,9 @@ void Auth::startLogin(std::function<void(bool, QString)> done)
 	q.addQueryItem("redirect_to", PRIMECAST_OAUTH_REDIRECT);
 	q.addQueryItem("code_challenge", QString::fromLatin1(challenge));
 	q.addQueryItem("code_challenge_method", "s256");
+	// Twitch mostra sempre la pagina di conferma con «Non sei tu?»: così si può entrare con un
+	// account diverso da quello già aperto nel browser.
+	q.addQueryItem("force_verify", "true");
 	url.setQuery(q);
 
 	if (!QDesktopServices::openUrl(url))

@@ -54,6 +54,8 @@ object Auth {
             .appendQueryParameter("redirect_to", Config.LOGIN_REDIRECT)
             .appendQueryParameter("code_challenge", challenge)
             .appendQueryParameter("code_challenge_method", "s256")
+            // Pagina di conferma di Twitch sempre visibile: si può scegliere un altro account
+            .appendQueryParameter("force_verify", "true")
             .build()
     }
 
