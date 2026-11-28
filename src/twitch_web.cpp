@@ -33,9 +33,43 @@ bool ensureCef()
 
 } // namespace
 
+// Una sola finestra alla volta: se è già aperta (es. dopo l'accesso) si cambia pagina lì dentro,
+// invece di chiudere e riaprire il browser interno (che va chiuso in un modo solo, come fa OBS).
+struct WebWindow {
+	QPointer<QDialog> dialog;
+	QPointer<QCefWidget> web;
+	QString closeOnPrefix;
+	std::function<void(bool)> onClosed;
+	bool reached = false;
+	int closeSeq = 0;
+};
+static WebWindow win;
+
+static void finishCurrent(bool reached)
+{
+	auto cb = std::move(win.onClosed);
+	win.onClosed = nullptr;
+	if (cb)
+		cb(reached);
+}
+
 QDialog *twitchweb::open(const QString &url, const QString &title, const QString &closeOnPrefix,
 			 std::function<void(bool reached)> onClosed)
 {
+	if (win.dialog && win.web) {
+		// Pagina nuova nella stessa finestra: la richiesta di prima è finita (arrivata o no)
+		finishCurrent(win.reached);
+		win.closeSeq++; // annulla una chiusura programmata
+		win.closeOnPrefix = closeOnPrefix;
+		win.onClosed = std::move(onClosed);
+		win.reached = false;
+		win.dialog->setWindowTitle(title);
+		win.web->setURL(url.toStdString());
+		win.dialog->show();
+		win.dialog->raise();
+		win.dialog->activateWindow();
+		return win.dialog;
+	}
 	if (!ensureCef()) {
 		obs_log(LOG_WARNING, "browser di OBS non disponibile: uso quello di Windows");
 		QDesktopServices::openUrl(QUrl(url));
@@ -51,30 +85,42 @@ QDialog *twitchweb::open(const QString &url, const QString &title, const QString
 	QCefWidget *web = cef->create_widget(dialog, url.toStdString(), cookies);
 	layout->addWidget(web);
 
-	auto reached = std::make_shared<bool>(false);
+	win.dialog = dialog;
+	win.web = web;
+	win.closeOnPrefix = closeOnPrefix;
+	win.onClosed = std::move(onClosed);
+	win.reached = false;
+
 	auto *watcher = new TwitchUrlWatcher();
 	watcher->setParent(dialog);
-	QPointer<QDialog> self(dialog);
-	watcher->onUrl = [self, closeOnPrefix, reached](const QString &u) {
-		if (closeOnPrefix.isEmpty() || !u.startsWith(closeOnPrefix) || *reached)
+	watcher->onUrl = [](const QString &u) {
+		if (win.closeOnPrefix.isEmpty() || !u.startsWith(win.closeOnPrefix) || win.reached)
 			return;
-		*reached = true;
-		// Un attimo per far vedere la pagina di conferma, poi si chiude
-		QTimer::singleShot(1200, self, [self]() {
-			if (self)
-				self->close();
+		win.reached = true;
+		// Si lascia il tempo di passare alla pagina successiva (es. «Autorizza»); se non arriva, si chiude
+		int seq = ++win.closeSeq;
+		QTimer::singleShot(3000, win.dialog, [seq]() {
+			if (win.dialog && seq == win.closeSeq)
+				win.dialog->close();
 		});
 	};
 	QObject::connect(web, SIGNAL(urlChanged(const QString &)), watcher, SLOT(urlChanged(const QString &)));
-	QObject::connect(dialog, &QDialog::finished, dialog, [web, reached, onClosed](int) {
-		web->closeBrowser();
+	QObject::connect(dialog, &QDialog::finished, dialog, [](int) {
+		// Il browser interno si chiude solo distruggendolo (come nelle finestre di accesso di OBS)
+		if (win.web)
+			delete win.web.data();
 		if (cookies)
 			cookies->FlushStore();
-		if (onClosed)
-			onClosed(*reached);
+		finishCurrent(win.reached);
 	});
 	dialog->show();
 	dialog->raise();
 	dialog->activateWindow();
 	return dialog;
+}
+
+void twitchweb::close()
+{
+	if (win.dialog)
+		win.dialog->close();
 }

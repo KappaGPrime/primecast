@@ -234,8 +234,7 @@ void Twitch::startLink()
 				vo.value("login").toString().toUtf8().constData());
 			QMetaObject::invokeMethod(this, [this]() {
 				busy = false;
-				if (linkWindow)
-					linkWindow->close();
+				twitchweb::close();
 				emit changed();
 			});
 			return;

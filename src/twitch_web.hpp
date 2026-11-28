@@ -17,6 +17,9 @@ namespace twitchweb {
 QDialog *open(const QString &url, const QString &title, const QString &closeOnPrefix,
 	      std::function<void(bool reached)> onClosed = {});
 
+// Chiude la finestra (se è aperta).
+void close();
+
 } // namespace twitchweb
 
 // Riceve gli indirizzi della pagina (collegamento per nome: il segnale vive nel plugin del browser).

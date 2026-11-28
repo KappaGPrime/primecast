@@ -440,7 +440,7 @@ void PrimeCastDock::onLoginClicked()
 			// Subito dopo, nella stessa finestra (già entrata in Twitch), il permesso per categoria e
 			// titolo: basta premere «Autorizza», niente da configurare.
 			if (!Twitch::instance().linked())
-				QTimer::singleShot(1500, self, []() { Twitch::instance().startLink(); });
+				Twitch::instance().startLink();
 		} else {
 			self->setStatus(error, true);
 		}
