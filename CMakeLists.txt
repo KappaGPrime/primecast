@@ -31,7 +31,7 @@ target_compile_options(
 set_target_properties(${CMAKE_PROJECT_NAME} PROPERTIES AUTOMOC ON AUTOUIC ON AUTORCC ON)
 
 if(OS_WINDOWS)
-  target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE winhttp crypt32)
+  target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE winhttp crypt32 ws2_32 bcrypt mfplat mfuuid ole32 oleaut32)
   target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
 endif()
 
@@ -51,6 +51,8 @@ target_sources(
     src/dock.hpp
     src/phone_source.cpp
     src/phone_source.hpp
+    src/phone_receiver.cpp
+    src/phone_receiver.hpp
     src/config.hpp
 )
 

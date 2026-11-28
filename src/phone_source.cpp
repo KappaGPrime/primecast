@@ -2,6 +2,7 @@
 #include "auth.hpp"
 #include "config.hpp"
 #include "http.hpp"
+#include "phone_receiver.hpp"
 
 #include <obs-module.h>
 #include <plugin-support.h>
@@ -54,19 +55,14 @@ const char *T(const char *key)
 
 struct PhoneSource {
 	obs_source_t *self = nullptr;
-	obs_source_t *media = nullptr;
+	PhoneReceiver receiver;
 
 	std::mutex mutex;
 	std::condition_variable cv;
 	bool stop = false;
 	bool poke = false;
 	std::string wanted;  // id del telefono scelto ("" = il primo che trasmette)
-	std::string url;     // indirizzo SRT attuale della fonte interna
 	std::string status;  // stato da mostrare nelle proprietà
-	std::string current; // nome del telefono collegato
-
-	std::atomic<uint32_t> lastWidth{0};
-	std::atomic<uint32_t> lastHeight{0};
 
 	std::thread worker;
 };
@@ -142,54 +138,30 @@ std::string chooseIp(const std::vector<std::string> &ips)
 	return ips.empty() ? std::string() : ips.front();
 }
 
-void setStatus(PhoneSource *s, const std::string &status, const std::string &current)
+void setStatus(PhoneSource *s, const std::string &status)
 {
 	std::lock_guard<std::mutex> lock(s->mutex);
 	s->status = status;
-	s->current = current;
 }
 
-struct PendingUpdate {
-	obs_weak_source_t *media;
-	std::string url;
-};
-
-// Applicata dal thread dell'interfaccia di OBS, come quando l'utente cambia le proprietà a mano:
-// le impostazioni delle fonti non vanno toccate da altri thread.
-void applyUrl(void *param)
+bool waitOrStop(PhoneSource *s, int ms)
 {
-	auto *u = static_cast<PendingUpdate *>(param);
-	obs_source_t *media = obs_weak_source_get_source(u->media);
-	if (media) {
-		obs_data_t *settings = obs_data_create();
-		obs_data_set_bool(settings, "is_local_file", false);
-		obs_data_set_string(settings, "input", u->url.c_str());
-		obs_data_set_string(settings, "input_format", "mpegts");
-		obs_source_update(media, settings);
-		obs_data_release(settings);
-		obs_source_release(media);
-	}
-	obs_weak_source_release(u->media);
-	delete u;
+	std::unique_lock<std::mutex> lock(s->mutex);
+	s->cv.wait_for(lock, std::chrono::milliseconds(ms), [s] { return s->stop || s->poke; });
+	s->poke = false;
+	return s->stop;
 }
 
-// Cambia l'indirizzo della fonte interna (la fonte multimediale di OBS, che sa leggere l'SRT).
-void setUrl(PhoneSource *s, const std::string &url)
+void outputAudio(PhoneSource *s, const uint8_t *pcm, uint32_t frames, int channels, uint64_t ts)
 {
-	{
-		std::lock_guard<std::mutex> lock(s->mutex);
-		if (s->url == url)
-			return;
-		s->url = url;
-	}
-
-	auto *u = new PendingUpdate{obs_source_get_weak_source(s->media), url};
-	obs_queue_task(OBS_TASK_UI, applyUrl, u, false);
-
-	if (url.empty())
-		obs_log(LOG_INFO, "telefono scollegato");
-	else
-		obs_log(LOG_INFO, "collegamento al telefono (%s)", url.substr(0, url.find('?')).c_str());
+	struct obs_source_audio a = {};
+	a.data[0] = pcm;
+	a.frames = frames;
+	a.speakers = channels == 1 ? SPEAKERS_MONO : SPEAKERS_STEREO;
+	a.format = AUDIO_FORMAT_16BIT;
+	a.samples_per_sec = 48000;
+	a.timestamp = ts;
+	obs_source_output_audio(s->self, &a);
 }
 
 void workerLoop(PhoneSource *s)
@@ -197,85 +169,94 @@ void workerLoop(PhoneSource *s)
 	while (true) {
 		std::string wanted;
 		{
+			// Controllo e azzeramento insieme: phone_destroy imposta stop e interrompe sotto lo
+			// stesso lucchetto, così un'interruzione non va mai persa.
 			std::lock_guard<std::mutex> lock(s->mutex);
 			if (s->stop)
 				break;
+			s->receiver.reset();
 			wanted = s->wanted;
 		}
 
-		bool connected = false;
 		if (!Auth::instance().loggedIn()) {
-			setStatus(s, T("Phone.Status.NotLogged"), "");
-			setUrl(s, "");
-		} else {
-			bool ok = false;
-			std::string error;
-			std::vector<Phone> phones = fetchPhones(ok, error);
-			if (!ok) {
-				// Rete assente o momentanea: si lascia com'è e si riprova.
-				setStatus(s, std::string(T("Phone.Status.Error")) + " " + error, "");
-			} else {
-				{
-					std::lock_guard<std::mutex> lock(cacheMutex);
-					cachedPhones = phones;
-				}
-				const Phone *chosen = nullptr;
-				const Phone *wantedOffline = nullptr;
-				for (const Phone &p : phones) {
-					if (!wanted.empty() && p.id != wanted)
-						continue;
-					if (p.online()) {
-						chosen = &p;
-						break;
-					}
-					if (!wanted.empty())
-						wantedOffline = &p;
-				}
-				if (chosen) {
-					std::string ip = chooseIp(chosen->ips);
-					std::string url = "srt://" + ip + ":" + std::to_string(chosen->port) +
-							  "?mode=caller&transtype=live&latency=150000&pbkeylen=16&passphrase=" +
-							  chosen->pass;
-					setUrl(s, url);
-					setStatus(s, std::string(T("Phone.Status.Connected")) + " " + chosen->name + " (" + ip + ")",
-						  chosen->name);
-					connected = true;
-				} else {
-					// L'indirizzo resta quello di prima: la fonte multimediale riprova da sola e si
-					// ricollega appena il telefono riparte. Così OBS non smonta niente mentre è in uso.
-					if (phones.empty())
-						setStatus(s, T("Phone.Status.NoPhones"), "");
-					else if (wantedOffline)
-						setStatus(s, std::string(T("Phone.Status.WaitingFor")) + " " + wantedOffline->name, "");
-					else
-						setStatus(s, T("Phone.Status.Waiting"), "");
-				}
-			}
+			setStatus(s, T("Phone.Status.NotLogged"));
+			if (waitOrStop(s, 3000))
+				break;
+			continue;
 		}
 
-		std::unique_lock<std::mutex> lock(s->mutex);
-		s->cv.wait_for(lock, std::chrono::seconds(connected ? 4 : 2), [s] { return s->stop || s->poke; });
-		s->poke = false;
-	}
-}
+		bool ok = false;
+		std::string error;
+		std::vector<Phone> phones = fetchPhones(ok, error);
+		if (!ok) {
+			setStatus(s, std::string(T("Phone.Status.Error")) + " " + error);
+			if (waitOrStop(s, 3000))
+				break;
+			continue;
+		}
+		{
+			std::lock_guard<std::mutex> lock(cacheMutex);
+			cachedPhones = phones;
+		}
 
-void audioForward(void *param, obs_source_t *, const struct audio_data *data, bool muted)
-{
-	auto *s = static_cast<PhoneSource *>(param);
-	if (muted || !data || !data->frames)
-		return;
-	const struct audio_output_info *info = audio_output_get_info(obs_get_audio());
-	if (!info)
-		return;
-	struct obs_source_audio out = {};
-	for (size_t i = 0; i < MAX_AV_PLANES; i++)
-		out.data[i] = data->data[i];
-	out.frames = data->frames;
-	out.speakers = info->speakers;
-	out.format = info->format;
-	out.samples_per_sec = info->samples_per_sec;
-	out.timestamp = data->timestamp;
-	obs_source_output_audio(s->self, &out);
+		const Phone *chosen = nullptr;
+		const Phone *wantedOffline = nullptr;
+		for (const Phone &p : phones) {
+			if (!wanted.empty() && p.id != wanted)
+				continue;
+			if (p.online()) {
+				chosen = &p;
+				break;
+			}
+			if (!wanted.empty())
+				wantedOffline = &p;
+		}
+
+		if (!chosen) {
+			if (phones.empty())
+				setStatus(s, T("Phone.Status.NoPhones"));
+			else if (wantedOffline)
+				setStatus(s, std::string(T("Phone.Status.WaitingFor")) + " " + wantedOffline->name);
+			else
+				setStatus(s, T("Phone.Status.Waiting"));
+			if (waitOrStop(s, 2000))
+				break;
+			continue;
+		}
+
+		// Prima l'indirizzo sulla stessa rete del PC, poi gli altri.
+		Phone phone = *chosen;
+		std::vector<std::string> ips;
+		std::string best = chooseIp(phone.ips);
+		ips.push_back(best);
+		for (const std::string &ip : phone.ips)
+			if (ip != best)
+				ips.push_back(ip);
+
+		setStatus(s, std::string(T("Phone.Status.Connecting")) + " " + phone.name + "…");
+		ReceiverCallbacks cb;
+		cb.connected = [s, phone]() {
+			setStatus(s, std::string(T("Phone.Status.Connected")) + " " + phone.name);
+			obs_log(LOG_INFO, "collegato al telefono %s", phone.name.c_str());
+		};
+		cb.video = [s](struct obs_source_frame *frame) { obs_source_output_video(s->self, frame); };
+		cb.audio = [s](const uint8_t *pcm, uint32_t frames, int channels, uint64_t ts) {
+			outputAudio(s, pcm, frames, channels, ts);
+		};
+
+		std::string runError;
+		bool connected = s->receiver.run(ips, phone.port, phone.pass, cb, runError);
+		// Il telefono si è fermato o la rete è caduta: l'immagine si toglie e si riprova.
+		obs_source_output_video(s->self, nullptr);
+		if (connected) {
+			obs_log(LOG_INFO, "telefono scollegato");
+			setStatus(s, T("Phone.Status.Waiting"));
+		} else {
+			setStatus(s, std::string(T("Phone.Status.CantConnect")) + " " + phone.name + ": " + runError);
+		}
+		if (waitOrStop(s, connected ? 500 : 2000))
+			break;
+	}
 }
 
 void wake(PhoneSource *s)
@@ -297,13 +278,16 @@ const char *phone_get_name(void *)
 void phone_update(void *data, obs_data_t *settings)
 {
 	auto *s = static_cast<PhoneSource *>(data);
+	bool changed;
 	{
 		std::lock_guard<std::mutex> lock(s->mutex);
-		s->wanted = obs_data_get_string(settings, "phone");
+		std::string w = obs_data_get_string(settings, "phone");
+		changed = w != s->wanted;
+		s->wanted = w;
 	}
-	if (!s->lastWidth && !s->lastHeight) {
-		s->lastWidth = (uint32_t)obs_data_get_int(settings, "last_width");
-		s->lastHeight = (uint32_t)obs_data_get_int(settings, "last_height");
+	if (changed) {
+		std::lock_guard<std::mutex> lock(s->mutex);
+		s->receiver.abort(); // si ricollega al telefono scelto
 	}
 	wake(s);
 }
@@ -312,31 +296,12 @@ void *phone_create(obs_data_t *settings, obs_source_t *source)
 {
 	auto *s = new PhoneSource();
 	s->self = source;
-
-	obs_data_t *ms = obs_data_create();
-	obs_data_set_bool(ms, "is_local_file", false);
-	obs_data_set_string(ms, "input", "");
-	obs_data_set_string(ms, "input_format", "mpegts");
-	obs_data_set_bool(ms, "hw_decode", true);
-	obs_data_set_bool(ms, "restart_on_activate", false);
-	obs_data_set_bool(ms, "close_when_inactive", false);
-	obs_data_set_bool(ms, "clear_on_media_end", true);
-	obs_data_set_int(ms, "reconnect_delay_sec", 1);
-	// Nessun buffer e analisi iniziale corta: l'immagine arriva subito invece che con secondi di ritardo.
-	obs_data_set_int(ms, "buffering_mb", 0);
-	obs_data_set_string(ms, "ffmpeg_options", "probesize=500000 analyzeduration=500000");
-	obs_data_set_bool(ms, "log_changes", false);
-	s->media = obs_source_create_private("ffmpeg_source", "Prime Broadcaster - telefono", ms);
-	obs_data_release(ms);
-
-	if (!s->media) {
-		obs_log(LOG_ERROR, "impossibile creare la fonte multimediale interna");
-		delete s;
-		return nullptr;
+	// Ogni immagine si mostra appena arriva: niente attesa per allinearle (bassa latenza).
+	obs_source_set_async_unbuffered(source, true);
+	{
+		std::lock_guard<std::mutex> lock(s->mutex);
+		s->wanted = obs_data_get_string(settings, "phone");
 	}
-	obs_source_add_audio_capture_callback(s->media, audioForward, s);
-
-	phone_update(s, settings);
 	{
 		std::lock_guard<std::mutex> lock(sourcesMutex);
 		sources.insert(s);
@@ -355,13 +320,11 @@ void phone_destroy(void *data)
 	{
 		std::lock_guard<std::mutex> lock(s->mutex);
 		s->stop = true;
+		s->receiver.abort();
 	}
 	s->cv.notify_all();
 	if (s->worker.joinable())
 		s->worker.join();
-
-	obs_source_remove_audio_capture_callback(s->media, audioForward, s);
-	obs_source_release(s->media);
 	delete s;
 }
 
@@ -421,47 +384,6 @@ obs_properties_t *phone_properties(void *data)
 	return props;
 }
 
-void phone_render(void *data, gs_effect_t *)
-{
-	auto *s = static_cast<PhoneSource *>(data);
-	obs_source_video_render(s->media);
-}
-
-// Se il telefono non trasmette si tiene l'ultima misura, così la fonte non sparisce dalla scena.
-uint32_t phone_width(void *data)
-{
-	auto *s = static_cast<PhoneSource *>(data);
-	uint32_t w = obs_source_get_width(s->media);
-	uint32_t h = obs_source_get_height(s->media);
-	if (w && h) {
-		s->lastWidth = w;
-		s->lastHeight = h;
-	}
-	return w ? w : s->lastWidth.load();
-}
-
-uint32_t phone_height(void *data)
-{
-	auto *s = static_cast<PhoneSource *>(data);
-	uint32_t h = obs_source_get_height(s->media);
-	return h ? h : s->lastHeight.load();
-}
-
-// La misura si salva insieme alla scena (dal thread giusto), così alla riapertura di OBS resta.
-void phone_save(void *data, obs_data_t *settings)
-{
-	auto *s = static_cast<PhoneSource *>(data);
-	obs_data_set_int(settings, "last_width", s->lastWidth.load());
-	obs_data_set_int(settings, "last_height", s->lastHeight.load());
-}
-
-void phone_enum_sources(void *data, obs_source_enum_proc_t cb, void *param)
-{
-	auto *s = static_cast<PhoneSource *>(data);
-	if (s->media)
-		cb(s->self, s->media, param);
-}
-
 } // namespace
 
 void phone_sources_poke()
@@ -476,7 +398,7 @@ void register_phone_source()
 	struct obs_source_info info = {};
 	info.id = "prime_broadcaster_phone";
 	info.type = OBS_SOURCE_TYPE_INPUT;
-	info.output_flags = OBS_SOURCE_VIDEO | OBS_SOURCE_AUDIO | OBS_SOURCE_DO_NOT_DUPLICATE;
+	info.output_flags = OBS_SOURCE_ASYNC_VIDEO | OBS_SOURCE_AUDIO | OBS_SOURCE_DO_NOT_DUPLICATE;
 	info.icon_type = OBS_ICON_TYPE_CAMERA;
 	info.get_name = phone_get_name;
 	info.create = phone_create;
@@ -484,11 +406,5 @@ void register_phone_source()
 	info.update = phone_update;
 	info.get_defaults = phone_defaults;
 	info.get_properties = phone_properties;
-	info.video_render = phone_render;
-	info.get_width = phone_width;
-	info.get_height = phone_height;
-	info.save = phone_save;
-	info.enum_active_sources = phone_enum_sources;
-	info.enum_all_sources = phone_enum_sources;
 	obs_register_source(&info);
 }

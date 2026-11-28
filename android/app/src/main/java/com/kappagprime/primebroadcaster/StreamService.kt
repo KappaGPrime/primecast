@@ -47,6 +47,7 @@ class StreamService : Service() {
         private const val TAG = "PB-Service"
         const val ACTION_START = "start"
         const val ACTION_STOP = "stop"
+        const val ACTION_SWITCH_CAMERA = "switch_camera"
         const val EXTRA_MODE = "mode"           // "screen" | "camera"
         const val EXTRA_QUALITY = "quality"     // "high" | "medium" | "low"
         const val EXTRA_HEVC = "hevc"
@@ -65,10 +66,9 @@ class StreamService : Service() {
     }
 
     private val main = Handler(Looper.getMainLooper())
-    private var srt: SrtServer? = null
-    private var muxer: TsMuxer? = null
+    private var server: StreamServer? = null
     private var video: VideoEncoder? = null
-    private var audio: AudioEncoder? = null
+    private var audio: AudioCapture? = null
     private var screen: ScreenCapture? = null
     private var presence: Presence? = null
     private var orientationListener: OrientationEventListener? = null
@@ -92,6 +92,7 @@ class StreamService : Service() {
         when (intent?.action) {
             ACTION_START -> if (!StreamState.running) start(intent) else Log.i(TAG, "già in trasmissione")
             ACTION_STOP -> stopAll(null)
+            ACTION_SWITCH_CAMERA -> switchCamera()
         }
         return START_NOT_STICKY
     }
@@ -112,9 +113,10 @@ class StreamService : Service() {
         Auth.init(this)
         val mode = intent.getStringExtra(EXTRA_MODE) ?: "screen"
         isCamera = mode == "camera"
-        hevc = intent.getBooleanExtra(EXTRA_HEVC, false)
+        // Il PC decodifica con il decodificatore H.264 di Windows: niente HEVC per ora.
+        hevc = false
         when (intent.getStringExtra(EXTRA_QUALITY) ?: "medium") {
-            "high" -> { shortSide = 1080; fps = 60; bitrate = 14_000_000 }
+            "high" -> { shortSide = 1080; fps = 60; bitrate = 12_000_000 }
             "low" -> { shortSide = 720; fps = 30; bitrate = 4_000_000 }
             else -> { shortSide = 1080; fps = 30; bitrate = 8_000_000 }
         }
@@ -154,23 +156,19 @@ class StreamService : Service() {
 
         baseNs = System.nanoTime()
         val passphrase = randomPassphrase()
-        val server = SrtServer(passphrase) { connected, address ->
-            if (connected) {
-                video?.requestKeyFrame()
-                setStatus("Collegato a OBS", address ?: "PC")
-            } else {
-                setStatus("In attesa di OBS sul PC…", null)
-            }
-        }
-        server.onOverflow = { video?.requestKeyFrame() }
+        val srv = StreamServer(passphrase,
+            onClient = { connected, address ->
+                if (connected) setStatus("Collegato a OBS", address ?: "PC")
+                else setStatus("In attesa di OBS sul PC…", null)
+            },
+            onKeyFrameNeeded = { video?.requestKeyFrame() })
         try {
-            server.start()
+            srv.start()
         } catch (e: Exception) {
             fail("Impossibile preparare la rete: ${e.message}")
             return
         }
-        srt = server
-        muxer = TsMuxer(hevc) { server.send(it) }
+        server = srv
 
         try {
             if (isCamera) startCamera(intent.getBooleanExtra(EXTRA_FRONT, false), micGranted)
@@ -182,7 +180,7 @@ class StreamService : Service() {
         }
 
         presence = Presence(this).apply {
-            port = server.port
+            port = srv.port
             this.passphrase = passphrase
             this.mode = mode
             start()
@@ -193,18 +191,26 @@ class StreamService : Service() {
 
     private fun newVideoEncoder(width: Int, height: Int): VideoEncoder {
         val (w, h) = VideoEncoder.fitSize(width, height, fps, hevc)
-        val m = muxer!!
+        val srv = server!!
+        var config: ByteArray? = null
         return VideoEncoder(
             w, h, fps, bitrate, hevc, repeatFrames = !isCamera,
-            onConfig = { m.setVideoConfig(it) },
-            onFrame = { data, ptsUs, key -> m.writeVideo(data, to90k(ptsUs * 1000), key) },
+            onConfig = { config = it },
+            onFrame = { data, ptsUs, key ->
+                // Le intestazioni del codec viaggiano davanti a ogni fotogramma chiave: OBS si
+                // aggancia in qualunque momento.
+                val c = config
+                val payload = if (key && c != null) c + data else data
+                srv.sendVideo(payload, clockUs(ptsUs * 1000), key)
+            },
         ).also { it.start() }
     }
 
-    private fun to90k(ns: Long): Long {
+    // Tempo in µs sull'orologio del telefono (System.nanoTime); il PC lo allinea al suo.
+    private fun clockUs(ns: Long): Long {
         val now = System.nanoTime()
         val t = if (kotlin.math.abs(ns - now) > 3_000_000_000L) now else ns
-        return ((t - baseNs) / 1000 * 9 / 100).coerceAtLeast(0) + 90_000
+        return t / 1000
     }
 
     private fun align8(v: Double) = (Math.round(v / 8.0) * 8).toInt()
@@ -247,7 +253,10 @@ class StreamService : Service() {
         val (nw, nh) = capture.naturalSize()
         val shortNat = minOf(nw, nh).toDouble()
         val longNat = maxOf(nw, nh).toDouble()
-        val s = minOf(shortSide.toDouble(), shortNat)
+        // Il lato lungo non supera il Full HD (1280 in leggera): in OBS il telefono non occupa mai
+        // più di così, e un'immagine più piccola arriva prima.
+        val longMax = if (shortSide <= 720) 1280.0 else 1920.0
+        val s = minOf(shortSide.toDouble(), shortNat, longMax * shortNat / longNat)
         val shortOut = align8(s).let { if (it > s + 1) it - 8 else it }.coerceAtLeast(16)
         val longOut = align8(longNat * shortOut / shortNat)
         return if (landscape) Pair(longOut, shortOut) else Pair(shortOut, longOut)
@@ -314,6 +323,18 @@ class StreamService : Service() {
         }
     }
 
+    private fun switchCamera() {
+        val cam = camera ?: return
+        if (stopping) return
+        cam.switchCamera {
+            main.post {
+                getSharedPreferences("settings", MODE_PRIVATE).edit().putBoolean("front", cam.front).apply()
+                video?.requestKeyFrame()
+                StreamState.notifyChanged()
+            }
+        }
+    }
+
     private fun currentDeviceRotation(): Int {
         val d = getSystemService(android.hardware.display.DisplayManager::class.java)
             .getDisplay(android.view.Display.DEFAULT_DISPLAY)
@@ -373,13 +394,10 @@ class StreamService : Service() {
     }
 
     private fun startAudio(record: AudioRecord) {
-        val m = muxer ?: return
-        val channels = record.channelCount
-        val enc = AudioEncoder(record, record.sampleRate, channels) { aac, ptsNs ->
-            m.writeAudio(aac, to90k(ptsNs), record.sampleRate, channels)
-        }
-        enc.start()
-        audio = enc
+        val srv = server ?: return
+        val cap = AudioCapture(record) { pcm, ptsNs, channels -> srv.sendAudio(pcm, ptsNs / 1000, channels) }
+        cap.start()
+        audio = cap
     }
 
     // ---------------------------------------------------------------- rete
@@ -425,28 +443,32 @@ class StreamService : Service() {
 
         val v = video
         val a = audio
-        val s = screen
+        val sc = screen
         val c = camera
-        val server = srt
+        val srv = server
         video = null
         audio = null
         screen = null
         camera = null
-        srt = null
-        muxer = null
+        server = null
+        // Ordine sicuro: prima si smette di disegnare/catturare, poi si liberano i codificatori.
         Thread {
             try {
-                s?.detachSurface()
-            } catch (_: Exception) {
+                srv?.stop()
+                try {
+                    sc?.detachSurface()
+                } catch (_: Exception) {
+                }
+                c?.close()
+                a?.stop()
+                v?.stop()
+                try {
+                    sc?.stop()
+                } catch (_: Exception) {
+                }
+            } catch (t: Throwable) {
+                Log.w(TAG, "arresto: ${t.message}")
             }
-            a?.stop()
-            v?.stop()
-            c?.close()
-            try {
-                s?.stop()
-            } catch (_: Exception) {
-            }
-            server?.stop()
         }.start()
 
         wifiLock?.release()
@@ -486,14 +508,20 @@ class StreamService : Service() {
             this, 1, Intent(this, StreamService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE
         )
         val title = if (isCamera) "Fotocamera inviata al PC" else "Schermo inviato al PC"
-        return Notification.Builder(this, CHANNEL)
+        val b = Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat)
             .setContentTitle(title)
             .setContentText(text)
             .setContentIntent(open)
             .setOngoing(true)
-            .addAction(Notification.Action.Builder(null, "Ferma", stop).build())
-            .build()
+        if (isCamera) {
+            val switch = PendingIntent.getService(
+                this, 2, Intent(this, StreamService::class.java).setAction(ACTION_SWITCH_CAMERA),
+                PendingIntent.FLAG_IMMUTABLE
+            )
+            b.addAction(Notification.Action.Builder(null, "Cambia fotocamera", switch).build())
+        }
+        return b.addAction(Notification.Action.Builder(null, "Ferma", stop).build()).build()
     }
 
     private fun updateNotification() {

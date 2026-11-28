@@ -1,0 +1,33 @@
+#pragma once
+
+#include <obs-module.h>
+
+#include <atomic>
+#include <cstdint>
+#include <functional>
+#include <string>
+#include <vector>
+
+struct ReceiverCallbacks {
+	std::function<void()> connected;
+	std::function<void(struct obs_source_frame *frame)> video;
+	std::function<void(const uint8_t *pcm, uint32_t frames, int channels, uint64_t timestampNs)> audio;
+};
+
+// Ricezione diretta dal telefono (come scrcpy): TCP sulla rete locale, cifrato AES-GCM,
+// video H.264 decodificato subito dal decodificatore di Windows, audio PCM. Nessun buffer.
+class PhoneReceiver {
+public:
+	// Bloccante: si collega al primo indirizzo che risponde e riceve finché la connessione
+	// resta aperta o finché qualcuno chiama abort(). False se non è riuscito a collegarsi.
+	bool run(const std::vector<std::string> &ips, int port, const std::string &passphrase,
+		 const ReceiverCallbacks &cb, std::string &error);
+
+	// Da un altro thread: chiude subito la connessione in corso.
+	void abort();
+	void reset() { aborted = false; }
+
+private:
+	std::atomic<uintptr_t> sock{~(uintptr_t)0};
+	std::atomic<bool> aborted{false};
+};

@@ -36,6 +36,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var hevcSwitch: MaterialSwitch
     private lateinit var screenHint: TextView
     private lateinit var startButton: MaterialButton
+    private lateinit var switchButton: MaterialButton
     private lateinit var statusText: TextView
     private lateinit var previewBox: View
     private lateinit var preview: SurfaceView
@@ -85,6 +86,7 @@ class MainActivity : AppCompatActivity() {
         hevcSwitch = findViewById(R.id.hevcSwitch)
         screenHint = findViewById(R.id.screenHint)
         startButton = findViewById(R.id.startButton)
+        switchButton = findViewById(R.id.switchButton)
         statusText = findViewById(R.id.statusText)
         previewBox = findViewById(R.id.previewBox)
         preview = findViewById(R.id.preview)
@@ -141,6 +143,10 @@ class MainActivity : AppCompatActivity() {
             } else {
                 begin()
             }
+        }
+
+        switchButton.setOnClickListener {
+            startService(Intent(this, StreamService::class.java).setAction(StreamService.ACTION_SWITCH_CAMERA))
         }
 
         preview.holder.addCallback(object : SurfaceHolder.Callback {
@@ -276,13 +282,15 @@ class MainActivity : AppCompatActivity() {
         screenHint.visibility = if (camera) View.GONE else View.VISIBLE
         for (g in listOf(modeGroup, qualityGroup)) for (i in 0 until g.childCount) g.getChildAt(i).isEnabled = !running
         frontSwitch.isEnabled = !running
-        hevcSwitch.isEnabled = !running
+        hevcSwitch.visibility = View.GONE
 
         startButton.text = if (running) "Ferma" else "Invia al PC"
         startButton.setBackgroundColor(
             if (running) ContextCompat.getColor(this, R.color.pb_live) else ContextCompat.getColor(this, R.color.pb_purple)
         )
         previewBox.visibility = if (running && StreamState.mode == "camera") View.VISIBLE else View.GONE
+        switchButton.visibility = if (running && StreamState.mode == "camera") View.VISIBLE else View.GONE
+        if (!running || StreamState.mode != "camera") frontSwitch.isChecked = prefs.getBoolean("front", false)
         if (running && StreamState.mode == "camera") attachPreview()
 
         if (running) {

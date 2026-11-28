@@ -66,6 +66,10 @@ class VideoEncoder(
                 // Schermo fermo: ripete l'ultima immagine così il flusso non si interrompe.
                 setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 1_000_000L / fps * 3)
             }
+            // Colori dichiarati (BT.709, gamma ridotta): il PC li decodifica uguali
+            setInteger(MediaFormat.KEY_COLOR_STANDARD, MediaFormat.COLOR_STANDARD_BT709)
+            setInteger(MediaFormat.KEY_COLOR_RANGE, MediaFormat.COLOR_RANGE_LIMITED)
+            setInteger(MediaFormat.KEY_COLOR_TRANSFER, MediaFormat.COLOR_TRANSFER_SDR_VIDEO)
             if (!hevc) {
                 setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.AVCProfileHigh)
             } else {
@@ -82,12 +86,21 @@ class VideoEncoder(
             codec.reset()
             format.removeKey(MediaFormat.KEY_PROFILE)
             format.removeKey(MediaFormat.KEY_LATENCY)
+            format.removeKey(MediaFormat.KEY_COLOR_STANDARD)
+            format.removeKey(MediaFormat.KEY_COLOR_RANGE)
+            format.removeKey(MediaFormat.KEY_COLOR_TRANSFER)
             codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
         }
         inputSurface = codec.createInputSurface()
         codec.start()
         running = true
-        thread = Thread({ drain() }, "pb-video-out").apply {
+        thread = Thread({
+            try {
+                drain()
+            } catch (t: Throwable) {
+                Log.w(TAG, "codificatore fermato: ${t.message}")
+            }
+        }, "pb-video-out").apply {
             priority = Thread.MAX_PRIORITY
             start()
         }
@@ -135,7 +148,10 @@ class VideoEncoder(
 
     fun stop() {
         running = false
-        thread?.join(500)
+        try {
+            thread?.join(2000)
+        } catch (_: Exception) {
+        }
         try {
             codec.stop()
         } catch (_: Exception) {

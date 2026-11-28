@@ -26,7 +26,7 @@ Chi preferisce può ancora usare lo [zip](https://github.com/KappaGPrime/primeca
 2. Scegli **Schermo e audio del gioco** oppure **Fotocamera e microfono** e premi **Invia al PC**.
 3. In OBS aggiungi la fonte **Telefono (Prime Broadcaster)**: trova il telefono da sola tramite l'account, senza scrivere indirizzi.
 
-Telefono e PC devono essere sulla stessa rete (stesso Wi-Fi o stesso router). Il video viaggia in SRT cifrato direttamente dal telefono al PC, senza passare da internet.
+Telefono e PC devono essere sulla stessa rete (stesso Wi-Fi o stesso router). Il video viaggia cifrato direttamente dal telefono al PC, senza passare da internet e senza buffer (ritardo minimo, come scrcpy).
 
 ## In arrivo
 
@@ -36,7 +36,7 @@ Telefono e PC devono essere sulla stessa rete (stesso Wi-Fi o stesso router). Il
 ## Sviluppo
 
 - `src/` — plugin OBS (C++/Qt, basato su obs-plugintemplate).
-- `android/` — app Android (Kotlin): cattura, codifica H.264/HEVC + AAC, MPEG-TS, server SRT.
+- `android/` — app Android (Kotlin): cattura, codifica H.264, invio diretto cifrato (AES-GCM) al plugin.
 - `installer/` — installazione automatica per Windows (NSIS).
 - `supabase/schema.sql` — database e regole di sicurezza.
 - Ogni push su `main` compila il plugin per Windows (e l'APK se cambia `android/`) e aggiorna la release **ultima**.

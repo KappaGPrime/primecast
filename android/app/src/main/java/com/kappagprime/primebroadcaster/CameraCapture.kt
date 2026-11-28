@@ -35,7 +35,7 @@ import kotlin.math.abs
 // Passando da OpenGL l'immagine esce sempre dritta, anche girando il telefono.
 class CameraCapture(
     private val context: Context,
-    private val front: Boolean,
+    front: Boolean,
     private val fps: Int,
     private val onError: (String) -> Unit,
 ) {
@@ -65,6 +65,9 @@ class CameraCapture(
         """
     }
 
+    @Volatile var front = front
+        private set
+    private var targetLong = 1920
     private val thread = HandlerThread("pb-camera-gl").apply { start() }
     private val handler = Handler(thread.looper)
     private val executor = Executor { handler.post(it) }
@@ -101,8 +104,37 @@ class CameraCapture(
     fun naturalSize(): Size =
         if (sensorOrientation % 180 == 90) Size(captureSize.height, captureSize.width) else captureSize
 
-    @SuppressLint("MissingPermission")
     fun open(targetLong: Int, onReady: () -> Unit) {
+        this.targetLong = targetLong
+        handler.post {
+            try {
+                setupGl()
+            } catch (e: Exception) {
+                onError("OpenGL non disponibile: ${e.message}")
+                return@post
+            }
+            openDevice(onReady)
+        }
+    }
+
+    // Passa dalla fotocamera posteriore a quella frontale (e viceversa) senza fermare l'invio.
+    fun switchCamera(onSwitched: () -> Unit) {
+        handler.post {
+            try {
+                session?.close()
+            } catch (_: Exception) {
+            }
+            session = null
+            camera?.close()
+            camera = null
+            front = !front
+            openDevice(onSwitched)
+        }
+    }
+
+    // Dal thread di OpenGL.
+    @SuppressLint("MissingPermission")
+    private fun openDevice(onReady: () -> Unit) {
         val manager = context.getSystemService(CameraManager::class.java)
         val facing = if (front) CameraCharacteristics.LENS_FACING_FRONT else CameraCharacteristics.LENS_FACING_BACK
         val id = manager.cameraIdList.firstOrNull {
@@ -117,42 +149,38 @@ class CameraCapture(
         val map = chars.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
         val sizes = map?.getOutputSizes(SurfaceTexture::class.java)?.toList().orEmpty()
         captureSize = chooseSize(sizes, targetLong)
+        surfaceTexture?.setDefaultBufferSize(captureSize.width, captureSize.height)
         val ranges = chars.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES).orEmpty()
         val range = ranges.filter { it.upper == fps }.maxByOrNull { it.lower }
             ?: ranges.filter { it.upper >= fps }.minByOrNull { it.upper }
             ?: Range(fps, fps)
         Log.i(TAG, "fotocamera $id ${captureSize.width}x${captureSize.height} sensore $sensorOrientation° fps $range")
+        try {
+            manager.openCamera(id, executor, object : CameraDevice.StateCallback() {
+                override fun onOpened(device: CameraDevice) {
+                    camera = device
+                    startSession(device, range)
+                    onReady()
+                }
 
-        handler.post {
-            try {
-                setupGl()
-            } catch (e: Exception) {
-                onError("OpenGL non disponibile: ${e.message}")
-                return@post
-            }
-            try {
-                manager.openCamera(id, executor, object : CameraDevice.StateCallback() {
-                    override fun onOpened(device: CameraDevice) {
-                        camera = device
-                        startSession(device, range)
-                        onReady()
-                    }
-
-                    override fun onDisconnected(device: CameraDevice) {
-                        device.close()
+                override fun onDisconnected(device: CameraDevice) {
+                    device.close()
+                    if (camera === device) {
                         camera = null
                         onError("La fotocamera è stata presa da un'altra app.")
                     }
+                }
 
-                    override fun onError(device: CameraDevice, error: Int) {
-                        device.close()
+                override fun onError(device: CameraDevice, error: Int) {
+                    device.close()
+                    if (camera === device) {
                         camera = null
                         onError("Errore della fotocamera ($error).")
                     }
-                })
-            } catch (e: Exception) {
-                onError("Impossibile aprire la fotocamera: ${e.message}")
-            }
+                }
+            })
+        } catch (e: Exception) {
+            onError("Impossibile aprire la fotocamera: ${e.message}")
         }
     }
 
@@ -296,6 +324,7 @@ class CameraCapture(
     }
 
     private fun drawFrame() {
+        if (eglDisplay == EGL14.EGL_NO_DISPLAY) return
         val st = surfaceTexture ?: return
         if (encoderSurface == EGL14.EGL_NO_SURFACE && previewSurface == EGL14.EGL_NO_SURFACE) {
             EGL14.eglMakeCurrent(eglDisplay, pbuffer, pbuffer, eglContext)
@@ -372,8 +401,10 @@ class CameraCapture(
             position(0)
         }
 
+    // Bloccante: quando torna, OpenGL non disegna più sul codificatore (che si può liberare).
     fun close() {
-        handler.post {
+        val done = java.util.concurrent.CountDownLatch(1)
+        val posted = handler.post {
             try {
                 session?.close()
             } catch (_: Exception) {
@@ -381,6 +412,7 @@ class CameraCapture(
             session = null
             camera?.close()
             camera = null
+            surfaceTexture?.setOnFrameAvailableListener(null)
             if (eglDisplay != EGL14.EGL_NO_DISPLAY) {
                 EGL14.eglMakeCurrent(eglDisplay, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)
                 if (encoderSurface != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(eglDisplay, encoderSurface)
@@ -389,10 +421,15 @@ class CameraCapture(
                 EGL14.eglDestroyContext(eglDisplay, eglContext)
                 EGL14.eglTerminate(eglDisplay)
             }
+            encoderSurface = EGL14.EGL_NO_SURFACE
+            previewSurface = EGL14.EGL_NO_SURFACE
             eglDisplay = EGL14.EGL_NO_DISPLAY
             cameraSurface?.release()
             surfaceTexture?.release()
+            surfaceTexture = null
+            done.countDown()
             thread.quitSafely()
         }
+        if (posted && Thread.currentThread() !== thread) done.await(3, java.util.concurrent.TimeUnit.SECONDS)
     }
 }
