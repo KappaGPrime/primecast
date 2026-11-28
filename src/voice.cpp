@@ -250,6 +250,7 @@ QString whisper(const QString &dir, const short *data, size_t n, const QString &
 	p.setCreateProcessArgumentsModifier([](QProcess::CreateProcessArguments *a) { a->flags |= CREATE_NO_WINDOW; });
 #endif
 	QStringList args = {"-m", dir + "/model.bin", "-f", wav, "-l", "it", "-nt", "-np", "-t", "6"};
+	QString bin = media::toolsDirPath() + "/whisper-bin2"; // programmi (CPU e scheda video)
 	// Frasi brevi: si lavora su meno audio (molto più veloce)
 	if (n < 16000 * 9)
 		args << "-ac" << "768";
@@ -257,16 +258,16 @@ QString whisper(const QString &dir, const short *data, size_t n, const QString &
 		args << "--prompt" << prompt;
 	// Prima con la scheda video (Vulkan, molto più veloce); se non va, col processore
 	static std::atomic<bool> gpuBad{false};
-	QString gpu = dir + "/whisper-cli-vulkan.exe";
+	QString gpu = bin + "/whisper-cli-vulkan.exe";
 	bool useGpu = !gpuBad && QFileInfo(gpu).isFile();
-	p.start(useGpu ? gpu : dir + "/whisper-cli.exe", args);
+	p.start(useGpu ? gpu : bin + "/whisper-cli.exe", args);
 	bool ok = p.waitForStarted(5000) && p.waitForFinished(20000) && p.exitCode() == 0;
 	if (!ok && useGpu) {
 		p.kill();
 		p.waitForFinished(2000);
 		gpuBad = true;
 		obs_log(LOG_WARNING, "comandi vocali: Whisper con la scheda video non va, uso il processore");
-		p.start(dir + "/whisper-cli.exe", args);
+		p.start(bin + "/whisper-cli.exe", args);
 		ok = p.waitForStarted(5000) && p.waitForFinished(20000);
 	}
 	if (!ok) {
@@ -1337,14 +1338,16 @@ void Voice::updatePrompt()
 void Voice::ensureWhisper()
 {
 	QString dir = media::toolsDirPath() + "/whisper";
-	if (QFileInfo(dir + "/whisper-cli.exe").isFile() && QFileInfo(dir + "/model.bin").size() > 100000000) {
+	QString bin = media::toolsDirPath() + "/whisper-bin2";
+	QDir().mkpath(dir);
+	if (QFileInfo(bin + "/whisper-cli.exe").isFile() && QFileInfo(dir + "/model.bin").size() > 100000000) {
 		whisperState = 2;
 		return;
 	}
 	if (whisperState != 0)
 		return;
 	whisperState = 1;
-	std::thread([this, dir]() {
+	std::thread([this, dir, bin]() {
 		auto status = [this](const QString &t) {
 			QMetaObject::invokeMethod(this, [this, t]() {
 				if (on)
@@ -1352,9 +1355,9 @@ void Voice::ensureWhisper()
 			});
 		};
 		QString err;
-		bool ok = QFileInfo(dir + "/whisper-cli.exe").isFile() ||
+		bool ok = QFileInfo(bin + "/whisper-cli.exe").isFile() ||
 			  media::downloadAndExtract(
-				  WHISPER_URL, dir, [&](int pct) { status(L("Voice.WhisperDownload").arg(pct)); }, err);
+				  WHISPER_URL, bin, [&](int pct) { status(L("Voice.WhisperDownload").arg(pct)); }, err);
 		if (ok && QFileInfo(dir + "/model.bin").size() < 100000000) {
 			QString tmp = dir + "/model.part";
 			HttpResponse r = http_download(
