@@ -79,7 +79,7 @@ void voice_engine::start(const std::vector<Phrase> &phrases, const std::wstring 
 				waitStop();
 				return;
 			}
-			SpeechRecognizer rec(winrt::Windows::Globalization::Language(hstring(language)));
+			SpeechRecognizer rec{winrt::Windows::Globalization::Language{hstring{language}}};
 			std::map<std::wstring, std::vector<hstring>> byTag;
 			for (auto const &p : phrases)
 				byTag[p.tag].push_back(hstring(p.text));
