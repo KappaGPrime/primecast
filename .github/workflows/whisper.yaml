@@ -1,0 +1,36 @@
+name: Whisper per Windows 🎙️
+# Compila una volta whisper-cli.exe (riconoscimento vocale offline) e lo pubblica nella release
+# "ultima": il plugin lo scarica da lì quando si accendono i comandi vocali.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - .github/workflows/whisper.yaml
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: windows-2022
+    steps:
+      - name: Sorgenti di whisper.cpp
+        shell: pwsh
+        run: git clone --depth 1 --branch v1.9.5 https://github.com/ggml-org/whisper.cpp wsrc
+      - name: Compila
+        shell: pwsh
+        run: |
+          cmake -S wsrc -B wbuild -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF -DGGML_AVX=ON -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_SERVER=OFF
+          cmake --build wbuild --config Release --target whisper-cli -j 4
+      - name: Prepara lo zip
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force whisper | Out-Null
+          $exe = Get-ChildItem -Recurse wbuild -Filter whisper-cli.exe | Select-Object -First 1
+          Copy-Item $exe.FullName whisper/
+          Get-ChildItem $exe.DirectoryName -Filter *.dll | Copy-Item -Destination whisper/
+          Copy-Item wsrc/LICENSE whisper/LICENSE-whisper.txt
+          Compress-Archive -Path whisper/* -DestinationPath whisper-win64.zip -Force
+      - name: Pubblica nella release "ultima"
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload ultima whisper-win64.zip --clobber --repo ${{ github.repository }}
