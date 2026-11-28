@@ -40,7 +40,7 @@ VIAddVersionKey /LANG=1040 "LegalCopyright" "GPL-2.0"
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "Italian"
 
-Var PluginsDir
+Var ObsPlugins
 
 ; OBS deve essere chiuso, altrimenti il file del plugin è in uso e non si può sostituire.
 !macro WAIT_OBS_CLOSED
@@ -56,40 +56,40 @@ Var PluginsDir
 
 Function .onInit
   SetShellVarContext all
-  StrCpy $PluginsDir "$APPDATA\obs-studio\plugins"
+  StrCpy $ObsPlugins "$APPDATA\obs-studio\plugins"
 FunctionEnd
 
 Section "Plugin"
   !insertmacro WAIT_OBS_CLOSED
 
   ; Vecchie versioni (anche col nome di prova PrimeCast) e file della versione precedente
-  RMDir /r "$PluginsDir\primecast"
-  RMDir /r "$PluginsDir\prime-broadcaster\bin"
-  RMDir /r "$PluginsDir\prime-broadcaster\data"
+  RMDir /r "$ObsPlugins\primecast"
+  RMDir /r "$ObsPlugins\prime-broadcaster\bin"
+  RMDir /r "$ObsPlugins\prime-broadcaster\data"
 
   ; La cartella plugins viene creata se non esiste
-  SetOutPath "$PluginsDir\prime-broadcaster\bin\64bit"
+  SetOutPath "$ObsPlugins\prime-broadcaster\bin\64bit"
   File "${PAYLOAD}\bin\64bit\prime-broadcaster.dll"
-  SetOutPath "$PluginsDir\prime-broadcaster\data"
+  SetOutPath "$ObsPlugins\prime-broadcaster\data"
   File /r "${PAYLOAD}\data\*.*"
 
-  WriteUninstaller "$PluginsDir\prime-broadcaster\disinstalla.exe"
+  WriteUninstaller "$ObsPlugins\prime-broadcaster\disinstalla.exe"
   WriteRegStr HKLM "${UNINST_KEY}" "DisplayName" "Prime Broadcaster (plugin per OBS Studio)"
   WriteRegStr HKLM "${UNINST_KEY}" "DisplayVersion" "${VERSION}"
   WriteRegStr HKLM "${UNINST_KEY}" "Publisher" "KappaGPrime"
-  WriteRegStr HKLM "${UNINST_KEY}" "InstallLocation" "$PluginsDir\prime-broadcaster"
-  WriteRegStr HKLM "${UNINST_KEY}" "UninstallString" '"$PluginsDir\prime-broadcaster\disinstalla.exe"'
+  WriteRegStr HKLM "${UNINST_KEY}" "InstallLocation" "$ObsPlugins\prime-broadcaster"
+  WriteRegStr HKLM "${UNINST_KEY}" "UninstallString" '"$ObsPlugins\prime-broadcaster\disinstalla.exe"'
   WriteRegDWORD HKLM "${UNINST_KEY}" "NoModify" 1
   WriteRegDWORD HKLM "${UNINST_KEY}" "NoRepair" 1
 SectionEnd
 
 Function un.onInit
   SetShellVarContext all
-  StrCpy $PluginsDir "$APPDATA\obs-studio\plugins"
+  StrCpy $ObsPlugins "$APPDATA\obs-studio\plugins"
 FunctionEnd
 
 Section "Uninstall"
   !insertmacro WAIT_OBS_CLOSED
-  RMDir /r "$PluginsDir\prime-broadcaster"
+  RMDir /r "$ObsPlugins\prime-broadcaster"
   DeleteRegKey HKLM "${UNINST_KEY}"
 SectionEnd
