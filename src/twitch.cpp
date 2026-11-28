@@ -1,0 +1,380 @@
+#include "twitch.hpp"
+#include "config.hpp"
+#include "http.hpp"
+
+#include <obs-module.h>
+#include <plugin-support.h>
+#include <util/platform.h>
+
+#include <QDateTime>
+#include <QDesktopServices>
+#include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QMetaObject>
+#include <QUrl>
+
+#include <algorithm>
+#include <chrono>
+#include <thread>
+
+#ifdef _WIN32
+#include <windows.h>
+#include <wincrypt.h>
+#endif
+
+namespace {
+
+// Permessi chiesti a Twitch: leggere e cambiare titolo, categoria e tag del canale.
+const char *SCOPES = "channel:manage:broadcast";
+
+QString configFile()
+{
+	char *dir = obs_module_config_path("");
+	if (dir) {
+		os_mkdirs(dir);
+		bfree(dir);
+	}
+	char *path = obs_module_config_path("twitch.dat");
+	QString out = QString::fromUtf8(path ? path : "");
+	bfree(path);
+	return out;
+}
+
+QByteArray protect(const QByteArray &plain)
+{
+#ifdef _WIN32
+	DATA_BLOB in{(DWORD)plain.size(), (BYTE *)plain.data()};
+	DATA_BLOB out{};
+	if (!CryptProtectData(&in, L"Prime Broadcaster", nullptr, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN, &out))
+		return QByteArray();
+	QByteArray result((const char *)out.pbData, (int)out.cbData);
+	LocalFree(out.pbData);
+	return result;
+#else
+	return plain;
+#endif
+}
+
+QByteArray unprotect(const QByteArray &data)
+{
+#ifdef _WIN32
+	DATA_BLOB in{(DWORD)data.size(), (BYTE *)data.data()};
+	DATA_BLOB out{};
+	if (!CryptUnprotectData(&in, nullptr, nullptr, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN, &out))
+		return QByteArray();
+	QByteArray result((const char *)out.pbData, (int)out.cbData);
+	LocalFree(out.pbData);
+	return result;
+#else
+	return data;
+#endif
+}
+
+std::string form(std::initializer_list<std::pair<const char *, QString>> fields)
+{
+	QByteArray out;
+	for (auto &f : fields) {
+		if (!out.isEmpty())
+			out += '&';
+		out += f.first;
+		out += '=';
+		out += QUrl::toPercentEncoding(f.second);
+	}
+	return out.toStdString();
+}
+
+QJsonObject parse(const std::string &body)
+{
+	return QJsonDocument::fromJson(QByteArray::fromStdString(body)).object();
+}
+
+qint64 now()
+{
+	return QDateTime::currentSecsSinceEpoch();
+}
+
+} // namespace
+
+Twitch &Twitch::instance()
+{
+	static Twitch t;
+	return t;
+}
+
+Twitch::Twitch()
+{
+	load();
+}
+
+void Twitch::load()
+{
+	QFile f(configFile());
+	if (!f.open(QIODevice::ReadOnly))
+		return;
+	QJsonObject o = QJsonDocument::fromJson(unprotect(f.readAll())).object();
+	access = o.value("access").toString();
+	refreshToken = o.value("refresh").toString();
+	userId = o.value("uid").toString();
+	userLogin = o.value("login").toString();
+	expiresAt = (qint64)o.value("exp").toDouble();
+}
+
+void Twitch::save()
+{
+	QJsonObject o;
+	o["access"] = access;
+	o["refresh"] = refreshToken;
+	o["uid"] = userId;
+	o["login"] = userLogin;
+	o["exp"] = (double)expiresAt;
+	QFile f(configFile());
+	if (f.open(QIODevice::WriteOnly | QIODevice::Truncate))
+		f.write(protect(QJsonDocument(o).toJson(QJsonDocument::Compact)));
+}
+
+bool Twitch::linked()
+{
+	std::lock_guard<std::mutex> lock(mutex);
+	return !refreshToken.isEmpty() && !userId.isEmpty();
+}
+
+QString Twitch::login()
+{
+	std::lock_guard<std::mutex> lock(mutex);
+	return userLogin;
+}
+
+// Il codice dell'app Twitch è pubblico e sta sul custode: si può cambiare senza aggiornare il plugin.
+QString Twitch::clientId()
+{
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		if (!cid.isEmpty())
+			return cid;
+	}
+	HttpResponse r = http_request("GET", std::string(PRIMECAST_FILES_URL) + "/v1/config", {});
+	if (!r.ok())
+		return QString();
+	QString id = parse(r.body).value("twitch_client_id").toString();
+	std::lock_guard<std::mutex> lock(mutex);
+	cid = id;
+	return cid;
+}
+
+void Twitch::startLink()
+{
+	if (busy)
+		return;
+	busy = true;
+	emit changed();
+	std::thread([this]() {
+		auto fail = [this](const QString &text) {
+			QMetaObject::invokeMethod(this, [this, text]() {
+				busy = false;
+				emit message(text);
+				emit changed();
+			});
+		};
+		QString id = clientId();
+		if (id.isEmpty())
+			return fail(QString::fromUtf8(obs_module_text("Twitch.NotConfigured")));
+
+		HttpHeaders h{{"Content-Type", "application/x-www-form-urlencoded"}};
+		HttpResponse r = http_request("POST", "https://id.twitch.tv/oauth2/device", h,
+					      form({{"client_id", id}, {"scopes", SCOPES}}));
+		if (!r.ok())
+			return fail(QString::fromUtf8(obs_module_text("Twitch.LinkFailed")));
+		QJsonObject d = parse(r.body);
+		QString device = d.value("device_code").toString();
+		QString uri = d.value("verification_uri").toString();
+		int interval = std::max(2, d.value("interval").toInt(5));
+		int expires = d.value("expires_in").toInt(1800);
+		QMetaObject::invokeMethod(this, [uri]() { QDesktopServices::openUrl(QUrl(uri)); });
+
+		for (int waited = 0; waited < expires; waited += interval) {
+			std::this_thread::sleep_for(std::chrono::seconds(interval));
+			HttpResponse t =
+				http_request("POST", "https://id.twitch.tv/oauth2/token", h,
+					     form({{"client_id", id},
+						   {"scopes", SCOPES},
+						   {"device_code", device},
+						   {"grant_type", "urn:ietf:params:oauth:grant-type:device_code"}}));
+			QJsonObject o = parse(t.body);
+			if (!t.ok()) {
+				QString m = o.value("message").toString();
+				if (m.contains("pending"))
+					continue;
+				if (m.contains("slow"))
+					continue;
+				return fail(QString::fromUtf8(obs_module_text("Twitch.LinkFailed")));
+			}
+			QString acc = o.value("access_token").toString();
+			HttpResponse v = http_request("GET", "https://id.twitch.tv/oauth2/validate",
+						      {{"Authorization", "OAuth " + acc.toStdString()}});
+			QJsonObject vo = parse(v.body);
+			if (!v.ok())
+				return fail(QString::fromUtf8(obs_module_text("Twitch.LinkFailed")));
+			{
+				std::lock_guard<std::mutex> lock(mutex);
+				access = acc;
+				refreshToken = o.value("refresh_token").toString();
+				expiresAt = now() + o.value("expires_in").toInt(3600);
+				userId = vo.value("user_id").toString();
+				userLogin = vo.value("login").toString();
+				save();
+			}
+			obs_log(LOG_INFO, "twitch: collegato come %s",
+				vo.value("login").toString().toUtf8().constData());
+			QMetaObject::invokeMethod(this, [this]() {
+				busy = false;
+				emit changed();
+			});
+			return;
+		}
+		fail(QString::fromUtf8(obs_module_text("Twitch.LinkExpired")));
+	}).detach();
+}
+
+void Twitch::unlink()
+{
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		access.clear();
+		refreshToken.clear();
+		userId.clear();
+		userLogin.clear();
+		expiresAt = 0;
+	}
+	QFile::remove(configFile());
+	emit changed();
+}
+
+bool Twitch::refresh()
+{
+	QString id = clientId();
+	QString rt;
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		rt = refreshToken;
+	}
+	if (id.isEmpty() || rt.isEmpty())
+		return false;
+	HttpResponse r = http_request(
+		"POST", "https://id.twitch.tv/oauth2/token", {{"Content-Type", "application/x-www-form-urlencoded"}},
+		form({{"client_id", id}, {"grant_type", "refresh_token"}, {"refresh_token", rt}}));
+	QJsonObject o = parse(r.body);
+	if (!r.ok()) {
+		if (r.error.empty() && r.status >= 400 && r.status < 500) {
+			obs_log(LOG_WARNING, "twitch: rinnovo rifiutato, va ricollegato");
+			QMetaObject::invokeMethod(this, [this]() { unlink(); });
+		}
+		return false;
+	}
+	std::lock_guard<std::mutex> lock(mutex);
+	access = o.value("access_token").toString();
+	if (!o.value("refresh_token").toString().isEmpty())
+		refreshToken = o.value("refresh_token").toString();
+	expiresAt = now() + o.value("expires_in").toInt(3600);
+	save();
+	return true;
+}
+
+QString Twitch::token()
+{
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		if (refreshToken.isEmpty())
+			return QString();
+		if (!access.isEmpty() && expiresAt - 120 > now())
+			return access;
+	}
+	if (!refresh())
+		return QString();
+	std::lock_guard<std::mutex> lock(mutex);
+	return access;
+}
+
+static HttpHeaders helixHeaders(const QString &id, const QString &tok)
+{
+	return {{"Client-Id", id.toStdString()},
+		{"Authorization", "Bearer " + tok.toStdString()},
+		{"Content-Type", "application/json"}};
+}
+
+Twitch::Channel Twitch::channel()
+{
+	Channel c;
+	QString tok = token();
+	QString id = clientId();
+	QString uid;
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		uid = userId;
+	}
+	if (tok.isEmpty() || id.isEmpty())
+		return c;
+	HttpResponse r = http_request("GET", "https://api.twitch.tv/helix/channels?broadcaster_id=" + uid.toStdString(),
+				      helixHeaders(id, tok));
+	if (!r.ok())
+		return c;
+	QJsonArray data = parse(r.body).value("data").toArray();
+	if (data.isEmpty())
+		return c;
+	QJsonObject o = data.at(0).toObject();
+	c.ok = true;
+	c.gameId = o.value("game_id").toString();
+	c.gameName = o.value("game_name").toString();
+	c.title = o.value("title").toString();
+	return c;
+}
+
+Twitch::Category Twitch::search(const QString &query)
+{
+	Category cat;
+	QString tok = token();
+	QString id = clientId();
+	if (tok.isEmpty() || id.isEmpty() || query.trimmed().isEmpty())
+		return cat;
+	HttpResponse r = http_request("GET",
+				      "https://api.twitch.tv/helix/search/categories?first=5&query=" +
+					      QUrl::toPercentEncoding(query.trimmed()).toStdString(),
+				      helixHeaders(id, tok));
+	if (!r.ok())
+		return cat;
+	QJsonArray data = parse(r.body).value("data").toArray();
+	if (data.isEmpty())
+		return cat;
+	// Prima il nome identico, altrimenti il primo risultato di Twitch
+	QJsonObject best = data.at(0).toObject();
+	for (const auto &v : data) {
+		QJsonObject o = v.toObject();
+		if (o.value("name").toString().compare(query.trimmed(), Qt::CaseInsensitive) == 0) {
+			best = o;
+			break;
+		}
+	}
+	cat.id = best.value("id").toString();
+	cat.name = best.value("name").toString();
+	return cat;
+}
+
+bool Twitch::setCategory(const QString &gameId)
+{
+	QString tok = token();
+	QString id = clientId();
+	QString uid;
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		uid = userId;
+	}
+	if (tok.isEmpty() || id.isEmpty())
+		return false;
+	QJsonObject body;
+	body["game_id"] = gameId;
+	HttpResponse r =
+		http_request("PATCH", "https://api.twitch.tv/helix/channels?broadcaster_id=" + uid.toStdString(),
+			     helixHeaders(id, tok), QJsonDocument(body).toJson(QJsonDocument::Compact).toStdString());
+	return r.ok();
+}

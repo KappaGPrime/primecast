@@ -1,5 +1,6 @@
 #include "regia.hpp"
 #include "auth.hpp"
+#include "assistant.hpp"
 #include "config.hpp"
 
 #include <obs-frontend-api.h>
@@ -345,6 +346,7 @@ void Regia::start()
 	connect(d->timer, &QTimer::timeout, this, [this]() { publish(false); });
 	d->timer->start(500);
 
+	connect(&Assistant::instance(), &Assistant::alertsChanged, this, [this]() { publish(false); });
 	connect(&Auth::instance(), &Auth::changed, this, [this]() {
 		if (!d)
 			return;
@@ -536,6 +538,7 @@ void Regia::publish(bool force)
 		obs_output_release(out);
 	}
 	st["fps"] = obs_get_active_fps();
+	st["alerts"] = QJsonArray::fromStringList(Assistant::instance().alerts());
 
 	// Si manda solo se cambia qualcosa (i secondi li conta il telefono), più un segnale ogni 5 s
 	QJsonObject cmp = st;

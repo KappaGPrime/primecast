@@ -15,6 +15,11 @@ import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioPlaybackCaptureConfiguration
 import android.media.AudioRecord
+import android.media.AudioManager
+import android.media.audiofx.AcousticEchoCanceler
+import android.media.audiofx.AudioEffect
+import android.media.audiofx.AutomaticGainControl
+import android.media.audiofx.NoiseSuppressor
 import android.media.MediaRecorder
 import android.media.projection.MediaProjectionManager
 import android.net.ConnectivityManager
@@ -52,6 +57,7 @@ class StreamService : Service() {
         const val EXTRA_QUALITY = "quality"     // "high" | "medium" | "low"
         const val EXTRA_HEVC = "hevc"
         const val EXTRA_FRONT = "front"
+        const val EXTRA_NATURAL = "natural"
         const val EXTRA_RESULT_CODE = "result_code"
         const val EXTRA_RESULT_DATA = "result_data"
         private const val CHANNEL = "stream"
@@ -171,6 +177,7 @@ class StreamService : Service() {
         server = srv
 
         try {
+            naturalAudio = intent.getBooleanExtra(EXTRA_NATURAL, true)
             if (isCamera) startCamera(intent.getBooleanExtra(EXTRA_FRONT, false), micGranted)
             else startScreen(intent, micGranted)
         } catch (e: Exception) {
@@ -316,7 +323,7 @@ class StreamService : Service() {
 
         if (micGranted) {
             try {
-                startAudio(buildRecord(null, MediaRecorder.AudioSource.CAMCORDER))
+                startAudio(buildRecord(null, micSource()))
             } catch (e: Exception) {
                 Log.w(TAG, "microfono non disponibile: ${e.message}")
             }
@@ -369,6 +376,38 @@ class StreamService : Service() {
 
     // ---------------------------------------------------------------- audio
 
+    // "Audio naturale": il microfono così com'è, senza la riduzione del rumore del telefono (che nei
+    // locali rumorosi taglia la voce). "Voce pulita": filtri del telefono accesi.
+    private var naturalAudio = true
+
+    private fun micSource(): Int {
+        if (!naturalAudio) return MediaRecorder.AudioSource.CAMCORDER
+        val am = getSystemService(AudioManager::class.java)
+        val raw = am?.getProperty(AudioManager.PROPERTY_SUPPORT_AUDIO_SOURCE_UNPROCESSED) == "true"
+        // VOICE_RECOGNITION per Android è senza riduzione del rumore e senza controllo del volume
+        return if (raw) MediaRecorder.AudioSource.UNPROCESSED else MediaRecorder.AudioSource.VOICE_RECOGNITION
+    }
+
+    // Forza accesi o spenti i filtri audio del telefono sulla nostra registrazione.
+    private fun applyAudioEffects(rec: AudioRecord) {
+        val id = rec.audioSessionId
+        val on = !naturalAudio
+        try {
+            if (NoiseSuppressor.isAvailable()) NoiseSuppressor.create(id)?.let { it.enabled = on; effects += it }
+        } catch (_: Exception) {
+        }
+        try {
+            if (AutomaticGainControl.isAvailable()) AutomaticGainControl.create(id)?.let { it.enabled = on; effects += it }
+        } catch (_: Exception) {
+        }
+        try {
+            if (AcousticEchoCanceler.isAvailable()) AcousticEchoCanceler.create(id)?.let { it.enabled = false; effects += it }
+        } catch (_: Exception) {
+        }
+    }
+
+    private val effects = mutableListOf<AudioEffect>()
+
     @SuppressLint("MissingPermission")
     private fun buildRecord(capture: AudioPlaybackCaptureConfiguration?, source: Int?): AudioRecord {
         val rate = 48_000
@@ -390,6 +429,7 @@ class StreamService : Service() {
             rec = make(AudioFormat.CHANNEL_IN_MONO)
         }
         check(rec.state == AudioRecord.STATE_INITIALIZED) { "registratore audio non pronto" }
+        if (source != null) applyAudioEffects(rec)
         return rec
     }
 
@@ -443,6 +483,8 @@ class StreamService : Service() {
 
         val v = video
         val a = audio
+        val fx = effects.toList()
+        effects.clear()
         val sc = screen
         val c = camera
         val srv = server
@@ -453,6 +495,10 @@ class StreamService : Service() {
         server = null
         // Ordine sicuro: prima si smette di disegnare/catturare, poi si liberano i codificatori.
         Thread {
+            for (e in fx) try {
+                e.release()
+            } catch (_: Exception) {
+            }
             try {
                 srv?.stop()
                 try {

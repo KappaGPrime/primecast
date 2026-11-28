@@ -33,6 +33,9 @@
 #include <QVBoxLayout>
 #include <QCheckBox>
 #include "regia.hpp"
+#include "assistant.hpp"
+#include "twitch.hpp"
+#include "voice.hpp"
 
 #include <memory>
 #include <thread>
@@ -116,6 +119,25 @@ PrimeCastDock::PrimeCastDock(QWidget *parent) : QWidget(parent)
 	regiaLayout->addWidget(regiaLabel);
 	root->addWidget(regiaBox);
 
+	// Aiuto in diretta: avvisi, controllo delle fonti, categoria di Twitch, comandi vocali
+	auto *helpBox = new QGroupBox(T("Help.Title"), this);
+	auto *helpLayout = new QVBoxLayout(helpBox);
+	assistCheck = new QCheckBox(T("Help.Alerts"), helpBox);
+	assistCheck->setToolTip(T("Help.AlertsTip"));
+	auto *checkButton = new QPushButton(T("Help.Check"), helpBox);
+	twitchButton = new QPushButton(helpBox);
+	twitchButton->setToolTip(T("Help.TwitchTip"));
+	voiceCheck = new QCheckBox(T("Help.Voice"), helpBox);
+	voiceCheck->setToolTip(T("Help.VoiceTip"));
+	voiceLabel = new QLabel(helpBox);
+	voiceLabel->setWordWrap(true);
+	helpLayout->addWidget(assistCheck);
+	helpLayout->addWidget(checkButton);
+	helpLayout->addWidget(twitchButton);
+	helpLayout->addWidget(voiceCheck);
+	helpLayout->addWidget(voiceLabel);
+	root->addWidget(helpBox);
+
 	status = new QLabel(this);
 	status->setWordWrap(true);
 	status->setTextInteractionFlags(Qt::TextSelectableByMouse);
@@ -145,6 +167,25 @@ PrimeCastDock::PrimeCastDock(QWidget *parent) : QWidget(parent)
 		refreshAccount();
 		refreshCloud();
 	});
+
+	assistCheck->setChecked(Assistant::instance().enabled());
+	connect(assistCheck, &QCheckBox::toggled, this, [](bool on) { Assistant::instance().setEnabled(on); });
+	connect(checkButton, &QPushButton::clicked, this, []() { Assistant::instance().showCheck(); });
+	connect(twitchButton, &QPushButton::clicked, this, [this]() {
+		if (Twitch::instance().linked()) {
+			if (QMessageBox::question(this, T("Dock.Title"), T("Help.TwitchUnlinkAsk")) == QMessageBox::Yes)
+				Twitch::instance().unlink();
+		} else {
+			Twitch::instance().startLink();
+			setStatus(T("Help.TwitchLinking"), false);
+		}
+	});
+	connect(&Twitch::instance(), &Twitch::changed, this, [this]() { refreshHelp(); });
+	connect(&Twitch::instance(), &Twitch::message, this, [this](const QString &m) { setStatus(m, true); });
+	voiceCheck->setChecked(Voice::instance().enabled());
+	connect(voiceCheck, &QCheckBox::toggled, this, [](bool on) { Voice::instance().setEnabled(on); });
+	connect(&Voice::instance(), &Voice::statusChanged, this, [this]() { refreshHelp(); });
+	refreshHelp();
 
 	regiaCheck->setChecked(Regia::instance().enabled());
 	connect(regiaCheck, &QCheckBox::toggled, this, [](bool on) { Regia::instance().setEnabled(on); });
@@ -683,4 +724,16 @@ void PrimeCastDock::refreshRegia()
 		regiaLabel->setText(T("Regia.On"));
 	else
 		regiaLabel->setText(T("Regia.Connecting"));
+}
+
+void PrimeCastDock::refreshHelp()
+{
+	if (Twitch::instance().linking())
+		twitchButton->setText(T("Help.TwitchWaiting"));
+	else if (Twitch::instance().linked())
+		twitchButton->setText(T("Help.TwitchUnlink").arg(Twitch::instance().login()));
+	else
+		twitchButton->setText(T("Help.TwitchLink"));
+	twitchButton->setEnabled(!Twitch::instance().linking());
+	voiceLabel->setText(Voice::instance().enabled() ? Voice::instance().status() : T("Help.VoiceHint"));
 }

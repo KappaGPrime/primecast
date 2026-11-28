@@ -27,6 +27,8 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include "dock.hpp"
 #include "phone_source.hpp"
 #include "regia.hpp"
+#include "assistant.hpp"
+#include "voice.hpp"
 
 OBS_DECLARE_MODULE()
 OBS_MODULE_USE_DEFAULT_LOCALE(PLUGIN_NAME, "en-US")
@@ -59,6 +61,8 @@ static void on_frontend_event(enum obs_frontend_event event, void *)
 		break;
 	case OBS_FRONTEND_EVENT_EXIT:
 		Regia::instance().shutdown();
+		Voice::instance().shutdown();
+		Assistant::instance().shutdown();
 		dock = nullptr;
 		break;
 	default:
@@ -81,6 +85,8 @@ bool obs_module_load(void)
 	}
 	obs_frontend_add_event_callback(on_frontend_event, nullptr);
 	Regia::instance().start();
+	Assistant::instance().start();
+	Voice::instance().start();
 	obs_frontend_add_tools_menu_item(
 		obs_module_text("Dock.Title"),
 		[](void *) {
@@ -96,5 +102,7 @@ void obs_module_unload(void)
 {
 	obs_frontend_remove_event_callback(on_frontend_event, nullptr);
 	Regia::instance().unload();
+	Voice::instance().shutdown();
+	Assistant::instance().unload();
 	dock = nullptr;
 }

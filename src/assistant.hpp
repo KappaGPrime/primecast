@@ -1,0 +1,40 @@
+#pragma once
+
+#include <QObject>
+#include <QString>
+#include <QStringList>
+
+// Assistente dello streamer: tiene d'occhio OBS e avvisa (in rosso, in un angolo dell'anteprima)
+// solo quando qualcosa non va davvero: microfono mutato mentre parli, microfono che non manda
+// niente, gioco senza audio, webcam o telefono con l'immagine ferma. Fa anche il controllo a inizio
+// live e propone la categoria di Twitch giusta per il gioco aperto.
+class Assistant : public QObject {
+	Q_OBJECT
+
+public:
+	static Assistant &instance();
+
+	void start();
+	void shutdown(); // alla chiusura di OBS
+	void unload();   // scaricamento del plugin
+
+	bool enabled() const;
+	void setEnabled(bool on);
+
+	// Controllo delle fonti principali (anche a richiesta dal pannello).
+	void showCheck();
+
+	// Messaggio breve (es. conferma di un comando vocale).
+	void toast(const QString &text);
+
+	// Avvisi attivi, per la regia sul telefono.
+	QStringList alerts() const;
+
+signals:
+	void alertsChanged();
+
+private:
+	Assistant() = default;
+	void tick();
+	friend struct AssistantPrivate;
+};

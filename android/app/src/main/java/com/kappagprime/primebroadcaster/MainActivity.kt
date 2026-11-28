@@ -34,6 +34,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var modeGroup: RadioGroup
     private lateinit var qualityGroup: RadioGroup
     private lateinit var frontSwitch: MaterialSwitch
+    private lateinit var naturalSwitch: MaterialSwitch
+    private lateinit var naturalHint: TextView
     private lateinit var hevcSwitch: MaterialSwitch
     private lateinit var screenHint: TextView
     private lateinit var startButton: MaterialButton
@@ -85,6 +87,8 @@ class MainActivity : AppCompatActivity() {
         modeGroup = findViewById(R.id.modeGroup)
         qualityGroup = findViewById(R.id.qualityGroup)
         frontSwitch = findViewById(R.id.frontSwitch)
+        naturalSwitch = findViewById(R.id.naturalSwitch)
+        naturalHint = findViewById(R.id.naturalHint)
         hevcSwitch = findViewById(R.id.hevcSwitch)
         screenHint = findViewById(R.id.screenHint)
         startButton = findViewById(R.id.startButton)
@@ -126,11 +130,13 @@ class MainActivity : AppCompatActivity() {
             }
         )
         frontSwitch.isChecked = prefs.getBoolean("front", false)
+        naturalSwitch.isChecked = prefs.getBoolean("natural", true)
         hevcSwitch.isChecked = prefs.getBoolean("hevc", false)
 
         modeGroup.setOnCheckedChangeListener { _, _ -> saveSettings(); refresh() }
         qualityGroup.setOnCheckedChangeListener { _, _ -> saveSettings() }
         frontSwitch.setOnCheckedChangeListener { _, _ -> saveSettings() }
+        naturalSwitch.setOnCheckedChangeListener { _, _ -> saveSettings() }
         hevcSwitch.setOnCheckedChangeListener { _, _ -> saveSettings() }
 
         loginButton.setOnClickListener {
@@ -233,6 +239,7 @@ class MainActivity : AppCompatActivity() {
                 }
             )
             .putBoolean("front", frontSwitch.isChecked)
+            .putBoolean("natural", naturalSwitch.isChecked)
             .putBoolean("hevc", hevcSwitch.isChecked)
             .apply()
     }
@@ -269,6 +276,7 @@ class MainActivity : AppCompatActivity() {
             .putExtra(StreamService.EXTRA_QUALITY, prefs.getString("quality", "medium"))
             .putExtra(StreamService.EXTRA_HEVC, prefs.getBoolean("hevc", false))
             .putExtra(StreamService.EXTRA_FRONT, prefs.getBoolean("front", false))
+            .putExtra(StreamService.EXTRA_NATURAL, prefs.getBoolean("natural", true))
         if (projectionData != null) {
             i.putExtra(StreamService.EXTRA_RESULT_CODE, resultCode)
             i.putExtra(StreamService.EXTRA_RESULT_DATA, projectionData)
@@ -300,6 +308,9 @@ class MainActivity : AppCompatActivity() {
         val running = StreamState.running
         val camera = isCamera()
         frontSwitch.visibility = if (camera) View.VISIBLE else View.GONE
+        naturalSwitch.visibility = if (camera) View.VISIBLE else View.GONE
+        naturalHint.visibility = if (camera) View.VISIBLE else View.GONE
+        naturalSwitch.isEnabled = !running
         screenHint.visibility = if (camera) View.GONE else View.VISIBLE
         for (g in listOf(modeGroup, qualityGroup)) for (i in 0 until g.childCount) g.getChildAt(i).isEnabled = !running
         frontSwitch.isEnabled = !running

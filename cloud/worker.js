@@ -13,6 +13,8 @@ const DEFAULTS = {
 	SUPABASE_URL: 'https://bvevbmhbezygpfvoldqp.supabase.co',
 	SUPABASE_KEY: 'sb_publishable_xiLPU6FCcOZJRvAVbFcYSg_kuIFgY0X',
 	TOTAL_LIMIT: 9500000000, // 9,5 GB: sotto i 10 GB gratuiti di R2
+	// App Twitch "pubblica" per categoria e titolo (il codice non è un segreto)
+	TWITCH_CLIENT_ID: '',
 };
 
 const NAME_RE = /^[A-Za-z0-9._-]{1,200}$/;
@@ -82,6 +84,8 @@ export default {
 		const parts = url.pathname.split('/').filter(Boolean); // v1, files|uploads|usage|regia, ...
 		if (parts[0] !== 'v1') return error(404, 'non trovato');
 		if (parts[1] === 'regia') return regiaConnect(request, env, url);
+		// Impostazioni pubbliche per il plugin e l'app (cambiano senza aggiornarli)
+		if (parts[1] === 'config') return json({ twitch_client_id: env.TWITCH_CLIENT_ID || '' });
 
 		const uid = await userId(request, env);
 		if (!uid) return error(401, 'accesso non valido');

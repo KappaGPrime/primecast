@@ -61,6 +61,11 @@ private:
 	QCheckBox *regiaCheck;
 	QLabel *regiaLabel;
 	void refreshRegia();
+	QCheckBox *assistCheck;
+	QPushButton *twitchButton;
+	QCheckBox *voiceCheck;
+	QLabel *voiceLabel;
+	void refreshHelp();
 	QProgressBar *progressBar;
 
 	std::vector<CloudCollection> cloudItems;

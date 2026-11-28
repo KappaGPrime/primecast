@@ -31,7 +31,17 @@ target_compile_options(
 set_target_properties(${CMAKE_PROJECT_NAME} PROPERTIES AUTOMOC ON AUTOUIC ON AUTORCC ON)
 
 if(OS_WINDOWS)
-  target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE winhttp crypt32 ws2_32 bcrypt mfplat mfuuid ole32 oleaut32)
+  target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE winhttp crypt32 ws2_32 bcrypt mfplat mfuuid ole32 oleaut32 windowsapp)
+  # C++/WinRT (riconoscimento vocale di Windows): le intestazioni sono nel Windows SDK
+  get_filename_component(
+    _pb_kits
+    "[HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows Kits\\Installed Roots;KitsRoot10]"
+    ABSOLUTE
+  )
+  set(_pb_cppwinrt "${_pb_kits}/Include/${CMAKE_VS_WINDOWS_TARGET_PLATFORM_VERSION}/cppwinrt")
+  if(EXISTS "${_pb_cppwinrt}")
+    target_include_directories(${CMAKE_PROJECT_NAME} SYSTEM PRIVATE "${_pb_cppwinrt}")
+  endif()
   target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
 endif()
 
@@ -57,6 +67,14 @@ target_sources(
     src/media_tools.hpp
     src/regia.cpp
     src/regia.hpp
+    src/assistant.cpp
+    src/assistant.hpp
+    src/twitch.cpp
+    src/twitch.hpp
+    src/voice.cpp
+    src/voice.hpp
+    src/voice_winrt.cpp
+    src/voice_winrt.hpp
     src/config.hpp
 )
 

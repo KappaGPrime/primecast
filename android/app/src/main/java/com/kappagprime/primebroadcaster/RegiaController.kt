@@ -60,6 +60,7 @@ class RegiaController(private val activity: AppCompatActivity, root: View) {
     private val channelButton: MaterialButton = root.findViewById(R.id.regiaChannel)
     private val teamButton: MaterialButton = root.findViewById(R.id.regiaTeam)
     private val statusText: TextView = root.findViewById(R.id.regiaStatus)
+    private val alertsText: TextView = root.findViewById(R.id.regiaAlerts)
     private val viewGroup: MaterialButtonToggleGroup = root.findViewById(R.id.regiaView)
     private val controlsScroll: View = root.findViewById(R.id.regiaControlsScroll)
     private val chatScroll: ScrollView = root.findViewById(R.id.regiaChatScroll)
@@ -442,6 +443,11 @@ class RegiaController(private val activity: AppCompatActivity, root: View) {
     private fun renderControls() {
         val st = state
         val ready = connected && obsOnline && st != null
+        // Avvisi dell'assistente di OBS (microfono mutato, gioco senza audio, ...)
+        val alerts = st?.optJSONArray("alerts")
+        val lines = (0 until (alerts?.length() ?: 0)).map { alerts!!.optString(it) }.filter { it.isNotEmpty() }
+        alertsText.visibility = if (ready && lines.isNotEmpty()) View.VISIBLE else View.GONE
+        alertsText.text = lines.joinToString("\n")
         liveRow.visibility = if (ready && (can("stream") || can("record"))) View.VISIBLE else View.GONE
         streamButton.visibility = if (can("stream")) View.VISIBLE else View.GONE
         recordButton.visibility = if (can("record")) View.VISIBLE else View.GONE

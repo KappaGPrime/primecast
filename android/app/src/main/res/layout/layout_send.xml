@@ -80,6 +80,21 @@
                 android:text="Fotocamera frontale"
                 android:textColor="@color/pb_text" />
 
+            <com.google.android.material.materialswitch.MaterialSwitch
+                android:id="@+id/naturalSwitch"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Audio naturale (locali e posti rumorosi)"
+                android:textColor="@color/pb_text" />
+
+            <TextView
+                android:id="@+id/naturalHint"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Acceso: il microfono senza la riduzione del rumore del telefono, la voce non viene mai tagliata. Spento: il telefono pulisce la voce (meglio in una stanza silenziosa)."
+                android:textColor="@color/pb_text_dim"
+                android:textSize="13sp" />
+
             <TextView
                 android:id="@+id/screenHint"
                 android:layout_width="match_parent"
