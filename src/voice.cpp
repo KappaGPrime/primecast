@@ -10,6 +10,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QList>
@@ -23,6 +24,7 @@
 #include <condition_variable>
 #include <cstring>
 #include <mutex>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -57,6 +59,7 @@ struct VoskApi {
 	void *(*model_new)(const char *) = nullptr;
 	void (*model_free)(void *) = nullptr;
 	void *(*recognizer_new)(void *, float) = nullptr;
+	void *(*recognizer_new_grm)(void *, float, const char *) = nullptr;
 	int (*accept_s)(void *, const short *, int) = nullptr;
 	const char *(*result)(void *) = nullptr;
 	void (*recognizer_free)(void *) = nullptr;
@@ -78,6 +81,8 @@ bool loadVosk(const QString &dir)
 		vosk.model_new = (decltype(vosk.model_new))GetProcAddress(lib, "vosk_model_new");
 		vosk.model_free = (decltype(vosk.model_free))GetProcAddress(lib, "vosk_model_free");
 		vosk.recognizer_new = (decltype(vosk.recognizer_new))GetProcAddress(lib, "vosk_recognizer_new");
+		vosk.recognizer_new_grm =
+			(decltype(vosk.recognizer_new_grm))GetProcAddress(lib, "vosk_recognizer_new_grm");
 		vosk.accept_s = (decltype(vosk.accept_s))GetProcAddress(lib, "vosk_recognizer_accept_waveform_s");
 		vosk.result = (decltype(vosk.result))GetProcAddress(lib, "vosk_recognizer_result");
 		vosk.recognizer_free = (decltype(vosk.recognizer_free))GetProcAddress(lib, "vosk_recognizer_free");
@@ -169,6 +174,8 @@ struct Engine {
 	std::condition_variable cv;
 	std::vector<short> buffer;
 	bool stop = false;
+	std::string grammar; // parole ammesse (JSON): il riconoscimento sceglie solo tra queste
+	bool grammarChanged = false;
 	obs_weak_source_t *mic = nullptr; // fonte da cui si ascolta
 	uint32_t rate = 48000;
 };
@@ -210,9 +217,42 @@ bool setMicMuted(void *param, obs_source_t *src)
 	return true;
 }
 
+// Tutte le parole dei comandi (varianti comprese)
+const QStringList WAKE_WORDS = {"regia", "obs", "o", "oh", "bi", "esse", "b", "s"};
+const QStringList MIC_WORDS = {"microfono", "mic",    "muto",     "muta",    "smuta",  "spegni",   "disattiva",
+			       "togli",     "chiudi", "silenzia", "accendi", "attiva", "riattiva", "rimetti",
+			       "riaccendi", "apri",   "il",       "lo",      "al"};
+const QStringList SCENE_WORDS = {"scena",  "scene", "metti",  "mettimi", "cambia", "cambiami", "seleziona",
+				 "passa",  "vai",   "mostra", "apri",    "porta",  "portami",  "la",
+				 "a",      "alla",  "al",     "sulla",   "sul",    "su",       "nella",
+				 "numero", "in",    "di",     "una",     "primo",  "prima"};
+
 } // namespace
 
 // ------------------------------------------------------------------------------------------------
+
+void Voice::updateGrammar()
+{
+	if (!engine)
+		return;
+	QStringList scenes = sceneNames();
+	QString key = scenes.join('\n');
+	if (key == sceneKey)
+		return;
+	sceneKey = key;
+	QStringList words = WAKE_WORDS + MIC_WORDS + SCENE_WORDS + NUMBERS;
+	for (const QString &sc : scenes)
+		words += speakable(sc).split(' ', Qt::SkipEmptyParts);
+	words.removeDuplicates();
+	QJsonArray arr;
+	for (const QString &w : words)
+		arr.append(w);
+	arr.append("[unk]"); // tutto il resto (il parlato normale) finisce qui e viene ignorato
+	std::string g = QJsonDocument(arr).toJson(QJsonDocument::Compact).toStdString();
+	std::lock_guard<std::mutex> lock(engine->mutex);
+	engine->grammar = g;
+	engine->grammarChanged = true;
+}
 
 Voice &Voice::instance()
 {
@@ -229,8 +269,11 @@ void Voice::start()
 	if (f.open(QIODevice::ReadOnly))
 		on = QJsonDocument::fromJson(f.readAll()).object().value("enabled").toBool(false);
 	timer = new QTimer(this);
-	// Se cambia il microfono in onda, ci si sposta su quello nuovo
-	connect(timer, &QTimer::timeout, this, [this]() { attachMic(); });
+	// Se cambia il microfono in onda ci si sposta su quello nuovo; se cambiano le scene, le parole
+	connect(timer, &QTimer::timeout, this, [this]() {
+		attachMic();
+		updateGrammar();
+	});
 	timer->start(3000);
 	if (on)
 		QTimer::singleShot(3000, this, [this]() { startEngine(); });
@@ -305,6 +348,8 @@ void Voice::startEngine()
 	ready = false;
 	setStatus(L("Voice.Starting"));
 	attachMic();
+	sceneKey.clear();
+	updateGrammar();
 
 	Engine *e = engine;
 	e->thread = std::thread([this, e]() {
@@ -337,7 +382,19 @@ void Voice::startEngine()
 			status(L("Voice.Error").arg("modello"));
 			return;
 		}
-		void *rec = vosk.recognizer_new(model, (float)e->rate);
+		// Con l'elenco delle parole (comandi, numeri, nomi delle scene) capisce molto meglio
+		auto makeRecognizer = [&]() -> void * {
+			std::string g;
+			{
+				std::lock_guard<std::mutex> lock(e->mutex);
+				g = e->grammar;
+				e->grammarChanged = false;
+			}
+			if (vosk.recognizer_new_grm && !g.empty())
+				return vosk.recognizer_new_grm(model, (float)e->rate, g.c_str());
+			return vosk.recognizer_new(model, (float)e->rate);
+		};
+		void *rec = makeRecognizer();
 		QMetaObject::invokeMethod(this, [this]() {
 			ready = true;
 			setStatus(micName.isEmpty() ? L("Voice.NoMic") : L("Voice.Listening").arg(micName));
@@ -351,6 +408,15 @@ void Voice::startEngine()
 				if (e->stop)
 					break;
 				chunk.swap(e->buffer);
+			}
+			bool rebuild;
+			{
+				std::lock_guard<std::mutex> lock(e->mutex);
+				rebuild = e->grammarChanged;
+			}
+			if (rebuild) {
+				vosk.recognizer_free(rec);
+				rec = makeRecognizer();
 			}
 			if (chunk.empty())
 				continue;
@@ -391,13 +457,13 @@ void Voice::stopEngine()
 	ready = false;
 }
 
-// "regia scena gioco", "o bi esse scena numero due", "regia muta il microfono", ...
+// "regia scena gioco", "o bi esse cambia scena numero due", "regia spegni il microfono", ...
 void Voice::handle(const QString &heard)
 {
 	if (!on)
 		return;
-	QString text = " " + heard.toLower() + " ";
-	static const QRegularExpression wake("\\s(regia|obs|o bi esse|obi esse|o b s|oh bi esse|o bi s)\\s");
+	QString text = " " + heard.toLower().remove("[unk]").simplified() + " ";
+	static const QRegularExpression wake("\\s(regia|obs|o bi esse|oh bi esse|o b esse|o bi s|o b s)\\s");
 	QRegularExpressionMatch m = wake.match(text);
 	if (!m.hasMatch())
 		return;
@@ -411,24 +477,26 @@ void Voice::handle(const QString &heard)
 		return false;
 	};
 
-	// Microfono
-	bool unmute = has({"riattiva", "rimetti", "accendi", "attiva"}) || (has({"togli"}) && has({"muto"}));
-	if (has({"microfono", "mic", "muto"})) {
-		bool muted = !unmute && has({"muta", "togli", "spegni", "disattiva", "muto"});
-		if (!unmute && !muted)
+	// Microfono: muta / spegni / disattiva / chiudi / silenzia / togli il microfono / metti muto
+	//            accendi / attiva / riattiva / riaccendi / rimetti / apri il microfono / togli il muto / smuta
+	if (has({"microfono", "mic", "muto", "smuta"})) {
+		bool unmute = has({"accendi", "attiva", "riattiva", "rimetti", "riaccendi", "apri", "smuta"}) ||
+			      (has({"togli"}) && has({"muto"}));
+		bool mute = !unmute && (has({"muta", "spegni", "disattiva", "chiudi", "silenzia", "togli"}) ||
+					(has({"metti"}) && has({"muto"})));
+		if (!unmute && !mute)
 			return;
-		obs_enum_sources(setMicMuted, &muted);
+		obs_enum_sources(setMicMuted, &mute);
 		Assistant::instance().toast(QString::fromUtf8("\U0001f399️ ") +
-					    L(muted ? "Voice.DidMicOff" : "Voice.DidMicOn"));
+					    L(mute ? "Voice.DidMicOff" : "Voice.DidMicOn"));
 		return;
 	}
 
-	// Scena: per numero o per nome
-	static const QStringList filler = {"scena", "metti", "mettimi", "la",     "passa",  "a",        "alla", "al",
-					   "vai",   "sulla", "sul",     "numero", "cambia", "cambiami", "in",   "di"};
+	// Scena: metti / cambia / seleziona / passa / vai / mostra / apri / porta (la) scena X, scena numero N
+	static const QStringList filler = SCENE_WORDS;
 	QStringList rest;
 	for (const QString &w : words)
-		if (!filler.contains(w))
+		if (!filler.contains(w) || numberOf(w) > 0)
 			rest << w;
 	QStringList scenes = sceneNames();
 	int index = -1;
@@ -451,7 +519,7 @@ void Voice::handle(const QString &heard)
 			index = -1;
 	}
 	if (index < 0 || index >= (int)scenes.size()) {
-		if (words.contains("scena") || words.contains("metti") || words.contains("passa"))
+		if (has({"scena", "metti", "cambia", "seleziona", "passa", "vai", "mostra"}))
 			Assistant::instance().toast(L("Voice.NotUnderstood").arg(heard));
 		return;
 	}

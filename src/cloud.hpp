@@ -56,8 +56,8 @@ QString findByNameAndSize(const QString &folder, const QString &name, qint64 siz
 // Riparazione dei file mancanti: per ogni impostazione (JSON di una fonte) sostituisce i percorsi
 // che non esistono più con la copia nel cloud (scaricata se serve) o con il file grande ritrovato.
 // changed[i] diventa true se settings[i] è stato modificato.
-bool repairSettings(std::vector<QByteArray> &settings, std::vector<bool> &changed, int &fixed,
-		    QStringList &unresolved, QString &error);
+bool repairSettings(std::vector<QByteArray> &settings, std::vector<bool> &changed, int &fixed, QStringList &unresolved,
+		    QString &error);
 
 bool remove(const QString &name, QString &error);
 

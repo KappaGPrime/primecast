@@ -14,7 +14,7 @@ const DEFAULTS = {
 	SUPABASE_KEY: 'sb_publishable_xiLPU6FCcOZJRvAVbFcYSg_kuIFgY0X',
 	TOTAL_LIMIT: 9500000000, // 9,5 GB: sotto i 10 GB gratuiti di R2
 	// App Twitch "pubblica" per categoria e titolo (il codice non è un segreto)
-	TWITCH_CLIENT_ID: '',
+	TWITCH_CLIENT_ID: '54t0r19ckxk87mzmtcceoxr1c10x8a',
 };
 
 const NAME_RE = /^[A-Za-z0-9._-]{1,200}$/;

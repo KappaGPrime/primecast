@@ -420,6 +420,8 @@ void PrimeCastDock::onLoginClicked()
 	}
 	if (auth.loggedIn()) {
 		auth.logout();
+		// Anche il collegamento per categoria e titolo va via: il prossimo account avrà il suo
+		Twitch::instance().unlink();
 		setStatus(QString());
 		return;
 	}
@@ -433,10 +435,15 @@ void PrimeCastDock::onLoginClicked()
 			return;
 		self->loggingIn = false;
 		self->refreshAccount();
-		if (ok)
+		if (ok) {
 			self->setStatus(T("Done.Login"));
-		else
+			// Subito dopo, nella stessa finestra (già entrata in Twitch), il permesso per categoria e
+			// titolo: basta premere «Autorizza», niente da configurare.
+			if (!Twitch::instance().linked())
+				QTimer::singleShot(1500, self, []() { Twitch::instance().startLink(); });
+		} else {
 			self->setStatus(error, true);
+		}
 	});
 }
 
@@ -903,4 +910,22 @@ void PrimeCastDock::installControlsButton()
 			dock->raise();
 		self->showDock();
 	});
+}
+
+// Tasto «Avvia la trasmissione» di OBS: verde quando sei fuori onda, rosso quando sei in diretta,
+// arancione mentre parte o si ferma.
+void PrimeCastDock::updateStreamButton(int state)
+{
+	auto *main = static_cast<QMainWindow *>(obs_frontend_get_main_window());
+	QPushButton *button = main ? main->findChild<QPushButton *>("streamButton") : nullptr;
+	if (!button)
+		return;
+	if (state < 0)
+		state = obs_frontend_streaming_active() ? 2 : 0;
+	const char *color = state == 2 ? "#c62828" : state == 1 ? "#ef6c00" : "#2e7d32";
+	const char *hover = state == 2 ? "#d84343" : state == 1 ? "#f57c00" : "#388e3c";
+	button->setStyleSheet(QString("QPushButton, QPushButton:checked { background-color: %1; color: white;"
+				      " font-weight: bold; border: none; border-radius: 4px; padding: 4px 8px; }"
+				      "QPushButton:hover, QPushButton:checked:hover { background-color: %2; }")
+				      .arg(color, hover));
 }

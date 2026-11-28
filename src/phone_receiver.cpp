@@ -123,8 +123,8 @@ public:
 		info.pbTag = out.data() + len;
 		info.cbTag = 16;
 		ULONG got = 0;
-		NTSTATUS st = BCryptEncrypt(key, (PUCHAR)in, (ULONG)len, &info, nullptr, 0, out.data(), (ULONG)len,
-					    &got, 0);
+		NTSTATUS st =
+			BCryptEncrypt(key, (PUCHAR)in, (ULONG)len, &info, nullptr, 0, out.data(), (ULONG)len, &got, 0);
 		return st == STATUS_SUCCESS;
 	}
 
@@ -158,7 +158,8 @@ public:
 
 	bool init(std::string &error)
 	{
-		HRESULT hr = CoCreateInstance(CLSID_PB_MSH264Decoder, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&mft));
+		HRESULT hr =
+			CoCreateInstance(CLSID_PB_MSH264Decoder, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&mft));
 		if (FAILED(hr)) {
 			error = "decodificatore H.264 di Windows non disponibile";
 			return false;
@@ -254,7 +255,7 @@ private:
 				}
 				UINT32 st = 0;
 				stride = SUCCEEDED(t->GetUINT32(MF_MT_DEFAULT_STRIDE, &st)) && (INT32)st > 0 ? (LONG)st
-													 : (LONG)w;
+													     : (LONG)w;
 				t->Release();
 				MFT_OUTPUT_STREAM_INFO info = {};
 				mft->GetOutputStreamInfo(0, &info);
@@ -345,7 +346,7 @@ private:
 			f.timestamp = (uint64_t)t * 100;
 			f.full_range = false;
 			video_format_get_parameters_for_format(VIDEO_CS_709, VIDEO_RANGE_PARTIAL, VIDEO_FORMAT_NV12,
-								f.color_matrix, f.color_range_min, f.color_range_max);
+							       f.color_matrix, f.color_range_min, f.color_range_max);
 			out(&f);
 		}
 		if (locked2d)

@@ -43,9 +43,24 @@ static PrimeCastDock *dock = nullptr;
 static void on_frontend_event(enum obs_frontend_event event, void *)
 {
 	switch (event) {
-	case OBS_FRONTEND_EVENT_FINISHED_LOADING:
+	case OBS_FRONTEND_EVENT_STREAMING_STARTING:
+	case OBS_FRONTEND_EVENT_STREAMING_STOPPING:
 		if (dock)
+			dock->updateStreamButton(1);
+		break;
+	case OBS_FRONTEND_EVENT_STREAMING_STARTED:
+		if (dock)
+			dock->updateStreamButton(2);
+		break;
+	case OBS_FRONTEND_EVENT_STREAMING_STOPPED:
+		if (dock)
+			dock->updateStreamButton(0);
+		break;
+	case OBS_FRONTEND_EVENT_FINISHED_LOADING:
+		if (dock) {
 			dock->installControlsButton();
+			dock->updateStreamButton();
+		}
 		[[fallthrough]];
 	case OBS_FRONTEND_EVENT_SCENE_COLLECTION_CHANGED:
 		if (dock) {

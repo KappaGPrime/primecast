@@ -27,6 +27,8 @@ private:
 	void startEngine();
 	void stopEngine();
 	void attachMic();
+	void updateGrammar();
+	QString sceneKey;
 	void setStatus(const QString &text);
 	void handle(const QString &heard);
 

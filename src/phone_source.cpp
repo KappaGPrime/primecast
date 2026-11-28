@@ -61,8 +61,8 @@ struct PhoneSource {
 	std::condition_variable cv;
 	bool stop = false;
 	bool poke = false;
-	std::string wanted;  // id del telefono scelto ("" = il primo che trasmette)
-	std::string status;  // stato da mostrare nelle proprietà
+	std::string wanted; // id del telefono scelto ("" = il primo che trasmette)
+	std::string status; // stato da mostrare nelle proprietà
 
 	std::thread worker;
 };
@@ -122,7 +122,8 @@ std::string chooseIp(const std::vector<std::string> &ips)
 		if (phone.protocol() != QAbstractSocket::IPv4Protocol)
 			continue;
 		for (const QNetworkInterface &iface : ifaces) {
-			if (!(iface.flags() & QNetworkInterface::IsUp) || (iface.flags() & QNetworkInterface::IsLoopBack))
+			if (!(iface.flags() & QNetworkInterface::IsUp) ||
+			    (iface.flags() & QNetworkInterface::IsLoopBack))
 				continue;
 			for (const QNetworkAddressEntry &entry : iface.addressEntries()) {
 				if (entry.ip().protocol() != QAbstractSocket::IPv4Protocol)
@@ -239,7 +240,9 @@ void workerLoop(PhoneSource *s)
 			setStatus(s, std::string(T("Phone.Status.Connected")) + " " + phone.name);
 			obs_log(LOG_INFO, "collegato al telefono %s", phone.name.c_str());
 		};
-		cb.video = [s](struct obs_source_frame *frame) { obs_source_output_video(s->self, frame); };
+		cb.video = [s](struct obs_source_frame *frame) {
+			obs_source_output_video(s->self, frame);
+		};
 		cb.audio = [s](const uint8_t *pcm, uint32_t frames, int channels, uint64_t ts) {
 			outputAudio(s, pcm, frames, channels, ts);
 		};
@@ -347,8 +350,8 @@ obs_properties_t *phone_properties(void *data)
 	auto *s = static_cast<PhoneSource *>(data);
 	obs_properties_t *props = obs_properties_create();
 
-	obs_property_t *list =
-		obs_properties_add_list(props, "phone", T("Phone.Device"), OBS_COMBO_TYPE_LIST, OBS_COMBO_FORMAT_STRING);
+	obs_property_t *list = obs_properties_add_list(props, "phone", T("Phone.Device"), OBS_COMBO_TYPE_LIST,
+						       OBS_COMBO_FORMAT_STRING);
 	obs_property_list_add_string(list, T("Phone.Auto"), "");
 
 	std::string wanted;

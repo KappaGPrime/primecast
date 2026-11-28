@@ -273,8 +273,8 @@ QString fetchCloudFile(const QString &token, const QString &uid, const QString &
 	}
 
 	HttpResponse f = http_request("GET",
-				      BASE + "/storage/v1/object/authenticated/" PRIMECAST_BUCKET "/" + uid.toStdString() +
-					      "/" + key.toStdString(),
+				      BASE + "/storage/v1/object/authenticated/" PRIMECAST_BUCKET "/" +
+					      uid.toStdString() + "/" + key.toStdString(),
 				      authHeaders(token));
 	if (!f.ok()) {
 		error = serverError(f);
@@ -327,8 +327,8 @@ QString findByNameAndSize(const QString &folder, const QString &name, qint64 siz
 	return QString();
 }
 
-bool repairSettings(std::vector<QByteArray> &settings, std::vector<bool> &changed, int &fixed,
-		    QStringList &unresolved, QString &error)
+bool repairSettings(std::vector<QByteArray> &settings, std::vector<bool> &changed, int &fixed, QStringList &unresolved,
+		    QString &error)
 {
 	fixed = 0;
 	changed.assign(settings.size(), false);
@@ -350,9 +350,9 @@ bool repairSettings(std::vector<QByteArray> &settings, std::vector<bool> &change
 	QMap<QString, QJsonObject> cloudByPath;
 	QMap<QString, QJsonObject> localByPath;
 	if (tokenAndUser(token, uid, error)) {
-		HttpResponse res = http_request(
-			"GET", BASE + "/rest/v1/collections?select=files:data->files,local:data->local",
-			authHeaders(token));
+		HttpResponse res =
+			http_request("GET", BASE + "/rest/v1/collections?select=files:data->files,local:data->local",
+				     authHeaders(token));
 		if (!res.ok()) {
 			error = serverError(res);
 			return false;
@@ -386,7 +386,8 @@ bool repairSettings(std::vector<QByteArray> &settings, std::vector<bool> &change
 			QString err;
 			found = fetchCloudFile(token, uid, meta.value("key").toString(), meta, err);
 		} else if (localByPath.contains(path)) {
-			found = findByNameAndSize(folder, name, (qint64)localByPath.value(path).value("size").toDouble());
+			found = findByNameAndSize(folder, name,
+						  (qint64)localByPath.value(path).value("size").toDouble());
 		} else {
 			found = findByNameAndSize(folder, name, 0);
 		}
@@ -506,7 +507,8 @@ bool upload(const QString &name, const QByteArray &collectionJson, const Progres
 	for (const QString &path : paths) {
 		index++;
 		QFileInfo fi(path);
-		progress(QString(obs_module_text("Progress.UploadFile")).arg(index).arg(paths.size()).arg(fi.fileName()));
+		progress(
+			QString(obs_module_text("Progress.UploadFile")).arg(index).arg(paths.size()).arg(fi.fileName()));
 
 		if (fi.size() > PRIMECAST_MAX_FILE_BYTES) {
 			// Troppo grande per Supabase: va nello spazio per i file grandi (R2), compresso se è un video.
@@ -525,7 +527,9 @@ bool upload(const QString &name, const QByteArray &collectionJson, const Progres
 			if (compressVideos && media::isVideoFile(path)) {
 				QString ffErr;
 				QString ffmpeg = media::ensureFfmpeg(
-					[&](int pct) { progress(QString(obs_module_text("Progress.FfmpegDownload")).arg(pct)); },
+					[&](int pct) {
+						progress(QString(obs_module_text("Progress.FfmpegDownload")).arg(pct));
+					},
 					ffErr);
 				if (ffmpeg.isEmpty()) {
 					warnings << QString(obs_module_text("Warn.NoFfmpeg")).arg(ffErr);
@@ -543,17 +547,19 @@ bool upload(const QString &name, const QByteArray &collectionJson, const Progres
 								QCryptographicHash::Sha1)
 								.toHex()
 								.left(16));
-						QString out = media::compressedDir() + "/" + fi.completeBaseName() + "-" + tag + ".mp4";
+						QString out = media::compressedDir() + "/" + fi.completeBaseName() +
+							      "-" + tag + ".mp4";
 						QString encoder, cErr;
 						bool ok = QFileInfo(out).isFile() ||
-							  media::compress(ffmpeg, path, out, vi,
-									  [&](int pct) {
-										  progress(QString(obs_module_text(
-												       "Progress.Compress"))
-												   .arg(fi.fileName())
-												   .arg(pct));
-									  },
-									  encoder, cErr);
+							  media::compress(
+								  ffmpeg, path, out, vi,
+								  [&](int pct) {
+									  progress(QString(obs_module_text(
+												   "Progress.Compress"))
+											   .arg(fi.fileName())
+											   .arg(pct));
+								  },
+								  encoder, cErr);
 						if (!ok) {
 							warnings << QString(obs_module_text("Warn.CompressFailed"))
 									    .arg(fi.fileName(), cErr);
@@ -578,13 +584,13 @@ bool upload(const QString &name, const QByteArray &collectionJson, const Progres
 			QString suffix = QFileInfo(storedName).suffix().toLower();
 			QString key = suffix.isEmpty() ? hash : hash + "." + suffix;
 			QString upErr;
-			R2Result r = r2Upload(token, source, key,
-					      [&](int pct) {
-						      progress(QString(obs_module_text("Progress.UploadBig"))
-								       .arg(storedName)
-								       .arg(pct));
-					      },
-					      upErr);
+			R2Result r = r2Upload(
+				token, source, key,
+				[&](int pct) {
+					progress(
+						QString(obs_module_text("Progress.UploadBig")).arg(storedName).arg(pct));
+				},
+				upErr);
 			if (r == R2Result::Full) {
 				keepLocal(QString(obs_module_text("Warn.SpaceFull")).arg(fi.fileName()));
 				continue;
@@ -615,15 +621,17 @@ bool upload(const QString &name, const QByteArray &collectionJson, const Progres
 		QString hash = QString::fromLatin1(QCryptographicHash::hash(data, QCryptographicHash::Sha256).toHex());
 		QString suffix = fi.suffix().toLower();
 		QString key = suffix.isEmpty() ? hash : hash + "." + suffix;
-		std::string objectPath = std::string(PRIMECAST_BUCKET) + "/" + uid.toStdString() + "/" + key.toStdString();
+		std::string objectPath =
+			std::string(PRIMECAST_BUCKET) + "/" + uid.toStdString() + "/" + key.toStdString();
 
-		HttpResponse info =
-			http_request("GET", BASE + "/storage/v1/object/info/authenticated/" + objectPath, authHeaders(token));
+		HttpResponse info = http_request("GET", BASE + "/storage/v1/object/info/authenticated/" + objectPath,
+						 authHeaders(token));
 		if (!info.ok()) {
 			HttpHeaders h = authHeaders(token);
 			h.push_back({"Content-Type", "application/octet-stream"});
 			h.push_back({"x-upsert", "false"});
-			HttpResponse up = http_request("POST", BASE + "/storage/v1/object/" + objectPath, h, data.toStdString());
+			HttpResponse up =
+				http_request("POST", BASE + "/storage/v1/object/" + objectPath, h, data.toStdString());
 			bool duplicate = up.error.empty() &&
 					 (up.status == 409 || up.body.find("Duplicate") != std::string::npos ||
 					  up.body.find("already exists") != std::string::npos);
@@ -683,8 +691,7 @@ bool download(const QString &name, QByteArray &collectionJson, const Progress &p
 		return false;
 
 	progress(obs_module_text("Progress.DownloadCollection"));
-	HttpResponse res = http_request("GET",
-					BASE + "/rest/v1/collections?select=data&limit=1&name=eq." + enc(name),
+	HttpResponse res = http_request("GET", BASE + "/rest/v1/collections?select=data&limit=1&name=eq." + enc(name),
 					authHeaders(token));
 	if (!res.ok()) {
 		error = serverError(res);

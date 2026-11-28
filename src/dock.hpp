@@ -20,6 +20,8 @@ class PrimeCastDock : public QWidget {
 
 public:
 	void installControlsButton();
+	// -1 = in base allo stato attuale, 0 fuori onda, 1 in partenza/fermata, 2 in diretta
+	void updateStreamButton(int state = -1);
 	explicit PrimeCastDock(QWidget *parent = nullptr);
 	~PrimeCastDock() override;
 

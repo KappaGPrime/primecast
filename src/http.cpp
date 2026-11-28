@@ -103,7 +103,8 @@ HttpResponse http_request(const std::string &method, const std::string &url, con
 	for (const auto &[name, value] : headers)
 		header_block += widen(name) + L": " + widen(value) + L"\r\n";
 
-	BOOL sent = WinHttpSendRequest(request, header_block.empty() ? WINHTTP_NO_ADDITIONAL_HEADERS : header_block.c_str(),
+	BOOL sent = WinHttpSendRequest(request,
+				       header_block.empty() ? WINHTTP_NO_ADDITIONAL_HEADERS : header_block.c_str(),
 				       header_block.empty() ? 0 : (DWORD)-1L,
 				       body.empty() ? WINHTTP_NO_REQUEST_DATA : (LPVOID)body.data(), (DWORD)body.size(),
 				       (DWORD)body.size(), 0);
@@ -114,8 +115,8 @@ HttpResponse http_request(const std::string &method, const std::string &url, con
 
 	DWORD status = 0;
 	DWORD size = sizeof(status);
-	WinHttpQueryHeaders(request, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX,
-			    &status, &size, WINHTTP_NO_HEADER_INDEX);
+	WinHttpQueryHeaders(request, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+			    WINHTTP_HEADER_NAME_BY_INDEX, &status, &size, WINHTTP_NO_HEADER_INDEX);
 	res.status = (int)status;
 
 	for (;;) {
@@ -191,8 +192,8 @@ HttpResponse http_download(const std::string &url, const HttpHeaders &headers, c
 	}
 	DWORD status = 0;
 	DWORD size = sizeof(status);
-	WinHttpQueryHeaders(request, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX,
-			    &status, &size, WINHTTP_NO_HEADER_INDEX);
+	WinHttpQueryHeaders(request, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+			    WINHTTP_HEADER_NAME_BY_INDEX, &status, &size, WINHTTP_NO_HEADER_INDEX);
 	res.status = (int)status;
 	if (status < 200 || status >= 300) {
 		// corpo breve con il messaggio d'errore
@@ -210,8 +211,8 @@ HttpResponse http_download(const std::string &url, const HttpHeaders &headers, c
 				WINHTTP_NO_HEADER_INDEX))
 		total = _wtoi64(lenBuf);
 
-	HANDLE file = CreateFileW(filePath.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL,
-				  nullptr);
+	HANDLE file =
+		CreateFileW(filePath.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
 	if (file == INVALID_HANDLE_VALUE) {
 		res.error = last_error("Impossibile scrivere il file");
 		return res;

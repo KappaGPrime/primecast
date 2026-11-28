@@ -13,6 +13,7 @@
 #include <QApplication>
 #include <QDateTime>
 #include <QFile>
+#include <QFileInfo>
 #include <QFrame>
 #include <QGuiApplication>
 #include <QScreen>
@@ -249,6 +250,7 @@ struct AssistantPrivate {
 	bool proposalOpen = false;
 
 	double checkUntil = 0;
+	double noMicTalk = 0; // secondi di voce senza nessun microfono nella scena in onda
 };
 
 static AssistantPrivate *d = nullptr;
@@ -357,26 +359,56 @@ static void removeCard(const QString &key)
 
 // Avviso grande sopra il gioco (o qualunque finestra in primo piano), quando OBS non si vede.
 // Non prende i clic e non finisce nella diretta (escluso dalle catture di Windows).
+#ifdef _WIN32
+// Nome del programma (es. "javaw.exe") della finestra indicata.
+static QString windowExe(HWND hwnd)
+{
+	DWORD pid = 0;
+	GetWindowThreadProcessId(hwnd, &pid);
+	HANDLE proc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+	if (!proc)
+		return QString();
+	wchar_t path[MAX_PATH * 2];
+	DWORD size = MAX_PATH * 2;
+	QString exe;
+	if (QueryFullProcessImageNameW(proc, 0, path, &size))
+		exe = QFileInfo(QString::fromWCharArray(path, (int)size)).fileName().toLower();
+	CloseHandle(proc);
+	return exe;
+}
+#endif
+
+// Avviso grande sopra il gioco, solo mentre stai giocando (il gioco catturato è la finestra in primo
+// piano) e solo sul suo schermo: con le altre app non compare mai.
+// Non prende i clic e non finisce nella diretta (escluso dalle catture di Windows).
 static void showPopup(const QString &text)
 {
-	if (!d->gamePopup)
+	if (!d->gamePopup || d->gameExe.isEmpty())
 		return;
-	auto *main = static_cast<QWidget *>(obs_frontend_get_main_window());
 	QScreen *screen = nullptr;
 #ifdef _WIN32
 	HWND fg = GetForegroundWindow();
-	if (main && fg && (main->isActiveWindow() || (HWND)main->winId() == fg))
-		return; // OBS è davanti: basta il riquadro sull'anteprima
-	RECT r;
-	if (fg && GetWindowRect(fg, &r)) {
-		QPoint c((r.left + r.right) / 2, (r.top + r.bottom) / 2);
-		for (QScreen *sc : QGuiApplication::screens()) {
-			QRect g = sc->geometry();
-			QRect native(g.topLeft(), g.size() * sc->devicePixelRatio());
-			if (native.contains(c))
+	if (!fg || windowExe(fg) != d->gameExe.toLower())
+		return;
+	MONITORINFOEXW mi = {};
+	mi.cbSize = sizeof(mi);
+	if (GetMonitorInfoW(MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST), &mi)) {
+		QString device = QString::fromWCharArray(mi.szDevice);
+		for (QScreen *sc : QGuiApplication::screens())
+			if (sc->name() == device)
 				screen = sc;
+		if (!screen) {
+			QPoint c((mi.rcMonitor.left + mi.rcMonitor.right) / 2,
+				 (mi.rcMonitor.top + mi.rcMonitor.bottom) / 2);
+			for (QScreen *sc : QGuiApplication::screens()) {
+				QRect g = sc->geometry();
+				if (QRect(g.topLeft(), g.size() * sc->devicePixelRatio()).contains(c))
+					screen = sc;
+			}
 		}
 	}
+#else
+	return;
 #endif
 	if (!screen)
 		screen = QGuiApplication::primaryScreen();
@@ -894,6 +926,8 @@ void Assistant::tick()
 	QStringList mutedTalking, winMuted, silentMics, mutedMedia, mutedGame, wrongCapture;
 	bool anyGameLoud = false;
 	bool anyGameSource = false;
+	bool anyMicActive = false;
+	QSet<QString> micDevices;
 	for (auto &[ptr, m] : d->meters) {
 		obs_source_t *s = obs_weak_source_get_source(m->weak);
 		if (!s)
@@ -916,15 +950,19 @@ void Assistant::tick()
 		if (db > -55.0f && !muted)
 			m->loudAt = t;
 
+		if (k == Kind::Mic) {
+			micDevices.insert(settingString(s, "device_id"));
+			anyMicActive = anyMicActive || active;
+		}
 		if (k == Kind::Mic && active) {
 			// 1) Parli ma in OBS è mutato (il segnale arriva lo stesso, prima del muto)
 			if (muted && db > -40.0f)
-				m->mutedTalk += 1.0;
+				m->mutedTalk = std::min(6.0, m->mutedTalk + 1.0);
 			else
 				m->mutedTalk = std::max(0.0, m->mutedTalk - 0.5);
 			if (!muted)
 				m->mutedTalk = 0;
-			if (muted && m->mutedTalk >= 2.0)
+			if (muted && (m->mutedTalk >= 2.0 || (d->shown.contains("mic-muted") && m->mutedTalk > 0)))
 				mutedTalking << n;
 
 			// 2) Mutato da Windows o dalla cuffia: lo dice Windows stesso, prima dei filtri di OBS
@@ -978,7 +1016,7 @@ void Assistant::tick()
 				anyGameSource = true;
 				if (muted)
 					mutedGame << n;
-				else if (t - m->loudAt < 20)
+				else if (t - m->loudAt < 10)
 					anyGameLoud = true;
 			}
 		}
@@ -989,6 +1027,30 @@ void Assistant::tick()
 	alertIf("mic-win-muted", !winMuted.isEmpty(), L("Assist.MicWinMuted").arg(winMuted.join(", ")));
 	alertIf("mic-silent", !silentMics.isEmpty(), L("Assist.MicSilent").arg(silentMics.join(", ")));
 	alertIf("media-muted", !mutedMedia.isEmpty(), L("Assist.MediaMuted").arg(mutedMedia.join(", ")));
+
+	// 6) Parli ma nella scena in onda non c'è nessun microfono (lo dice Windows, che ti sente lo stesso)
+	if (!anyMicActive) {
+		if (micDevices.isEmpty())
+			micDevices.insert("default");
+		bool talking = false;
+		for (const QString &id : micDevices) {
+			MicDeviceState dev = micDeviceState(id.toStdString());
+			if (dev.known && !dev.muted && dev.peak > 0.08f)
+				talking = true;
+		}
+		d->noMicTalk = talking ? std::min(6.0, d->noMicTalk + 1.0) : std::max(0.0, d->noMicTalk - 0.34);
+	} else {
+		d->noMicTalk = 0;
+	}
+	QString sceneName;
+	if (obs_source_t *cur = obs_frontend_get_current_scene()) {
+		sceneName = nameOf(cur);
+		obs_source_release(cur);
+	}
+	// Una volta comparso resta finché non smetti di parlare per un po' (niente lampeggi tra una parola e l'altra)
+	bool noMicShown = d->shown.contains("no-mic");
+	alertIf("no-mic", !anyMicActive && (d->noMicTalk >= 2.0 || (noMicShown && d->noMicTalk > 0)),
+		L("Assist.NoMicInScene").arg(sceneName));
 
 	// Gioco in onda (dopo 20 secondi senza il suo audio)
 	if (scan.gameHooked) {
@@ -1005,7 +1067,7 @@ void Assistant::tick()
 		d->gameTitle.clear();
 		d->unhookedSince = t;
 	}
-	bool gameSilent = scan.gameHooked && t - d->hookedSince >= 20 && !anyGameLoud;
+	bool gameSilent = scan.gameHooked && t - d->hookedSince >= 10 && !anyGameLoud;
 	QString gameText;
 	if (!wrongCapture.isEmpty())
 		gameText = L("Assist.GameWrongCapture").arg(game, wrongCapture.join(", "));
