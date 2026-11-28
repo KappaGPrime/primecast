@@ -178,6 +178,12 @@ struct Engine {
 	bool grammarChanged = false;
 	obs_weak_source_t *mic = nullptr; // fonte da cui si ascolta
 	uint32_t rate = 48000;
+	// Ricampionamento a 16 kHz (quello del modello): media dei campioni di ogni intervallo
+	double step = 3.0;
+	double pos = 0.0;
+	double next = 3.0;
+	float acc = 0.0f;
+	int count = 0;
 };
 
 Engine *engine = nullptr;
@@ -189,23 +195,42 @@ void micCallback(void *param, obs_source_t *, const struct audio_data *data, boo
 	if (!p)
 		return;
 	std::lock_guard<std::mutex> lock(e->mutex);
-	if (e->buffer.size() > 48000 * 10) // il motore è rimasto indietro: si butta il vecchio
+	if (e->buffer.size() > 16000 * 10) // il motore è rimasto indietro: si butta il vecchio
 		e->buffer.clear();
 	for (uint32_t i = 0; i < data->frames; i++) {
-		float v = p[i] * 32767.0f;
+		e->acc += p[i];
+		e->count++;
+		e->pos += 1.0;
+		if (e->pos < e->next)
+			continue;
+		e->next += e->step;
+		float v = e->acc / (float)e->count * 32767.0f;
+		e->acc = 0.0f;
+		e->count = 0;
 		v = v > 32767.0f ? 32767.0f : (v < -32768.0f ? -32768.0f : v);
 		e->buffer.push_back((short)v);
+	}
+	if (e->pos > 1e9) { // niente numeri enormi dopo ore di ascolto
+		e->pos -= 1e9;
+		e->next -= 1e9;
 	}
 	e->cv.notify_one();
 }
 
+// Il microfono da ascoltare: quello in onda se c'è, altrimenti un qualunque microfono di OBS
+// (così i comandi funzionano anche nelle scene senza microfono, es. il timer).
 bool firstMic(void *param, obs_source_t *src)
 {
 	const char *id = obs_source_get_unversioned_id(src);
-	if (id && strcmp(id, "wasapi_input_capture") == 0 && obs_source_active(src)) {
-		*static_cast<obs_source_t **>(param) = src;
+	if (!id || strcmp(id, "wasapi_input_capture") != 0)
+		return true;
+	auto **found = static_cast<obs_source_t **>(param);
+	if (obs_source_active(src)) {
+		*found = src;
 		return false;
 	}
+	if (!*found)
+		*found = src;
 	return true;
 }
 
@@ -345,6 +370,8 @@ void Voice::startEngine()
 	struct obs_audio_info ai;
 	if (obs_get_audio_info(&ai))
 		engine->rate = ai.samples_per_sec;
+	engine->step = engine->rate / 16000.0;
+	engine->next = engine->step;
 	ready = false;
 	setStatus(L("Voice.Starting"));
 	attachMic();
@@ -391,8 +418,8 @@ void Voice::startEngine()
 				e->grammarChanged = false;
 			}
 			if (vosk.recognizer_new_grm && !g.empty())
-				return vosk.recognizer_new_grm(model, (float)e->rate, g.c_str());
-			return vosk.recognizer_new(model, (float)e->rate);
+				return vosk.recognizer_new_grm(model, 16000.0f, g.c_str());
+			return vosk.recognizer_new(model, 16000.0f);
 		};
 		void *rec = makeRecognizer();
 		QMetaObject::invokeMethod(this, [this]() {
@@ -462,6 +489,10 @@ void Voice::handle(const QString &heard)
 {
 	if (!on)
 		return;
+	// Si mostra nel pannello l'ultima frase capita: aiuta a vedere come il modello sente i comandi
+	QString shown = QString(heard).remove("[unk]").simplified();
+	if (!shown.isEmpty() && ready)
+		setStatus(L("Voice.Listening").arg(micName) + "\n" + L("Voice.LastHeard").arg(shown));
 	QString text = " " + heard.toLower().remove("[unk]").simplified() + " ";
 	static const QRegularExpression wake("\\s(regia|obs|o bi esse|oh bi esse|o b esse|o bi s|o b s)\\s");
 	QRegularExpressionMatch m = wake.match(text);

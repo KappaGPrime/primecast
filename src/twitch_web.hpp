@@ -20,6 +20,9 @@ QDialog *open(const QString &url, const QString &title, const QString &closeOnPr
 // Chiude la finestra (se è aperta).
 void close();
 
+// Alla chiusura di OBS: libera il browser interno e i suoi cookie.
+void shutdown();
+
 } // namespace twitchweb
 
 // Riceve gli indirizzi della pagina (collegamento per nome: il segnale vive nel plugin del browser).

@@ -437,10 +437,7 @@ void PrimeCastDock::onLoginClicked()
 		self->refreshAccount();
 		if (ok) {
 			self->setStatus(T("Done.Login"));
-			// Subito dopo, nella stessa finestra (già entrata in Twitch), il permesso per categoria e
-			// titolo: basta premere «Autorizza», niente da configurare.
-			if (!Twitch::instance().linked())
-				Twitch::instance().startLink();
+			// Il permesso per categoria e titolo arriva già insieme all'accesso
 		} else {
 			self->setStatus(error, true);
 		}

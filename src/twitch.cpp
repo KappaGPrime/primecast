@@ -2,6 +2,7 @@
 #include "config.hpp"
 #include "http.hpp"
 #include "twitch_web.hpp"
+#include "auth.hpp"
 
 #include <obs-module.h>
 #include <plugin-support.h>
@@ -120,6 +121,8 @@ void Twitch::load()
 	userId = o.value("uid").toString();
 	userLogin = o.value("login").toString();
 	expiresAt = (qint64)o.value("exp").toDouble();
+	mode = o.value("mode").toString("device");
+	loginClientId = o.value("lcid").toString();
 }
 
 void Twitch::save()
@@ -130,6 +133,8 @@ void Twitch::save()
 	o["uid"] = userId;
 	o["login"] = userLogin;
 	o["exp"] = (double)expiresAt;
+	o["mode"] = mode;
+	o["lcid"] = loginClientId;
 	QFile f(configFile());
 	if (f.open(QIODevice::WriteOnly | QIODevice::Truncate))
 		f.write(protect(QJsonDocument(o).toJson(QJsonDocument::Compact)));
@@ -152,6 +157,8 @@ QString Twitch::clientId()
 {
 	{
 		std::lock_guard<std::mutex> lock(mutex);
+		if (mode == "login" && !loginClientId.isEmpty())
+			return loginClientId;
 		if (!cid.isEmpty())
 			return cid;
 	}
@@ -228,6 +235,7 @@ void Twitch::startLink()
 				expiresAt = now() + o.value("expires_in").toInt(3600);
 				userId = vo.value("user_id").toString();
 				userLogin = vo.value("login").toString();
+				mode = "device";
 				save();
 			}
 			obs_log(LOG_INFO, "twitch: collegato come %s",
@@ -240,6 +248,39 @@ void Twitch::startLink()
 			return;
 		}
 		fail(QString::fromUtf8(obs_module_text("Twitch.LinkExpired")));
+	}).detach();
+}
+
+void Twitch::useLoginTokens(const QString &acc, const QString &ref)
+{
+	if (acc.isEmpty() || ref.isEmpty())
+		return;
+	std::thread([this, acc, ref]() {
+		HttpResponse v = http_request("GET", "https://id.twitch.tv/oauth2/validate",
+					      {{"Authorization", "OAuth " + acc.toStdString()}});
+		QJsonObject vo = parse(v.body);
+		if (!v.ok())
+			return;
+		// Serve il permesso per categoria e titolo; senza, resta la riserva col codice
+		bool canEdit = vo.value("scopes").toArray().contains(QJsonValue(QString(SCOPES)));
+		if (!canEdit) {
+			obs_log(LOG_INFO, "twitch: l'accesso non include il permesso per la categoria");
+			return;
+		}
+		{
+			std::lock_guard<std::mutex> lock(mutex);
+			access = acc;
+			refreshToken = ref;
+			expiresAt = now() + vo.value("expires_in").toInt(3600);
+			userId = vo.value("user_id").toString();
+			userLogin = vo.value("login").toString();
+			loginClientId = vo.value("client_id").toString();
+			mode = "login";
+			save();
+		}
+		obs_log(LOG_INFO, "twitch: categoria e titolo attivi insieme all'accesso (%s)",
+			vo.value("login").toString().toUtf8().constData());
+		QMetaObject::invokeMethod(this, [this]() { emit changed(); });
 	}).detach();
 }
 
@@ -261,15 +302,33 @@ bool Twitch::refresh()
 {
 	QString id = clientId();
 	QString rt;
+	bool viaServer;
 	{
 		std::lock_guard<std::mutex> lock(mutex);
 		rt = refreshToken;
+		viaServer = mode == "login";
 	}
 	if (id.isEmpty() || rt.isEmpty())
 		return false;
-	HttpResponse r = http_request(
-		"POST", "https://id.twitch.tv/oauth2/token", {{"Content-Type", "application/x-www-form-urlencoded"}},
-		form({{"client_id", id}, {"grant_type", "refresh_token"}, {"refresh_token", rt}}));
+	HttpResponse r;
+	if (viaServer) {
+		// L'app dell'accesso ha un segreto: lo conosce solo il server, che rinnova per noi
+		QString err;
+		QString supa = Auth::instance().accessToken(err);
+		if (supa.isEmpty())
+			return false;
+		QJsonObject body;
+		body["client_id"] = id;
+		body["refresh_token"] = rt;
+		r = http_request("POST", std::string(PRIMECAST_FILES_URL) + "/v1/twitch/refresh",
+				 {{"Authorization", "Bearer " + supa.toStdString()},
+				  {"Content-Type", "application/json"}},
+				 QJsonDocument(body).toJson(QJsonDocument::Compact).toStdString());
+	} else {
+		r = http_request("POST", "https://id.twitch.tv/oauth2/token",
+				 {{"Content-Type", "application/x-www-form-urlencoded"}},
+				 form({{"client_id", id}, {"grant_type", "refresh_token"}, {"refresh_token", rt}}));
+	}
 	QJsonObject o = parse(r.body);
 	if (!r.ok()) {
 		if (r.error.empty() && r.status >= 400 && r.status < 500) {

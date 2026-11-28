@@ -1,5 +1,6 @@
 #include "auth.hpp"
 #include "twitch_web.hpp"
+#include "twitch.hpp"
 #include "config.hpp"
 #include "http.hpp"
 
@@ -214,6 +215,11 @@ bool Auth::applyTokenResponse(const std::string &body, QString &error)
 		}
 	}
 	save();
+	// Con l'accesso arriva anche il permesso di Twitch per categoria e titolo (un solo passaggio)
+	QString providerAccess = o.value("provider_token").toString();
+	QString providerRefresh = o.value("provider_refresh_token").toString();
+	if (!providerAccess.isEmpty() && !providerRefresh.isEmpty())
+		Twitch::instance().useLoginTokens(providerAccess, providerRefresh);
 	return true;
 }
 
@@ -391,6 +397,8 @@ void Auth::startLogin(std::function<void(bool, QString)> done)
 	q.addQueryItem("redirect_to", PRIMECAST_OAUTH_REDIRECT);
 	q.addQueryItem("code_challenge", QString::fromLatin1(challenge));
 	q.addQueryItem("code_challenge_method", "s256");
+	// Insieme all'accesso, il permesso di cambiare categoria e titolo (niente secondo passaggio)
+	q.addQueryItem("scopes", "user:read:email channel:manage:broadcast");
 	// Twitch mostra sempre la pagina di conferma con «Non sei tu?»: così si può cambiare account.
 	q.addQueryItem("force_verify", "true");
 	url.setQuery(q);

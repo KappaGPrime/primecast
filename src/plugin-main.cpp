@@ -29,6 +29,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include "regia.hpp"
 #include "assistant.hpp"
 #include "voice.hpp"
+#include "twitch_web.hpp"
 
 OBS_DECLARE_MODULE()
 OBS_MODULE_USE_DEFAULT_LOCALE(PLUGIN_NAME, "en-US")
@@ -78,6 +79,8 @@ static void on_frontend_event(enum obs_frontend_event event, void *)
 			dock->refreshLocal();
 		break;
 	case OBS_FRONTEND_EVENT_EXIT:
+		// Il browser interno va liberato prima che OBS chiuda il suo (altrimenti crash in chiusura)
+		twitchweb::shutdown();
 		Regia::instance().shutdown();
 		Voice::instance().shutdown();
 		Assistant::instance().shutdown();
@@ -93,6 +96,11 @@ bool obs_module_load(void)
 	register_phone_source();
 	QObject::connect(&Auth::instance(), &Auth::changed, [] { phone_sources_poke(); });
 
+	// Prima i servizi (leggono le impostazioni salvate), poi il pannello che mostra le loro caselle
+	Regia::instance().start();
+	Assistant::instance().start();
+	Voice::instance().start();
+
 	auto *main = static_cast<QMainWindow *>(obs_frontend_get_main_window());
 	dock = new PrimeCastDock(main);
 	if (!obs_frontend_add_dock_by_id("prime-broadcaster", obs_module_text("Dock.Title"), dock)) {
@@ -102,9 +110,6 @@ bool obs_module_load(void)
 		return false;
 	}
 	obs_frontend_add_event_callback(on_frontend_event, nullptr);
-	Regia::instance().start();
-	Assistant::instance().start();
-	Voice::instance().start();
 	obs_frontend_add_tools_menu_item(
 		obs_module_text("Dock.Title"),
 		[](void *) {

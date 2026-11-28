@@ -19,7 +19,10 @@ public:
 	bool linked();
 	QString login();
 
-	// Dal thread dell'interfaccia: apre twitch.tv/activate e aspetta la conferma.
+	// Permesso arrivato insieme all'accesso al plugin (un solo passaggio): si rinnova tramite il server.
+	void useLoginTokens(const QString &access, const QString &refresh);
+
+	// Dal thread dell'interfaccia: apre twitch.tv/activate e aspetta la conferma (riserva).
 	void startLink();
 	void unlink();
 	bool linking() const { return busy; }
@@ -59,6 +62,8 @@ private:
 	QString userId;
 	QString userLogin;
 	qint64 expiresAt = 0;
+	QString mode;          // "login" (insieme all'accesso) o "device" (codice di Twitch)
+	QString loginClientId; // app Twitch dell'accesso (quella di Supabase)
 	bool busy = false;
 	QPointer<QDialog> linkWindow;
 };

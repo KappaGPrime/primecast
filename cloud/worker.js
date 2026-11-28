@@ -90,6 +90,33 @@ export default {
 		const uid = await userId(request, env);
 		if (!uid) return error(401, 'accesso non valido');
 
+		// Rinnovo del permesso Twitch (categoria e titolo) ottenuto insieme all'accesso: l'app Twitch
+		// dell'accesso ha un segreto, che sta solo qui (segreto TWITCH_CLIENT_SECRET del Worker).
+		if (parts[1] === 'twitch' && parts[2] === 'refresh' && request.method === 'POST') {
+			if (!env.TWITCH_CLIENT_SECRET) return error(501, 'segreto Twitch non configurato sul server');
+			let body;
+			try {
+				body = await request.json();
+			} catch {
+				return error(400, 'richiesta non valida');
+			}
+			if (!body || typeof body.refresh_token !== 'string' || typeof body.client_id !== 'string')
+				return error(400, 'richiesta non valida');
+			const form = new URLSearchParams({
+				grant_type: 'refresh_token',
+				refresh_token: body.refresh_token,
+				client_id: body.client_id,
+				client_secret: env.TWITCH_CLIENT_SECRET,
+			});
+			const r = await fetch('https://id.twitch.tv/oauth2/token', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+				body: form,
+			});
+			const text = await r.text();
+			return new Response(text, { status: r.status, headers: { 'Content-Type': 'application/json' } });
+		}
+
 		const kind = parts[1];
 		const name = parts[2] || '';
 		if ((kind === 'files' || kind === 'uploads') && !NAME_RE.test(name)) return error(400, 'nome non valido');

@@ -124,3 +124,20 @@ void twitchweb::close()
 	if (win.dialog)
 		win.dialog->close();
 }
+
+void twitchweb::shutdown()
+{
+	if (win.dialog) {
+		if (win.web)
+			delete win.web.data();
+		delete win.dialog.data();
+	}
+	win.onClosed = nullptr;
+	if (cookies) {
+		cookies->FlushStore();
+		delete cookies;
+		cookies = nullptr;
+	}
+	delete cef;
+	cef = nullptr;
+}
