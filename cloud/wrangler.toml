@@ -1,0 +1,10 @@
+# Custode dei file grandi di Prime Broadcaster (Cloudflare Worker + R2).
+# Pubblicato in automatico da Cloudflare (Workers Builds) a ogni modifica di questa cartella.
+name = "prime-broadcaster-files"
+main = "worker.js"
+compatibility_date = "2026-11-01"
+workers_dev = true
+
+[[r2_buckets]]
+binding = "FILES"
+bucket_name = "prime-broadcaster-files"

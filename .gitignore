@@ -18,6 +18,7 @@
 !README.md
 !/android
 !/installer
+!/cloud
 
 # File generati dall'app Android
 /android/.gradle
