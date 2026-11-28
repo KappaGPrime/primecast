@@ -70,7 +70,9 @@ class SrtServer(
         acceptThread = Thread({
             while (running) {
                 try {
-                    val (socket, address) = l.accept()
+                    val accepted = l.accept()
+                    val socket = accepted.first
+                    val address = accepted.second
                     if (!running) {
                         socket.close()
                         break
