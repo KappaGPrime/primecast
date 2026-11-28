@@ -30,7 +30,8 @@ private:
 	void updateGrammar();
 	QString sceneKey;
 	void setStatus(const QString &text);
-	void handle(const QString &heard);
+	void handle(const QString &heard, bool trusted);
+	qint64 lastCommandMs = 0;
 
 	bool on = false;
 	bool started = false;

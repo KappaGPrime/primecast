@@ -7,6 +7,7 @@
 #include <plugin-support.h>
 #include <media-io/audio-io.h>
 
+#include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -64,6 +65,7 @@ struct VoskApi {
 	const char *(*result)(void *) = nullptr;
 	void (*recognizer_free)(void *) = nullptr;
 	void (*set_log_level)(int) = nullptr;
+	void (*set_words)(void *, int) = nullptr;
 	bool ok() const { return model_new && model_free && recognizer_new && accept_s && result && recognizer_free; }
 };
 
@@ -87,6 +89,7 @@ bool loadVosk(const QString &dir)
 		vosk.result = (decltype(vosk.result))GetProcAddress(lib, "vosk_recognizer_result");
 		vosk.recognizer_free = (decltype(vosk.recognizer_free))GetProcAddress(lib, "vosk_recognizer_free");
 		vosk.set_log_level = (decltype(vosk.set_log_level))GetProcAddress(lib, "vosk_set_log_level");
+		vosk.set_words = (decltype(vosk.set_words))GetProcAddress(lib, "vosk_recognizer_set_words");
 		if (vosk.set_log_level)
 			vosk.set_log_level(-1);
 	}
@@ -243,7 +246,9 @@ bool setMicMuted(void *param, obs_source_t *src)
 }
 
 // Tutte le parole dei comandi (varianti comprese)
-const QStringList WAKE_WORDS = {"regia", "obs", "o", "oh", "bi", "esse", "b", "s"};
+// Una sola parola d'inizio, lunga e chiara: le lettere ("o", "bi", "esse") facevano scattare comandi
+// a caso mentre si parlava.
+const QStringList WAKE_WORDS = {"regia"};
 const QStringList MIC_WORDS = {"microfono", "mic",    "muto",     "muta",    "smuta",  "spegni",   "disattiva",
 			       "togli",     "chiudi", "silenzia", "accendi", "attiva", "riattiva", "rimetti",
 			       "riaccendi", "apri",   "il",       "lo",      "al"};
@@ -417,9 +422,12 @@ void Voice::startEngine()
 				g = e->grammar;
 				e->grammarChanged = false;
 			}
-			if (vosk.recognizer_new_grm && !g.empty())
-				return vosk.recognizer_new_grm(model, 16000.0f, g.c_str());
-			return vosk.recognizer_new(model, 16000.0f);
+			void *r = (vosk.recognizer_new_grm && !g.empty())
+					  ? vosk.recognizer_new_grm(model, 16000.0f, g.c_str())
+					  : vosk.recognizer_new(model, 16000.0f);
+			if (r && vosk.set_words)
+				vosk.set_words(r, 1); // sicurezza di ogni parola, per scartare i dubbi
+			return r;
 		};
 		void *rec = makeRecognizer();
 		QMetaObject::invokeMethod(this, [this]() {
@@ -450,8 +458,22 @@ void Voice::startEngine()
 			if (vosk.accept_s(rec, chunk.data(), (int)chunk.size())) {
 				QJsonObject r = QJsonDocument::fromJson(QByteArray(vosk.result(rec))).object();
 				QString text = r.value("text").toString().trimmed();
+				// Regole severe: si esegue solo una frase fatta tutta di parole dei comandi, che inizia con
+				// «regia», detta in modo chiaro. Tutto il resto viene solo mostrato, mai eseguito.
+				QJsonArray list = r.value("result").toArray();
+				bool trusted = list.size() >= 2 && list.size() <= 7 && !text.contains("[unk]");
+				for (int i = 0; trusted && i < list.size(); i++) {
+					QJsonObject w = list.at(i).toObject();
+					double conf = w.value("conf").toDouble();
+					QString word = w.value("word").toString();
+					if (i == 0 && (word != "regia" || conf < 0.95))
+						trusted = false;
+					if (conf < 0.8)
+						trusted = false;
+				}
 				if (!text.isEmpty())
-					QMetaObject::invokeMethod(this, [this, text]() { handle(text); });
+					QMetaObject::invokeMethod(this,
+								  [this, text, trusted]() { handle(text, trusted); });
 			}
 			chunk.clear();
 		}
@@ -485,20 +507,25 @@ void Voice::stopEngine()
 }
 
 // "regia scena gioco", "o bi esse cambia scena numero due", "regia spegni il microfono", ...
-void Voice::handle(const QString &heard)
+void Voice::handle(const QString &heard, bool trusted)
 {
 	if (!on)
 		return;
 	// Si mostra nel pannello l'ultima frase capita: aiuta a vedere come il modello sente i comandi
 	QString shown = QString(heard).remove("[unk]").simplified();
 	if (!shown.isEmpty() && ready)
-		setStatus(L("Voice.Listening").arg(micName) + "\n" + L("Voice.LastHeard").arg(shown));
-	QString text = " " + heard.toLower().remove("[unk]").simplified() + " ";
-	static const QRegularExpression wake("\\s(regia|obs|o bi esse|oh bi esse|o b esse|o bi s|o b s)\\s");
-	QRegularExpressionMatch m = wake.match(text);
-	if (!m.hasMatch())
+		setStatus(L("Voice.Listening").arg(micName) + "\n" + L("Voice.LastHeard").arg(shown) +
+			  (trusted ? QString() : " " + L("Voice.Ignored")));
+	if (!trusted)
 		return;
-	QStringList words = text.mid(m.capturedEnd()).split(' ', Qt::SkipEmptyParts);
+	// Al massimo un comando ogni 3 secondi
+	qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
+	if (nowMs - lastCommandMs < 3000)
+		return;
+	QStringList words = heard.toLower().split(' ', Qt::SkipEmptyParts);
+	if (words.isEmpty() || words.first() != "regia")
+		return;
+	words.removeFirst();
 	if (words.isEmpty())
 		return;
 	auto has = [&](std::initializer_list<const char *> list) {
@@ -510,19 +537,23 @@ void Voice::handle(const QString &heard)
 
 	// Microfono: muta / spegni / disattiva / chiudi / silenzia / togli il microfono / metti muto
 	//            accendi / attiva / riattiva / riaccendi / rimetti / apri il microfono / togli il muto / smuta
-	if (has({"microfono", "mic", "muto", "smuta"})) {
+	if (has({"microfono", "muto", "smuta"})) {
 		bool unmute = has({"accendi", "attiva", "riattiva", "rimetti", "riaccendi", "apri", "smuta"}) ||
 			      (has({"togli"}) && has({"muto"}));
 		bool mute = !unmute && (has({"muta", "spegni", "disattiva", "chiudi", "silenzia", "togli"}) ||
 					(has({"metti"}) && has({"muto"})));
 		if (!unmute && !mute)
 			return;
+		lastCommandMs = nowMs;
 		obs_enum_sources(setMicMuted, &mute);
 		Assistant::instance().toast(QString::fromUtf8("\U0001f399️ ") +
 					    L(mute ? "Voice.DidMicOff" : "Voice.DidMicOn"));
 		return;
 	}
 
+	// Scena: serve sempre la parola «scena» (es. «regia, metti la scena due», «regia, scena gioco»)
+	if (!has({"scena", "scene"}))
+		return;
 	// Scena: metti / cambia / seleziona / passa / vai / mostra / apri / porta (la) scena X, scena numero N
 	static const QStringList filler = SCENE_WORDS;
 	QStringList rest;
@@ -556,6 +587,7 @@ void Voice::handle(const QString &heard)
 	}
 	obs_source_t *scene = obs_get_source_by_name(scenes[index].toUtf8().constData());
 	if (scene) {
+		lastCommandMs = nowMs;
 		obs_frontend_set_current_scene(scene);
 		obs_source_release(scene);
 		Assistant::instance().toast(QString::fromUtf8("\U0001f399️ ") + L("Voice.DidScene").arg(scenes[index]));
