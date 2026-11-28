@@ -446,7 +446,7 @@ struct CardButton {
 
 // Mostra o aggiorna un riquadro. alert = rosso; altrimenti viola (informazioni, proposte).
 static void showCard(const QString &key, const QString &text, bool alert, const std::vector<CardButton> &buttons = {},
-		     double snoozeOnClose = 600)
+		     double snoozeOnClose = 900)
 {
 	if (d->shown.contains(key)) {
 		Card &c = d->shown[key];
@@ -480,6 +480,8 @@ static void showCard(const QString &key, const QString &text, bool alert, const 
 	auto *close = new QToolButton(frame);
 	close->setText(QString::fromUtf8("✕"));
 	close->setCursor(Qt::PointingHandCursor);
+	if (snoozeOnClose > 0)
+		close->setToolTip(QString::fromUtf8(obs_module_text("Assist.CloseTip")));
 	top->addWidget(close, 0, Qt::AlignTop);
 	v->addLayout(top);
 	QObject::connect(close, &QToolButton::clicked, frame, [key, snoozeOnClose]() {
@@ -518,8 +520,7 @@ static void alertIf(const QString &key, bool condition, const QString &text)
 	if (condition && d->enabled && !snoozed(key)) {
 		showCard(key, text, true);
 	} else if (!condition) {
-		// La X nasconde l'avviso solo finché il problema c'è: se si ripresenta, ricompare
-		d->snoozed.remove(key);
+		// La X vale 15 minuti anche se intanto il problema sparisce e si ripresenta
 		removeCard(key);
 	}
 }
