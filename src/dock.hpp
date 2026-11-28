@@ -21,6 +21,8 @@ public:
 
 	void refreshLocal();
 	void showDock();
+	// Ripristina i file mancanti delle fonti dal cloud o dalla cartella dei file grandi.
+	void repairMissing(bool manual);
 
 private:
 	void refreshAccount();
@@ -44,6 +46,7 @@ private:
 	QPushButton *loginButton;
 	QLabel *currentLabel;
 	QPushButton *uploadButton;
+	QPushButton *repairButton;
 	QListWidget *list;
 	QPushButton *refreshButton;
 	QPushButton *useButton;
@@ -53,4 +56,5 @@ private:
 	std::vector<CloudCollection> cloudItems;
 	bool busy = false;
 	bool loggingIn = false;
+	bool repairing = false;
 };

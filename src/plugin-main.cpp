@@ -21,6 +21,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include <plugin-support.h>
 
 #include <QMainWindow>
+#include <QTimer>
 
 #include "dock.hpp"
 
@@ -39,6 +40,15 @@ static void on_frontend_event(enum obs_frontend_event event, void *)
 	switch (event) {
 	case OBS_FRONTEND_EVENT_FINISHED_LOADING:
 	case OBS_FRONTEND_EVENT_SCENE_COLLECTION_CHANGED:
+		if (dock) {
+			dock->refreshLocal();
+			// dopo il caricamento, così la finestra dei file mancanti di OBS è già aperta
+			QTimer::singleShot(800, dock, [] {
+				if (dock)
+					dock->repairMissing(false);
+			});
+		}
+		break;
 	case OBS_FRONTEND_EVENT_SCENE_COLLECTION_LIST_CHANGED:
 	case OBS_FRONTEND_EVENT_SCENE_COLLECTION_RENAMED:
 		if (dock)

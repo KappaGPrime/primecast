@@ -45,6 +45,17 @@ QByteArray replacePaths(const QByteArray &collectionJson, const QMap<QString, QS
 
 QString humanSize(qint64 bytes);
 
+// Cartella dove stanno i file grandi (ricordata dall'ultima volta che l'utente ne ha indicato uno).
+QString largeFilesFolder();
+void setLargeFilesFolder(const QString &folder);
+QString findByNameAndSize(const QString &folder, const QString &name, qint64 size);
+
+// Riparazione dei file mancanti: per ogni impostazione (JSON di una fonte) sostituisce i percorsi
+// che non esistono più con la copia nel cloud (scaricata se serve) o con il file grande ritrovato.
+// changed[i] diventa true se settings[i] è stato modificato.
+bool repairSettings(std::vector<QByteArray> &settings, std::vector<bool> &changed, int &fixed,
+		    QStringList &unresolved, QString &error);
+
 bool remove(const QString &name, QString &error);
 
 } // namespace cloud

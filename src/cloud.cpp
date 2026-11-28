@@ -8,6 +8,7 @@
 
 #include <QCryptographicHash>
 #include <QDir>
+#include <QDirIterator>
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonArray>
@@ -50,6 +51,27 @@ bool tokenAndUser(QString &token, QString &uid, QString &error)
 	token = Auth::instance().accessToken(error);
 	uid = Auth::instance().userId();
 	return !token.isEmpty() && !uid.isEmpty();
+}
+
+QString settingsFile()
+{
+	char *path = obs_module_config_path("settings.json");
+	QString out = QString::fromUtf8(path ? path : "");
+	bfree(path);
+	return out;
+}
+
+// Un percorso assoluto con estensione che non esiste più: candidato a "file mancante".
+bool looksLikeMissingFile(const QString &s)
+{
+	if (s.size() < 6 || s.size() > 2048 || s.contains('\n') || s.contains("://"))
+		return false;
+	bool drive = s[0].isLetter() && s[1] == ':' && (s[2] == '/' || s[2] == '\\');
+	bool unc = s.startsWith("\\\\") || s.startsWith("//");
+	if (!drive && !unc)
+		return false;
+	QFileInfo fi(s);
+	return !fi.suffix().isEmpty() && !fi.exists();
 }
 
 QString filesDir()
@@ -104,9 +126,161 @@ QDateTime parseTime(QString s)
 	return dt.toLocalTime();
 }
 
+// Scarica (se non c'è già) un file del cloud nella cartella locale del plugin; restituisce il percorso.
+QString fetchCloudFile(const QString &token, const QString &uid, const QString &key, QString fileName, qint64 size,
+		       QString &error)
+{
+	fileName = QFileInfo(fileName).fileName();
+	if (fileName.isEmpty())
+		fileName = key;
+	QString dir = filesDir() + "/" + QFileInfo(key).completeBaseName();
+	QString local = dir + "/" + fileName;
+	if (QFileInfo(local).isFile() && (size <= 0 || QFileInfo(local).size() == size))
+		return QDir::fromNativeSeparators(local);
+
+	HttpResponse f = http_request("GET",
+				      BASE + "/storage/v1/object/authenticated/" PRIMECAST_BUCKET "/" + uid.toStdString() +
+					      "/" + key.toStdString(),
+				      authHeaders(token));
+	if (!f.ok()) {
+		error = serverError(f);
+		return QString();
+	}
+	QDir().mkpath(dir);
+	QFile out(local);
+	if (!out.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+		error = QString(obs_module_text("Warn.CantWrite")).arg(local);
+		return QString();
+	}
+	out.write(f.body.data(), (qint64)f.body.size());
+	return QDir::fromNativeSeparators(local);
+}
+
 } // namespace
 
 namespace cloud {
+
+QString largeFilesFolder()
+{
+	QFile f(settingsFile());
+	if (!f.open(QIODevice::ReadOnly))
+		return QString();
+	return QJsonDocument::fromJson(f.readAll()).object().value("large_files_folder").toString();
+}
+
+void setLargeFilesFolder(const QString &folder)
+{
+	QJsonObject o;
+	QFile in(settingsFile());
+	if (in.open(QIODevice::ReadOnly))
+		o = QJsonDocument::fromJson(in.readAll()).object();
+	in.close();
+	o["large_files_folder"] = folder;
+	QFile out(settingsFile());
+	if (out.open(QIODevice::WriteOnly | QIODevice::Truncate))
+		out.write(QJsonDocument(o).toJson());
+}
+
+QString findByNameAndSize(const QString &folder, const QString &name, qint64 size)
+{
+	if (folder.isEmpty() || name.isEmpty() || !QFileInfo(folder).isDir())
+		return QString();
+	QDirIterator it(folder, {name}, QDir::Files, QDirIterator::Subdirectories);
+	while (it.hasNext()) {
+		QString path = it.next();
+		if (size <= 0 || QFileInfo(path).size() == size)
+			return QDir::fromNativeSeparators(path);
+	}
+	return QString();
+}
+
+bool repairSettings(std::vector<QByteArray> &settings, std::vector<bool> &changed, int &fixed,
+		    QStringList &unresolved, QString &error)
+{
+	fixed = 0;
+	changed.assign(settings.size(), false);
+
+	// 1) quali percorsi mancano?
+	QStringList missingPaths;
+	for (const QByteArray &json : settings) {
+		mapStrings(QJsonDocument::fromJson(json).object(), [&](const QString &s) {
+			if (!missingPaths.contains(s) && looksLikeMissingFile(s))
+				missingPaths.append(s);
+			return s;
+		});
+	}
+	if (missingPaths.isEmpty())
+		return true;
+
+	// 2) indice di tutti i file delle raccolte nel cloud: percorso originale -> copia nel cloud / file grande
+	QString token, uid;
+	QMap<QString, QJsonObject> cloudByPath;
+	QMap<QString, QJsonObject> localByPath;
+	if (tokenAndUser(token, uid, error)) {
+		HttpResponse res = http_request(
+			"GET", BASE + "/rest/v1/collections?select=files:data->files,local:data->local",
+			authHeaders(token));
+		if (!res.ok()) {
+			error = serverError(res);
+			return false;
+		}
+		for (const QJsonValue &row : QJsonDocument::fromJson(QByteArray::fromStdString(res.body)).array()) {
+			QJsonObject files = row.toObject().value("files").toObject();
+			for (auto it = files.begin(); it != files.end(); ++it) {
+				QJsonObject meta = it.value().toObject();
+				meta["key"] = it.key();
+				QString path = meta.value("path").toString();
+				if (!path.isEmpty())
+					cloudByPath.insert(path, meta);
+			}
+			for (const QJsonValue &v : row.toObject().value("local").toArray()) {
+				QJsonObject o = v.toObject();
+				localByPath.insert(o.value("path").toString(), o);
+			}
+		}
+	} else {
+		error.clear(); // non collegato: si può comunque cercare nella cartella dei file grandi
+	}
+
+	// 3) per ogni percorso mancante trova il sostituto
+	QString folder = largeFilesFolder();
+	QMap<QString, QString> fixes;
+	for (const QString &path : missingPaths) {
+		QString found;
+		QString name = QFileInfo(path).fileName();
+		if (cloudByPath.contains(path)) {
+			QJsonObject meta = cloudByPath.value(path);
+			QString err;
+			found = fetchCloudFile(token, uid, meta.value("key").toString(), meta.value("name").toString(),
+					       (qint64)meta.value("size").toDouble(), err);
+		} else if (localByPath.contains(path)) {
+			found = findByNameAndSize(folder, name, (qint64)localByPath.value(path).value("size").toDouble());
+		} else {
+			found = findByNameAndSize(folder, name, 0);
+		}
+		if (found.isEmpty())
+			unresolved << name;
+		else
+			fixes.insert(path, found);
+	}
+
+	// 4) applica le sostituzioni
+	for (size_t i = 0; i < settings.size(); i++) {
+		bool touched = false;
+		QJsonObject o = mapStrings(QJsonDocument::fromJson(settings[i]).object(), [&](const QString &s) {
+					if (!fixes.contains(s))
+						return s;
+					touched = true;
+					return fixes.value(s);
+				}).toObject();
+		if (touched) {
+			settings[i] = QJsonDocument(o).toJson(QJsonDocument::Compact);
+			changed[i] = true;
+		}
+	}
+	fixed = fixes.size();
+	return true;
+}
 
 QString humanSize(qint64 bytes)
 {
@@ -227,6 +401,7 @@ bool upload(const QString &name, const QByteArray &collectionJson, const Progres
 		QJsonObject meta;
 		meta["name"] = fi.fileName();
 		meta["size"] = (double)fi.size();
+		meta["path"] = QDir::fromNativeSeparators(path);
 		files.insert(key, meta);
 		total += fi.size();
 	}
@@ -288,40 +463,19 @@ bool download(const QString &name, QByteArray &collectionJson, const Progress &p
 	QJsonObject files = payload.value("files").toObject();
 	QJsonObject collection = payload.value("collection").toObject();
 
-	QString base = filesDir();
 	QMap<QString, QString> keyToPath;
 	int index = 0;
 	for (auto it = files.begin(); it != files.end(); ++it) {
 		index++;
-		QString key = it.key();
 		QJsonObject meta = it.value().toObject();
-		QString fileName = QFileInfo(meta.value("name").toString()).fileName();
-		if (fileName.isEmpty())
-			fileName = key;
-		qint64 size = (qint64)meta.value("size").toDouble();
-
-		QString dir = base + "/" + QFileInfo(key).completeBaseName();
-		QString local = dir + "/" + fileName;
+		QString fileName = meta.value("name").toString();
 		progress(QString(obs_module_text("Progress.DownloadFile")).arg(index).arg(files.size()).arg(fileName));
-
-		if (!(QFileInfo(local).isFile() && QFileInfo(local).size() == size)) {
-			HttpResponse f = http_request("GET",
-						      BASE + "/storage/v1/object/authenticated/" PRIMECAST_BUCKET "/" +
-							      uid.toStdString() + "/" + key.toStdString(),
-						      authHeaders(token));
-			if (!f.ok()) {
-				warnings << QString(obs_module_text("Warn.DownloadFailed")).arg(fileName, serverError(f));
-				continue;
-			}
-			QDir().mkpath(dir);
-			QFile out(local);
-			if (!out.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-				warnings << QString(obs_module_text("Warn.CantWrite")).arg(local);
-				continue;
-			}
-			out.write(f.body.data(), (qint64)f.body.size());
-		}
-		keyToPath.insert(key, QDir::fromNativeSeparators(local));
+		QString err;
+		QString local = fetchCloudFile(token, uid, it.key(), fileName, (qint64)meta.value("size").toDouble(), err);
+		if (local.isEmpty())
+			warnings << QString(obs_module_text("Warn.DownloadFailed")).arg(fileName, err);
+		else
+			keyToPath.insert(it.key(), local);
 	}
 
 	const QString prefix = PRIMECAST_URI_PREFIX;

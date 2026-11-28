@@ -6,7 +6,10 @@
 #include <obs-frontend-api.h>
 #include <obs-module.h>
 
+#include <QAction>
+#include <QApplication>
 #include <QDir>
+#include <QTimer>
 #include <QDirIterator>
 #include <QDockWidget>
 #include <QFile>
@@ -40,48 +43,6 @@ bool configured()
 	return !QString(PRIMECAST_SUPABASE_URL).contains("DA-IMPOSTARE");
 }
 
-QString settingsFile()
-{
-	char *path = obs_module_config_path("settings.json");
-	QString out = QString::fromUtf8(path ? path : "");
-	bfree(path);
-	return out;
-}
-
-QString largeFilesFolder()
-{
-	QFile f(settingsFile());
-	if (!f.open(QIODevice::ReadOnly))
-		return QString();
-	return QJsonDocument::fromJson(f.readAll()).object().value("large_files_folder").toString();
-}
-
-void setLargeFilesFolder(const QString &folder)
-{
-	QJsonObject o;
-	QFile in(settingsFile());
-	if (in.open(QIODevice::ReadOnly))
-		o = QJsonDocument::fromJson(in.readAll()).object();
-	in.close();
-	o["large_files_folder"] = folder;
-	QFile out(settingsFile());
-	if (out.open(QIODevice::WriteOnly | QIODevice::Truncate))
-		out.write(QJsonDocument(o).toJson());
-}
-
-QString findByNameAndSize(const QString &folder, const QString &name, qint64 size)
-{
-	if (folder.isEmpty() || !QFileInfo(folder).isDir())
-		return QString();
-	QDirIterator it(folder, {name}, QDir::Files, QDirIterator::Subdirectories);
-	while (it.hasNext()) {
-		QString path = it.next();
-		if (QFileInfo(path).size() == size)
-			return path;
-	}
-	return QString();
-}
-
 } // namespace
 
 PrimeCastDock::PrimeCastDock(QWidget *parent) : QWidget(parent)
@@ -97,8 +58,9 @@ PrimeCastDock::PrimeCastDock(QWidget *parent) : QWidget(parent)
 	top->addWidget(closeButton);
 	root->addLayout(top);
 	connect(closeButton, &QToolButton::clicked, this, [this]() {
+		// hide() e non close(): con i pannelli bloccati OBS rifiuta la chiusura
 		if (auto *dock = qobject_cast<QDockWidget *>(parentWidget()))
-			dock->close();
+			dock->hide();
 	});
 
 	auto *accountBox = new QGroupBox(T("Account.Title"), this);
@@ -115,8 +77,11 @@ PrimeCastDock::PrimeCastDock(QWidget *parent) : QWidget(parent)
 	currentLabel = new QLabel(localBox);
 	currentLabel->setWordWrap(true);
 	uploadButton = new QPushButton(T("Local.Upload"), localBox);
+	repairButton = new QPushButton(T("Local.Repair"), localBox);
+	repairButton->setToolTip(T("Local.RepairTip"));
 	localLayout->addWidget(currentLabel);
 	localLayout->addWidget(uploadButton);
+	localLayout->addWidget(repairButton);
 	root->addWidget(localBox);
 
 	auto *cloudBox = new QGroupBox(T("Cloud.Title"), this);
@@ -141,6 +106,7 @@ PrimeCastDock::PrimeCastDock(QWidget *parent) : QWidget(parent)
 
 	connect(loginButton, &QPushButton::clicked, this, &PrimeCastDock::onLoginClicked);
 	connect(uploadButton, &QPushButton::clicked, this, &PrimeCastDock::onUploadClicked);
+	connect(repairButton, &QPushButton::clicked, this, [this]() { repairMissing(true); });
 	connect(useButton, &QPushButton::clicked, this, &PrimeCastDock::onUseClicked);
 	connect(deleteButton, &QPushButton::clicked, this, &PrimeCastDock::onDeleteClicked);
 	connect(refreshButton, &QPushButton::clicked, this, [this]() { refreshCloud(); });
@@ -175,9 +141,9 @@ void PrimeCastDock::showDock()
 QMap<QString, QString> PrimeCastDock::locateLargeFiles(const std::vector<LocalFile> &missing, QStringList &warnings)
 {
 	QMap<QString, QString> fixes;
-	QString folder = largeFilesFolder();
+	QString folder = cloud::largeFilesFolder();
 	for (const LocalFile &lf : missing) {
-		QString found = findByNameAndSize(folder, lf.name, lf.size);
+		QString found = cloud::findByNameAndSize(folder, lf.name, lf.size);
 		if (found.isEmpty() &&
 		    QMessageBox::question(this, T("Dock.Title"),
 					  T("Confirm.FindLarge").arg(lf.name, cloud::humanSize(lf.size))) == QMessageBox::Yes) {
@@ -185,7 +151,7 @@ QMap<QString, QString> PrimeCastDock::locateLargeFiles(const std::vector<LocalFi
 							     lf.name + " (" + lf.name + ");;* (*)");
 			if (!found.isEmpty()) {
 				folder = QFileInfo(found).absolutePath();
-				setLargeFilesFolder(folder);
+				cloud::setLargeFilesFolder(folder);
 			}
 		}
 		if (found.isEmpty())
@@ -221,6 +187,7 @@ void PrimeCastDock::setBusy(bool b)
 	bool selected = !selectedName().isEmpty();
 	loginButton->setEnabled(ok && !busy);
 	uploadButton->setEnabled(ok && logged && !busy && !loggingIn);
+	repairButton->setEnabled(!busy && !loggingIn);
 	refreshButton->setEnabled(ok && logged && !busy && !loggingIn);
 	useButton->setEnabled(ok && logged && !busy && !loggingIn && selected);
 	deleteButton->setEnabled(ok && logged && !busy && !loggingIn && selected);
@@ -458,5 +425,126 @@ void PrimeCastDock::onDeleteClicked()
 			 }
 			 refreshCloud(true);
 			 setStatus(T("Done.Delete").arg(name));
+		 });
+}
+
+namespace {
+
+bool collectSource(void *param, obs_source_t *source)
+{
+	auto *list = static_cast<std::vector<obs_source_t *> *>(param);
+	if (obs_source_t *ref = obs_source_get_ref(source))
+		list->push_back(ref);
+	return true;
+}
+
+void collectFilter(obs_source_t *, obs_source_t *filter, void *param)
+{
+	auto *list = static_cast<std::vector<obs_source_t *> *>(param);
+	if (obs_source_t *ref = obs_source_get_ref(filter))
+		list->push_back(ref);
+}
+
+size_t missingCount(const std::vector<obs_source_t *> &sources)
+{
+	size_t count = 0;
+	for (obs_source_t *src : sources) {
+		obs_missing_files_t *files = obs_source_get_missing_files(src);
+		count += obs_missing_files_count(files);
+		obs_missing_files_destroy(files);
+	}
+	return count;
+}
+
+std::vector<obs_source_t *> allSources()
+{
+	std::vector<obs_source_t *> sources;
+	obs_enum_all_sources(collectSource, &sources);
+	size_t n = sources.size();
+	for (size_t i = 0; i < n; i++)
+		obs_source_enum_filters(sources[i], collectFilter, &sources);
+	return sources;
+}
+
+void releaseAll(std::vector<obs_source_t *> &sources)
+{
+	for (obs_source_t *src : sources)
+		obs_source_release(src);
+	sources.clear();
+}
+
+} // namespace
+
+void PrimeCastDock::repairMissing(bool manual)
+{
+	if (busy || repairing)
+		return;
+
+	std::vector<obs_source_t *> sources = allSources();
+	if (missingCount(sources) == 0) {
+		releaseAll(sources);
+		if (manual)
+			setStatus(T("Repair.NothingMissing"));
+		return;
+	}
+
+	auto weak = std::make_shared<std::vector<obs_weak_source_t *>>();
+	auto settings = std::make_shared<std::vector<QByteArray>>();
+	for (obs_source_t *src : sources) {
+		obs_data_t *data = obs_source_get_settings(src);
+		settings->push_back(QByteArray(obs_data_get_json(data)));
+		obs_data_release(data);
+		weak->push_back(obs_source_get_weak_source(src));
+	}
+	releaseAll(sources);
+
+	repairing = true;
+	setBusy(busy);
+	setStatus(T("Repair.Working"));
+	auto changed = std::make_shared<std::vector<bool>>();
+	auto fixed = std::make_shared<int>(0);
+	auto unresolved = std::make_shared<QStringList>();
+	auto error = std::make_shared<QString>();
+	runAsync([=]() { cloud::repairSettings(*settings, *changed, *fixed, *unresolved, *error); },
+		 [this, weak, settings, changed, fixed, unresolved, error, manual]() {
+			 for (size_t i = 0; i < weak->size(); i++) {
+				 obs_source_t *src = obs_weak_source_get_source((*weak)[i]);
+				 if (src && i < changed->size() && (*changed)[i]) {
+					 obs_data_t *data = obs_data_create_from_json((*settings)[i].constData());
+					 obs_source_update(src, data);
+					 obs_data_release(data);
+				 }
+				 obs_source_release(src);
+				 obs_weak_source_release((*weak)[i]);
+			 }
+			 repairing = false;
+			 setBusy(busy);
+
+			 if (*fixed > 0) {
+				 obs_frontend_save();
+				 // la finestra "File non trovati" di OBS ora è superata: la chiudo e,
+				 // se manca ancora qualcosa, la riapro aggiornata
+				 for (QWidget *w : QApplication::topLevelWidgets()) {
+					 if (QString(w->metaObject()->className()) == "OBSMissingFiles")
+						 w->close();
+				 }
+				 std::vector<obs_source_t *> after = allSources();
+				 size_t still = missingCount(after);
+				 releaseAll(after);
+				 if (still > 0) {
+					 auto *main = static_cast<QWidget *>(obs_frontend_get_main_window());
+					 if (QAction *show = main ? main->findChild<QAction *>("actionShowMissingFiles")
+								  : nullptr)
+						 QTimer::singleShot(300, show, &QAction::trigger);
+				 }
+			 }
+
+			 QString msg = *fixed > 0 ? T("Repair.Done").arg(*fixed) : T("Repair.NoneFound");
+			 if (!error->isEmpty())
+				 msg += "\n" + *error;
+			 if (*fixed > 0 || manual || !unresolved->isEmpty())
+				 showResult(msg, unresolved->isEmpty() ? QStringList()
+								       : QStringList{T("Repair.Unresolved").arg(
+										 unresolved->join(", "))});
 		 });
 }
