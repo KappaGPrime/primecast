@@ -14,21 +14,31 @@
 
 ## Installazione (Windows)
 
-1. Scarica [PrimeBroadcaster-Windows.zip](https://github.com/KappaGPrime/prime-broadcaster/releases/download/ultima/PrimeBroadcaster-Windows.zip).
-2. Chiudi OBS.
-3. Estrai lo zip dentro `C:\ProgramData\obs-studio\plugins\` (deve risultare `C:\ProgramData\obs-studio\plugins\prime-broadcaster\bin\64bit\prime-broadcaster.dll`).
-4. Apri OBS → menu **Pannelli** (Docks) → **Prime Broadcaster**.
+1. Scarica [PrimeBroadcaster-Setup.exe](https://github.com/KappaGPrime/primecast/releases/download/ultima/PrimeBroadcaster-Setup.exe) e aprilo: il plugin va da solo nella cartella giusta di OBS (la crea se non c'è). Se OBS è aperto ti chiede di chiuderlo.
+2. Apri OBS → menu **Strumenti** → **Prime Broadcaster**.
+
+Windows potrebbe avvisare che il file non è firmato: **Ulteriori informazioni → Esegui comunque**. Per toglierlo: *Impostazioni → App → App installate → Prime Broadcaster*.
+Chi preferisce può ancora usare lo [zip](https://github.com/KappaGPrime/primecast/releases/download/ultima/PrimeBroadcaster-Windows.zip) da estrarre in `C:\ProgramData\obs-studio\plugins\`.
+
+## Il telefono in OBS
+
+1. Sul telefono Android installa [PrimeBroadcaster-Android.apk](https://github.com/KappaGPrime/primecast/releases/download/ultima/PrimeBroadcaster-Android.apk) e accedi con lo stesso account Twitch.
+2. Scegli **Schermo e audio del gioco** oppure **Fotocamera e microfono** e premi **Invia al PC**.
+3. In OBS aggiungi la fonte **Telefono (Prime Broadcaster)**: trova il telefono da sola tramite l'account, senza scrivere indirizzi.
+
+Telefono e PC devono essere sulla stessa rete (stesso Wi-Fi o stesso router). Il video viaggia in SRT cifrato direttamente dal telefono al PC, senza passare da internet.
 
 ## In arrivo
 
-- App Android: il telefono come sorgente in OBS (schermo e fotocamera).
 - App Android: live dal telefono con le stesse scene, alert compresi.
 - iPhone.
 
 ## Sviluppo
 
 - `src/` — plugin OBS (C++/Qt, basato su obs-plugintemplate).
+- `android/` — app Android (Kotlin): cattura, codifica H.264/HEVC + AAC, MPEG-TS, server SRT.
+- `installer/` — installazione automatica per Windows (NSIS).
 - `supabase/schema.sql` — database e regole di sicurezza.
-- Ogni push su `main` compila il plugin per Windows e aggiorna la release **ultima**.
+- Ogni push su `main` compila il plugin per Windows (e l'APK se cambia `android/`) e aggiorna la release **ultima**.
 
 Licenza: GPL-2.0 (come OBS Studio).

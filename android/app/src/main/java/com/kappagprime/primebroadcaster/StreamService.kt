@@ -502,9 +502,15 @@ class StreamService : Service() {
         getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, buildNotification(text))
     }
 
+    // Parola d'ordine fissa per questo telefono: così l'indirizzo che OBS usa non cambia a ogni
+    // avvio e OBS si ricollega da solo senza dover rifare la fonte.
     private fun randomPassphrase(): String {
+        val prefs = getSharedPreferences("device", MODE_PRIVATE)
+        prefs.getString("passphrase", null)?.let { if (it.length >= 16) return it }
         val chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789"
         val rnd = SecureRandom()
-        return (1..24).map { chars[rnd.nextInt(chars.length)] }.joinToString("")
+        val pass = (1..24).map { chars[rnd.nextInt(chars.length)] }.joinToString("")
+        prefs.edit().putString("passphrase", pass).apply()
+        return pass
     }
 }

@@ -149,6 +149,30 @@ void setStatus(PhoneSource *s, const std::string &status, const std::string &cur
 	s->current = current;
 }
 
+struct PendingUpdate {
+	obs_weak_source_t *media;
+	std::string url;
+};
+
+// Applicata dal thread dell'interfaccia di OBS, come quando l'utente cambia le proprietà a mano:
+// le impostazioni delle fonti non vanno toccate da altri thread.
+void applyUrl(void *param)
+{
+	auto *u = static_cast<PendingUpdate *>(param);
+	obs_source_t *media = obs_weak_source_get_source(u->media);
+	if (media) {
+		obs_data_t *settings = obs_data_create();
+		obs_data_set_bool(settings, "is_local_file", false);
+		obs_data_set_string(settings, "input", u->url.c_str());
+		obs_data_set_string(settings, "input_format", "mpegts");
+		obs_source_update(media, settings);
+		obs_data_release(settings);
+		obs_source_release(media);
+	}
+	obs_weak_source_release(u->media);
+	delete u;
+}
+
 // Cambia l'indirizzo della fonte interna (la fonte multimediale di OBS, che sa leggere l'SRT).
 void setUrl(PhoneSource *s, const std::string &url)
 {
@@ -159,19 +183,13 @@ void setUrl(PhoneSource *s, const std::string &url)
 		s->url = url;
 	}
 
-	obs_data_t *settings = obs_data_create();
-	obs_data_set_bool(settings, "is_local_file", false);
-	obs_data_set_string(settings, "input", url.c_str());
-	obs_data_set_string(settings, "input_format", "mpegts");
-	obs_source_update(s->media, settings);
-	obs_data_release(settings);
+	auto *u = new PendingUpdate{obs_source_get_weak_source(s->media), url};
+	obs_queue_task(OBS_TASK_UI, applyUrl, u, false);
 
-	if (url.empty()) {
-		obs_source_output_video(s->media, nullptr);
+	if (url.empty())
 		obs_log(LOG_INFO, "telefono scollegato");
-	} else {
+	else
 		obs_log(LOG_INFO, "collegamento al telefono (%s)", url.substr(0, url.find('?')).c_str());
-	}
 }
 
 void workerLoop(PhoneSource *s)
@@ -223,7 +241,8 @@ void workerLoop(PhoneSource *s)
 						  chosen->name);
 					connected = true;
 				} else {
-					setUrl(s, "");
+					// L'indirizzo resta quello di prima: la fonte multimediale riprova da sola e si
+					// ricollega appena il telefono riparte. Così OBS non smonta niente mentre è in uso.
 					if (phones.empty())
 						setStatus(s, T("Phone.Status.NoPhones"), "");
 					else if (wantedOffline)
@@ -282,8 +301,10 @@ void phone_update(void *data, obs_data_t *settings)
 		std::lock_guard<std::mutex> lock(s->mutex);
 		s->wanted = obs_data_get_string(settings, "phone");
 	}
-	s->lastWidth = (uint32_t)obs_data_get_int(settings, "last_width");
-	s->lastHeight = (uint32_t)obs_data_get_int(settings, "last_height");
+	if (!s->lastWidth && !s->lastHeight) {
+		s->lastWidth = (uint32_t)obs_data_get_int(settings, "last_width");
+		s->lastHeight = (uint32_t)obs_data_get_int(settings, "last_height");
+	}
 	wake(s);
 }
 
@@ -301,7 +322,9 @@ void *phone_create(obs_data_t *settings, obs_source_t *source)
 	obs_data_set_bool(ms, "close_when_inactive", false);
 	obs_data_set_bool(ms, "clear_on_media_end", true);
 	obs_data_set_int(ms, "reconnect_delay_sec", 1);
-	obs_data_set_int(ms, "buffering_mb", 1);
+	// Nessun buffer e analisi iniziale corta: l'immagine arriva subito invece che con secondi di ritardo.
+	obs_data_set_int(ms, "buffering_mb", 0);
+	obs_data_set_string(ms, "ffmpeg_options", "probesize=500000 analyzeduration=500000");
 	obs_data_set_bool(ms, "log_changes", false);
 	s->media = obs_source_create_private("ffmpeg_source", "Prime Broadcaster - telefono", ms);
 	obs_data_release(ms);
@@ -404,25 +427,16 @@ void phone_render(void *data, gs_effect_t *)
 	obs_source_video_render(s->media);
 }
 
-void rememberSize(PhoneSource *s, uint32_t w, uint32_t h)
-{
-	if (!w || !h || (w == s->lastWidth && h == s->lastHeight))
-		return;
-	s->lastWidth = w;
-	s->lastHeight = h;
-	obs_data_t *settings = obs_source_get_settings(s->self);
-	obs_data_set_int(settings, "last_width", w);
-	obs_data_set_int(settings, "last_height", h);
-	obs_data_release(settings);
-}
-
 // Se il telefono non trasmette si tiene l'ultima misura, così la fonte non sparisce dalla scena.
 uint32_t phone_width(void *data)
 {
 	auto *s = static_cast<PhoneSource *>(data);
 	uint32_t w = obs_source_get_width(s->media);
 	uint32_t h = obs_source_get_height(s->media);
-	rememberSize(s, w, h);
+	if (w && h) {
+		s->lastWidth = w;
+		s->lastHeight = h;
+	}
 	return w ? w : s->lastWidth.load();
 }
 
@@ -431,6 +445,14 @@ uint32_t phone_height(void *data)
 	auto *s = static_cast<PhoneSource *>(data);
 	uint32_t h = obs_source_get_height(s->media);
 	return h ? h : s->lastHeight.load();
+}
+
+// La misura si salva insieme alla scena (dal thread giusto), così alla riapertura di OBS resta.
+void phone_save(void *data, obs_data_t *settings)
+{
+	auto *s = static_cast<PhoneSource *>(data);
+	obs_data_set_int(settings, "last_width", s->lastWidth.load());
+	obs_data_set_int(settings, "last_height", s->lastHeight.load());
 }
 
 void phone_enum_sources(void *data, obs_source_enum_proc_t cb, void *param)
@@ -465,6 +487,7 @@ void register_phone_source()
 	info.video_render = phone_render;
 	info.get_width = phone_width;
 	info.get_height = phone_height;
+	info.save = phone_save;
 	info.enum_active_sources = phone_enum_sources;
 	info.enum_all_sources = phone_enum_sources;
 	obs_register_source(&info);

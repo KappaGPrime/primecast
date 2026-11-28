@@ -29,6 +29,8 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+
       - name: Scarica la build
         uses: actions/download-artifact@v4
         with:
@@ -45,11 +47,19 @@ jobs:
           zip_file="$(find build -name '*-windows-x64.zip' | head -n 1)"
           if [ -z "${zip_file}" ]; then echo "Zip non trovato"; ls -R build; exit 1; fi
           cp "${zip_file}" PrimeBroadcaster-Windows.zip
+
+          # Installazione automatica: un .exe che mette il plugin nella cartella giusta di OBS
+          sudo apt-get update -qq && sudo apt-get install -y -qq nsis > /dev/null
+          mkdir -p payload && unzip -q "${zip_file}" -d payload
+          version="$(jq -r '.version' buildspec.json)"
+          makensis -V2 -DVERSION="${version}" -DPAYLOAD="${PWD}/payload/prime-broadcaster" \
+            -DOUTFILE="${PWD}/PrimeBroadcaster-Setup.exe" installer/prime-broadcaster.nsi
+          ls -la PrimeBroadcaster-Setup.exe
           if ! gh release view ultima > /dev/null 2>&1; then
             gh release create ultima --prerelease --title "Prime Broadcaster - ultima versione" \
               --notes "Versione di prova compilata dall'ultimo aggiornamento del ramo main." --target main
           fi
-          gh release upload ultima PrimeBroadcaster-Windows.zip --clobber
+          gh release upload ultima PrimeBroadcaster-Setup.exe PrimeBroadcaster-Windows.zip --clobber
 
   create-release:
     name: Create Release 🛫

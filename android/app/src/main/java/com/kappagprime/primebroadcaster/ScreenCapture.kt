@@ -87,11 +87,13 @@ class ScreenCapture(
         Log.i(TAG, "cattura ${width}x$height (Android ${Build.VERSION.SDK_INT})")
     }
 
-    // Nuovo codificatore dopo una rotazione.
+    // Nuovo codificatore dopo una rotazione. Prima la superficie e poi la misura: Android ricalcola
+    // l'inquadratura al cambio di misura leggendo la superficie attuale; al contrario restava
+    // l'inquadratura vecchia e l'immagine usciva tagliata in un angolo.
     fun switchSurface(surface: Surface, width: Int, height: Int) {
         val d = display ?: return
-        d.resize(width, height, context.resources.displayMetrics.densityDpi)
         d.surface = surface
+        d.resize(width, height, context.resources.displayMetrics.densityDpi)
     }
 
     fun detachSurface() {

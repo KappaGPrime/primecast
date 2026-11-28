@@ -1,7 +1,6 @@
 package com.kappagprime.primebroadcaster
 
 import android.media.AudioRecord
-import android.media.AudioTimestamp
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaFormat
@@ -44,9 +43,7 @@ class AudioEncoder(
     private fun feed() {
         val bytesPerFrame = 2 * channels
         val chunk = ByteArray(1024 * bytesPerFrame)
-        val ts = AudioTimestamp()
-        var framesRead = 0L
-        var fallbackStart = 0L
+        var nextNs = 0L // orologio dell'audio: avanza esattamente con i campioni letti
         while (running) {
             val n = record.read(chunk, 0, chunk.size)
             if (n <= 0) {
@@ -55,14 +52,13 @@ class AudioEncoder(
                 continue
             }
             val frames = n / bytesPerFrame
-            // Momento del primo campione di questo blocco, sull'orologio di System.nanoTime().
-            val ptsNs = if (record.getTimestamp(ts, AudioTimestamp.TIMEBASE_MONOTONIC) == AudioRecord.SUCCESS) {
-                ts.nanoTime + (framesRead - ts.framePosition) * 1_000_000_000L / sampleRate
-            } else {
-                if (fallbackStart == 0L) fallbackStart = System.nanoTime() - frames * 1_000_000_000L / sampleRate
-                fallbackStart + framesRead * 1_000_000_000L / sampleRate
-            }
-            framesRead += frames
+            val durationNs = frames * 1_000_000_000L / sampleRate
+            // Il blocco appena letto è iniziato circa "durata" fa. Se l'orologio dell'audio si
+            // allontana troppo da quello del sistema (pause, salti) si riallinea.
+            val estimate = System.nanoTime() - durationNs
+            if (nextNs == 0L || kotlin.math.abs(nextNs - estimate) > 40_000_000L) nextNs = estimate
+            val ptsNs = nextNs
+            nextNs += durationNs
 
             var offset = 0
             while (offset < n && running) {
@@ -72,7 +68,11 @@ class AudioEncoder(
                     return
                 }
                 if (index < 0) continue
-                val buf = codec.getInputBuffer(index) ?: continue
+                val buf = codec.getInputBuffer(index)
+                if (buf == null) {
+                    codec.queueInputBuffer(index, 0, 0, ptsNs / 1000, 0)
+                    continue
+                }
                 buf.clear()
                 val len = minOf(buf.remaining(), n - offset)
                 buf.put(chunk, offset, len)

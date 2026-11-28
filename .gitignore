@@ -17,6 +17,7 @@
 !LICENSE
 !README.md
 !/android
+!/installer
 
 # File generati dall'app Android
 /android/.gradle
