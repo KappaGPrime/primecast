@@ -24,6 +24,7 @@
 #include <QListWidget>
 #include <QLocale>
 #include <QMessageBox>
+#include <QStringList>
 #include <QPointer>
 #include <QPushButton>
 #include <QVBoxLayout>
@@ -325,6 +326,33 @@ void PrimeCastDock::onUploadClicked()
 			self->setBusy(false);
 			return;
 		}
+		// Video troppo grandi per il cloud normale: si chiede se comprimerli per lo spazio dei file grandi.
+		bool compress = false;
+		std::vector<LocalFile> big = cloud::largeFiles(json);
+		bool anyVideo = false;
+		QString list;
+		for (const LocalFile &lf : big) {
+			list += QString("\n• %1 (%2)").arg(lf.name, cloud::humanSize(lf.size));
+			QString ext = QFileInfo(lf.name).suffix().toLower();
+			anyVideo = anyVideo || QStringList{"mp4", "mov", "mkv", "webm", "avi", "flv", "m4v", "ts", "mts",
+							   "m2ts", "wmv", "mpg", "mpeg"}
+						       .contains(ext);
+		}
+		if (!big.empty()) {
+			QMessageBox box(self);
+			box.setWindowTitle(T("Dock.Title"));
+			box.setIcon(QMessageBox::Question);
+			box.setText(T(anyVideo ? "Confirm.BigVideos" : "Confirm.BigFiles").arg(list));
+			QPushButton *yes = box.addButton(T(anyVideo ? "Button.Compress" : "Button.UploadBig"),
+							 QMessageBox::AcceptRole);
+			box.addButton(T("Button.KeepLocal"), QMessageBox::RejectRole);
+			box.setDefaultButton(yes);
+			box.exec();
+			if (!self)
+				return;
+			compress = box.clickedButton() == yes;
+		}
+
 		auto warnings = std::make_shared<QStringList>();
 		auto error = std::make_shared<QString>();
 		auto ok = std::make_shared<bool>(false);
@@ -339,7 +367,7 @@ void PrimeCastDock::onUploadClicked()
 				},
 				Qt::QueuedConnection);
 		};
-		self->runAsync([=]() { *ok = cloud::upload(name, json, progress, *warnings, *error); },
+		self->runAsync([=]() { *ok = cloud::upload(name, json, progress, *warnings, *error, compress); },
 			       [self, name, warnings, error, ok]() {
 				       self->setBusy(false);
 				       if (!*ok) {
@@ -364,9 +392,31 @@ void PrimeCastDock::onUseClicked()
 		exists = exists || QString::fromUtf8(*n) == name;
 	bfree(names);
 
-	if (exists &&
-	    QMessageBox::question(this, T("Dock.Title"), T("Confirm.Replace").arg(name)) != QMessageBox::Yes)
-		return;
+	QString target = name;
+	if (exists) {
+		QMessageBox box(this);
+		box.setWindowTitle(T("Dock.Title"));
+		box.setIcon(QMessageBox::Question);
+		box.setText(T("Confirm.ReplaceOrKeep").arg(name));
+		QPushButton *keep = box.addButton(T("Button.KeepBoth"), QMessageBox::AcceptRole);
+		QPushButton *replace = box.addButton(T("Button.Replace"), QMessageBox::DestructiveRole);
+		box.addButton(QMessageBox::Cancel);
+		box.setDefaultButton(keep);
+		box.exec();
+		if (box.clickedButton() == keep) {
+			// Nome libero: "Nome (dal cloud)", "Nome (dal cloud 2)", ...
+			char **all = obs_frontend_get_scene_collections();
+			QStringList names;
+			for (char **n = all; n && *n; n++)
+				names << QString::fromUtf8(*n);
+			bfree(all);
+			target = T("Collection.FromCloud").arg(name);
+			for (int i = 2; names.contains(target); i++)
+				target = T("Collection.FromCloudN").arg(name).arg(i);
+		} else if (box.clickedButton() != replace) {
+			return;
+		}
+	}
 
 	setBusy(true);
 	auto json = std::make_shared<QByteArray>();
@@ -387,7 +437,7 @@ void PrimeCastDock::onUseClicked()
 			Qt::QueuedConnection);
 	};
 	runAsync([=]() { *ok = cloud::download(name, *json, progress, *warnings, *missing, *error); },
-		 [this, name, json, warnings, error, ok, missing]() {
+		 [this, name, target, json, warnings, error, ok, missing]() {
 			 setBusy(false);
 			 if (!*ok) {
 				 setStatus(*error, true);
@@ -396,12 +446,17 @@ void PrimeCastDock::onUseClicked()
 			 if (!missing->empty())
 				 *json = cloud::replacePaths(*json, locateLargeFiles(*missing, *warnings));
 			 QString applyError;
-			 if (!collections::apply(name, *json, applyError)) {
+			 if (target != name) {
+				 QJsonObject o = QJsonDocument::fromJson(*json).object();
+				 o["name"] = target;
+				 *json = QJsonDocument(o).toJson(QJsonDocument::Indented);
+			 }
+			 if (!collections::apply(target, *json, applyError)) {
 				 setStatus(applyError, true);
 				 return;
 			 }
 			 refreshLocal();
-			 showResult(T("Done.Download").arg(name), *warnings);
+			 showResult(T("Done.Download").arg(target), *warnings);
 		 });
 }
 

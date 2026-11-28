@@ -9,7 +9,7 @@
 
 - Pannello **Prime Broadcaster** dentro OBS Studio (Windows, OBS 31 o più recente).
 - **Accedi con Twitch**: nessuna password nuova.
-- **Carica nel cloud** la raccolta di scene attuale, compresi i file che usa (immagini, video, suoni… fino a 50 MB l'uno).
+- **Carica nel cloud** la raccolta di scene attuale, compresi i file che usa (immagini, video, suoni…). I video più grandi di 50 MB vengono compressi in H.265 (con la scheda video) e messi nello spazio per i file grandi: sull'altro PC si scaricano da soli.
 - **Usa su questo PC**: scarica una raccolta dal cloud con tutti i suoi file e la attiva. Se esisteva già, la vecchia versione resta come copia di sicurezza (`.prime-broadcaster-backup`).
 
 ## Installazione (Windows)
@@ -38,6 +38,7 @@ Telefono e PC devono essere sulla stessa rete (stesso Wi-Fi o stesso router). Il
 - `src/` — plugin OBS (C++/Qt, basato su obs-plugintemplate).
 - `android/` — app Android (Kotlin): cattura, codifica H.264, invio diretto cifrato (AES-GCM) al plugin.
 - `installer/` — installazione automatica per Windows (NSIS).
+- `cloud/` — custode dei file grandi (Cloudflare Worker + R2), pubblicato in automatico da Cloudflare.
 - `supabase/schema.sql` — database e regole di sicurezza.
 - Ogni push su `main` compila il plugin per Windows (e l'APK se cambia `android/`) e aggiorna la release **ultima**.
 

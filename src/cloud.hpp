@@ -33,7 +33,10 @@ bool list(std::vector<CloudCollection> &out, QString &error);
 // Carica una raccolta di scene: i file locali usati (immagini, video, suoni...) vengono
 // caricati a parte e nel JSON il loro percorso viene sostituito con un riferimento al cloud.
 bool upload(const QString &name, const QByteArray &collectionJson, const Progress &progress, QStringList &warnings,
-	    QString &error);
+	    QString &error, bool compressVideos);
+
+// File della raccolta troppo grandi per il cloud normale (vanno nello spazio per i file grandi).
+std::vector<LocalFile> largeFiles(const QByteArray &collectionJson);
 
 // Scarica una raccolta e i suoi file in locale; restituisce il JSON pronto per OBS.
 // In missing finiscono i file grandi rimasti sull'altro PC e non trovati allo stesso percorso.

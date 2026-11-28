@@ -16,3 +16,10 @@
 
 #define PRIMECAST_BUCKET "files"
 #define PRIMECAST_URI_PREFIX "primebroadcaster://"
+
+// Custode dei file grandi (Cloudflare Worker + R2, vedi cloud/worker.js).
+#define PRIMECAST_FILES_URL "https://prime-broadcaster-files.killitaly.workers.dev"
+
+// Programma per comprimere i video troppo grandi: si scarica la prima volta che serve.
+#define PRIMECAST_FFMPEG_URL \
+	"https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip"

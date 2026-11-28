@@ -2,6 +2,7 @@
 #include "auth.hpp"
 #include "config.hpp"
 #include "http.hpp"
+#include "media_tools.hpp"
 
 #include <obs-module.h>
 #include <util/platform.h>
@@ -126,17 +127,150 @@ QDateTime parseTime(QString s)
 	return dt.toLocalTime();
 }
 
-// Scarica (se non c'è già) un file del cloud nella cartella locale del plugin; restituisce il percorso.
-QString fetchCloudFile(const QString &token, const QString &uid, const QString &key, QString fileName, qint64 size,
-		       QString &error)
+// ------------------------------------------------------------- spazio per i file grandi (R2)
+
+const std::string FILES = PRIMECAST_FILES_URL;
+constexpr qint64 SIMPLE_MAX = 90LL * 1024 * 1024;
+constexpr qint64 PART_SIZE = 48LL * 1024 * 1024;
+
+enum class R2Result { Ok, Full, Failed };
+
+qint64 r2Size(const QString &token, const QString &key)
 {
-	fileName = QFileInfo(fileName).fileName();
+	HttpResponse r = http_request("HEAD", FILES + "/v1/files/" + key.toStdString(),
+				      {{"Authorization", "Bearer " + token.toStdString()}});
+	if (!r.ok())
+		return -1;
+	return 0; // esiste (la misura la controlliamo col nome: è l'impronta del contenuto)
+}
+
+R2Result r2Upload(const QString &token, const QString &path, const QString &key,
+		  const std::function<void(int)> &percent, QString &error)
+{
+	if (r2Size(token, key) >= 0)
+		return R2Result::Ok; // già caricato (stesso contenuto)
+
+	QFile f(path);
+	if (!f.open(QIODevice::ReadOnly)) {
+		error = QString(obs_module_text("Warn.CantRead")).arg(QFileInfo(path).fileName());
+		return R2Result::Failed;
+	}
+	const qint64 size = f.size();
+	const HttpHeaders auth = {{"Authorization", "Bearer " + token.toStdString()}};
+	const std::string url = FILES + "/v1/files/" + key.toStdString();
+
+	auto failed = [&](const HttpResponse &r) {
+		if (r.error.empty() && r.status == 507)
+			return R2Result::Full;
+		error = serverError(r);
+		return R2Result::Failed;
+	};
+
+	if (size <= SIMPLE_MAX) {
+		HttpHeaders h = auth;
+		h.push_back({"Content-Type", "application/octet-stream"});
+		QByteArray data = f.readAll();
+		HttpResponse r = http_request("PUT", url, h, data.toStdString());
+		if (!r.ok())
+			return failed(r);
+		percent(100);
+		return R2Result::Ok;
+	}
+
+	// A parti: il custode accetta richieste fino a ~95 MB.
+	const std::string up = FILES + "/v1/uploads/" + key.toStdString();
+	HttpHeaders h = auth;
+	h.push_back({"X-File-Size", std::to_string(size)});
+	HttpResponse start = http_request("POST", up, h);
+	if (!start.ok())
+		return failed(start);
+	QString uploadId =
+		QJsonDocument::fromJson(QByteArray::fromStdString(start.body)).object().value("uploadId").toString();
+	if (uploadId.isEmpty()) {
+		error = obs_module_text("Error.BadServerReply");
+		return R2Result::Failed;
+	}
+	const std::string base = up + "/" + QUrl::toPercentEncoding(uploadId).toStdString();
+
+	QJsonArray parts;
+	int n = 0;
+	while (!f.atEnd()) {
+		n++;
+		QByteArray chunk = f.read(PART_SIZE);
+		HttpResponse r;
+		for (int attempt = 0; attempt < 3; attempt++) {
+			HttpHeaders ph = auth;
+			ph.push_back({"Content-Type", "application/octet-stream"});
+			r = http_request("PUT", base + "/" + std::to_string(n), ph, chunk.toStdString());
+			if (r.ok())
+				break;
+		}
+		if (!r.ok()) {
+			http_request("DELETE", base, auth);
+			return failed(r);
+		}
+		QJsonObject o = QJsonDocument::fromJson(QByteArray::fromStdString(r.body)).object();
+		QJsonObject part;
+		part["partNumber"] = n;
+		part["etag"] = o.value("etag").toString();
+		parts.append(part);
+		percent((int)(f.pos() * 100 / qMax<qint64>(1, size)));
+	}
+	QJsonObject body;
+	body["parts"] = parts;
+	HttpHeaders ch = auth;
+	ch.push_back({"Content-Type", "application/json"});
+	HttpResponse done = http_request("POST", base + "/complete", ch,
+					 QJsonDocument(body).toJson(QJsonDocument::Compact).toStdString());
+	if (!done.ok()) {
+		http_request("DELETE", base, auth);
+		return failed(done);
+	}
+	return R2Result::Ok;
+}
+
+// Impronta SHA-256 di un file letto a pezzi (anche se è grande).
+QString fileHash(const QString &path)
+{
+	QFile f(path);
+	if (!f.open(QIODevice::ReadOnly))
+		return QString();
+	QCryptographicHash h(QCryptographicHash::Sha256);
+	if (!h.addData(&f))
+		return QString();
+	return QString::fromLatin1(h.result().toHex());
+}
+
+// Scarica (se non c'è già) un file del cloud nella cartella locale del plugin; restituisce il percorso.
+// I file grandi stanno nello spazio R2 (meta.store == "r2"), gli altri su Supabase.
+QString fetchCloudFile(const QString &token, const QString &uid, const QString &key, const QJsonObject &meta,
+		       QString &error, const std::function<void(int)> &percent = nullptr)
+{
+	QString fileName = QFileInfo(meta.value("name").toString()).fileName();
+	qint64 size = (qint64)meta.value("size").toDouble();
 	if (fileName.isEmpty())
 		fileName = key;
 	QString dir = filesDir() + "/" + QFileInfo(key).completeBaseName();
 	QString local = dir + "/" + fileName;
 	if (QFileInfo(local).isFile() && (size <= 0 || QFileInfo(local).size() == size))
 		return QDir::fromNativeSeparators(local);
+	QDir().mkpath(dir);
+
+	if (meta.value("store").toString() == "r2") {
+		HttpResponse r = http_download(FILES + "/v1/files/" + key.toStdString(),
+					       {{"Authorization", "Bearer " + token.toStdString()}},
+					       QDir::toNativeSeparators(local).toStdWString(),
+					       [&](long long done, long long total) {
+						       if (percent && total > 0)
+							       percent((int)(done * 100 / total));
+					       });
+		if (!r.error.empty() || !r.ok()) {
+			error = serverError(r);
+			QFile::remove(local);
+			return QString();
+		}
+		return QDir::fromNativeSeparators(local);
+	}
 
 	HttpResponse f = http_request("GET",
 				      BASE + "/storage/v1/object/authenticated/" PRIMECAST_BUCKET "/" + uid.toStdString() +
@@ -146,7 +280,6 @@ QString fetchCloudFile(const QString &token, const QString &uid, const QString &
 		error = serverError(f);
 		return QString();
 	}
-	QDir().mkpath(dir);
 	QFile out(local);
 	if (!out.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
 		error = QString(obs_module_text("Warn.CantWrite")).arg(local);
@@ -251,8 +384,7 @@ bool repairSettings(std::vector<QByteArray> &settings, std::vector<bool> &change
 		if (cloudByPath.contains(path)) {
 			QJsonObject meta = cloudByPath.value(path);
 			QString err;
-			found = fetchCloudFile(token, uid, meta.value("key").toString(), meta.value("name").toString(),
-					       (qint64)meta.value("size").toDouble(), err);
+			found = fetchCloudFile(token, uid, meta.value("key").toString(), meta, err);
 		} else if (localByPath.contains(path)) {
 			found = findByNameAndSize(folder, name, (qint64)localByPath.value(path).value("size").toDouble());
 		} else {
@@ -327,8 +459,24 @@ bool list(std::vector<CloudCollection> &out, QString &error)
 	return true;
 }
 
+std::vector<LocalFile> largeFiles(const QByteArray &collectionJson)
+{
+	std::vector<LocalFile> out;
+	QStringList seen;
+	mapStrings(QJsonDocument::fromJson(collectionJson).object(), [&](const QString &s) {
+		if (!seen.contains(s) && looksLikeLocalFile(s)) {
+			seen.append(s);
+			QFileInfo fi(s);
+			if (fi.size() > PRIMECAST_MAX_FILE_BYTES)
+				out.push_back({s, fi.fileName(), fi.size()});
+		}
+		return s;
+	});
+	return out;
+}
+
 bool upload(const QString &name, const QByteArray &collectionJson, const Progress &progress, QStringList &warnings,
-	    QString &error)
+	    QString &error, bool compressVideos)
 {
 	QString token, uid;
 	if (!tokenAndUser(token, uid, error))
@@ -361,13 +509,101 @@ bool upload(const QString &name, const QByteArray &collectionJson, const Progres
 		progress(QString(obs_module_text("Progress.UploadFile")).arg(index).arg(paths.size()).arg(fi.fileName()));
 
 		if (fi.size() > PRIMECAST_MAX_FILE_BYTES) {
-			// troppo grande per il cloud: resta su questo PC, sull'altro lo ritroviamo per nome e dimensione
-			QJsonObject local;
-			local["path"] = path;
-			local["name"] = fi.fileName();
-			local["size"] = (double)fi.size();
-			localFiles.append(local);
-			warnings << QString(obs_module_text("Warn.KeptLocal")).arg(fi.fileName(), humanSize(fi.size()));
+			// Troppo grande per Supabase: va nello spazio per i file grandi (R2), compresso se è un video.
+			auto keepLocal = [&](const QString &why) {
+				QJsonObject local;
+				local["path"] = path;
+				local["name"] = fi.fileName();
+				local["size"] = (double)fi.size();
+				localFiles.append(local);
+				warnings << why;
+			};
+
+			QString source = path;
+			QString storedName = fi.fileName();
+			bool compressed = false;
+			if (compressVideos && media::isVideoFile(path)) {
+				QString ffErr;
+				QString ffmpeg = media::ensureFfmpeg(
+					[&](int pct) { progress(QString(obs_module_text("Progress.FfmpegDownload")).arg(pct)); },
+					ffErr);
+				if (ffmpeg.isEmpty()) {
+					warnings << QString(obs_module_text("Warn.NoFfmpeg")).arg(ffErr);
+				} else {
+					media::VideoInfo vi = media::probe(ffmpeg, path);
+					if (vi.hasAlpha) {
+						warnings << QString(obs_module_text("Warn.Alpha")).arg(fi.fileName());
+					} else if (vi.ok) {
+						// Copia compressa tenuta da parte: se il video non cambia non si ricomprime.
+						QString tag = QString::fromLatin1(
+							QCryptographicHash::hash(
+								(path + "|" + QString::number(fi.size()) + "|" +
+								 QString::number(fi.lastModified().toMSecsSinceEpoch()))
+									.toUtf8(),
+								QCryptographicHash::Sha1)
+								.toHex()
+								.left(16));
+						QString out = media::compressedDir() + "/" + fi.completeBaseName() + "-" + tag + ".mp4";
+						QString encoder, cErr;
+						bool ok = QFileInfo(out).isFile() ||
+							  media::compress(ffmpeg, path, out, vi,
+									  [&](int pct) {
+										  progress(QString(obs_module_text(
+												       "Progress.Compress"))
+												   .arg(fi.fileName())
+												   .arg(pct));
+									  },
+									  encoder, cErr);
+						if (!ok) {
+							warnings << QString(obs_module_text("Warn.CompressFailed"))
+									    .arg(fi.fileName(), cErr);
+						} else if (QFileInfo(out).size() < fi.size()) {
+							source = out;
+							storedName = fi.completeBaseName() + ".mp4";
+							compressed = true;
+							warnings << QString(obs_module_text("Warn.Compressed"))
+									    .arg(fi.fileName(), humanSize(fi.size()),
+										 humanSize(QFileInfo(out).size()));
+						}
+					}
+				}
+			}
+
+			progress(QString(obs_module_text("Progress.UploadBig")).arg(storedName).arg(0));
+			QString hash = fileHash(source);
+			if (hash.isEmpty()) {
+				keepLocal(QString(obs_module_text("Warn.CantRead")).arg(fi.fileName()));
+				continue;
+			}
+			QString suffix = QFileInfo(storedName).suffix().toLower();
+			QString key = suffix.isEmpty() ? hash : hash + "." + suffix;
+			QString upErr;
+			R2Result r = r2Upload(token, source, key,
+					      [&](int pct) {
+						      progress(QString(obs_module_text("Progress.UploadBig"))
+								       .arg(storedName)
+								       .arg(pct));
+					      },
+					      upErr);
+			if (r == R2Result::Full) {
+				keepLocal(QString(obs_module_text("Warn.SpaceFull")).arg(fi.fileName()));
+				continue;
+			}
+			if (r == R2Result::Failed) {
+				keepLocal(QString(obs_module_text("Warn.BigUploadFailed")).arg(fi.fileName(), upErr));
+				continue;
+			}
+
+			pathToUri.insert(path, QString(PRIMECAST_URI_PREFIX) + key);
+			QJsonObject meta;
+			meta["name"] = storedName;
+			meta["size"] = (double)QFileInfo(source).size();
+			meta["path"] = QDir::fromNativeSeparators(path);
+			meta["store"] = "r2";
+			if (compressed)
+				meta["original_size"] = (double)fi.size();
+			files.insert(key, meta);
+			total += QFileInfo(source).size();
 			continue;
 		}
 		QFile f(path);
@@ -471,7 +707,13 @@ bool download(const QString &name, QByteArray &collectionJson, const Progress &p
 		QString fileName = meta.value("name").toString();
 		progress(QString(obs_module_text("Progress.DownloadFile")).arg(index).arg(files.size()).arg(fileName));
 		QString err;
-		QString local = fetchCloudFile(token, uid, it.key(), fileName, (qint64)meta.value("size").toDouble(), err);
+		QString local = fetchCloudFile(token, uid, it.key(), meta, err, [&](int pct) {
+			progress(QString(obs_module_text("Progress.DownloadFilePct"))
+					 .arg(index)
+					 .arg(files.size())
+					 .arg(fileName)
+					 .arg(pct));
+		});
 		if (local.isEmpty())
 			warnings << QString(obs_module_text("Warn.DownloadFailed")).arg(fileName, err);
 		else
