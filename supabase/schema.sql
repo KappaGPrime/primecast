@@ -59,3 +59,71 @@ drop policy if exists "files_delete_own" on storage.objects;
 create policy "files_delete_own" on storage.objects
   for delete to authenticated
   using (bucket_id = 'files' and (storage.foldername(name))[1] = (select auth.uid())::text);
+
+-- ------------------------------------------------------------------------------------------
+-- Telefoni (fase 2): dove trovare il telefono sulla rete locale mentre trasmette a OBS.
+-- Il telefono aggiorna la sua riga ogni 10 secondi; il plugin legge solo i telefoni dello stesso account.
+
+create table if not exists public.phones (
+  user_id     uuid        not null default auth.uid() references auth.users (id) on delete cascade,
+  device_id   text        not null check (char_length(device_id) between 8 and 64),
+  name        text        not null default 'Telefono' check (char_length(name) <= 100),
+  ips         text[]      not null default '{}',
+  port        integer     not null default 0,
+  passphrase  text        not null default '',
+  mode        text        not null default '',
+  streaming   boolean     not null default false,
+  app_version text,
+  updated_at  timestamptz not null default now(),
+  primary key (user_id, device_id)
+);
+
+alter table public.phones enable row level security;
+
+drop policy if exists "phones_select_own" on public.phones;
+create policy "phones_select_own" on public.phones
+  for select to authenticated using ((select auth.uid()) = user_id);
+
+drop policy if exists "phones_insert_own" on public.phones;
+create policy "phones_insert_own" on public.phones
+  for insert to authenticated with check ((select auth.uid()) = user_id);
+
+drop policy if exists "phones_update_own" on public.phones;
+create policy "phones_update_own" on public.phones
+  for update to authenticated using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
+
+drop policy if exists "phones_delete_own" on public.phones;
+create policy "phones_delete_own" on public.phones
+  for delete to authenticated using ((select auth.uid()) = user_id);
+
+grant select, insert, update, delete on public.phones to authenticated;
+
+-- L'ora la mette sempre il server (gli orologi di telefono e PC possono essere sfasati).
+create or replace function public.phones_touch() returns trigger
+language plpgsql set search_path = '' as $$
+begin
+  new.updated_at := now();
+  return new;
+end;
+$$;
+
+drop trigger if exists phones_touch on public.phones;
+create trigger phones_touch before insert or update on public.phones
+  for each row execute function public.phones_touch();
+
+-- Elenco dei telefoni dell'utente con i secondi passati dall'ultimo segnale.
+create or replace function public.my_phones()
+returns table (
+  device_id text, name text, ips text[], port integer, passphrase text,
+  mode text, streaming boolean, app_version text, age_seconds double precision
+)
+language sql stable security invoker set search_path = '' as $$
+  select p.device_id, p.name, p.ips, p.port, p.passphrase, p.mode, p.streaming, p.app_version,
+         extract(epoch from (now() - p.updated_at))::double precision
+  from public.phones p
+  where p.user_id = (select auth.uid())
+  order by p.updated_at desc;
+$$;
+
+revoke all on function public.my_phones() from public, anon;
+grant execute on function public.my_phones() to authenticated;

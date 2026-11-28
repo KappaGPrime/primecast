@@ -1,0 +1,398 @@
+package com.kappagprime.primebroadcaster
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.graphics.SurfaceTexture
+import android.hardware.camera2.CameraCaptureSession
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraDevice
+import android.hardware.camera2.CameraManager
+import android.hardware.camera2.CaptureRequest
+import android.hardware.camera2.params.OutputConfiguration
+import android.hardware.camera2.params.SessionConfiguration
+import android.opengl.EGL14
+import android.opengl.EGLConfig
+import android.opengl.EGLContext
+import android.opengl.EGLDisplay
+import android.opengl.EGLExt
+import android.opengl.EGLSurface
+import android.opengl.GLES11Ext
+import android.opengl.GLES20
+import android.opengl.Matrix
+import android.os.Handler
+import android.os.HandlerThread
+import android.util.Log
+import android.util.Range
+import android.util.Size
+import android.view.Surface
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.nio.FloatBuffer
+import java.util.concurrent.Executor
+import kotlin.math.abs
+
+// Fotocamera: Camera2 -> texture OpenGL -> codificatore (+ anteprima nell'app).
+// Passando da OpenGL l'immagine esce sempre dritta, anche girando il telefono.
+class CameraCapture(
+    private val context: Context,
+    private val front: Boolean,
+    private val fps: Int,
+    private val onError: (String) -> Unit,
+) {
+    companion object {
+        private const val TAG = "PB-Camera"
+        private const val EGL_RECORDABLE_ANDROID = 0x3142
+
+        private const val VERTEX = """
+            attribute vec4 aPosition;
+            attribute vec4 aTexCoord;
+            uniform mat4 uTexMatrix;
+            uniform mat4 uRotMatrix;
+            varying vec2 vTex;
+            void main() {
+                gl_Position = aPosition;
+                vTex = (uTexMatrix * (uRotMatrix * aTexCoord)).xy;
+            }
+        """
+        private const val FRAGMENT = """
+            #extension GL_OES_EGL_image_external : require
+            precision mediump float;
+            varying vec2 vTex;
+            uniform samplerExternalOES sTexture;
+            void main() {
+                gl_FragColor = texture2D(sTexture, vTex);
+            }
+        """
+    }
+
+    private val thread = HandlerThread("pb-camera-gl").apply { start() }
+    private val handler = Handler(thread.looper)
+    private val executor = Executor { handler.post(it) }
+
+    private var eglDisplay: EGLDisplay = EGL14.EGL_NO_DISPLAY
+    private var eglContext: EGLContext = EGL14.EGL_NO_CONTEXT
+    private var eglConfig: EGLConfig? = null
+    private var pbuffer: EGLSurface = EGL14.EGL_NO_SURFACE
+    private var encoderSurface: EGLSurface = EGL14.EGL_NO_SURFACE
+    private var encoderW = 0
+    private var encoderH = 0
+    private var previewSurface: EGLSurface = EGL14.EGL_NO_SURFACE
+    private var previewW = 0
+    private var previewH = 0
+
+    private var program = 0
+    private var texId = 0
+    private var surfaceTexture: SurfaceTexture? = null
+    private var cameraSurface: Surface? = null
+    private val stMatrix = FloatArray(16)
+    private var rotation = 0 // gradi, come Display.getRotation() (antiorario)
+
+    private var camera: CameraDevice? = null
+    private var session: CameraCaptureSession? = null
+    var sensorOrientation = 90
+        private set
+    var captureSize = Size(1920, 1080)
+        private set
+
+    private val quad: FloatBuffer = floatBuffer(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f)
+    private val uv: FloatBuffer = floatBuffer(0f, 0f, 1f, 0f, 0f, 1f, 1f, 1f)
+
+    // Dimensioni dell'immagine "dritta" quando il telefono è nella sua posizione naturale.
+    fun naturalSize(): Size =
+        if (sensorOrientation % 180 == 90) Size(captureSize.height, captureSize.width) else captureSize
+
+    @SuppressLint("MissingPermission")
+    fun open(targetLong: Int, onReady: () -> Unit) {
+        val manager = context.getSystemService(CameraManager::class.java)
+        val facing = if (front) CameraCharacteristics.LENS_FACING_FRONT else CameraCharacteristics.LENS_FACING_BACK
+        val id = manager.cameraIdList.firstOrNull {
+            manager.getCameraCharacteristics(it).get(CameraCharacteristics.LENS_FACING) == facing
+        } ?: manager.cameraIdList.firstOrNull()
+        if (id == null) {
+            onError("Nessuna fotocamera disponibile.")
+            return
+        }
+        val chars = manager.getCameraCharacteristics(id)
+        sensorOrientation = chars.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 90
+        val map = chars.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
+        val sizes = map?.getOutputSizes(SurfaceTexture::class.java)?.toList().orEmpty()
+        captureSize = chooseSize(sizes, targetLong)
+        val ranges = chars.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES).orEmpty()
+        val range = ranges.filter { it.upper == fps }.maxByOrNull { it.lower }
+            ?: ranges.filter { it.upper >= fps }.minByOrNull { it.upper }
+            ?: Range(fps, fps)
+        Log.i(TAG, "fotocamera $id ${captureSize.width}x${captureSize.height} sensore $sensorOrientation° fps $range")
+
+        handler.post {
+            try {
+                setupGl()
+            } catch (e: Exception) {
+                onError("OpenGL non disponibile: ${e.message}")
+                return@post
+            }
+            try {
+                manager.openCamera(id, executor, object : CameraDevice.StateCallback() {
+                    override fun onOpened(device: CameraDevice) {
+                        camera = device
+                        startSession(device, range)
+                        onReady()
+                    }
+
+                    override fun onDisconnected(device: CameraDevice) {
+                        device.close()
+                        camera = null
+                        onError("La fotocamera è stata presa da un'altra app.")
+                    }
+
+                    override fun onError(device: CameraDevice, error: Int) {
+                        device.close()
+                        camera = null
+                        onError("Errore della fotocamera ($error).")
+                    }
+                })
+            } catch (e: Exception) {
+                onError("Impossibile aprire la fotocamera: ${e.message}")
+            }
+        }
+    }
+
+    private fun chooseSize(sizes: List<Size>, targetLong: Int): Size {
+        if (sizes.isEmpty()) return Size(1920, 1080)
+        val wide = sizes.filter { abs(it.width.toFloat() / it.height - 16f / 9f) < 0.02f }
+        val pool = wide.ifEmpty { sizes }
+        return pool.filter { maxOf(it.width, it.height) >= targetLong }.minByOrNull { it.width * it.height }
+            ?: pool.maxBy { it.width * it.height }
+    }
+
+    private fun startSession(device: CameraDevice, range: Range<Int>) {
+        val surface = cameraSurface ?: return
+        val callback = object : CameraCaptureSession.StateCallback() {
+            override fun onConfigured(s: CameraCaptureSession) {
+                session = s
+                try {
+                    val request = device.createCaptureRequest(CameraDevice.TEMPLATE_RECORD).apply {
+                        addTarget(surface)
+                        set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, range)
+                        set(CaptureRequest.CONTROL_MODE, CaptureRequest.CONTROL_MODE_AUTO)
+                        set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO)
+                    }
+                    s.setRepeatingRequest(request.build(), null, handler)
+                } catch (e: Exception) {
+                    onError("La fotocamera non parte: ${e.message}")
+                }
+            }
+
+            override fun onConfigureFailed(s: CameraCaptureSession) {
+                onError("Configurazione della fotocamera non riuscita.")
+            }
+        }
+        device.createCaptureSession(
+            SessionConfiguration(SessionConfiguration.SESSION_REGULAR, listOf(OutputConfiguration(surface)), executor, callback)
+        )
+    }
+
+    // ---------------------------------------------------------------- OpenGL
+
+    private fun setupGl() {
+        eglDisplay = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)
+        val version = IntArray(2)
+        check(EGL14.eglInitialize(eglDisplay, version, 0, version, 1)) { "eglInitialize" }
+        val attribs = intArrayOf(
+            EGL14.EGL_RED_SIZE, 8, EGL14.EGL_GREEN_SIZE, 8, EGL14.EGL_BLUE_SIZE, 8, EGL14.EGL_ALPHA_SIZE, 8,
+            EGL14.EGL_RENDERABLE_TYPE, EGL14.EGL_OPENGL_ES2_BIT,
+            EGL14.EGL_SURFACE_TYPE, EGL14.EGL_WINDOW_BIT or EGL14.EGL_PBUFFER_BIT,
+            EGL_RECORDABLE_ANDROID, 1, EGL14.EGL_NONE
+        )
+        val configs = arrayOfNulls<EGLConfig>(1)
+        val num = IntArray(1)
+        check(EGL14.eglChooseConfig(eglDisplay, attribs, 0, configs, 0, 1, num, 0) && num[0] > 0) { "eglChooseConfig" }
+        eglConfig = configs[0]
+        eglContext = EGL14.eglCreateContext(
+            eglDisplay, eglConfig, EGL14.EGL_NO_CONTEXT, intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 2, EGL14.EGL_NONE), 0
+        )
+        check(eglContext != EGL14.EGL_NO_CONTEXT) { "eglCreateContext" }
+        pbuffer = EGL14.eglCreatePbufferSurface(
+            eglDisplay, eglConfig, intArrayOf(EGL14.EGL_WIDTH, 1, EGL14.EGL_HEIGHT, 1, EGL14.EGL_NONE), 0
+        )
+        EGL14.eglMakeCurrent(eglDisplay, pbuffer, pbuffer, eglContext)
+
+        program = buildProgram()
+        val tex = IntArray(1)
+        GLES20.glGenTextures(1, tex, 0)
+        texId = tex[0]
+        GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, texId)
+        GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
+        GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+        GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
+        GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+
+        val st = SurfaceTexture(texId)
+        st.setDefaultBufferSize(captureSize.width, captureSize.height)
+        st.setOnFrameAvailableListener({ drawFrame() }, handler)
+        surfaceTexture = st
+        cameraSurface = Surface(st)
+    }
+
+    private fun buildProgram(): Int {
+        fun shader(type: Int, src: String): Int {
+            val s = GLES20.glCreateShader(type)
+            GLES20.glShaderSource(s, src)
+            GLES20.glCompileShader(s)
+            val ok = IntArray(1)
+            GLES20.glGetShaderiv(s, GLES20.GL_COMPILE_STATUS, ok, 0)
+            check(ok[0] != 0) { "shader: " + GLES20.glGetShaderInfoLog(s) }
+            return s
+        }
+        val p = GLES20.glCreateProgram()
+        GLES20.glAttachShader(p, shader(GLES20.GL_VERTEX_SHADER, VERTEX))
+        GLES20.glAttachShader(p, shader(GLES20.GL_FRAGMENT_SHADER, FRAGMENT))
+        GLES20.glLinkProgram(p)
+        val ok = IntArray(1)
+        GLES20.glGetProgramiv(p, GLES20.GL_LINK_STATUS, ok, 0)
+        check(ok[0] != 0) { "link: " + GLES20.glGetProgramInfoLog(p) }
+        return p
+    }
+
+    // Nuovo codificatore (all'avvio o quando il telefono passa da verticale a orizzontale).
+    fun setEncoderSurface(surface: Surface?, width: Int, height: Int) {
+        handler.post {
+            if (eglDisplay == EGL14.EGL_NO_DISPLAY) return@post
+            if (encoderSurface != EGL14.EGL_NO_SURFACE) {
+                EGL14.eglMakeCurrent(eglDisplay, pbuffer, pbuffer, eglContext)
+                EGL14.eglDestroySurface(eglDisplay, encoderSurface)
+                encoderSurface = EGL14.EGL_NO_SURFACE
+            }
+            if (surface != null) {
+                encoderSurface = EGL14.eglCreateWindowSurface(eglDisplay, eglConfig, surface, intArrayOf(EGL14.EGL_NONE), 0)
+                encoderW = width
+                encoderH = height
+            }
+        }
+    }
+
+    // Anteprima nell'app (null quando l'app non è in primo piano).
+    fun setPreviewSurface(surface: Surface?, width: Int, height: Int) {
+        handler.post {
+            if (eglDisplay == EGL14.EGL_NO_DISPLAY) return@post
+            if (previewSurface != EGL14.EGL_NO_SURFACE) {
+                EGL14.eglMakeCurrent(eglDisplay, pbuffer, pbuffer, eglContext)
+                EGL14.eglDestroySurface(eglDisplay, previewSurface)
+                previewSurface = EGL14.EGL_NO_SURFACE
+            }
+            if (surface != null && surface.isValid) {
+                previewSurface = try {
+                    EGL14.eglCreateWindowSurface(eglDisplay, eglConfig, surface, intArrayOf(EGL14.EGL_NONE), 0)
+                } catch (e: Exception) {
+                    EGL14.EGL_NO_SURFACE
+                }
+                previewW = width
+                previewH = height
+            }
+        }
+    }
+
+    fun setRotation(degrees: Int) {
+        handler.post { rotation = degrees }
+    }
+
+    private fun drawFrame() {
+        val st = surfaceTexture ?: return
+        if (encoderSurface == EGL14.EGL_NO_SURFACE && previewSurface == EGL14.EGL_NO_SURFACE) {
+            EGL14.eglMakeCurrent(eglDisplay, pbuffer, pbuffer, eglContext)
+            st.updateTexImage()
+            return
+        }
+        EGL14.eglMakeCurrent(eglDisplay, pbuffer, pbuffer, eglContext)
+        st.updateTexImage()
+        st.getTransformMatrix(stMatrix)
+        val now = System.nanoTime()
+
+        if (encoderSurface != EGL14.EGL_NO_SURFACE) {
+            EGL14.eglMakeCurrent(eglDisplay, encoderSurface, encoderSurface, eglContext)
+            // Verso OBS la frontale non è specchiata (le scritte si leggono dritte).
+            draw(0, 0, encoderW, encoderH, rotMatrix(rotation, unmirror = front))
+            EGLExt.eglPresentationTimeANDROID(eglDisplay, encoderSurface, now)
+            EGL14.eglSwapBuffers(eglDisplay, encoderSurface)
+        }
+        if (previewSurface != EGL14.EGL_NO_SURFACE) {
+            EGL14.eglMakeCurrent(eglDisplay, previewSurface, previewSurface, eglContext)
+            GLES20.glViewport(0, 0, previewW, previewH)
+            GLES20.glClearColor(0f, 0f, 0f, 1f)
+            GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
+            // L'anteprima mostra la stessa inquadratura che arriva a OBS, adattata al riquadro.
+            val outW = if (encoderW > 0) encoderW else naturalSize().width
+            val outH = if (encoderH > 0) encoderH else naturalSize().height
+            val scale = minOf(previewW.toFloat() / outW, previewH.toFloat() / outH)
+            val w = (outW * scale).toInt()
+            val h = (outH * scale).toInt()
+            draw((previewW - w) / 2, (previewH - h) / 2, w, h, rotMatrix(rotation, unmirror = false))
+            EGL14.eglSwapBuffers(eglDisplay, previewSurface)
+        }
+    }
+
+    private fun draw(x: Int, y: Int, w: Int, h: Int, rot: FloatArray) {
+        GLES20.glViewport(x, y, w, h)
+        GLES20.glUseProgram(program)
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+        GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, texId)
+        val pos = GLES20.glGetAttribLocation(program, "aPosition")
+        val tc = GLES20.glGetAttribLocation(program, "aTexCoord")
+        GLES20.glUniformMatrix4fv(GLES20.glGetUniformLocation(program, "uTexMatrix"), 1, false, stMatrix, 0)
+        GLES20.glUniformMatrix4fv(GLES20.glGetUniformLocation(program, "uRotMatrix"), 1, false, rot, 0)
+        GLES20.glEnableVertexAttribArray(pos)
+        GLES20.glVertexAttribPointer(pos, 2, GLES20.GL_FLOAT, false, 0, quad)
+        GLES20.glEnableVertexAttribArray(tc)
+        GLES20.glVertexAttribPointer(tc, 2, GLES20.GL_FLOAT, false, 0, uv)
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+        GLES20.glDisableVertexAttribArray(pos)
+        GLES20.glDisableVertexAttribArray(tc)
+    }
+
+    // Trasforma le coordinate dell'uscita in quelle dell'immagine dritta (posizione naturale).
+    // x' = a*u + b*v + c ; y' = d*u + e*v + f
+    private fun affine(a: Float, b: Float, c: Float, d: Float, e: Float, f: Float) = FloatArray(16).also {
+        it[0] = a; it[1] = d; it[4] = b; it[5] = e; it[12] = c; it[13] = f; it[10] = 1f; it[15] = 1f
+    }
+
+    private fun rotMatrix(degrees: Int, unmirror: Boolean): FloatArray {
+        val r = when (degrees) {
+            90 -> affine(0f, 1f, 0f, -1f, 0f, 1f)    // telefono girato a sinistra
+            180 -> affine(-1f, 0f, 1f, 0f, -1f, 1f)  // a testa in giù
+            270 -> affine(0f, -1f, 1f, 1f, 0f, 0f)   // telefono girato a destra
+            else -> affine(1f, 0f, 0f, 0f, 1f, 0f)
+        }
+        if (!unmirror) return r
+        val m = affine(-1f, 0f, 1f, 0f, 1f, 0f)
+        return FloatArray(16).also { Matrix.multiplyMM(it, 0, r, 0, m, 0) }
+    }
+
+    private fun floatBuffer(vararg v: Float): FloatBuffer =
+        ByteBuffer.allocateDirect(v.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer().apply {
+            put(v)
+            position(0)
+        }
+
+    fun close() {
+        handler.post {
+            try {
+                session?.close()
+            } catch (_: Exception) {
+            }
+            session = null
+            camera?.close()
+            camera = null
+            if (eglDisplay != EGL14.EGL_NO_DISPLAY) {
+                EGL14.eglMakeCurrent(eglDisplay, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)
+                if (encoderSurface != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(eglDisplay, encoderSurface)
+                if (previewSurface != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(eglDisplay, previewSurface)
+                if (pbuffer != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(eglDisplay, pbuffer)
+                EGL14.eglDestroyContext(eglDisplay, eglContext)
+                EGL14.eglTerminate(eglDisplay)
+            }
+            eglDisplay = EGL14.EGL_NO_DISPLAY
+            cameraSurface?.release()
+            surfaceTexture?.release()
+            thread.quitSafely()
+        }
+    }
+}

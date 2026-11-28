@@ -1,0 +1,69 @@
+plugins {
+    id("com.android.application")
+}
+
+// Versione dell'app: la stessa del plugin (buildspec.json) per tenerle allineate.
+val appVersion: String = run {
+    val spec = rootProject.file("../buildspec.json").readText()
+    Regex("\"version\"\\s*:\\s*\"(\\d+\\.\\d+\\.\\d+)\"\\s*,\\s*\"author\"").find(spec)?.groupValues?.get(1) ?: "0.0.1"
+}
+val appVersionCode: Int = appVersion.split(".").map { it.toInt() }.let { it[0] * 10000 + it[1] * 100 + it[2] }
+
+android {
+    namespace = "com.kappagprime.primebroadcaster"
+    compileSdk = 37
+
+    defaultConfig {
+        applicationId = "com.kappagprime.primebroadcaster"
+        minSdk = 29
+        targetSdk = 37
+        versionCode = appVersionCode
+        versionName = appVersion
+        ndk {
+            // Per ora solo i telefoni a 64 bit (Pixel compresi): APK più leggero.
+            abiFilters += listOf("arm64-v8a")
+        }
+    }
+
+    signingConfigs {
+        create("release") {
+            val ks = System.getenv("PB_KEYSTORE_FILE")
+            if (!ks.isNullOrEmpty()) {
+                storeFile = file(ks)
+                storePassword = System.getenv("PB_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("PB_KEY_ALIAS")
+                keyPassword = System.getenv("PB_KEY_PASSWORD")
+            }
+        }
+    }
+
+    buildTypes {
+        getByName("release") {
+            isMinifyEnabled = false
+            signingConfig = if (System.getenv("PB_KEYSTORE_FILE").isNullOrEmpty())
+                signingConfigs.getByName("debug") else signingConfigs.getByName("release")
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    buildFeatures {
+        buildConfig = true
+    }
+
+    packaging {
+        jniLibs {
+            useLegacyPackaging = false
+        }
+    }
+}
+
+dependencies {
+    implementation("androidx.core:core-ktx:1.17.0")
+    implementation("androidx.appcompat:appcompat:1.7.1")
+    implementation("com.google.android.material:material:1.12.0")
+    implementation("io.github.thibaultbee.srtdroid:srtdroid-core:1.10.1")
+}

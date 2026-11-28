@@ -1,0 +1,301 @@
+package com.kappagprime.primebroadcaster
+
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Color
+import android.media.projection.MediaProjectionManager
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.view.SurfaceHolder
+import android.view.SurfaceView
+import android.view.View
+import android.widget.RadioGroup
+import android.widget.TextView
+import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import com.google.android.material.button.MaterialButton
+import com.google.android.material.materialswitch.MaterialSwitch
+
+class MainActivity : AppCompatActivity() {
+    companion object {
+        private const val LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"
+    }
+
+    private lateinit var accountText: TextView
+    private lateinit var loginButton: MaterialButton
+    private lateinit var modeGroup: RadioGroup
+    private lateinit var qualityGroup: RadioGroup
+    private lateinit var frontSwitch: MaterialSwitch
+    private lateinit var hevcSwitch: MaterialSwitch
+    private lateinit var screenHint: TextView
+    private lateinit var startButton: MaterialButton
+    private lateinit var statusText: TextView
+    private lateinit var previewBox: View
+    private lateinit var preview: SurfaceView
+
+    private val prefs by lazy { getSharedPreferences("settings", MODE_PRIVATE) }
+    private var loggingIn = false
+    private var previewAttached = false
+    private var wasRunning = false
+    private val stateListener: () -> Unit = { refresh() }
+
+    private val permissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
+            val camera = isCamera()
+            if (camera && result[Manifest.permission.CAMERA] == false) {
+                showError("Senza il permesso della fotocamera non posso mandarla al PC.")
+                return@registerForActivityResult
+            }
+            if (result[LOCAL_NETWORK] == false) {
+                showError("Senza il permesso «Dispositivi sulla rete locale» OBS non può collegarsi al telefono.")
+                return@registerForActivityResult
+            }
+            if (result[Manifest.permission.RECORD_AUDIO] == false) {
+                Toast.makeText(
+                    this, if (camera) "Senza microfono arriva solo il video." else "Senza il permesso dell'audio arriva solo il video.",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+            if (camera) startService(null, 0) else askScreen()
+        }
+
+    private val screenLauncher =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            val data = result.data
+            if (result.resultCode == RESULT_OK && data != null) startService(data, result.resultCode)
+            else statusText.text = "Condivisione dello schermo annullata."
+        }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        Auth.init(this)
+        setContentView(R.layout.activity_main)
+        accountText = findViewById(R.id.accountText)
+        loginButton = findViewById(R.id.loginButton)
+        modeGroup = findViewById(R.id.modeGroup)
+        qualityGroup = findViewById(R.id.qualityGroup)
+        frontSwitch = findViewById(R.id.frontSwitch)
+        hevcSwitch = findViewById(R.id.hevcSwitch)
+        screenHint = findViewById(R.id.screenHint)
+        startButton = findViewById(R.id.startButton)
+        statusText = findViewById(R.id.statusText)
+        previewBox = findViewById(R.id.previewBox)
+        preview = findViewById(R.id.preview)
+
+        // Margini per barra di stato e barra di navigazione (Android 15+ disegna a tutto schermo).
+        val content = findViewById<View>(R.id.content)
+        ViewCompat.setOnApplyWindowInsetsListener(content) { v, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            val pad = (16 * resources.displayMetrics.density).toInt()
+            v.setPadding(pad + bars.left, pad + bars.top, pad + bars.right, pad + bars.bottom)
+            insets
+        }
+
+        modeGroup.check(if (prefs.getString("mode", "screen") == "camera") R.id.modeCamera else R.id.modeScreen)
+        qualityGroup.check(
+            when (prefs.getString("quality", "medium")) {
+                "high" -> R.id.qualityHigh
+                "low" -> R.id.qualityLow
+                else -> R.id.qualityMedium
+            }
+        )
+        frontSwitch.isChecked = prefs.getBoolean("front", false)
+        hevcSwitch.isChecked = prefs.getBoolean("hevc", false)
+
+        modeGroup.setOnCheckedChangeListener { _, _ -> saveSettings(); refresh() }
+        qualityGroup.setOnCheckedChangeListener { _, _ -> saveSettings() }
+        frontSwitch.setOnCheckedChangeListener { _, _ -> saveSettings() }
+        hevcSwitch.setOnCheckedChangeListener { _, _ -> saveSettings() }
+
+        loginButton.setOnClickListener {
+            if (Auth.loggedIn) {
+                AlertDialog.Builder(this)
+                    .setMessage("Vuoi uscire dall'account?")
+                    .setPositiveButton("Esci") { _, _ ->
+                        if (StreamState.running) StreamService.stop(this)
+                        Auth.logout()
+                        refresh()
+                    }
+                    .setNegativeButton("Annulla", null)
+                    .show()
+            } else {
+                try {
+                    startActivity(Intent(Intent.ACTION_VIEW, Auth.loginUrl()))
+                    statusText.text = "Accedi con Twitch nel browser: poi si torna qui da solo."
+                } catch (e: Exception) {
+                    showError("Non trovo un browser per l'accesso.")
+                }
+            }
+        }
+
+        startButton.setOnClickListener {
+            if (StreamState.running) {
+                StreamService.stop(this)
+            } else {
+                begin()
+            }
+        }
+
+        preview.holder.addCallback(object : SurfaceHolder.Callback {
+            override fun surfaceCreated(holder: SurfaceHolder) {}
+            override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+                previewAttached = true
+                StreamService.camera?.setPreviewSurface(holder.surface, width, height)
+            }
+
+            override fun surfaceDestroyed(holder: SurfaceHolder) {
+                previewAttached = false
+                StreamService.camera?.setPreviewSurface(null, 0, 0)
+            }
+        })
+
+        handleLoginRedirect(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleLoginRedirect(intent)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        StreamState.listen(stateListener)
+        refresh()
+    }
+
+    override fun onStop() {
+        StreamState.unlisten(stateListener)
+        super.onStop()
+    }
+
+    private fun handleLoginRedirect(intent: Intent?) {
+        val uri: Uri = intent?.data ?: return
+        if (!uri.toString().startsWith(Config.LOGIN_REDIRECT)) return
+        intent.data = null
+        if (loggingIn) return
+        loggingIn = true
+        statusText.text = "Accesso in corso…"
+        Thread {
+            val error = Auth.completeLogin(uri)
+            runOnUiThread {
+                loggingIn = false
+                if (error != null) showError("Accesso non riuscito: $error")
+                else statusText.text = "Accesso completato."
+                refresh()
+            }
+        }.start()
+    }
+
+    private fun isCamera() = modeGroup.checkedRadioButtonId == R.id.modeCamera
+
+    private fun saveSettings() {
+        prefs.edit()
+            .putString("mode", if (isCamera()) "camera" else "screen")
+            .putString(
+                "quality", when (qualityGroup.checkedRadioButtonId) {
+                    R.id.qualityHigh -> "high"
+                    R.id.qualityLow -> "low"
+                    else -> "medium"
+                }
+            )
+            .putBoolean("front", frontSwitch.isChecked)
+            .putBoolean("hevc", hevcSwitch.isChecked)
+            .apply()
+    }
+
+    private fun begin() {
+        if (!Auth.loggedIn) {
+            showError("Prima accedi con Twitch: serve per far trovare il telefono a OBS.")
+            return
+        }
+        saveSettings()
+        val wanted = mutableListOf(Manifest.permission.RECORD_AUDIO)
+        if (isCamera()) wanted += Manifest.permission.CAMERA
+        if (Build.VERSION.SDK_INT >= 33) wanted += Manifest.permission.POST_NOTIFICATIONS
+        if (Build.VERSION.SDK_INT >= 37) wanted += LOCAL_NETWORK
+        val missing = wanted.filter { ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED }
+        if (missing.isNotEmpty()) {
+            permissionLauncher.launch(missing.toTypedArray())
+        } else if (isCamera()) {
+            startService(null, 0)
+        } else {
+            askScreen()
+        }
+    }
+
+    private fun askScreen() {
+        val mpm = getSystemService(MediaProjectionManager::class.java)
+        screenLauncher.launch(mpm.createScreenCaptureIntent())
+    }
+
+    private fun startService(projectionData: Intent?, resultCode: Int) {
+        val i = Intent(this, StreamService::class.java)
+            .setAction(StreamService.ACTION_START)
+            .putExtra(StreamService.EXTRA_MODE, prefs.getString("mode", "screen"))
+            .putExtra(StreamService.EXTRA_QUALITY, prefs.getString("quality", "medium"))
+            .putExtra(StreamService.EXTRA_HEVC, prefs.getBoolean("hevc", false))
+            .putExtra(StreamService.EXTRA_FRONT, prefs.getBoolean("front", false))
+        if (projectionData != null) {
+            i.putExtra(StreamService.EXTRA_RESULT_CODE, resultCode)
+            i.putExtra(StreamService.EXTRA_RESULT_DATA, projectionData)
+        }
+        ContextCompat.startForegroundService(this, i)
+        statusText.text = "Avvio…"
+        // L'anteprima si aggancia appena la fotocamera è pronta.
+        preview.postDelayed({ attachPreview() }, 800)
+        preview.postDelayed({ attachPreview() }, 2000)
+    }
+
+    private fun attachPreview() {
+        val cam = StreamService.camera ?: return
+        if (previewAttached && preview.holder.surface.isValid) {
+            cam.setPreviewSurface(preview.holder.surface, preview.width, preview.height)
+        }
+    }
+
+    private fun showError(message: String) {
+        statusText.text = message
+        statusText.setTextColor(ContextCompat.getColor(this, R.color.pb_live))
+    }
+
+    private fun refresh() {
+        val logged = Auth.loggedIn
+        accountText.text = if (logged) "Collegato come ${Auth.displayName}" else "Non collegato"
+        loginButton.text = if (logged) "Esci" else "Accedi con Twitch"
+
+        val running = StreamState.running
+        val camera = isCamera()
+        frontSwitch.visibility = if (camera) View.VISIBLE else View.GONE
+        screenHint.visibility = if (camera) View.GONE else View.VISIBLE
+        for (g in listOf(modeGroup, qualityGroup)) for (i in 0 until g.childCount) g.getChildAt(i).isEnabled = !running
+        frontSwitch.isEnabled = !running
+        hevcSwitch.isEnabled = !running
+
+        startButton.text = if (running) "Ferma" else "Invia al PC"
+        startButton.setBackgroundColor(
+            if (running) ContextCompat.getColor(this, R.color.pb_live) else ContextCompat.getColor(this, R.color.pb_purple)
+        )
+        previewBox.visibility = if (running && StreamState.mode == "camera") View.VISIBLE else View.GONE
+        if (running && StreamState.mode == "camera") attachPreview()
+
+        if (running) {
+            val pc = StreamState.pcAddress
+            statusText.setTextColor(if (pc != null) ContextCompat.getColor(this, R.color.pb_ok) else Color.WHITE)
+            statusText.text = if (pc != null) "● In diretta su OBS ($pc)" else StreamState.status.ifEmpty { "In attesa di OBS sul PC…" }
+        } else if (StreamState.status.isNotEmpty()) {
+            showError(StreamState.status)
+            StreamState.status = ""
+        } else if (wasRunning) {
+            statusText.setTextColor(Color.WHITE)
+            statusText.text = "Trasmissione fermata."
+        }
+        wasRunning = running
+    }
+}

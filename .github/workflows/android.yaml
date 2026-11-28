@@ -1,0 +1,84 @@
+name: Android
+run-name: App Android ${{ github.ref_name }} 📱
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'android/**'
+      - 'buildspec.json'
+      - '.github/workflows/android.yaml'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  apk:
+    name: Compila APK 📱
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.4.1'
+
+      # Chiave di firma: quella fissa nei segreti del repo se c'è, altrimenti una chiave
+      # di riserva conservata nella cache di GitHub (così gli aggiornamenti si installano sopra).
+      - name: Chiave di firma 🔑
+        id: key
+        env:
+          KS: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -n "$KS" ] && [ -n "$KS_PASS" ]; then
+            echo "$KS" | base64 -d > "$RUNNER_TEMP/pb.p12"
+            {
+              echo "PB_KEYSTORE_FILE=$RUNNER_TEMP/pb.p12"
+              echo "PB_KEYSTORE_PASSWORD=$KS_PASS"
+              echo "PB_KEY_ALIAS=primebroadcaster"
+              echo "PB_KEY_PASSWORD=$KS_PASS"
+            } >> "$GITHUB_ENV"
+            echo "fixed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "fixed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Chiave di riserva (cache) 🗝️
+        if: steps.key.outputs.fixed != 'true'
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: pb-debug-keystore-v1
+
+      - name: Compila 🧱
+        working-directory: android
+        run: gradle assembleRelease --no-daemon --stacktrace
+
+      - name: Prepara APK
+        run: |
+          apk="$(find android/app/build/outputs/apk/release -name '*.apk' | head -n 1)"
+          if [ -z "$apk" ]; then echo "APK non trovato"; exit 1; fi
+          cp "$apk" PrimeBroadcaster-Android.apk
+          ls -la PrimeBroadcaster-Android.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PrimeBroadcaster-Android
+          path: PrimeBroadcaster-Android.apk
+
+      - name: Pubblica nella release "ultima" 📦
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -e
+          if ! gh release view ultima > /dev/null 2>&1; then
+            gh release create ultima --prerelease --title "Prime Broadcaster - ultima versione" \
+              --notes "Versione di prova compilata dall'ultimo aggiornamento del ramo main." --target main
+          fi
+          gh release upload ultima PrimeBroadcaster-Android.apk --clobber

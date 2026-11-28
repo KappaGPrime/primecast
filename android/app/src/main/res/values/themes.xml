@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.PrimeBroadcaster" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="colorPrimary">@color/pb_purple</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorSecondary">@color/pb_purple</item>
+        <item name="android:colorBackground">@color/pb_bg</item>
+        <item name="colorSurface">@color/pb_bg</item>
+        <item name="android:statusBarColor">@color/pb_bg</item>
+        <item name="android:navigationBarColor">@color/pb_bg</item>
+        <item name="android:windowBackground">@color/pb_bg</item>
+    </style>
+
+    <style name="PB.Card" parent="">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:orientation">vertical</item>
+        <item name="android:background">@drawable/card</item>
+        <item name="android:padding">16dp</item>
+        <item name="android:layout_marginBottom">12dp</item>
+    </style>
+
+    <style name="PB.Title" parent="">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:textColor">@color/pb_text</item>
+        <item name="android:textSize">16sp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:layout_marginBottom">8dp</item>
+    </style>
+</resources>

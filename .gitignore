@@ -16,6 +16,14 @@
 !CMakePresets.json
 !LICENSE
 !README.md
+!/android
+
+# File generati dall'app Android
+/android/.gradle
+/android/build
+/android/app/build
+/android/local.properties
+/android/.kotlin
 
 # Exclude lock files
 *.lock.json

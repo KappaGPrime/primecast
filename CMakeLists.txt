@@ -49,6 +49,8 @@ target_sources(
     src/collections.hpp
     src/dock.cpp
     src/dock.hpp
+    src/phone_source.cpp
+    src/phone_source.hpp
     src/config.hpp
 )
 

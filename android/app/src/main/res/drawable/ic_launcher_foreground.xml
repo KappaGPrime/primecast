@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <!-- telefono -->
+    <path android:fillColor="#FFFFFFFF"
+        android:pathData="M40,26h28a5,5 0,0 1,5 5v46a5,5 0,0 1,-5 5H40a5,5 0,0 1,-5 -5V31a5,5 0,0 1,5 -5zM40,33v38h28V33H40z" />
+    <!-- tasto play -->
+    <path android:fillColor="#FFFFFFFF" android:pathData="M49,43l12,9 -12,9z" />
+    <!-- onde -->
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="3" android:strokeLineCap="round"
+        android:pathData="M79,40a16,16 0,0 1,0 24" />
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="3" android:strokeLineCap="round"
+        android:pathData="M29,40a16,16 0,0 0,0 24" />
+</vector>

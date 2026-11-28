@@ -1,0 +1,510 @@
+package com.kappagprime.primebroadcaster
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioPlaybackCaptureConfiguration
+import android.media.AudioRecord
+import android.media.MediaRecorder
+import android.media.projection.MediaProjectionManager
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.wifi.WifiManager
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.os.PowerManager
+import android.util.Log
+import android.view.OrientationEventListener
+import androidx.core.content.ContextCompat
+import java.security.SecureRandom
+
+// Stato condiviso con l'interfaccia (aggiornato sempre dal thread principale).
+object StreamState {
+    var running = false
+    var status = ""
+    var pcAddress: String? = null
+    var mode = ""
+    private val listeners = mutableSetOf<() -> Unit>()
+
+    fun listen(l: () -> Unit) = listeners.add(l)
+    fun unlisten(l: () -> Unit) = listeners.remove(l)
+    fun notifyChanged() = listeners.toList().forEach { it() }
+}
+
+class StreamService : Service() {
+    companion object {
+        private const val TAG = "PB-Service"
+        const val ACTION_START = "start"
+        const val ACTION_STOP = "stop"
+        const val EXTRA_MODE = "mode"           // "screen" | "camera"
+        const val EXTRA_QUALITY = "quality"     // "high" | "medium" | "low"
+        const val EXTRA_HEVC = "hevc"
+        const val EXTRA_FRONT = "front"
+        const val EXTRA_RESULT_CODE = "result_code"
+        const val EXTRA_RESULT_DATA = "result_data"
+        private const val CHANNEL = "stream"
+        private const val NOTIFICATION_ID = 1
+
+        @Volatile var camera: CameraCapture? = null
+            private set
+
+        fun stop(context: Context) {
+            context.startService(Intent(context, StreamService::class.java).setAction(ACTION_STOP))
+        }
+    }
+
+    private val main = Handler(Looper.getMainLooper())
+    private var srt: SrtServer? = null
+    private var muxer: TsMuxer? = null
+    private var video: VideoEncoder? = null
+    private var audio: AudioEncoder? = null
+    private var screen: ScreenCapture? = null
+    private var presence: Presence? = null
+    private var orientationListener: OrientationEventListener? = null
+    private var wifiLock: WifiManager.WifiLock? = null
+    private var wakeLock: PowerManager.WakeLock? = null
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
+
+    private var baseNs = 0L
+    private var fps = 30
+    private var bitrate = 8_000_000
+    private var shortSide = 1080
+    private var hevc = false
+    private var isCamera = false
+    private var cameraRotation = 0
+    private var pendingRotation = -1
+    private var stopping = false
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_START -> if (!StreamState.running) start(intent) else Log.i(TAG, "già in trasmissione")
+            ACTION_STOP -> stopAll(null)
+        }
+        return START_NOT_STICKY
+    }
+
+    private fun setStatus(text: String, pc: String? = StreamState.pcAddress) {
+        main.post {
+            StreamState.status = text
+            StreamState.pcAddress = pc
+            StreamState.notifyChanged()
+            updateNotification()
+        }
+    }
+
+    // ---------------------------------------------------------------- avvio
+
+    @SuppressLint("WakelockTimeout")
+    private fun start(intent: Intent) {
+        Auth.init(this)
+        val mode = intent.getStringExtra(EXTRA_MODE) ?: "screen"
+        isCamera = mode == "camera"
+        hevc = intent.getBooleanExtra(EXTRA_HEVC, false)
+        when (intent.getStringExtra(EXTRA_QUALITY) ?: "medium") {
+            "high" -> { shortSide = 1080; fps = 60; bitrate = 14_000_000 }
+            "low" -> { shortSide = 720; fps = 30; bitrate = 4_000_000 }
+            else -> { shortSide = 1080; fps = 30; bitrate = 8_000_000 }
+        }
+        if (hevc) bitrate = bitrate * 7 / 10
+
+        val micGranted = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==
+            PackageManager.PERMISSION_GRANTED
+        createChannel()
+        val type = if (isCamera) {
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA or
+                (if (micGranted) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0)
+        } else ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+        try {
+            startForeground(NOTIFICATION_ID, buildNotification("Avvio…"), type)
+        } catch (e: Exception) {
+            Log.e(TAG, "startForeground", e)
+            fail("Android non ha permesso di avviare la trasmissione: ${e.message}")
+            return
+        }
+
+        StreamState.running = true
+        StreamState.mode = mode
+        StreamState.pcAddress = null
+        stopping = false
+        setStatus("Avvio…", null)
+
+        wifiLock = (applicationContext.getSystemService(WIFI_SERVICE) as WifiManager)
+            .createWifiLock(WifiManager.WIFI_MODE_FULL_LOW_LATENCY, "PrimeBroadcaster").apply {
+                setReferenceCounted(false)
+                acquire()
+            }
+        wakeLock = getSystemService(PowerManager::class.java)
+            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "PrimeBroadcaster:stream").apply {
+                setReferenceCounted(false)
+                acquire()
+            }
+
+        baseNs = System.nanoTime()
+        val passphrase = randomPassphrase()
+        val server = SrtServer(passphrase) { connected, address ->
+            if (connected) {
+                video?.requestKeyFrame()
+                setStatus("Collegato a OBS", address ?: "PC")
+            } else {
+                setStatus("In attesa di OBS sul PC…", null)
+            }
+        }
+        server.onOverflow = { video?.requestKeyFrame() }
+        try {
+            server.start()
+        } catch (e: Exception) {
+            fail("Impossibile preparare la rete: ${e.message}")
+            return
+        }
+        srt = server
+        muxer = TsMuxer(hevc) { server.send(it) }
+
+        try {
+            if (isCamera) startCamera(intent.getBooleanExtra(EXTRA_FRONT, false), micGranted)
+            else startScreen(intent, micGranted)
+        } catch (e: Exception) {
+            Log.e(TAG, "avvio", e)
+            fail("Avvio non riuscito: ${e.message}")
+            return
+        }
+
+        presence = Presence(this).apply {
+            port = server.port
+            this.passphrase = passphrase
+            this.mode = mode
+            start()
+        }
+        watchNetwork()
+        setStatus("In attesa di OBS sul PC…", null)
+    }
+
+    private fun newVideoEncoder(width: Int, height: Int): VideoEncoder {
+        val (w, h) = VideoEncoder.fitSize(width, height, fps, hevc)
+        val m = muxer!!
+        return VideoEncoder(
+            w, h, fps, bitrate, hevc, repeatFrames = !isCamera,
+            onConfig = { m.setVideoConfig(it) },
+            onFrame = { data, ptsUs, key -> m.writeVideo(data, to90k(ptsUs * 1000), key) },
+        ).also { it.start() }
+    }
+
+    private fun to90k(ns: Long): Long {
+        val now = System.nanoTime()
+        val t = if (kotlin.math.abs(ns - now) > 3_000_000_000L) now else ns
+        return ((t - baseNs) / 1000 * 9 / 100).coerceAtLeast(0) + 90_000
+    }
+
+    private fun align8(v: Double) = (Math.round(v / 8.0) * 8).toInt()
+
+    // ---------------------------------------------------------------- schermo
+
+    private fun startScreen(intent: Intent, micGranted: Boolean) {
+        val code = intent.getIntExtra(EXTRA_RESULT_CODE, 0)
+        @Suppress("DEPRECATION")
+        val data: Intent = intent.getParcelableExtra(EXTRA_RESULT_DATA)
+            ?: throw IllegalStateException("manca il permesso di registrare lo schermo")
+        val projection = getSystemService(MediaProjectionManager::class.java).getMediaProjection(code, data)
+            ?: throw IllegalStateException("permesso di registrare lo schermo non valido")
+
+        val capture = ScreenCapture(this, projection,
+            onOrientation = { landscape -> main.post { rotateScreen(landscape) } },
+            onStopped = { main.post { stopAll(null) } })
+        screen = capture
+        val landscape = capture.isLandscapeNow()
+        val (w, h) = screenSize(capture, landscape)
+        val enc = newVideoEncoder(w, h)
+        video = enc
+        capture.start(enc.inputSurface, enc.width, enc.height, landscape)
+
+        if (micGranted) {
+            try {
+                val config = AudioPlaybackCaptureConfiguration.Builder(projection)
+                    .addMatchingUsage(AudioAttributes.USAGE_MEDIA)
+                    .addMatchingUsage(AudioAttributes.USAGE_GAME)
+                    .addMatchingUsage(AudioAttributes.USAGE_UNKNOWN)
+                    .build()
+                startAudio(buildRecord(config, null))
+            } catch (e: Exception) {
+                Log.w(TAG, "audio del gioco non disponibile: ${e.message}")
+            }
+        }
+    }
+
+    private fun screenSize(capture: ScreenCapture, landscape: Boolean): Pair<Int, Int> {
+        val (nw, nh) = capture.naturalSize()
+        val shortNat = minOf(nw, nh).toDouble()
+        val longNat = maxOf(nw, nh).toDouble()
+        val s = minOf(shortSide.toDouble(), shortNat)
+        val shortOut = align8(s).let { if (it > s + 1) it - 8 else it }.coerceAtLeast(16)
+        val longOut = align8(longNat * shortOut / shortNat)
+        return if (landscape) Pair(longOut, shortOut) else Pair(shortOut, longOut)
+    }
+
+    private fun rotateScreen(landscape: Boolean) {
+        val capture = screen ?: return
+        if (stopping) return
+        val (w, h) = screenSize(capture, landscape)
+        val old = video
+        old?.muted = true
+        val enc = newVideoEncoder(w, h)
+        video = enc
+        capture.switchSurface(enc.inputSurface, enc.width, enc.height)
+        Thread { old?.stop() }.start()
+        Log.i(TAG, "rotazione: ora ${enc.width}x${enc.height}")
+    }
+
+    // ---------------------------------------------------------------- fotocamera
+
+    private fun startCamera(front: Boolean, micGranted: Boolean) {
+        val cam = CameraCapture(this, front, fps) { msg -> main.post { fail(msg) } }
+        camera = cam
+        val longSide = align8(shortSide * 16.0 / 9.0)
+        cam.open(longSide) {
+            main.post {
+                if (stopping) return@post
+                cameraRotation = currentDeviceRotation()
+                cam.setRotation(cameraRotation)
+                val (w, h) = cameraSize(cam, cameraRotation)
+                val enc = newVideoEncoder(w, h)
+                video = enc
+                cam.setEncoderSurface(enc.inputSurface, enc.width, enc.height)
+                StreamState.notifyChanged()
+            }
+        }
+        orientationListener = object : OrientationEventListener(this) {
+            private var since = 0L
+            override fun onOrientationChanged(orientation: Int) {
+                if (orientation == ORIENTATION_UNKNOWN) return
+                val snapped = ((orientation + 45) / 90 * 90) % 360
+                val rotation = (360 - snapped) % 360 // come Display.getRotation(), in gradi
+                if (rotation == cameraRotation) {
+                    pendingRotation = -1
+                    return
+                }
+                val now = System.currentTimeMillis()
+                if (rotation != pendingRotation) {
+                    pendingRotation = rotation
+                    since = now
+                } else if (now - since > 600) {
+                    pendingRotation = -1
+                    rotateCamera(rotation)
+                }
+            }
+        }.also { if (it.canDetectOrientation()) it.enable() }
+
+        if (micGranted) {
+            try {
+                startAudio(buildRecord(null, MediaRecorder.AudioSource.CAMCORDER))
+            } catch (e: Exception) {
+                Log.w(TAG, "microfono non disponibile: ${e.message}")
+            }
+        }
+    }
+
+    private fun currentDeviceRotation(): Int {
+        val d = getSystemService(android.hardware.display.DisplayManager::class.java)
+            .getDisplay(android.view.Display.DEFAULT_DISPLAY)
+        return (d?.rotation ?: 0) * 90
+    }
+
+    private fun cameraSize(cam: CameraCapture, rotation: Int): Pair<Int, Int> {
+        val natural = cam.naturalSize()
+        val longSide = align8(shortSide * 16.0 / 9.0)
+        val naturalPortrait = natural.height >= natural.width
+        val portrait = if (rotation % 180 == 0) naturalPortrait else !naturalPortrait
+        return if (portrait) Pair(shortSide, longSide) else Pair(longSide, shortSide)
+    }
+
+    private fun rotateCamera(rotation: Int) {
+        val cam = camera ?: return
+        if (stopping) return
+        val oldPortrait = cameraSize(cam, cameraRotation).let { it.second > it.first }
+        cameraRotation = rotation
+        val (w, h) = cameraSize(cam, rotation)
+        cam.setRotation(rotation)
+        if ((h > w) != oldPortrait) {
+            val old = video
+            old?.muted = true
+            val enc = newVideoEncoder(w, h)
+            video = enc
+            cam.setEncoderSurface(enc.inputSurface, enc.width, enc.height)
+            main.postDelayed({ Thread { old?.stop() }.start() }, 300)
+        }
+        Log.i(TAG, "rotazione fotocamera: $rotation°")
+    }
+
+    // ---------------------------------------------------------------- audio
+
+    @SuppressLint("MissingPermission")
+    private fun buildRecord(capture: AudioPlaybackCaptureConfiguration?, source: Int?): AudioRecord {
+        val rate = 48_000
+        fun make(channelMask: Int): AudioRecord {
+            val min = AudioRecord.getMinBufferSize(rate, channelMask, AudioFormat.ENCODING_PCM_16BIT)
+            val format = AudioFormat.Builder()
+                .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                .setSampleRate(rate)
+                .setChannelMask(channelMask)
+                .build()
+            val b = AudioRecord.Builder().setAudioFormat(format).setBufferSizeInBytes(maxOf(min * 2, rate / 5 * 4))
+            if (capture != null) b.setAudioPlaybackCaptureConfig(capture)
+            if (source != null) b.setAudioSource(source)
+            return b.build()
+        }
+        var rec = make(AudioFormat.CHANNEL_IN_STEREO)
+        if (rec.state != AudioRecord.STATE_INITIALIZED) {
+            rec.release()
+            rec = make(AudioFormat.CHANNEL_IN_MONO)
+        }
+        check(rec.state == AudioRecord.STATE_INITIALIZED) { "registratore audio non pronto" }
+        return rec
+    }
+
+    private fun startAudio(record: AudioRecord) {
+        val m = muxer ?: return
+        val channels = record.channelCount
+        val enc = AudioEncoder(record, record.sampleRate, channels) { aac, ptsNs ->
+            m.writeAudio(aac, to90k(ptsNs), record.sampleRate, channels)
+        }
+        enc.start()
+        audio = enc
+    }
+
+    // ---------------------------------------------------------------- rete
+
+    private fun watchNetwork() {
+        val cm = getSystemService(ConnectivityManager::class.java)
+        val cb = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                presence?.refreshNow()
+            }
+
+            override fun onLinkPropertiesChanged(network: Network, lp: android.net.LinkProperties) {
+                presence?.refreshNow()
+            }
+        }
+        try {
+            cm.registerDefaultNetworkCallback(cb)
+            networkCallback = cb
+        } catch (_: Exception) {
+        }
+    }
+
+    // ---------------------------------------------------------------- arresto
+
+    private fun fail(message: String) {
+        stopAll(message)
+    }
+
+    private fun stopAll(error: String?) {
+        if (stopping) return
+        stopping = true
+        orientationListener?.disable()
+        orientationListener = null
+        networkCallback?.let {
+            try {
+                getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(it)
+            } catch (_: Exception) {
+            }
+        }
+        networkCallback = null
+        presence?.stop()
+        presence = null
+
+        val v = video
+        val a = audio
+        val s = screen
+        val c = camera
+        val server = srt
+        video = null
+        audio = null
+        screen = null
+        camera = null
+        srt = null
+        muxer = null
+        Thread {
+            try {
+                s?.detachSurface()
+            } catch (_: Exception) {
+            }
+            a?.stop()
+            v?.stop()
+            c?.close()
+            try {
+                s?.stop()
+            } catch (_: Exception) {
+            }
+            server?.stop()
+        }.start()
+
+        wifiLock?.release()
+        wakeLock?.release()
+        wifiLock = null
+        wakeLock = null
+
+        StreamState.running = false
+        StreamState.pcAddress = null
+        StreamState.status = error ?: ""
+        StreamState.notifyChanged()
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
+    override fun onDestroy() {
+        stopAll(null)
+        super.onDestroy()
+    }
+
+    // ---------------------------------------------------------------- notifica
+
+    private fun createChannel() {
+        val nm = getSystemService(NotificationManager::class.java)
+        if (nm.getNotificationChannel(CHANNEL) == null) {
+            nm.createNotificationChannel(
+                NotificationChannel(CHANNEL, "Trasmissione al PC", NotificationManager.IMPORTANCE_LOW)
+            )
+        }
+    }
+
+    private fun buildNotification(text: String): Notification {
+        val open = PendingIntent.getActivity(
+            this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE
+        )
+        val stop = PendingIntent.getService(
+            this, 1, Intent(this, StreamService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE
+        )
+        val title = if (isCamera) "Fotocamera inviata al PC" else "Schermo inviato al PC"
+        return Notification.Builder(this, CHANNEL)
+            .setSmallIcon(R.drawable.ic_stat)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setContentIntent(open)
+            .setOngoing(true)
+            .addAction(Notification.Action.Builder(null, "Ferma", stop).build())
+            .build()
+    }
+
+    private fun updateNotification() {
+        if (!StreamState.running) return
+        val text = StreamState.status.ifEmpty { "In attesa di OBS sul PC…" }
+        getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, buildNotification(text))
+    }
+
+    private fun randomPassphrase(): String {
+        val chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789"
+        val rnd = SecureRandom()
+        return (1..24).map { chars[rnd.nextInt(chars.length)] }.joinToString("")
+    }
+}

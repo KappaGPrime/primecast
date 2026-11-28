@@ -23,7 +23,9 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include <QMainWindow>
 #include <QTimer>
 
+#include "auth.hpp"
 #include "dock.hpp"
+#include "phone_source.hpp"
 
 OBS_DECLARE_MODULE()
 OBS_MODULE_USE_DEFAULT_LOCALE(PLUGIN_NAME, "en-US")
@@ -64,6 +66,9 @@ static void on_frontend_event(enum obs_frontend_event event, void *)
 
 bool obs_module_load(void)
 {
+	register_phone_source();
+	QObject::connect(&Auth::instance(), &Auth::changed, [] { phone_sources_poke(); });
+
 	auto *main = static_cast<QMainWindow *>(obs_frontend_get_main_window());
 	dock = new PrimeCastDock(main);
 	if (!obs_frontend_add_dock_by_id("prime-broadcaster", obs_module_text("Dock.Title"), dock)) {
