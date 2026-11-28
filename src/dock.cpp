@@ -27,6 +27,9 @@
 #include <QStringList>
 #include <QPointer>
 #include <QPushButton>
+#include <QEvent>
+#include <QRegularExpression>
+#include <QProgressBar>
 #include <QVBoxLayout>
 
 #include <memory>
@@ -104,6 +107,19 @@ PrimeCastDock::PrimeCastDock(QWidget *parent) : QWidget(parent)
 	status->setWordWrap(true);
 	status->setTextInteractionFlags(Qt::TextSelectableByMouse);
 	root->addWidget(status);
+
+	// Barra verde dell'avanzamento: si vede subito che sta lavorando.
+	progressBar = new QProgressBar(this);
+	progressBar->setTextVisible(true);
+	progressBar->setMinimumHeight(20);
+	progressBar->setStyleSheet("QProgressBar { border: 1px solid #3a3a3a; border-radius: 5px; background: #1f1f23;"
+				   " color: white; text-align: center; font-weight: bold; }"
+				   "QProgressBar::chunk { background-color: #00c853; border-radius: 4px; }");
+	progressBar->hide();
+	root->addWidget(progressBar);
+
+	if (QWidget *main = static_cast<QWidget *>(obs_frontend_get_main_window()))
+		main->installEventFilter(this);
 
 	connect(loginButton, &QPushButton::clicked, this, &PrimeCastDock::onLoginClicked);
 	connect(uploadButton, &QPushButton::clicked, this, &PrimeCastDock::onUploadClicked);
@@ -192,12 +208,43 @@ void PrimeCastDock::setBusy(bool b)
 	refreshButton->setEnabled(ok && logged && !busy && !loggingIn);
 	useButton->setEnabled(ok && logged && !busy && !loggingIn && selected);
 	deleteButton->setEnabled(ok && logged && !busy && !loggingIn && selected);
+	if (!busy)
+		progressBar->hide();
+}
+
+bool PrimeCastDock::eventFilter(QObject *watched, QEvent *event)
+{
+	if (event->type() == QEvent::Close && busy && watched != this) {
+		if (QMessageBox::warning(nullptr, T("Dock.Title"), T("Confirm.CloseWhileBusy"),
+					 QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes) {
+			event->ignore();
+			return true;
+		}
+	}
+	return QWidget::eventFilter(watched, event);
 }
 
 void PrimeCastDock::setStatus(const QString &text, bool error)
 {
 	status->setStyleSheet(error ? "color: #ff6b6b;" : "");
 	status->setText(text);
+
+	if (!busy || error) {
+		progressBar->hide();
+		return;
+	}
+	// Se il messaggio ha una percentuale la barra la segue, altrimenti scorre (lavoro in corso).
+	static const QRegularExpression pctRe("(\\d{1,3})%");
+	QRegularExpressionMatch m = pctRe.match(text);
+	if (m.hasMatch()) {
+		progressBar->setRange(0, 100);
+		progressBar->setValue(qBound(0, m.captured(1).toInt(), 100));
+		progressBar->setFormat("%p%");
+	} else {
+		progressBar->setRange(0, 0);
+		progressBar->setFormat("");
+	}
+	progressBar->show();
 }
 
 void PrimeCastDock::showResult(const QString &message, const QStringList &warnings)

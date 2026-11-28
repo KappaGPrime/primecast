@@ -11,6 +11,7 @@
 class QLabel;
 class QListWidget;
 class QPushButton;
+class QProgressBar;
 
 class PrimeCastDock : public QWidget {
 	Q_OBJECT
@@ -23,6 +24,10 @@ public:
 	void showDock();
 	// Ripristina i file mancanti delle fonti dal cloud o dalla cartella dei file grandi.
 	void repairMissing(bool manual);
+
+protected:
+	// Avvisa se si prova a chiudere OBS mentre si comprime o si carica.
+	bool eventFilter(QObject *watched, QEvent *event) override;
 
 private:
 	void refreshAccount();
@@ -52,6 +57,7 @@ private:
 	QPushButton *useButton;
 	QPushButton *deleteButton;
 	QLabel *status;
+	QProgressBar *progressBar;
 
 	std::vector<CloudCollection> cloudItems;
 	bool busy = false;
