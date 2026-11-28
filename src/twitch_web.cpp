@@ -119,6 +119,41 @@ QDialog *twitchweb::open(const QString &url, const QString &title, const QString
 	return dialog;
 }
 
+QDialog *twitchweb::openWithScript(const QString &url, const QString &title, const QString &script,
+				   std::function<bool(const QString &)> onTitle, std::function<void(bool)> onClosed)
+{
+	auto done = std::make_shared<bool>(false);
+	QDialog *dialog = open(url, title, QString(), [done, onClosed](bool) {
+		if (onClosed)
+			onClosed(*done);
+	});
+	if (!dialog || !win.web)
+		return dialog;
+	QPointer<QCefWidget> web = win.web;
+	auto *watcher = new TwitchUrlWatcher();
+	watcher->setParent(dialog);
+	QPointer<QDialog> self(dialog);
+	watcher->onTitle = [self, done, onTitle](const QString &t) {
+		if (*done || !onTitle)
+			return;
+		if (onTitle(t)) {
+			*done = true;
+			QTimer::singleShot(300, self, [self]() {
+				if (self)
+					self->close();
+			});
+		}
+	};
+	QObject::connect(web, SIGNAL(titleChanged(const QString &)), watcher, SLOT(titleChanged(const QString &)));
+	auto *timer = new QTimer(dialog);
+	QObject::connect(timer, &QTimer::timeout, dialog, [web, script, done]() {
+		if (web && !*done)
+			web->executeJavaScript(script.toStdString());
+	});
+	timer->start(2000);
+	return dialog;
+}
+
 void twitchweb::close()
 {
 	if (win.dialog)

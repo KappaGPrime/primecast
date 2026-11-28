@@ -17,6 +17,11 @@ namespace twitchweb {
 QDialog *open(const QString &url, const QString &title, const QString &closeOnPrefix,
 	      std::function<void(bool reached)> onClosed = {});
 
+// Apre l'indirizzo ed esegue ogni 2 secondi uno script nella pagina; quando la pagina cambia il
+// titolo, onTitle lo riceve (true = fatto, la finestra si chiude). onClosed(true) se fatto.
+QDialog *openWithScript(const QString &url, const QString &title, const QString &script,
+			std::function<bool(const QString &)> onTitle, std::function<void(bool done)> onClosed);
+
 // Chiude la finestra (se è aperta).
 void close();
 
@@ -34,10 +39,16 @@ class TwitchUrlWatcher : public QObject {
 	Q_OBJECT
 public:
 	std::function<void(const QString &)> onUrl;
+	std::function<void(const QString &)> onTitle;
 public slots:
 	void urlChanged(const QString &url)
 	{
 		if (onUrl)
 			onUrl(url);
+	}
+	void titleChanged(const QString &title)
+	{
+		if (onTitle)
+			onTitle(title);
 	}
 };

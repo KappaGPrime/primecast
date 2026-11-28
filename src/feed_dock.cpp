@@ -1,6 +1,7 @@
 #include "feed_dock.hpp"
 #include "feed.hpp"
 #include "twitch_web.hpp"
+#include "http.hpp"
 
 #include <obs-module.h>
 
@@ -8,6 +9,7 @@
 #include <QDateTime>
 #include <QDialog>
 #include <QDialogButtonBox>
+#include <QEventLoop>
 #include <QDoubleSpinBox>
 #include <QFormLayout>
 #include <QGridLayout>
@@ -405,19 +407,64 @@ void FeedDock::openSettings()
 			seButton->setText(L("Feed.SeConnect"));
 			return;
 		}
-		// Accesso a StreamElements nella finestra di OBS, poi si incolla il codice «JWT Token»
-		twitchweb::open("https://streamelements.com/dashboard/account/channels", "StreamElements", QString());
-		bool ok = false;
-		QString t = QInputDialog::getText(&dlg, "StreamElements", L("Feed.SePaste"), QLineEdit::Password,
-						  QString(), &ok)
-				    .trimmed();
-		twitchweb::close();
-		if (ok && t.count('.') == 2) {
-			token = t;
+		// Si entra in StreamElements come si vuole (Twitch, Google, ...) nella finestra di OBS; poi il
+		// plugin prende da solo il codice di accesso dell'account e lo prova. Niente da copiare.
+		static const char *SCRIPT = R"JS((function(){try{
+var re=/eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g, found={};
+function scan(s){if(typeof s!=='string')return;var m=s.match(re);if(m)m.forEach(function(x){found[x]=1;});}
+[localStorage,sessionStorage].forEach(function(st){try{for(var i=0;i<st.length;i++)scan(st.getItem(st.key(i)));}catch(e){}});
+scan(document.cookie);
+if(location.hostname.indexOf('streamelements.com')>=0&&location.pathname.indexOf('/dashboard')===0){
+ if(location.pathname.indexOf('/account/channels')<0){var n=+(sessionStorage.getItem('pbTries')||0)+1;sessionStorage.setItem('pbTries',n);
+  if(n>3&&!Object.keys(found).length)location.href='https://streamelements.com/dashboard/account/channels';}
+ else{if(!window.__pbShown){var b=[].slice.call(document.querySelectorAll('button,a,span,div')).filter(function(x){return /show secrets|mostra/i.test(x.textContent)&&x.children.length<3;})[0];if(b){window.__pbShown=1;b.click();}}
+  scan(document.body?document.body.innerText:'');[].forEach.call(document.querySelectorAll('input,textarea'),function(i){scan(i.value);});}}
+var k=Object.keys(found);if(k.length)document.title='PBTOKEN:'+k.join('|');
+}catch(e){}})();)JS";
+		QString got;
+		QEventLoop loop;
+		QDialog *web = twitchweb::openWithScript(
+			"https://streamelements.com/dashboard", "StreamElements", QString::fromUtf8(SCRIPT),
+			[&got](const QString &title) {
+				if (!title.startsWith("PBTOKEN:"))
+					return false;
+				for (const QString &cand : title.mid(8).split('|', Qt::SkipEmptyParts)) {
+					HttpResponse r = http_request(
+						"GET", "https://api.streamelements.com/kappa/v2/channels/me",
+						{{"Authorization", "Bearer " + cand.toStdString()}});
+					if (r.ok()) {
+						got = cand;
+						return true;
+					}
+				}
+				return false;
+			},
+			[&loop](bool) { loop.quit(); });
+		if (web) {
+			web->setWindowModality(Qt::ApplicationModal);
+			web->show();
+			loop.exec();
+		}
+		if (got.isEmpty()) {
+			// Riserva: incollare il codice a mano
+			if (QMessageBox::question(&dlg, "StreamElements", L("Feed.SeAutoFailed")) != QMessageBox::Yes)
+				return;
+			twitchweb::open("https://streamelements.com/dashboard/account/channels", "StreamElements",
+					QString());
+			bool ok = false;
+			QString t = QInputDialog::getText(&dlg, "StreamElements", L("Feed.SePaste"),
+							  QLineEdit::Password, QString(), &ok)
+					    .trimmed();
+			twitchweb::close();
+			if (ok && t.count('.') == 2)
+				got = t;
+			else if (ok)
+				QMessageBox::warning(&dlg, "StreamElements", L("Feed.SeBadToken"));
+		}
+		if (!got.isEmpty()) {
+			token = got;
 			seState->setText(L("Feed.SeOn"));
 			seButton->setText(L("Feed.SeDisconnect"));
-		} else if (ok) {
-			QMessageBox::warning(&dlg, "StreamElements", L("Feed.SeBadToken"));
 		}
 	});
 
