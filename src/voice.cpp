@@ -1,6 +1,7 @@
 #include "voice.hpp"
 #include "assistant.hpp"
 #include "media_tools.hpp"
+#include "http.hpp"
 #include "twitch.hpp"
 
 #include <obs-frontend-api.h>
@@ -9,6 +10,7 @@
 #include <media-io/audio-io.h>
 
 #include <QDateTime>
+#include <QProcess>
 #include <QDir>
 #include <QDockWidget>
 #include <QInputDialog>
@@ -27,6 +29,7 @@
 #include <QTimer>
 
 #include <algorithm>
+#include <atomic>
 #include <condition_variable>
 #include <cstring>
 #include <functional>
@@ -193,9 +196,70 @@ struct Engine {
 	double next = 3.0;
 	float acc = 0.0f;
 	int count = 0;
+	// Ultimi secondi di audio a 16 kHz, per ripassare a Whisper la frase dopo «regia»
+	std::vector<short> history;
+	long long fed = 0; // campioni dati al riconoscimento attuale
+	std::atomic<bool> dictation{false};
+	QString prompt; // nomi di scene, fonti e pannelli: Whisper li scrive giusti
 };
 
 Engine *engine = nullptr;
+std::atomic<int> whisperState{0}; // 0 assente, 1 in download, 2 pronto
+
+const char *WHISPER_URL = "https://github.com/KappaGPrime/primecast/releases/download/ultima/whisper-win64.zip";
+const char *WHISPER_MODEL_URL = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small-q5_1.bin";
+
+void writeWav(const QString &path, const short *data, size_t n)
+{
+	QFile f(path);
+	if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate))
+		return;
+	auto u32 = [&](uint32_t v) {
+		f.write((const char *)&v, 4);
+	};
+	auto u16 = [&](uint16_t v) {
+		f.write((const char *)&v, 2);
+	};
+	uint32_t bytes = (uint32_t)(n * 2);
+	f.write("RIFF", 4);
+	u32(36 + bytes);
+	f.write("WAVEfmt ", 8);
+	u32(16);
+	u16(1);
+	u16(1);
+	u32(16000);
+	u32(32000);
+	u16(2);
+	u16(16);
+	f.write("data", 4);
+	u32(bytes);
+	f.write((const char *)data, bytes);
+}
+
+// Trascrive un pezzetto di audio con Whisper (modello small, italiano con le parole inglesi).
+QString whisper(const QString &dir, const short *data, size_t n, const QString &prompt)
+{
+	QString wav = dir + "/frase.wav";
+	writeWav(wav, data, n);
+	QProcess p;
+#ifdef _WIN32
+	p.setCreateProcessArgumentsModifier([](QProcess::CreateProcessArguments *a) { a->flags |= CREATE_NO_WINDOW; });
+#endif
+	QStringList args = {"-m", dir + "/model.bin", "-f", wav, "-l", "it", "-nt", "-np", "-t", "6"};
+	// Frasi brevi: si lavora su meno audio (molto più veloce)
+	if (n < 16000 * 9)
+		args << "-ac" << "768";
+	if (!prompt.isEmpty())
+		args << "--prompt" << prompt;
+	p.start(dir + "/whisper-cli.exe", args);
+	if (!p.waitForStarted(5000) || !p.waitForFinished(20000)) {
+		p.kill();
+		return QString();
+	}
+	QString out = QString::fromUtf8(p.readAllStandardOutput()).simplified();
+	out.remove(QRegularExpression("\\[[^\\]]*\\]")); // [musica], [BLANK_AUDIO]
+	return out.trimmed();
+}
 
 void micCallback(void *param, obs_source_t *, const struct audio_data *data, bool)
 {
@@ -384,6 +448,8 @@ void Voice::startEngine()
 	ready = false;
 	setStatus(L("Voice.Starting"));
 	attachMic();
+	updatePrompt();
+	ensureWhisper();
 	sceneKey.clear();
 	updateGrammar();
 
@@ -454,9 +520,15 @@ void Voice::startEngine()
 			if (rebuild) {
 				vosk.recognizer_free(rec);
 				rec = makeRecognizer();
+				e->fed = 0;
+				e->history.clear();
 			}
 			if (chunk.empty())
 				continue;
+			e->history.insert(e->history.end(), chunk.begin(), chunk.end());
+			e->fed += (long long)chunk.size();
+			if (e->history.size() > 16000 * 30)
+				e->history.erase(e->history.begin(), e->history.end() - 16000 * 20);
 			if (vosk.accept_s(rec, chunk.data(), (int)chunk.size())) {
 				QJsonObject r = QJsonDocument::fromJson(QByteArray(vosk.result(rec))).object();
 				QString text = r.value("text").toString().trimmed();
@@ -464,11 +536,40 @@ void Voice::startEngine()
 				// (Il resto della frase si capisce per intero: serve per titoli e categorie.)
 				QJsonArray list = r.value("result").toArray();
 				bool trusted = false;
+				bool useWhisper = whisperState == 2;
 				if (!list.isEmpty()) {
 					QJsonObject w = list.at(0).toObject();
 					QString first = w.value("word").toString();
+					// Con Whisper basta un «regia» probabile: la frase la riascolta lui
 					trusted = (first == "regia" || first == "reggia") &&
-						  w.value("conf").toDouble() >= 0.85;
+						  w.value("conf").toDouble() >= (useWhisper ? 0.5 : 0.85);
+				}
+				// La frase la riscrive Whisper, che capisce molto meglio (anche i nomi inglesi)
+				if (useWhisper && (trusted || e->dictation) && !list.isEmpty()) {
+					double from = list.at(0).toObject().value("start").toDouble() - 0.25;
+					double to = list.at(list.size() - 1).toObject().value("end").toDouble() + 0.4;
+					long long base = e->fed - (long long)e->history.size();
+					long long a = std::max(0LL, (long long)(from * 16000) - base);
+					long long b =
+						std::min((long long)e->history.size(), (long long)(to * 16000) - base);
+					if (b - a > 1600) {
+						QString prompt;
+						{
+							std::lock_guard<std::mutex> lock(e->mutex);
+							prompt = e->prompt;
+						}
+						QString better = whisper(media::toolsDirPath() + "/whisper",
+									 e->history.data() + a, (size_t)(b - a),
+									 prompt);
+						if (!better.isEmpty()) {
+							obs_log(LOG_INFO, "comandi vocali: Vosk «%s» → Whisper «%s»",
+								text.toUtf8().constData(), better.toUtf8().constData());
+							text = better;
+							QString first = text.section(' ', 0, 0).toLower();
+							first.remove(QRegularExpression("[^\\p{L}]"));
+							trusted = first == "regia" || first == "reggia";
+						}
+					}
 				}
 				if (!text.isEmpty())
 					QMetaObject::invokeMethod(this,
@@ -550,10 +651,94 @@ QString after(const QStringList &words, const QStringList &keys)
 		}
 	if (at < 0)
 		return QString();
-	QStringList rest = words.mid(at + 1);
-	while (!rest.isEmpty() && filler.contains(rest.first()))
-		rest.removeFirst();
-	return rest.join(' ');
+	int i = at + 1;
+	while (i < (int)words.size() && filler.contains(words[i]))
+		i++;
+	return words.mid(i).join(' ');
+}
+
+// Come after(), ma restituisce le parole originali (maiuscole, numeri, «20:30») per i titoli.
+QString afterOriginal(const QStringList &words, const QStringList &orig, const QStringList &keys)
+{
+	static const QStringList filler = {"in",      "a", "la",  "il",    "lo",    "di",   "su", "con", "che", "sia",
+					   "diventa", "e", "per", "nuova", "nuovo", "come", "le", "i",   "gli"};
+	int at = -1;
+	for (int i = 0; i < (int)words.size(); i++)
+		if (keys.contains(words[i])) {
+			at = i;
+			break;
+		}
+	if (at < 0)
+		return QString();
+	int i = at + 1;
+	while (i < (int)words.size() && filler.contains(words[i]))
+		i++;
+	QString t = orig.mid(i).join(' ').trimmed();
+	while (t.endsWith('.') || t.endsWith(','))
+		t.chop(1);
+	if (!t.isEmpty())
+		t[0] = t[0].toUpper();
+	return t;
+}
+
+// Pronuncia imparata: come dici tu un nome (chiave fonetica) → il nome vero.
+QMap<QString, QString> aliases;
+bool aliasesLoaded = false;
+
+QString aliasPath()
+{
+	char *path = obs_module_config_path("voice_aliases.json");
+	QString out = QString::fromUtf8(path ? path : "");
+	bfree(path);
+	return out;
+}
+
+void loadAliases()
+{
+	if (aliasesLoaded)
+		return;
+	aliasesLoaded = true;
+	QFile f(aliasPath());
+	if (f.open(QIODevice::ReadOnly)) {
+		QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();
+		for (auto it = o.begin(); it != o.end(); ++it)
+			aliases[it.key()] = it.value().toString();
+	}
+}
+
+void learnAlias(const QString &said, const QString &name)
+{
+	loadAliases();
+	QString key = phonetic(said);
+	if (key.isEmpty())
+		return;
+	aliases[key] = name;
+	QJsonObject o;
+	for (auto it = aliases.begin(); it != aliases.end(); ++it)
+		o[it.key()] = it.value();
+	QFile f(aliasPath());
+	if (f.open(QIODevice::WriteOnly | QIODevice::Truncate))
+		f.write(QJsonDocument(o).toJson());
+}
+
+// I nomi in ordine di somiglianza (per far scegliere quello giusto quando non è sicuro).
+QList<int> ranked(const QString &said, const QStringList &names)
+{
+	QString key = phonetic(said);
+	QList<QPair<double, int>> sc;
+	for (int i = 0; i < (int)names.size(); i++) {
+		QString k = phonetic(names[i]);
+		if (k.isEmpty())
+			continue;
+		double sim = key.isEmpty() ? 0
+					   : 1.0 - (double)distance(key, k) / (double)std::max(key.size(), k.size());
+		sc << qMakePair(sim, i);
+	}
+	std::sort(sc.begin(), sc.end(), [](const auto &a, const auto &b) { return a.first > b.first; });
+	QList<int> out;
+	for (const auto &p : sc)
+		out << p.second;
+	return out;
 }
 
 // Il nome più simile tra quelli dati (-1 se nessuno è abbastanza vicino).
@@ -562,6 +747,12 @@ int bestMatch(const QString &said, const QStringList &names, double minimum = 0.
 	QString key = phonetic(said);
 	if (key.isEmpty())
 		return -1;
+	loadAliases();
+	if (aliases.contains(key)) {
+		int i = (int)names.indexOf(aliases.value(key));
+		if (i >= 0)
+			return i;
+	}
 	int best = -1;
 	double bestSim = 0;
 	for (int i = 0; i < (int)names.size(); i++) {
@@ -755,6 +946,8 @@ void Voice::startDictation(int mode)
 {
 	cancelPending();
 	dictationMode = mode;
+	if (engine)
+		engine->dictation = true;
 	dictationUntil = QDateTime::currentMSecsSinceEpoch() + 15000;
 	Assistant::instance().showPrompt("voice-action",
 					 micon() + L(mode == 1 ? "Voice.SayTitle" : "Voice.SayCategory"),
@@ -768,7 +961,8 @@ void Voice::handle(const QString &heard, bool trusted)
 {
 	if (!on)
 		return;
-	QString text = QString(heard).remove("[unk]").simplified().toLower();
+	QString clean = QString(heard).remove("[unk]").simplified();
+	QString text = clean.toLower();
 	if (!text.isEmpty() && ready)
 		setStatus(L("Voice.Listening").arg(micName) + "\n" + L("Voice.LastHeard").arg(text) +
 			  (trusted || dictationMode ? QString() : " " + L("Voice.Ignored")));
@@ -776,16 +970,23 @@ void Voice::handle(const QString &heard, bool trusted)
 		return;
 
 	// Titolo o categoria dettati dopo la richiesta
+	if (engine && !dictationMode)
+		engine->dictation = false;
 	if (dictationMode && !trusted) {
+		if (engine)
+			engine->dictation = false;
 		int mode = dictationMode;
 		dictationMode = 0;
 		Assistant::instance().hidePrompt("voice-action");
 		if (QDateTime::currentMSecsSinceEpoch() > dictationUntil)
 			return;
+		QString said = clean;
+		while (said.endsWith('.'))
+			said.chop(1);
 		if (mode == 1)
-			applyTitle(text, false);
+			applyTitle(said, false);
 		else
-			applyCategory(text, false);
+			applyCategory(said, false);
 		return;
 	}
 	if (!trusted)
@@ -795,8 +996,18 @@ void Voice::handle(const QString &heard, bool trusted)
 	qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
 	if (nowMs - lastCommandMs < 1500)
 		return;
-	QStringList words = text.split(' ', Qt::SkipEmptyParts);
+	// Parole per capire il comando (minuscole, senza punteggiatura) e quelle originali (per i titoli)
+	QStringList orig = clean.split(' ', Qt::SkipEmptyParts);
+	QStringList words;
+	for (const QString &o : orig) {
+		QString w = o.toLower();
+		w.remove(QRegularExpression("^[^\\p{L}\\p{N}]+|[^\\p{L}\\p{N}]+$"));
+		words << w;
+	}
+	if (words.isEmpty())
+		return;
 	words.removeFirst(); // «regia»
+	orig.removeFirst();
 	if (words.isEmpty())
 		return;
 	auto has = [&](std::initializer_list<const char *> list) {
@@ -873,7 +1084,7 @@ void Voice::handle(const QString &heard, bool trusted)
 			Assistant::instance().toast(L("Voice.NeedTwitch"));
 			return;
 		}
-		QString what = after(words, {"titolo"});
+		QString what = afterOriginal(words, orig, {"titolo"});
 		if (what.isEmpty())
 			startDictation(1);
 		else
@@ -891,11 +1102,20 @@ void Voice::handle(const QString &heard, bool trusted)
 			titles << dw->windowTitle();
 		// "statistiche" → "Statistiche", "chat" → "Chat", "audio" → "Mixer audio", ...
 		int i = bestMatch(what, titles);
+		bool show = sense != 0;
 		if (i < 0) {
-			Assistant::instance().toast(L("Voice.PanelNotFound").arg(what));
+			// Non sicuro: si chiede quale, e la prossima volta lo capisce da solo
+			offerChoices(what, titles, [show](const QString &title) {
+				auto *mw = static_cast<QMainWindow *>(obs_frontend_get_main_window());
+				for (QDockWidget *dw : mw ? mw->findChildren<QDockWidget *>() : QList<QDockWidget *>())
+					if (dw->windowTitle() == title) {
+						dw->setVisible(show);
+						if (show)
+							dw->raise();
+					}
+			});
 			return;
 		}
-		bool show = sense != 0;
 		docks[i]->setVisible(show);
 		if (show) {
 			docks[i]->raise();
@@ -956,8 +1176,38 @@ void Voice::handle(const QString &heard, bool trusted)
 		if (i >= 0)
 			Assistant::instance().toast(
 				micon() + L(enable ? "Voice.AudioOn" : "Voice.AudioOff").arg(sources.names[i]));
-		else
-			Assistant::instance().toast(L("Voice.SourceNotFound").arg(what));
+		else {
+			// Non sicuro: tutte le fonti (della scena e audio), si sceglie con un tocco
+			QStringList all = sources.names;
+			if (obs_source_t *cur = obs_frontend_get_current_scene()) {
+				ItemPick items;
+				if (obs_scene_t *sc = obs_scene_from_source(cur))
+					obs_scene_enum_items(sc, collectItem, &items);
+				for (obs_sceneitem_t *it : items.items)
+					obs_sceneitem_release(it);
+				all = items.names + all;
+				obs_source_release(cur);
+			}
+			all.removeDuplicates();
+			offerChoices(what, all, [enable, audio](const QString &name) {
+				bool done = false;
+				if (!audio)
+					if (obs_source_t *cur = obs_frontend_get_current_scene()) {
+						if (obs_scene_t *sc = obs_scene_from_source(cur))
+							if (obs_sceneitem_t *it = obs_scene_find_source_recursive(
+								    sc, name.toUtf8().constData())) {
+								obs_sceneitem_set_visible(it, enable);
+								done = true;
+							}
+						obs_source_release(cur);
+					}
+				if (!done)
+					if (obs_source_t *src = obs_get_source_by_name(name.toUtf8().constData())) {
+						obs_source_set_muted(src, !enable);
+						obs_source_release(src);
+					}
+			});
+		}
 		return;
 	}
 
@@ -974,7 +1224,12 @@ void Voice::handle(const QString &heard, bool trusted)
 		if (index < 0)
 			index = bestMatch(w2.join(' '), scenes);
 		if (index < 0 || index >= (int)scenes.size()) {
-			Assistant::instance().toast(L("Voice.NotUnderstood").arg(text));
+			offerChoices(w2.join(' '), scenes, [](const QString &name) {
+				if (obs_source_t *sc = obs_get_source_by_name(name.toUtf8().constData())) {
+					obs_frontend_set_current_scene(sc);
+					obs_source_release(sc);
+				}
+			});
 			return;
 		}
 		obs_source_t *scene = obs_get_source_by_name(scenes[index].toUtf8().constData());
@@ -985,4 +1240,112 @@ void Voice::handle(const QString &heard, bool trusted)
 		}
 		return;
 	}
+}
+
+// Nomi da suggerire a Whisper: le scene, le fonti audio e video, i pannelli di OBS.
+void Voice::updatePrompt()
+{
+	if (!engine)
+		return;
+	QStringList names = sceneNames();
+	AudioPick audio;
+	obs_enum_sources(collectAudio, &audio);
+	names += audio.names;
+	for (obs_source_t *src : audio.sources)
+		obs_source_release(src);
+	if (obs_source_t *cur = obs_frontend_get_current_scene()) {
+		ItemPick items;
+		if (obs_scene_t *sc = obs_scene_from_source(cur))
+			obs_scene_enum_items(sc, collectItem, &items);
+		names += items.names;
+		for (obs_sceneitem_t *it : items.items)
+			obs_sceneitem_release(it);
+		obs_source_release(cur);
+	}
+	if (auto *main = static_cast<QMainWindow *>(obs_frontend_get_main_window()))
+		for (QDockWidget *dw : main->findChildren<QDockWidget *>())
+			names << dw->windowTitle();
+	names << "Just Chatting" << "Minecraft";
+	names.removeDuplicates();
+	names.removeAll(QString());
+	QString prompt =
+		"Regia, metti la scena Gameplay. Regia, attiva la fonte Chat. Regia, cambia il titolo. Nomi: " +
+		names.join(", ") + ".";
+	prompt = prompt.left(700);
+	std::lock_guard<std::mutex> lock(engine->mutex);
+	engine->prompt = prompt;
+}
+
+// Whisper (modello small) si scarica da solo la prima volta: ~190 MB. Intanto funziona Vosk.
+void Voice::ensureWhisper()
+{
+	QString dir = media::toolsDirPath() + "/whisper";
+	if (QFileInfo(dir + "/whisper-cli.exe").isFile() && QFileInfo(dir + "/model.bin").size() > 100000000) {
+		whisperState = 2;
+		return;
+	}
+	if (whisperState != 0)
+		return;
+	whisperState = 1;
+	std::thread([this, dir]() {
+		auto status = [this](const QString &t) {
+			QMetaObject::invokeMethod(this, [this, t]() {
+				if (on)
+					setStatus(t);
+			});
+		};
+		QString err;
+		bool ok = QFileInfo(dir + "/whisper-cli.exe").isFile() ||
+			  media::downloadAndExtract(
+				  WHISPER_URL, dir, [&](int pct) { status(L("Voice.WhisperDownload").arg(pct)); }, err);
+		if (ok && QFileInfo(dir + "/model.bin").size() < 100000000) {
+			QString tmp = dir + "/model.part";
+			HttpResponse r = http_download(
+				WHISPER_MODEL_URL, {}, QDir::toNativeSeparators(tmp).toStdWString(),
+				[&](long long done, long long total) {
+					if (total > 0)
+						status(L("Voice.WhisperModel").arg((int)(done * 100 / total)));
+				});
+			ok = r.ok() && QFile::rename(tmp, dir + "/model.bin");
+			if (!ok) {
+				QFile::remove(tmp);
+				err = r.error.empty() ? QString("HTTP %1").arg(r.status)
+						      : QString::fromStdString(r.error);
+			}
+		}
+		whisperState = ok ? 2 : 0;
+		QMetaObject::invokeMethod(this, [this, ok, err]() {
+			if (!on)
+				return;
+			setStatus(ok ? L("Voice.Listening").arg(micName) + "\n" + L("Voice.WhisperReady")
+				     : L("Voice.WhisperFailed").arg(err));
+		});
+	}).detach();
+}
+
+// «Non ho capito "app": quale intendevi?» con i 3 nomi più vicini. Il tocco esegue il comando e
+// insegna la tua pronuncia: la prossima volta capisce da solo.
+void Voice::offerChoices(const QString &said, const QStringList &names, std::function<void(const QString &)> exec)
+{
+	if (names.isEmpty() || said.trimmed().isEmpty()) {
+		Assistant::instance().toast(L("Voice.NotUnderstood").arg(said));
+		return;
+	}
+	QList<int> order = ranked(said, names);
+	QStringList choices;
+	for (int i = 0; i < (int)order.size() && choices.size() < 3; i++)
+		choices << names[order[i]];
+	QStringList buttons = choices;
+	buttons << L("Voice.Cancel");
+	QString key = "voice-choice";
+	Assistant::instance().showPrompt(
+		key, micon() + L("Voice.WhichOne").arg(said), buttons, [said, choices, exec, key](int b) {
+			Assistant::instance().hidePrompt(key);
+			if (b < 0 || b >= (int)choices.size())
+				return;
+			learnAlias(said, choices[b]);
+			exec(choices[b]);
+			Assistant::instance().toast(micon() + L("Voice.Learned").arg(said, choices[b]));
+		});
+	QTimer::singleShot(15000, this, [key]() { Assistant::instance().hidePrompt(key); });
 }

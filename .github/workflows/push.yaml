@@ -12,6 +12,7 @@ on:
       - 'android/**'
       - 'cloud/**'
       - '.github/workflows/android.yaml'
+      - '.github/workflows/whisper.yaml'
 permissions:
   contents: write
 jobs:

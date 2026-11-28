@@ -2,6 +2,7 @@
 
 #include <QObject>
 #include <QString>
+#include <QStringList>
 
 #include <functional>
 
@@ -29,6 +30,8 @@ private:
 	void startEngine();
 	void stopEngine();
 	void attachMic();
+	void updatePrompt();
+	void ensureWhisper();
 	void updateGrammar();
 	QString sceneKey;
 	void setStatus(const QString &text);
@@ -40,6 +43,7 @@ private:
 	void applyTitle(const QString &title, bool now);
 	void applyCategory(const QString &said, bool now);
 	void startDictation(int mode);
+	void offerChoices(const QString &said, const QStringList &names, std::function<void(const QString &)> exec);
 	std::function<void()> pendingAction;
 	QString pendingText;
 	QString pendingValue;
