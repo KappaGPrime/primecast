@@ -3,7 +3,9 @@
 #include <QObject>
 #include <QString>
 
-// Comandi vocali in OBS: "OBS, scena Gioco", "OBS, scena numero due", "OBS, muta il microfono".
+class QTimer;
+
+// Comandi vocali in OBS: "Regia, scena Gioco", "Regia, scena numero due", "Regia, muta il microfono".
 class Voice : public QObject {
 	Q_OBJECT
 
@@ -22,12 +24,16 @@ signals:
 
 private:
 	Voice() = default;
-	void rebuild();
-	void handle(const QString &tag);
+	void startEngine();
+	void stopEngine();
+	void attachMic();
+	void setStatus(const QString &text);
+	void handle(const QString &heard);
 
 	bool on = false;
 	bool started = false;
-	QString sceneKey;
+	bool ready = false;
+	QString micName;
 	QString statusText;
-	class QTimer *timer = nullptr;
+	QTimer *timer = nullptr;
 };

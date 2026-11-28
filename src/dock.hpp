@@ -3,6 +3,7 @@
 #include "cloud.hpp"
 
 #include <QMap>
+#include <QJsonObject>
 #include <QWidget>
 
 #include <functional>
@@ -18,6 +19,7 @@ class PrimeCastDock : public QWidget {
 	Q_OBJECT
 
 public:
+	void installControlsButton();
 	explicit PrimeCastDock(QWidget *parent = nullptr);
 	~PrimeCastDock() override;
 
@@ -66,6 +68,13 @@ private:
 	QCheckBox *voiceCheck;
 	QLabel *voiceLabel;
 	void refreshHelp();
+	QCheckBox *popupCheck;
+	class QComboBox *backupCombo;
+	int backupHours = 0;
+	QJsonObject backupState;
+	void loadBackupSettings();
+	void saveBackupSettings();
+	void autoBackup();
 	QProgressBar *progressBar;
 
 	std::vector<CloudCollection> cloudItems;

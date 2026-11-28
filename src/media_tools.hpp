@@ -20,6 +20,12 @@ struct VideoInfo {
 
 bool isVideoFile(const QString &path);
 
+// Cartella degli strumenti scaricati (FFmpeg, riconoscimento vocale, ...).
+QString toolsDirPath();
+
+// Scarica uno zip e lo estrae in destDir (che viene ricreata). Bloccante.
+bool downloadAndExtract(const QString &url, const QString &destDir, const Percent &progress, QString &error);
+
 // Percorso di ffmpeg.exe, scaricandolo se manca. Vuoto in caso di errore.
 QString ensureFfmpeg(const Percent &progress, QString &error);
 

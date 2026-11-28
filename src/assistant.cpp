@@ -1,5 +1,6 @@
 #include "assistant.hpp"
 #include "twitch.hpp"
+#include "micdevice.hpp"
 
 #include <obs-frontend-api.h>
 #include <obs-module.h>
@@ -13,6 +14,8 @@
 #include <QDateTime>
 #include <QFile>
 #include <QFrame>
+#include <QGuiApplication>
+#include <QScreen>
 #include <QHBoxLayout>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -38,6 +41,10 @@
 #include <mutex>
 #include <thread>
 #include <vector>
+
+#ifdef _WIN32
+#include <windows.h>
+#endif
 
 namespace {
 
@@ -65,18 +72,71 @@ double nowSec()
 	return (double)os_gettime_ns() / 1e9;
 }
 
-enum class Kind { Mic, Game, Other };
+enum class Kind { Mic, Game, Media, Other };
+
+QString sourceId(obs_source_t *s)
+{
+	const char *id = obs_source_get_unversioned_id(s);
+	return QString::fromUtf8(id ? id : "");
+}
+
+QString settingString(obs_source_t *s, const char *key)
+{
+	obs_data_t *settings = obs_source_get_settings(s);
+	QString v = QString::fromUtf8(obs_data_get_string(settings, key));
+	obs_data_release(settings);
+	return v;
+}
+
+bool settingBool(obs_source_t *s, const char *key)
+{
+	obs_data_t *settings = obs_source_get_settings(s);
+	bool v = obs_data_get_bool(settings, key);
+	obs_data_release(settings);
+	return v;
+}
 
 Kind kindOf(obs_source_t *s)
 {
-	const char *id = obs_source_get_unversioned_id(s);
-	QString k = QString::fromUtf8(id ? id : "");
+	QString k = sourceId(s);
 	if (k == "wasapi_input_capture" || k == "coreaudio_input_capture" || k == "pulse_input_capture")
 		return Kind::Mic;
-	if (k == "wasapi_output_capture" || k == "wasapi_process_output_capture" || k == "game_capture" ||
-	    k == "coreaudio_output_capture" || k == "pulse_output_capture")
+	if (k == "wasapi_output_capture" || k == "wasapi_process_output_capture" || k == "coreaudio_output_capture" ||
+	    k == "pulse_output_capture")
 		return Kind::Game;
+	// La cattura gioco ha l'audio solo se è attivata «Cattura audio»
+	if (k == "game_capture")
+		return settingBool(s, "capture_audio") ? Kind::Game : Kind::Other;
+	if (k == "ffmpeg_source" || k == "vlc_source")
+		return Kind::Media;
 	return Kind::Other;
+}
+
+// Programma catturato da una fonte «Cattura audio dell'applicazione» (es. "javaw.exe").
+QString appCaptureExe(obs_source_t *s)
+{
+	if (sourceId(s) != "wasapi_process_output_capture")
+		return QString();
+	QString w = settingString(s, "window"); // "titolo:classe:programma.exe"
+	int colon = w.lastIndexOf(':');
+	QString exe = colon >= 0 ? w.mid(colon + 1) : w;
+	exe.replace("#3A", ":");
+	return exe.trimmed().toLower();
+}
+
+// Programmi che non sono giochi (chat vocali, musica, browser): non si confrontano col gioco in onda.
+bool notAGame(const QString &exe)
+{
+	static const QStringList list = {"discord",     "spotify",    "chrome",      "firefox",        "msedge",
+					 "opera",       "brave",      "teamspeak",   "ts3client",      "telegram",
+					 "whatsapp",    "obs64",      "vlc",         "foobar2000",     "itunes",
+					 "deezer",      "tidal",      "steam",       "steamwebhelper", "skype",
+					 "zoom",        "slack",      "musicbee",    "applemusic",     "amazonmusic",
+					 "voicemeeter", "streamlabs", "streamer.bot"};
+	for (const QString &n : list)
+		if (exe.startsWith(n))
+			return true;
+	return false;
 }
 
 bool isCamera(obs_source_t *s)
@@ -94,9 +154,10 @@ struct Meter {
 	bool gotData = false;
 	double lastData = 0;
 	// stato calcolato una volta al secondo
-	double loudAt = 0;      // ultima volta sopra la soglia "si sente"
-	double silentSince = 0; // da quando manda solo silenzio digitale
-	double mutedTalk = 0;   // secondi di voce mentre è mutato
+	double loudAt = 0;    // ultima volta sopra la soglia "si sente"
+	double mutedTalk = 0; // secondi di voce mentre è mutato
+	double mutedLoud = 0; // secondi di suono (video/musica) mentre è mutato
+	double zeroSince = 0; // da quando Windows vede il segnale del microfono a zero
 };
 
 void audioCallback(void *param, obs_source_t *, const struct audio_data *data, bool)
@@ -154,6 +215,9 @@ struct Card {
 
 struct AssistantPrivate {
 	bool enabled = true;
+	bool gamePopup = true;
+	QPointer<QLabel> popup;
+	int popupSeq = 0;
 	QTimer *timer = nullptr;
 	QPointer<QWidget> overlay; // figlio della finestra di OBS: sparisce con lei
 	QVBoxLayout *cards = nullptr;
@@ -200,16 +264,35 @@ bool Assistant::enabled() const
 	return d && d->enabled;
 }
 
+static void saveSettings()
+{
+	QJsonObject o;
+	o["enabled"] = d->enabled;
+	o["gamePopup"] = d->gamePopup;
+	QFile f(settingsPath());
+	if (f.open(QIODevice::WriteOnly | QIODevice::Truncate))
+		f.write(QJsonDocument(o).toJson());
+}
+
+bool Assistant::gamePopup() const
+{
+	return d && d->gamePopup;
+}
+
+void Assistant::setGamePopup(bool on)
+{
+	if (!d)
+		return;
+	d->gamePopup = on;
+	saveSettings();
+}
+
 void Assistant::setEnabled(bool on)
 {
 	if (!d)
 		return;
 	d->enabled = on;
-	QJsonObject o;
-	o["enabled"] = on;
-	QFile f(settingsPath());
-	if (f.open(QIODevice::WriteOnly | QIODevice::Truncate))
-		f.write(QJsonDocument(o).toJson());
+	saveSettings();
 	if (!on) {
 		for (const QString &k : d->shown.keys())
 			if (d->shown[k].alert)
@@ -270,6 +353,58 @@ static void removeCard(const QString &key)
 	placeOverlay();
 	if (alert)
 		emit Assistant::instance().alertsChanged();
+}
+
+// Avviso grande sopra il gioco (o qualunque finestra in primo piano), quando OBS non si vede.
+// Non prende i clic e non finisce nella diretta (escluso dalle catture di Windows).
+static void showPopup(const QString &text)
+{
+	if (!d->gamePopup)
+		return;
+	auto *main = static_cast<QWidget *>(obs_frontend_get_main_window());
+	QScreen *screen = nullptr;
+#ifdef _WIN32
+	HWND fg = GetForegroundWindow();
+	if (main && fg && (main->isActiveWindow() || (HWND)main->winId() == fg))
+		return; // OBS è davanti: basta il riquadro sull'anteprima
+	RECT r;
+	if (fg && GetWindowRect(fg, &r)) {
+		QPoint c((r.left + r.right) / 2, (r.top + r.bottom) / 2);
+		for (QScreen *sc : QGuiApplication::screens()) {
+			QRect g = sc->geometry();
+			QRect native(g.topLeft(), g.size() * sc->devicePixelRatio());
+			if (native.contains(c))
+				screen = sc;
+		}
+	}
+#endif
+	if (!screen)
+		screen = QGuiApplication::primaryScreen();
+	if (!d->popup) {
+		d->popup = new QLabel(nullptr, Qt::Tool | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint |
+						       Qt::WindowTransparentForInput | Qt::WindowDoesNotAcceptFocus);
+		d->popup->setAttribute(Qt::WA_ShowWithoutActivating);
+		d->popup->setStyleSheet(
+			"QLabel { background: #d32f2f; color: white; font-size: 20px; font-weight: bold;"
+			" padding: 14px 22px; border: 3px solid white; }");
+		d->popup->setWordWrap(true);
+		d->popup->setMaximumWidth(760);
+		d->popup->setTextFormat(Qt::PlainText);
+	}
+	d->popup->setText(text);
+	d->popup->adjustSize();
+	QRect g = screen->geometry();
+	d->popup->move(g.x() + (g.width() - d->popup->width()) / 2, g.y() + 40);
+	d->popup->show();
+	d->popup->raise();
+#ifdef _WIN32
+	SetWindowDisplayAffinity((HWND)d->popup->winId(), 0x00000011 /* WDA_EXCLUDEFROMCAPTURE */);
+#endif
+	int seq = ++d->popupSeq;
+	QTimer::singleShot(7000, d->popup, [seq]() {
+		if (d && d->popup && seq == d->popupSeq)
+			d->popup->hide();
+	});
 }
 
 struct CardButton {
@@ -334,8 +469,10 @@ static void showCard(const QString &key, const QString &text, bool alert, const 
 	d->cards->addWidget(frame);
 	d->shown[key] = Card{frame, text, alert};
 	placeOverlay();
-	if (alert)
+	if (alert) {
+		showPopup(text);
 		emit Assistant::instance().alertsChanged();
+	}
 }
 
 static bool snoozed(const QString &key)
@@ -346,10 +483,13 @@ static bool snoozed(const QString &key)
 // Avviso rosso che compare/sparisce da solo seguendo la condizione.
 static void alertIf(const QString &key, bool condition, const QString &text)
 {
-	if (condition && d->enabled && !snoozed(key))
+	if (condition && d->enabled && !snoozed(key)) {
 		showCard(key, text, true);
-	else if (!condition)
+	} else if (!condition) {
+		// La X nasconde l'avviso solo finché il problema c'è: se si ripresenta, ricompare
+		d->snoozed.remove(key);
 		removeCard(key);
+	}
 }
 
 void Assistant::toast(const QString &text)
@@ -653,15 +793,18 @@ void Assistant::showCheck()
 		if (!s)
 			continue;
 		Kind k = kindOf(s);
-		if (k != Kind::Other && obs_source_active(s)) {
+		if ((k == Kind::Mic || k == Kind::Game) && obs_source_active(s)) {
 			QString n = nameOf(s);
 			bool muted = obs_source_muted(s) || obs_source_get_volume(s) < 0.001f;
 			bool heard = t - m->loudAt < 15;
 			if (k == Kind::Mic) {
 				mics++;
+				MicDeviceState dev = micDeviceState(settingString(s, "device_id").toStdString());
 				if (muted)
 					lines << ko + L("Check.MicMuted").arg(n);
-				else if (m->silentSince > 0 && t - m->silentSince > 5)
+				else if (dev.known && (dev.muted || dev.volumeZero))
+					lines << ko + L("Check.MicWinMuted").arg(n);
+				else if (m->zeroSince > 0 && t - m->zeroSince > 5)
 					lines << ko + L("Check.MicSilent").arg(n);
 				else
 					lines << ok + L("Check.MicOk").arg(n);
@@ -742,11 +885,13 @@ void Assistant::tick()
 	if (!d)
 		return;
 	double t = nowSec();
-	bool onAir = obs_frontend_streaming_active() || obs_frontend_recording_active();
 
 	obs_enum_sources(collectAudioSource, nullptr);
+	SceneScan scan = scanProgram();
+	QString gameExe = scan.gameExe.toLower();
+	QString game = cleanTitle(scan.gameTitle, scan.gameExe);
 
-	QStringList mutedTalking, silentMics, mutedGame;
+	QStringList mutedTalking, winMuted, silentMics, mutedMedia, mutedGame, wrongCapture;
 	bool anyGameLoud = false;
 	bool anyGameSource = false;
 	for (auto &[ptr, m] : d->meters) {
@@ -768,9 +913,11 @@ void Assistant::tick()
 		bool muted = obs_source_muted(s) || obs_source_get_volume(s) < 0.001f;
 		Kind k = kindOf(s);
 		QString n = nameOf(s);
+		if (db > -55.0f && !muted)
+			m->loudAt = t;
 
 		if (k == Kind::Mic && active) {
-			// voce mentre è mutato
+			// 1) Parli ma in OBS è mutato (il segnale arriva lo stesso, prima del muto)
 			if (muted && db > -40.0f)
 				m->mutedTalk += 1.0;
 			else
@@ -779,35 +926,71 @@ void Assistant::tick()
 				m->mutedTalk = 0;
 			if (muted && m->mutedTalk >= 2.0)
 				mutedTalking << n;
-			// silenzio digitale (microfono mutato da Windows o dalla cuffia, o scollegato)
-			bool digitalSilence = !got || db < -90.0f || t - last > 3.0;
-			if (!muted && digitalSilence) {
-				if (m->silentSince == 0)
-					m->silentSince = t;
+
+			// 2) Mutato da Windows o dalla cuffia: lo dice Windows stesso, prima dei filtri di OBS
+			//    (il noise gate non c'entra più)
+			MicDeviceState dev = micDeviceState(settingString(s, "device_id").toStdString());
+			if (dev.known && (dev.muted || dev.volumeZero)) {
+				winMuted << n;
+				m->zeroSince = 0;
+			} else if (dev.known) {
+				// 3) Windows vede il segnale esattamente a zero: microfono spento o scollegato
+				if (dev.peak <= 0.0f) {
+					if (m->zeroSince == 0)
+						m->zeroSince = t;
+				} else {
+					m->zeroSince = 0;
+				}
+				if (!muted && m->zeroSince > 0 && t - m->zeroSince >= 20)
+					silentMics << n;
 			} else {
-				m->silentSince = 0;
+				// Windows non risponde: si guarda il segnale in OBS (solo se non c'è un noise gate)
+				bool digitalSilence = !got || db < -90.0f || t - last > 3.0;
+				if (!muted && digitalSilence && !hasGate(s)) {
+					if (m->zeroSince == 0)
+						m->zeroSince = t;
+				} else {
+					m->zeroSince = 0;
+				}
+				if (m->zeroSince > 0 && t - m->zeroSince >= 20)
+					silentMics << n;
 			}
-			// Con un noise gate o la riduzione del rumore il silenzio è normale: si aspetta di più
-			if (onAir && m->silentSince > 0 && t - m->silentSince >= (hasGate(s) ? 180 : 20))
-				silentMics << n;
 		}
-		if (db > -55.0f && !muted)
-			m->loudAt = t;
+
+		// 4) Video o musica in onda che suona ma è mutato
+		if (k == Kind::Media && active) {
+			bool playing = obs_source_media_get_state(s) == OBS_MEDIA_STATE_PLAYING;
+			if (playing && muted && db > -50.0f)
+				m->mutedLoud += 1.0;
+			else if (!muted || !playing)
+				m->mutedLoud = 0;
+			if (m->mutedLoud >= 2.0)
+				mutedMedia << n;
+		}
+
+		// 5) Audio del gioco
 		if (k == Kind::Game && active) {
-			anyGameSource = true;
-			if (muted)
-				mutedGame << n;
-			else if (t - m->loudAt < 90)
-				anyGameLoud = true;
+			QString exe = appCaptureExe(s);
+			bool wrong = !exe.isEmpty() && !gameExe.isEmpty() && exe != gameExe && !notAGame(exe);
+			if (wrong) {
+				wrongCapture << QString("«%1» (%2)").arg(n, exe);
+			} else if (exe.isEmpty() || !notAGame(exe)) {
+				anyGameSource = true;
+				if (muted)
+					mutedGame << n;
+				else if (t - m->loudAt < 20)
+					anyGameLoud = true;
+			}
 		}
 		obs_source_release(s);
 	}
 
 	alertIf("mic-muted", !mutedTalking.isEmpty(), L("Assist.MicMutedTalking").arg(mutedTalking.join(", ")));
+	alertIf("mic-win-muted", !winMuted.isEmpty(), L("Assist.MicWinMuted").arg(winMuted.join(", ")));
 	alertIf("mic-silent", !silentMics.isEmpty(), L("Assist.MicSilent").arg(silentMics.join(", ")));
+	alertIf("media-muted", !mutedMedia.isEmpty(), L("Assist.MediaMuted").arg(mutedMedia.join(", ")));
 
-	// Gioco in onda
-	SceneScan scan = scanProgram();
+	// Gioco in onda (dopo 20 secondi senza il suo audio)
 	if (scan.gameHooked) {
 		if (d->gameExe != scan.gameExe) {
 			d->gameExe = scan.gameExe;
@@ -822,13 +1005,17 @@ void Assistant::tick()
 		d->gameTitle.clear();
 		d->unhookedSince = t;
 	}
-	bool gameSilent = scan.gameHooked && t - d->hookedSince >= 90 && !anyGameLoud;
-	QString game = cleanTitle(scan.gameTitle, scan.gameExe);
-	if (gameSilent && !mutedGame.isEmpty() && !anyGameLoud)
-		alertIf("game-audio", true, L("Assist.GameAudioMuted").arg(game, mutedGame.join(", ")));
+	bool gameSilent = scan.gameHooked && t - d->hookedSince >= 20 && !anyGameLoud;
+	QString gameText;
+	if (!wrongCapture.isEmpty())
+		gameText = L("Assist.GameWrongCapture").arg(game, wrongCapture.join(", "));
+	else if (!mutedGame.isEmpty())
+		gameText = L("Assist.GameAudioMuted").arg(game, mutedGame.join(", "));
+	else if (anyGameSource)
+		gameText = L("Assist.GameNoAudio").arg(game);
 	else
-		alertIf("game-audio", gameSilent,
-			anyGameSource ? L("Assist.GameNoAudio").arg(game) : L("Assist.GameNoSource").arg(game));
+		gameText = L("Assist.GameNoSource").arg(game);
+	alertIf("game-audio", gameSilent, gameText);
 
 	// Fonti con l'immagine ferma
 	updateFrozenList(scan.cameras);
@@ -871,8 +1058,11 @@ void Assistant::start()
 		return;
 	d = new AssistantPrivate();
 	QFile f(settingsPath());
-	if (f.open(QIODevice::ReadOnly))
-		d->enabled = QJsonDocument::fromJson(f.readAll()).object().value("enabled").toBool(true);
+	if (f.open(QIODevice::ReadOnly)) {
+		QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();
+		d->enabled = o.value("enabled").toBool(true);
+		d->gamePopup = o.value("gamePopup").toBool(true);
+	}
 
 	auto *main = static_cast<QWidget *>(obs_frontend_get_main_window());
 	d->overlay = new QWidget(main, Qt::Tool | Qt::FramelessWindowHint | Qt::WindowDoesNotAcceptFocus);
@@ -911,7 +1101,9 @@ void Assistant::shutdown()
 		// m resta: potrebbe arrivare ancora un ultimo pezzo di audio
 	}
 	delete d->timer;
+	delete d->popup.data();
 	delete d->overlay.data();
+	micDeviceRelease();
 	delete d;
 	d = nullptr;
 }

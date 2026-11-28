@@ -1,6 +1,7 @@
 #include "twitch.hpp"
 #include "config.hpp"
 #include "http.hpp"
+#include "twitch_web.hpp"
 
 #include <obs-module.h>
 #include <plugin-support.h>
@@ -191,7 +192,11 @@ void Twitch::startLink()
 		QString uri = d.value("verification_uri").toString();
 		int interval = std::max(2, d.value("interval").toInt(5));
 		int expires = d.value("expires_in").toInt(1800);
-		QMetaObject::invokeMethod(this, [uri]() { QDesktopServices::openUrl(QUrl(uri)); });
+		// Stessa finestra (e stesso account) dell'accesso al plugin, non il browser di Windows
+		QMetaObject::invokeMethod(this, [this, uri]() {
+			linkWindow = twitchweb::open(uri, QString::fromUtf8(obs_module_text("Twitch.WindowTitle")),
+						     QString());
+		});
 
 		for (int waited = 0; waited < expires; waited += interval) {
 			std::this_thread::sleep_for(std::chrono::seconds(interval));
@@ -229,6 +234,8 @@ void Twitch::startLink()
 				vo.value("login").toString().toUtf8().constData());
 			QMetaObject::invokeMethod(this, [this]() {
 				busy = false;
+				if (linkWindow)
+					linkWindow->close();
 				emit changed();
 			});
 			return;

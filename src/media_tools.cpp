@@ -5,6 +5,7 @@
 #include <obs-module.h>
 #include <plugin-support.h>
 
+#include <QDateTime>
 #include <QDir>
 #include <QDirIterator>
 #include <QFile>
@@ -35,8 +36,7 @@ double parseTime(const QString &s)
 }
 
 // Esegue FFmpeg e segue l'avanzamento dalla sua uscita ("time=00:01:23.45").
-bool runFfmpeg(const QString &ffmpeg, const QStringList &args, double duration, const Percent &progress,
-	       QString &log)
+bool runFfmpeg(const QString &ffmpeg, const QStringList &args, double duration, const Percent &progress, QString &log)
 {
 	QProcess p;
 	p.setProcessChannelMode(QProcess::MergedChannels);
@@ -74,7 +74,8 @@ bool runFfmpeg(const QString &ffmpeg, const QStringList &args, double duration, 
 
 bool isVideoFile(const QString &path)
 {
-	static const QStringList exts = {"mp4", "mov", "mkv", "webm", "avi", "flv", "m4v", "ts", "mts", "m2ts", "wmv", "mpg", "mpeg"};
+	static const QStringList exts = {"mp4", "mov", "mkv",  "webm", "avi", "flv", "m4v",
+					 "ts",  "mts", "m2ts", "wmv",  "mpg", "mpeg"};
 	return exts.contains(QFileInfo(path).suffix().toLower());
 }
 
@@ -136,6 +137,53 @@ QString ensureFfmpeg(const Percent &progress, QString &error)
 	return exe;
 }
 
+QString toolsDirPath()
+{
+	return toolsDir();
+}
+
+bool downloadAndExtract(const QString &url, const QString &destDir, const Percent &progress, QString &error)
+{
+	QString zip = toolsDir() + "/download-" + QString::number(QDateTime::currentMSecsSinceEpoch()) + ".zip";
+	HttpResponse res = http_download(url.toStdString(), {}, QDir::toNativeSeparators(zip).toStdWString(),
+					 [&](long long done, long long total) {
+						 if (progress && total > 0)
+							 progress((int)(done * 100 / total));
+					 });
+	if (!res.ok()) {
+		error = res.error.empty() ? QString("HTTP %1").arg(res.status) : QString::fromStdString(res.error);
+		QFile::remove(zip);
+		return false;
+	}
+	QString tmp = destDir + ".tmp";
+	QDir(tmp).removeRecursively();
+	QDir().mkpath(tmp);
+	QProcess tar;
+	tar.start(qEnvironmentVariable("SystemRoot", "C:\\Windows") + "\\System32\\tar.exe",
+		  {"-xf", QDir::toNativeSeparators(zip), "-C", QDir::toNativeSeparators(tmp)});
+	bool ok = tar.waitForStarted(15000) && tar.waitForFinished(10 * 60 * 1000) && tar.exitCode() == 0;
+	QFile::remove(zip);
+	if (!ok) {
+		error = "estrazione non riuscita";
+		QDir(tmp).removeRecursively();
+		return false;
+	}
+	// Se dentro lo zip c'è una sola cartella, si prende il suo contenuto
+	QDir t(tmp);
+	QStringList entries = t.entryList(QDir::AllEntries | QDir::NoDotAndDotDot);
+	QString root = tmp;
+	if (entries.size() == 1 && QFileInfo(tmp + "/" + entries[0]).isDir())
+		root = tmp + "/" + entries[0];
+	QDir(destDir).removeRecursively();
+	if (!QDir().rename(root, destDir)) {
+		error = "cartella non spostata";
+		QDir(tmp).removeRecursively();
+		return false;
+	}
+	QDir(tmp).removeRecursively();
+	return true;
+}
+
 VideoInfo probe(const QString &ffmpeg, const QString &path)
 {
 	VideoInfo info;
@@ -185,12 +233,13 @@ bool compress(const QString &ffmpeg, const QString &input, const QString &output
 		{"NVIDIA (hevc_nvenc)",
 		 {"-c:v", "hevc_nvenc", "-preset", "p6", "-tune", "hq", "-rc", "vbr", "-cq", "26", "-b:v", "0",
 		  "-maxrate", "12M", "-bufsize", "24M"}},
-		{"AMD (hevc_amf)", {"-c:v", "hevc_amf", "-quality", "quality", "-rc", "qvbr", "-qvbr_quality_level", "26"}},
+		{"AMD (hevc_amf)",
+		 {"-c:v", "hevc_amf", "-quality", "quality", "-rc", "qvbr", "-qvbr_quality_level", "26"}},
 		{"Intel (hevc_qsv)", {"-c:v", "hevc_qsv", "-preset", "slow", "-global_quality", "26"}},
 		{"processore (libx265)", {"-c:v", "libx265", "-preset", "medium", "-crf", "24"}},
 	};
-	const QStringList tail = {"-pix_fmt", "yuv420p", "-tag:v", "hvc1", "-c:a", "aac", "-b:a", "192k",
-				  "-movflags", "+faststart", partial};
+	const QStringList tail = {"-pix_fmt", "yuv420p", "-tag:v",    "hvc1",       "-c:a", "aac",
+				  "-b:a",     "192k",    "-movflags", "+faststart", partial};
 
 	QString lastLog;
 	for (const auto &enc : encoders) {

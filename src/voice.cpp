@@ -1,21 +1,42 @@
 #include "voice.hpp"
 #include "assistant.hpp"
-#include "voice_winrt.hpp"
+#include "media_tools.hpp"
 
 #include <obs-frontend-api.h>
 #include <obs-module.h>
 #include <plugin-support.h>
+#include <media-io/audio-io.h>
 
+#include <QDir>
 #include <QFile>
-#include <cstring>
+#include <QFileInfo>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QList>
 #include <QMetaObject>
+#include <QPair>
 #include <QRegularExpression>
 #include <QStringList>
 #include <QTimer>
 
+#include <algorithm>
+#include <condition_variable>
+#include <cstring>
+#include <mutex>
+#include <thread>
+#include <vector>
+
+#ifdef _WIN32
+#include <windows.h>
+#endif
+
+// Riconoscimento vocale offline con Vosk (modello italiano leggero, ~50 MB, scaricato la prima volta).
+// Ascolta il microfono di OBS (non quello predefinito di Windows), anche quando in OBS è mutato.
+
 namespace {
+
+const char *VOSK_URL = "https://github.com/alphacep/vosk-api/releases/download/v0.3.45/vosk-win64-0.3.45.zip";
+const char *MODEL_URL = "https://alphacephei.com/vosk/models/vosk-model-small-it-0.22.zip";
 
 QString L(const char *key)
 {
@@ -30,7 +51,51 @@ QString settingsPath()
 	return out;
 }
 
-// Nome di scena "pronunciabile": niente emoji né simboli.
+// --- Vosk caricato a mano (niente librerie in più nel plugin) ------------------------------------
+
+struct VoskApi {
+	void *(*model_new)(const char *) = nullptr;
+	void (*model_free)(void *) = nullptr;
+	void *(*recognizer_new)(void *, float) = nullptr;
+	int (*accept_s)(void *, const short *, int) = nullptr;
+	const char *(*result)(void *) = nullptr;
+	void (*recognizer_free)(void *) = nullptr;
+	void (*set_log_level)(int) = nullptr;
+	bool ok() const { return model_new && model_free && recognizer_new && accept_s && result && recognizer_free; }
+};
+
+VoskApi vosk;
+
+#ifdef _WIN32
+bool loadVosk(const QString &dir)
+{
+	static HMODULE lib = nullptr;
+	if (!lib) {
+		std::wstring path = QDir::toNativeSeparators(dir + "/libvosk.dll").toStdWString();
+		lib = LoadLibraryExW(path.c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
+		if (!lib)
+			return false;
+		vosk.model_new = (decltype(vosk.model_new))GetProcAddress(lib, "vosk_model_new");
+		vosk.model_free = (decltype(vosk.model_free))GetProcAddress(lib, "vosk_model_free");
+		vosk.recognizer_new = (decltype(vosk.recognizer_new))GetProcAddress(lib, "vosk_recognizer_new");
+		vosk.accept_s = (decltype(vosk.accept_s))GetProcAddress(lib, "vosk_recognizer_accept_waveform_s");
+		vosk.result = (decltype(vosk.result))GetProcAddress(lib, "vosk_recognizer_result");
+		vosk.recognizer_free = (decltype(vosk.recognizer_free))GetProcAddress(lib, "vosk_recognizer_free");
+		vosk.set_log_level = (decltype(vosk.set_log_level))GetProcAddress(lib, "vosk_set_log_level");
+		if (vosk.set_log_level)
+			vosk.set_log_level(-1);
+	}
+	return vosk.ok();
+}
+#else
+bool loadVosk(const QString &)
+{
+	return false;
+}
+#endif
+
+// --- comprensione della frase ------------------------------------------------------------------
+
 QString speakable(const QString &name)
 {
 	QString s = name.toLower();
@@ -38,9 +103,52 @@ QString speakable(const QString &name)
 	return s.simplified();
 }
 
-const char *NUMBERS[] = {"uno",      "due",    "tre",         "quattro",  "cinque",     "sei",     "sette",
-			 "otto",     "nove",   "dieci",       "undici",   "dodici",     "tredici", "quattordici",
-			 "quindici", "sedici", "diciassette", "diciotto", "diciannove", "venti"};
+// Chiave "fonetica" all'italiana, per confrontare nomi inglesi con come li scrive il modello italiano.
+QString phonetic(const QString &name)
+{
+	QString s = speakable(name);
+	s.remove(' ');
+	const QList<QPair<QString, QString>> rules = {{"ph", "f"}, {"th", "t"}, {"sh", "sc"}, {"ch", "c"}, {"ck", "c"},
+						      {"k", "c"},  {"q", "c"},  {"w", "u"},   {"y", "i"},  {"x", "s"},
+						      {"j", "g"},  {"h", ""},   {"ee", "i"},  {"oo", "u"}, {"ea", "i"}};
+	for (const auto &r : rules)
+		s.replace(r.first, r.second);
+	QString out;
+	for (QChar c : s)
+		if (out.isEmpty() || out.back() != c)
+			out += c;
+	return out;
+}
+
+int distance(const QString &a, const QString &b)
+{
+	std::vector<int> prev(b.size() + 1), cur(b.size() + 1);
+	for (int j = 0; j <= (int)b.size(); j++)
+		prev[j] = j;
+	for (int i = 1; i <= (int)a.size(); i++) {
+		cur[0] = i;
+		for (int j = 1; j <= (int)b.size(); j++)
+			cur[j] = std::min({prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] == b[j - 1] ? 0 : 1)});
+		std::swap(prev, cur);
+	}
+	return prev[b.size()];
+}
+
+const QStringList NUMBERS = {"uno",      "due",    "tre",         "quattro",  "cinque",     "sei",     "sette",
+			     "otto",     "nove",   "dieci",       "undici",   "dodici",     "tredici", "quattordici",
+			     "quindici", "sedici", "diciassette", "diciotto", "diciannove", "venti"};
+
+int numberOf(const QString &w)
+{
+	if (w == "una" || w == "primo" || w == "prima")
+		return 1;
+	int i = (int)NUMBERS.indexOf(w);
+	if (i >= 0)
+		return i + 1;
+	bool ok = false;
+	int n = w.toInt(&ok);
+	return ok ? n : 0;
+}
 
 QStringList sceneNames()
 {
@@ -53,6 +161,47 @@ QStringList sceneNames()
 	return out;
 }
 
+// --- motore ------------------------------------------------------------------------------------
+
+struct Engine {
+	std::thread thread;
+	std::mutex mutex;
+	std::condition_variable cv;
+	std::vector<short> buffer;
+	bool stop = false;
+	obs_weak_source_t *mic = nullptr; // fonte da cui si ascolta
+	uint32_t rate = 48000;
+};
+
+Engine *engine = nullptr;
+
+void micCallback(void *param, obs_source_t *, const struct audio_data *data, bool)
+{
+	auto *e = static_cast<Engine *>(param);
+	const float *p = (const float *)data->data[0];
+	if (!p)
+		return;
+	std::lock_guard<std::mutex> lock(e->mutex);
+	if (e->buffer.size() > 48000 * 10) // il motore è rimasto indietro: si butta il vecchio
+		e->buffer.clear();
+	for (uint32_t i = 0; i < data->frames; i++) {
+		float v = p[i] * 32767.0f;
+		v = v > 32767.0f ? 32767.0f : (v < -32768.0f ? -32768.0f : v);
+		e->buffer.push_back((short)v);
+	}
+	e->cv.notify_one();
+}
+
+bool firstMic(void *param, obs_source_t *src)
+{
+	const char *id = obs_source_get_unversioned_id(src);
+	if (id && strcmp(id, "wasapi_input_capture") == 0 && obs_source_active(src)) {
+		*static_cast<obs_source_t **>(param) = src;
+		return false;
+	}
+	return true;
+}
+
 bool setMicMuted(void *param, obs_source_t *src)
 {
 	const char *id = obs_source_get_unversioned_id(src);
@@ -62,6 +211,8 @@ bool setMicMuted(void *param, obs_source_t *src)
 }
 
 } // namespace
+
+// ------------------------------------------------------------------------------------------------
 
 Voice &Voice::instance()
 {
@@ -78,19 +229,16 @@ void Voice::start()
 	if (f.open(QIODevice::ReadOnly))
 		on = QJsonDocument::fromJson(f.readAll()).object().value("enabled").toBool(false);
 	timer = new QTimer(this);
-	// Se cambiano le scene si aggiornano le frasi da riconoscere
-	connect(timer, &QTimer::timeout, this, [this]() {
-		if (on && sceneNames().join('\n') != sceneKey)
-			rebuild();
-	});
+	// Se cambia il microfono in onda, ci si sposta su quello nuovo
+	connect(timer, &QTimer::timeout, this, [this]() { attachMic(); });
 	timer->start(3000);
 	if (on)
-		QTimer::singleShot(3000, this, [this]() { rebuild(); });
+		QTimer::singleShot(3000, this, [this]() { startEngine(); });
 }
 
 void Voice::shutdown()
 {
-	voice_engine::stop();
+	stopEngine();
 	if (timer)
 		timer->stop();
 }
@@ -104,91 +252,213 @@ void Voice::setEnabled(bool enable)
 	if (f.open(QIODevice::WriteOnly | QIODevice::Truncate))
 		f.write(QJsonDocument(o).toJson());
 	if (on) {
-		rebuild();
+		startEngine();
 	} else {
-		voice_engine::stop();
-		sceneKey.clear();
-		statusText = L("Voice.Off");
-		emit statusChanged();
+		stopEngine();
+		setStatus(L("Voice.Off"));
 	}
 }
 
-void Voice::rebuild()
+void Voice::setStatus(const QString &text)
 {
-	QStringList scenes = sceneNames();
-	sceneKey = scenes.join('\n');
-
-	// Parola d'inizio obbligatoria: così le frasi dette in live per caso non fanno niente.
-	const QStringList wake = {"obs", "o bi esse", "regia"};
-	std::vector<voice_engine::Phrase> phrases;
-	auto add = [&](const QString &text, const QString &tag) {
-		for (const QString &w : wake)
-			phrases.push_back({(w + " " + text).toStdWString(), tag.toStdWString()});
-	};
-	for (int i = 0; i < scenes.size(); i++) {
-		QString tag = "scene:" + QString::number(i);
-		QString n = speakable(scenes[i]);
-		if (!n.isEmpty()) {
-			add("scena " + n, tag);
-			add("metti " + n, tag);
-			add("passa a " + n, tag);
-			add("metti la scena " + n, tag);
-		}
-		if (i < 20) {
-			add(QString("scena numero ") + NUMBERS[i], tag);
-			add(QString("scena ") + NUMBERS[i], tag);
-		}
-	}
-	add("muta il microfono", "mic:off");
-	add("togli il microfono", "mic:off");
-	add("riattiva il microfono", "mic:on");
-	add("rimetti il microfono", "mic:on");
-	add("togli il muto", "mic:on");
-
-	statusText = L("Voice.Starting");
+	statusText = text;
 	emit statusChanged();
-	voice_engine::start(
-		phrases, L"it-IT",
-		[this](const std::wstring &tag, const std::wstring &) {
-			QString t = QString::fromStdWString(tag);
-			QMetaObject::invokeMethod(this, [this, t]() { handle(t); });
-		},
-		[this](voice_engine::Status st, const std::wstring &msg) {
-			QString m = QString::fromStdWString(msg);
-			QMetaObject::invokeMethod(this, [this, st, m]() {
-				if (st == voice_engine::Status::Listening)
-					statusText = L("Voice.Listening");
-				else if (st == voice_engine::Status::NoLanguage)
-					statusText = L("Voice.NoItalian");
-				else {
-					statusText = L("Voice.Error").arg(m);
-					obs_log(LOG_WARNING, "comandi vocali: %s", m.toUtf8().constData());
-				}
-				emit statusChanged();
-			});
-		});
 }
 
-void Voice::handle(const QString &tag)
+void Voice::attachMic()
+{
+	if (!engine)
+		return;
+	obs_source_t *src = nullptr;
+	obs_enum_sources(firstMic, &src);
+	if (engine->mic && src && obs_weak_source_references_source(engine->mic, src))
+		return;
+	if (engine->mic) {
+		if (obs_source_t *old = obs_weak_source_get_source(engine->mic)) {
+			obs_source_remove_audio_capture_callback(old, micCallback, engine);
+			obs_source_release(old);
+		}
+		obs_weak_source_release(engine->mic);
+		engine->mic = nullptr;
+	}
+	if (!src) {
+		micName.clear();
+		if (ready)
+			setStatus(L("Voice.NoMic"));
+		return;
+	}
+	engine->mic = obs_source_get_weak_source(src);
+	obs_source_add_audio_capture_callback(src, micCallback, engine);
+	micName = QString::fromUtf8(obs_source_get_name(src));
+	if (ready)
+		setStatus(L("Voice.Listening").arg(micName));
+}
+
+void Voice::startEngine()
+{
+	if (engine)
+		return;
+	engine = new Engine();
+	struct obs_audio_info ai;
+	if (obs_get_audio_info(&ai))
+		engine->rate = ai.samples_per_sec;
+	ready = false;
+	setStatus(L("Voice.Starting"));
+	attachMic();
+
+	Engine *e = engine;
+	e->thread = std::thread([this, e]() {
+		auto status = [this](const QString &t) {
+			QMetaObject::invokeMethod(this, [this, t]() { setStatus(t); });
+		};
+		QString base = media::toolsDirPath();
+		QString libDir = base + "/vosk";
+		QString modelDir = base + "/vosk-model-it";
+		QString err;
+		if (!QFileInfo(libDir + "/libvosk.dll").isFile() &&
+		    !media::downloadAndExtract(
+			    VOSK_URL, libDir, [&](int pct) { status(L("Voice.Downloading").arg(pct)); }, err)) {
+			status(L("Voice.DownloadFailed").arg(err));
+			return;
+		}
+		if (!QFileInfo(modelDir + "/conf").isDir() &&
+		    !media::downloadAndExtract(
+			    MODEL_URL, modelDir, [&](int pct) { status(L("Voice.DownloadingModel").arg(pct)); }, err)) {
+			status(L("Voice.DownloadFailed").arg(err));
+			return;
+		}
+		if (!loadVosk(libDir)) {
+			status(L("Voice.Error").arg("libvosk"));
+			return;
+		}
+		status(L("Voice.Loading"));
+		void *model = vosk.model_new(QDir::toNativeSeparators(modelDir).toUtf8().constData());
+		if (!model) {
+			status(L("Voice.Error").arg("modello"));
+			return;
+		}
+		void *rec = vosk.recognizer_new(model, (float)e->rate);
+		QMetaObject::invokeMethod(this, [this]() {
+			ready = true;
+			setStatus(micName.isEmpty() ? L("Voice.NoMic") : L("Voice.Listening").arg(micName));
+		});
+		std::vector<short> chunk;
+		while (true) {
+			{
+				std::unique_lock<std::mutex> lock(e->mutex);
+				e->cv.wait_for(lock, std::chrono::milliseconds(200),
+					       [e] { return e->stop || !e->buffer.empty(); });
+				if (e->stop)
+					break;
+				chunk.swap(e->buffer);
+			}
+			if (chunk.empty())
+				continue;
+			if (vosk.accept_s(rec, chunk.data(), (int)chunk.size())) {
+				QJsonObject r = QJsonDocument::fromJson(QByteArray(vosk.result(rec))).object();
+				QString text = r.value("text").toString().trimmed();
+				if (!text.isEmpty())
+					QMetaObject::invokeMethod(this, [this, text]() { handle(text); });
+			}
+			chunk.clear();
+		}
+		vosk.recognizer_free(rec);
+		vosk.model_free(model);
+	});
+}
+
+void Voice::stopEngine()
+{
+	if (!engine)
+		return;
+	if (engine->mic) {
+		if (obs_source_t *src = obs_weak_source_get_source(engine->mic)) {
+			obs_source_remove_audio_capture_callback(src, micCallback, engine);
+			obs_source_release(src);
+		}
+		obs_weak_source_release(engine->mic);
+		engine->mic = nullptr;
+	}
+	{
+		std::lock_guard<std::mutex> lock(engine->mutex);
+		engine->stop = true;
+	}
+	engine->cv.notify_all();
+	if (engine->thread.joinable())
+		engine->thread.join();
+	delete engine;
+	engine = nullptr;
+	ready = false;
+}
+
+// "regia scena gioco", "o bi esse scena numero due", "regia muta il microfono", ...
+void Voice::handle(const QString &heard)
 {
 	if (!on)
 		return;
-	if (tag.startsWith("scene:")) {
-		int index = tag.mid(6).toInt();
-		struct obs_frontend_source_list list = {};
-		obs_frontend_get_scenes(&list);
-		if (index >= 0 && (size_t)index < list.sources.num) {
-			obs_source_t *scene = list.sources.array[index];
-			obs_frontend_set_current_scene(scene);
-			Assistant::instance().toast(
-				QString::fromUtf8("\U0001f399️ ") +
-				L("Voice.DidScene").arg(QString::fromUtf8(obs_source_get_name(scene))));
-		}
-		obs_frontend_source_list_free(&list);
-	} else if (tag == "mic:off" || tag == "mic:on") {
-		bool muted = tag == "mic:off";
+	QString text = " " + heard.toLower() + " ";
+	static const QRegularExpression wake("\\s(regia|obs|o bi esse|obi esse|o b s|oh bi esse|o bi s)\\s");
+	QRegularExpressionMatch m = wake.match(text);
+	if (!m.hasMatch())
+		return;
+	QStringList words = text.mid(m.capturedEnd()).split(' ', Qt::SkipEmptyParts);
+	if (words.isEmpty())
+		return;
+	auto has = [&](std::initializer_list<const char *> list) {
+		for (const char *w : list)
+			if (words.contains(QString::fromUtf8(w)))
+				return true;
+		return false;
+	};
+
+	// Microfono
+	bool unmute = has({"riattiva", "rimetti", "accendi", "attiva"}) || (has({"togli"}) && has({"muto"}));
+	if (has({"microfono", "mic", "muto"})) {
+		bool muted = !unmute && has({"muta", "togli", "spegni", "disattiva", "muto"});
+		if (!unmute && !muted)
+			return;
 		obs_enum_sources(setMicMuted, &muted);
 		Assistant::instance().toast(QString::fromUtf8("\U0001f399️ ") +
 					    L(muted ? "Voice.DidMicOff" : "Voice.DidMicOn"));
+		return;
+	}
+
+	// Scena: per numero o per nome
+	static const QStringList filler = {"scena", "metti", "mettimi", "la",     "passa",  "a",        "alla", "al",
+					   "vai",   "sulla", "sul",     "numero", "cambia", "cambiami", "in",   "di"};
+	QStringList rest;
+	for (const QString &w : words)
+		if (!filler.contains(w))
+			rest << w;
+	QStringList scenes = sceneNames();
+	int index = -1;
+	if (rest.size() == 1 && numberOf(rest[0]) > 0)
+		index = numberOf(rest[0]) - 1;
+	if (index < 0 && !rest.isEmpty()) {
+		QString said = phonetic(rest.join(' '));
+		double best = 0;
+		for (int i = 0; i < (int)scenes.size(); i++) {
+			QString key = phonetic(scenes[i]);
+			if (key.isEmpty() || said.isEmpty())
+				continue;
+			double sim = 1.0 - (double)distance(said, key) / (double)std::max(said.size(), key.size());
+			if (sim > best) {
+				best = sim;
+				index = i;
+			}
+		}
+		if (best < 0.6)
+			index = -1;
+	}
+	if (index < 0 || index >= (int)scenes.size()) {
+		if (words.contains("scena") || words.contains("metti") || words.contains("passa"))
+			Assistant::instance().toast(L("Voice.NotUnderstood").arg(heard));
+		return;
+	}
+	obs_source_t *scene = obs_get_source_by_name(scenes[index].toUtf8().constData());
+	if (scene) {
+		obs_frontend_set_current_scene(scene);
+		obs_source_release(scene);
+		Assistant::instance().toast(QString::fromUtf8("\U0001f399️ ") + L("Voice.DidScene").arg(scenes[index]));
 	}
 }

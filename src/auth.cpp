@@ -1,4 +1,5 @@
 #include "auth.hpp"
+#include "twitch_web.hpp"
 #include "config.hpp"
 #include "http.hpp"
 
@@ -308,7 +309,8 @@ void Auth::startLogin(std::function<void(bool, QString)> done)
 				QUrl url(QString::fromUtf8(parts.size() > 1 ? parts[1] : QByteArray("/")));
 
 				if (url.path() != "/callback") {
-					socket->write("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+					socket->write(
+						"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
 					socket->disconnectFromHost();
 					return;
 				}
@@ -318,9 +320,10 @@ void Auth::startLogin(std::function<void(bool, QString)> done)
 				QString err = query.queryItemValue("error_description", QUrl::FullyDecoded);
 
 				QByteArray page = code.isEmpty() ? PAGE_ERR : PAGE_OK;
-				socket->write("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nConnection: close\r\n"
-					      "Content-Length: " +
-					      QByteArray::number(page.size()) + "\r\n\r\n" + page);
+				socket->write(
+					"HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nConnection: close\r\n"
+					"Content-Length: " +
+					QByteArray::number(page.size()) + "\r\n\r\n" + page);
 				socket->disconnectFromHost();
 
 				if (server) {
@@ -330,8 +333,9 @@ void Auth::startLogin(std::function<void(bool, QString)> done)
 				}
 
 				if (code.isEmpty()) {
-					finishLogin(false, err.isEmpty() ? QString(obs_module_text("Error.LoginCancelled"))
-									 : err);
+					finishLogin(false, err.isEmpty()
+								   ? QString(obs_module_text("Error.LoginCancelled"))
+								   : err);
 					return;
 				}
 
@@ -342,8 +346,10 @@ void Auth::startLogin(std::function<void(bool, QString)> done)
 					req["auth_code"] = code;
 					req["code_verifier"] = v;
 					HttpResponse res = http_request(
-						"POST", std::string(PRIMECAST_SUPABASE_URL) + "/auth/v1/token?grant_type=pkce",
-						{{"apikey", PRIMECAST_SUPABASE_KEY}, {"Content-Type", "application/json"}},
+						"POST",
+						std::string(PRIMECAST_SUPABASE_URL) + "/auth/v1/token?grant_type=pkce",
+						{{"apikey", PRIMECAST_SUPABASE_KEY},
+						 {"Content-Type", "application/json"}},
 						QJsonDocument(req).toJson(QJsonDocument::Compact).toStdString());
 					if (!self)
 						return;
@@ -354,7 +360,8 @@ void Auth::startLogin(std::function<void(bool, QString)> done)
 								return;
 							QString error;
 							if (!res.error.empty())
-								self->finishLogin(false, QString::fromStdString(res.error));
+								self->finishLogin(false,
+										  QString::fromStdString(res.error));
 							else if (!res.ok())
 								self->finishLogin(false, serverMessage(res.body));
 							else if (!self->applyTokenResponse(res.body, error))
@@ -370,7 +377,8 @@ void Auth::startLogin(std::function<void(bool, QString)> done)
 
 	timeout = new QTimer(this);
 	timeout->setSingleShot(true);
-	connect(timeout, &QTimer::timeout, this, [this]() { finishLogin(false, obs_module_text("Error.LoginTimeout")); });
+	connect(timeout, &QTimer::timeout, this,
+		[this]() { finishLogin(false, obs_module_text("Error.LoginTimeout")); });
 	timeout->start(5 * 60 * 1000);
 
 	verifier = randomVerifier();
@@ -383,13 +391,17 @@ void Auth::startLogin(std::function<void(bool, QString)> done)
 	q.addQueryItem("redirect_to", PRIMECAST_OAUTH_REDIRECT);
 	q.addQueryItem("code_challenge", QString::fromLatin1(challenge));
 	q.addQueryItem("code_challenge_method", "s256");
-	// Twitch mostra sempre la pagina di conferma con «Non sei tu?»: così si può entrare con un
-	// account diverso da quello già aperto nel browser.
+	// Twitch mostra sempre la pagina di conferma con «Non sei tu?»: così si può cambiare account.
 	q.addQueryItem("force_verify", "true");
 	url.setQuery(q);
 
-	if (!QDesktopServices::openUrl(url))
-		finishLogin(false, obs_module_text("Error.BrowserOpen"));
+	// L'accesso si fa in una finestra di OBS con cookie suoi: il browser di Windows non viene toccato
+	// (cambiare account qui non ti fa uscire da Twitch nel browser).
+	twitchweb::open(url.toString(QUrl::FullyEncoded), QString::fromUtf8(obs_module_text("Login.WindowTitle")),
+			PRIMECAST_OAUTH_REDIRECT, [this](bool reached) {
+				if (!reached && loginDone)
+					finishLogin(false, obs_module_text("Error.LoginCancelled"));
+			});
 }
 
 void Auth::cancelLogin()

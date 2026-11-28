@@ -21,6 +21,10 @@ public:
 	bool enabled() const;
 	void setEnabled(bool on);
 
+	// Avvisi anche sopra il gioco (finestra in primo piano), oltre che sull'anteprima di OBS.
+	bool gamePopup() const;
+	void setGamePopup(bool on);
+
 	// Controllo delle fonti principali (anche a richiesta dal pannello).
 	void showCheck();
 

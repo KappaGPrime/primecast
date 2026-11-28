@@ -1,6 +1,8 @@
 #pragma once
 
+#include <QDialog>
 #include <QObject>
+#include <QPointer>
 #include <QString>
 
 #include <mutex>
@@ -58,4 +60,5 @@ private:
 	QString userLogin;
 	qint64 expiresAt = 0;
 	bool busy = false;
+	QPointer<QDialog> linkWindow;
 };

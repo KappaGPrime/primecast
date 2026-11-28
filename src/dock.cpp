@@ -32,6 +32,13 @@
 #include <QProgressBar>
 #include <QVBoxLayout>
 #include <QCheckBox>
+#include <algorithm>
+#include <QComboBox>
+#include <QCryptographicHash>
+#include <QDateTime>
+#include <QMainWindow>
+#include <QSysInfo>
+#include <obs-frontend-api.h>
 #include "regia.hpp"
 #include "assistant.hpp"
 #include "twitch.hpp"
@@ -88,9 +95,15 @@ PrimeCastDock::PrimeCastDock(QWidget *parent) : QWidget(parent)
 	uploadButton = new QPushButton(T("Local.Upload"), localBox);
 	repairButton = new QPushButton(T("Local.Repair"), localBox);
 	repairButton->setToolTip(T("Local.RepairTip"));
+	backupCombo = new QComboBox(localBox);
+	backupCombo->setToolTip(T("Backup.Tip"));
+	backupCombo->addItem(T("Backup.Off"), 0);
+	for (int h : {1, 3, 6, 12, 24})
+		backupCombo->addItem(T(h == 1 ? "Backup.EveryHour" : "Backup.EveryHours").arg(h), h);
 	localLayout->addWidget(currentLabel);
 	localLayout->addWidget(uploadButton);
 	localLayout->addWidget(repairButton);
+	localLayout->addWidget(backupCombo);
 	root->addWidget(localBox);
 
 	auto *cloudBox = new QGroupBox(T("Cloud.Title"), this);
@@ -131,7 +144,10 @@ PrimeCastDock::PrimeCastDock(QWidget *parent) : QWidget(parent)
 	voiceCheck->setToolTip(T("Help.VoiceTip"));
 	voiceLabel = new QLabel(helpBox);
 	voiceLabel->setWordWrap(true);
+	popupCheck = new QCheckBox(T("Help.GamePopup"), helpBox);
+	popupCheck->setToolTip(T("Help.GamePopupTip"));
 	helpLayout->addWidget(assistCheck);
+	helpLayout->addWidget(popupCheck);
 	helpLayout->addWidget(checkButton);
 	helpLayout->addWidget(twitchButton);
 	helpLayout->addWidget(voiceCheck);
@@ -169,6 +185,19 @@ PrimeCastDock::PrimeCastDock(QWidget *parent) : QWidget(parent)
 	});
 
 	assistCheck->setChecked(Assistant::instance().enabled());
+	popupCheck->setChecked(Assistant::instance().gamePopup());
+	connect(popupCheck, &QCheckBox::toggled, this, [](bool on) { Assistant::instance().setGamePopup(on); });
+
+	// Backup automatico delle scene nel cloud
+	loadBackupSettings();
+	backupCombo->setCurrentIndex(std::max(0, backupCombo->findData(backupHours)));
+	connect(backupCombo, &QComboBox::currentIndexChanged, this, [this](int) {
+		backupHours = backupCombo->currentData().toInt();
+		saveBackupSettings();
+	});
+	auto *backupTimer = new QTimer(this);
+	connect(backupTimer, &QTimer::timeout, this, [this]() { autoBackup(); });
+	backupTimer->start(5 * 60 * 1000);
 	connect(assistCheck, &QCheckBox::toggled, this, [](bool on) { Assistant::instance().setEnabled(on); });
 	connect(checkButton, &QPushButton::clicked, this, []() { Assistant::instance().showCheck(); });
 	connect(twitchButton, &QPushButton::clicked, this, [this]() {
@@ -736,4 +765,142 @@ void PrimeCastDock::refreshHelp()
 		twitchButton->setText(T("Help.TwitchLink"));
 	twitchButton->setEnabled(!Twitch::instance().linking());
 	voiceLabel->setText(Voice::instance().enabled() ? Voice::instance().status() : T("Help.VoiceHint"));
+}
+
+// --- backup automatico ------------------------------------------------------------------------
+
+static QString backupSettingsPath()
+{
+	char *path = obs_module_config_path("backup.json");
+	QString out = QString::fromUtf8(path ? path : "");
+	bfree(path);
+	return out;
+}
+
+void PrimeCastDock::loadBackupSettings()
+{
+	QFile f(backupSettingsPath());
+	if (!f.open(QIODevice::ReadOnly))
+		return;
+	QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();
+	backupHours = o.value("hours").toInt(0);
+	backupState = o.value("collections").toObject();
+}
+
+void PrimeCastDock::saveBackupSettings()
+{
+	QJsonObject o;
+	o["hours"] = backupHours;
+	o["collections"] = backupState;
+	QFile f(backupSettingsPath());
+	if (f.open(QIODevice::WriteOnly | QIODevice::Truncate))
+		f.write(QJsonDocument(o).toJson());
+}
+
+// Ogni tot ore carica la raccolta di scene attuale, solo se è cambiata. Mai durante la diretta o la
+// registrazione (la compressione dei video pesa) e mai sopra una copia più nuova fatta da un altro PC.
+void PrimeCastDock::autoBackup()
+{
+	if (backupHours <= 0 || busy || !Auth::instance().loggedIn() || obs_frontend_streaming_active() ||
+	    obs_frontend_recording_active())
+		return;
+	QString name = collections::current();
+	QJsonObject st = backupState.value(name).toObject();
+	qint64 now = QDateTime::currentSecsSinceEpoch();
+	qint64 last = (qint64)st.value("time").toDouble();
+	if (now - last < (qint64)backupHours * 3600)
+		return;
+	for (const CloudCollection &c : cloudItems) {
+		if (c.name == name && c.device != QSysInfo::machineHostName() && c.updated.toSecsSinceEpoch() > last) {
+			setStatus(T("Backup.NewerElsewhere").arg(name, c.device), true);
+			st["time"] = (double)now; // si riprova al prossimo giro
+			backupState[name] = st;
+			saveBackupSettings();
+			return;
+		}
+	}
+	QPointer<PrimeCastDock> self(this);
+	collections::readCurrent(this, [self, name, now](QString current, QByteArray json, QString readError) {
+		if (!self || !readError.isEmpty() || current != name)
+			return;
+		QString hash = QString::fromLatin1(QCryptographicHash::hash(json, QCryptographicHash::Sha1).toHex());
+		QJsonObject st = self->backupState.value(name).toObject();
+		if (st.value("hash").toString() == hash) {
+			st["time"] = (double)now;
+			self->backupState[name] = st;
+			self->saveBackupSettings();
+			return;
+		}
+		self->setBusy(true);
+		self->setStatus(T("Backup.Running").arg(name));
+		auto warnings = std::make_shared<QStringList>();
+		auto error = std::make_shared<QString>();
+		auto ok = std::make_shared<bool>(false);
+		Progress progress = [self](const QString &text) {
+			QMetaObject::invokeMethod(
+				self.data(),
+				[self, text]() {
+					if (self)
+						self->setStatus(text);
+				},
+				Qt::QueuedConnection);
+		};
+		self->runAsync([=]() { *ok = cloud::upload(name, json, progress, *warnings, *error, true); },
+			       [self, name, hash, now, error, ok]() {
+				       self->setBusy(false);
+				       if (!*ok) {
+					       self->setStatus(T("Backup.Failed").arg(*error), true);
+					       return;
+				       }
+				       QJsonObject st;
+				       st["time"] = (double)now;
+				       st["hash"] = hash;
+				       self->backupState[name] = st;
+				       self->saveBackupSettings();
+				       self->refreshCloud(true);
+				       self->setStatus(
+					       T("Backup.Done")
+						       .arg(name, QLocale().toString(QDateTime::currentDateTime(),
+										     QLocale::ShortFormat)));
+			       });
+	});
+}
+
+// --- tasto nei Controlli di OBS -----------------------------------------------------------------
+
+void PrimeCastDock::installControlsButton()
+{
+	auto *main = static_cast<QMainWindow *>(obs_frontend_get_main_window());
+	if (!main || main->findChild<QPushButton *>("primeBroadcasterButton"))
+		return;
+	QPushButton *settings = main->findChild<QPushButton *>("settingsButton");
+	if (!settings || !settings->parentWidget())
+		return;
+	auto *box = qobject_cast<QBoxLayout *>(settings->parentWidget()->layout());
+	if (!box) {
+		// Il tasto può essere dentro un sotto-layout: si cerca quello che lo contiene
+		for (QBoxLayout *l : settings->parentWidget()->findChildren<QBoxLayout *>())
+			if (l->indexOf(settings) >= 0)
+				box = l;
+	}
+	if (!box || box->indexOf(settings) < 0)
+		return;
+	auto *button = new QPushButton(QString::fromUtf8("Prime Broadcaster"), settings->parentWidget());
+	button->setObjectName("primeBroadcasterButton");
+	button->setCursor(Qt::PointingHandCursor);
+	button->setMinimumHeight(settings->minimumHeight());
+	button->setStyleSheet("QPushButton { background-color: #7c3aed; color: white; font-weight: bold;"
+			      " border: none; border-radius: 4px; padding: 4px 8px; }"
+			      "QPushButton:hover { background-color: #8b5cf6; }"
+			      "QPushButton:pressed { background-color: #6d28d9; }");
+	box->insertWidget(box->indexOf(settings), button);
+	QPointer<PrimeCastDock> self(this);
+	connect(button, &QPushButton::clicked, this, [self]() {
+		if (!self)
+			return;
+		auto *dock = qobject_cast<QDockWidget *>(self->parentWidget());
+		if (dock && dock->isVisible() && !dock->isFloating())
+			dock->raise();
+		self->showDock();
+	});
 }

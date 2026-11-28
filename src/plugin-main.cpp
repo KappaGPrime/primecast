@@ -44,6 +44,9 @@ static void on_frontend_event(enum obs_frontend_event event, void *)
 {
 	switch (event) {
 	case OBS_FRONTEND_EVENT_FINISHED_LOADING:
+		if (dock)
+			dock->installControlsButton();
+		[[fallthrough]];
 	case OBS_FRONTEND_EVENT_SCENE_COLLECTION_CHANGED:
 		if (dock) {
 			dock->refreshLocal();
