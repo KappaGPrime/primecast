@@ -81,9 +81,24 @@ FeedDock::FeedDock(QWidget *parent) : QWidget(parent)
 	auto *root = new QVBoxLayout(this);
 	root->setContentsMargins(0, 0, 0, 0);
 	root->setSpacing(0);
+	setMinimumSize(120, 60);
+
+	// Tutto scorre insieme (in alto e gli eventi): il pannello si stringe quanto si vuole
+	auto *scroll = new QScrollArea(this);
+	scroll->setWidgetResizable(true);
+	scroll->setFrameShape(QFrame::NoFrame);
+	scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+	scroll->setStyleSheet("QScrollArea { background: #1f2129; }");
+	auto *content = new QWidget(scroll);
+	content->setStyleSheet("background: #1f2129;");
+	auto *cl = new QVBoxLayout(content);
+	cl->setContentsMargins(0, 0, 0, 0);
+	cl->setSpacing(0);
+	scroll->setWidget(content);
+	root->addWidget(scroll, 1);
 
 	// In alto: LIVE, durata, spettatori
-	header = new QWidget(this);
+	header = new QWidget(content);
 	auto *hl = new QVBoxLayout(header);
 	hl->setContentsMargins(12, 12, 12, 10);
 	hl->setSpacing(8);
@@ -133,30 +148,24 @@ FeedDock::FeedDock(QWidget *parent) : QWidget(parent)
 	chips->setContentsMargins(0, 0, 0, 0);
 	chips->setSpacing(5);
 	hl->addWidget(chipRow);
-	root->addWidget(header);
+	cl->addWidget(header);
 
-	auto *line = new QWidget(this);
+	auto *line = new QWidget(content);
 	line->setFixedHeight(1);
 	line->setStyleSheet("background: #2e313c;");
-	root->addWidget(line);
+	cl->addWidget(line);
 
-	status = new QLabel(this);
+	status = new QLabel(content);
 	status->setWordWrap(true);
 	status->setStyleSheet("color: #ffc27a; padding: 8px 12px;");
-	root->addWidget(status);
+	cl->addWidget(status);
 
-	auto *scroll = new QScrollArea(this);
-	scroll->setWidgetResizable(true);
-	scroll->setFrameShape(QFrame::NoFrame);
-	scroll->setStyleSheet("QScrollArea { background: #1f2129; }");
-	auto *list = new QWidget(scroll);
-	list->setStyleSheet("background: #1f2129;");
+	auto *list = new QWidget(content);
 	rows = new QVBoxLayout(list);
 	rows->setContentsMargins(10, 8, 10, 8);
 	rows->setSpacing(6);
 	rows->addStretch(1);
-	scroll->setWidget(list);
-	root->addWidget(scroll, 1);
+	cl->addWidget(list, 1);
 
 	auto *line2 = new QWidget(this);
 	line2->setFixedHeight(1);

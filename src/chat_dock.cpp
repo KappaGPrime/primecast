@@ -6,7 +6,14 @@
 
 #include <obs-module.h>
 
+#include <QApplication>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QLabel>
+#include <QPointer>
+#include <QTimer>
+
+#include <thread>
 #include <QShowEvent>
 #include <QUrl>
 #include <QVBoxLayout>
@@ -21,7 +28,36 @@ ChatDock::ChatDock(QWidget *parent) : QWidget(parent)
 	hint->setStyleSheet("color: #a9abb8; padding: 16px;");
 	layout->addWidget(hint);
 	connect(&Auth::instance(), &Auth::changed, this, [this]() { load(); });
-	connect(&Twitch::instance(), &Twitch::changed, this, [this]() { load(); });
+	connect(&Twitch::instance(), &Twitch::changed, this, [this]() {
+		load();
+		sendAuth();
+	});
+	// Il permesso per scrivere e moderare va dato alla pagina (e rinnovato): ogni 20 secondi
+	auto *timer = new QTimer(this);
+	connect(timer, &QTimer::timeout, this, [this]() { sendAuth(); });
+	timer->start(20000);
+}
+
+void ChatDock::sendAuth()
+{
+	if (!browser || !Twitch::instance().linked())
+		return;
+	QPointer<ChatDock> self(this);
+	std::thread([self]() {
+		QJsonObject a;
+		a["token"] = Twitch::instance().wsToken();
+		a["clientId"] = Twitch::instance().publicClientId();
+		a["userId"] = Twitch::instance().broadcasterId();
+		a["broadcasterId"] = Twitch::instance().broadcasterId();
+		if (a["token"].toString().isEmpty())
+			return;
+		QString js = "window.pbAuthData=" + QString::fromUtf8(QJsonDocument(a).toJson(QJsonDocument::Compact)) +
+			     ";if(window.pbAuth)window.pbAuth(window.pbAuthData);";
+		QMetaObject::invokeMethod(qApp, [self, js]() {
+			if (self && self->browser)
+				twitchweb::runScript(self->browser, js);
+		});
+	}).detach();
 }
 
 QString ChatDock::channel() const
@@ -59,4 +95,7 @@ void ChatDock::load()
 		twitchweb::setUrl(browser, url);
 	}
 	loaded = c;
+	// La pagina ci mette un attimo a caricarsi: il permesso si manda poco dopo
+	QTimer::singleShot(2500, this, [this]() { sendAuth(); });
+	QTimer::singleShot(6000, this, [this]() { sendAuth(); });
 }

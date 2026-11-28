@@ -43,6 +43,11 @@ private:
 	void applyTitle(const QString &title, bool now);
 	void applyCategory(const QString &said, bool now);
 	void startDictation(int mode);
+	bool tryQuick(const QString &heard, bool execute);
+	void handlePartial(const QString &text);
+	QString lastPartial;
+	qint64 lastPartialMs = 0;
+	QTimer *partialTimer = nullptr;
 	void offerChoices(const QString &said, const QStringList &names, std::function<void(const QString &)> exec);
 	std::function<void()> pendingAction;
 	QString pendingText;

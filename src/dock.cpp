@@ -32,6 +32,7 @@
 #include <QProgressBar>
 #include <QVBoxLayout>
 #include <QCheckBox>
+#include <QScrollArea>
 #include <algorithm>
 #include <QComboBox>
 #include <QCryptographicHash>
@@ -63,7 +64,18 @@ bool configured()
 
 PrimeCastDock::PrimeCastDock(QWidget *parent) : QWidget(parent)
 {
-	auto *root = new QVBoxLayout(this);
+	// Tutto dentro un'area che scorre: il pannello si può stringere quanto si vuole (anche in altezza)
+	auto *outer = new QVBoxLayout(this);
+	outer->setContentsMargins(0, 0, 0, 0);
+	auto *scrollArea = new QScrollArea(this);
+	scrollArea->setWidgetResizable(true);
+	scrollArea->setFrameShape(QFrame::NoFrame);
+	scrollArea->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+	auto *content = new QWidget(scrollArea);
+	auto *root = new QVBoxLayout(content);
+	scrollArea->setWidget(content);
+	outer->addWidget(scrollArea);
+	setMinimumSize(120, 60);
 
 	auto *top = new QHBoxLayout();
 	top->addStretch(1);

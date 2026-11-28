@@ -5,7 +5,18 @@ export const CHAT_HTML = `<!doctype html>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
 html,body{margin:0;height:100%;background:#1f2129;color:#e6e7ee;font:14px/1.45 Inter,"Segoe UI",system-ui,sans-serif}
-#log{height:100%;overflow-y:auto;padding:6px 10px;box-sizing:border-box}
+#log{position:absolute;top:0;left:0;right:0;bottom:44px;overflow-y:auto;padding:6px 10px;box-sizing:border-box}
+#bar{position:absolute;left:0;right:0;bottom:0;height:44px;display:flex;gap:6px;align-items:center;padding:6px 8px;box-sizing:border-box;border-top:1px solid #2e313c;background:#1f2129}
+#bar input{flex:1;min-width:0;height:30px;border-radius:6px;border:1px solid #3a3d4a;background:#272a34;color:#e6e7ee;padding:0 8px;font:inherit}
+#bar button,.pop button{height:30px;min-width:30px;border-radius:6px;border:1px solid #3a3d4a;background:#272a34;color:#e6e7ee;cursor:pointer;font:inherit}
+#bar button:hover,.pop button:hover{background:#323543}
+.pop{position:absolute;left:8px;right:8px;bottom:48px;max-height:60%;overflow:auto;background:#262832;border:1px solid #3a3d4a;border-radius:10px;padding:8px;display:none;z-index:5}
+.pop h4{margin:6px 2px;font-size:12px;color:#a9abb8;text-transform:uppercase}
+.grid img{height:28px;margin:3px;cursor:pointer}
+.row{display:flex;justify-content:space-between;align-items:center;padding:4px 2px}
+#menu{position:fixed;display:none;background:#262832;border:1px solid #3a3d4a;border-radius:8px;padding:4px;z-index:9;min-width:170px}
+#menu div{padding:6px 10px;border-radius:6px;cursor:pointer}#menu div:hover{background:#323543}
+#msg{color:#ffc27a;font-size:12px;padding:0 10px}
 .m{padding:3px 4px;border-radius:6px;word-wrap:break-word}
 .m:hover{background:#262832}
 .n{font-weight:700}
@@ -16,8 +27,12 @@ html,body{margin:0;height:100%;background:#1f2129;color:#e6e7ee;font:14px/1.45 I
 .ev{background:#2a2540;border:1px solid #6d5bd0;margin:4px 0;padding:6px 8px}
 .sys{color:#a9abb8;font-style:italic}
 .mention{background:#4a2a2a}
-#more{position:fixed;left:50%;bottom:10px;transform:translateX(-50%);display:none;background:#6d5bd0;color:#fff;border:0;border-radius:16px;padding:6px 14px;font-weight:700;cursor:pointer}
+#more{position:fixed;left:50%;bottom:52px;transform:translateX(-50%);display:none;background:#6d5bd0;color:#fff;border:0;border-radius:16px;padding:6px 14px;font-weight:700;cursor:pointer}
 </style></head><body><div id="log"></div><button id="more">Nuovi messaggi ↓</button>
+<div class="pop" id="emotesPop"></div><div class="pop" id="usersPop"></div><div class="pop" id="setPop"></div>
+<div id="bar"><input id="text" maxlength="500" placeholder="Accedi dal pannello Prime Broadcaster per scrivere" disabled>
+<button id="bEm" title="Emote">☺</button><button id="bUs" title="Utenti in chat">👥</button><button id="bSet" title="Impostazioni della chat">⚙</button></div>
+<div id="menu"><div data-a="in">Zoom +</div><div data-a="out">Zoom −</div><div data-a="reset">Ripristina zoom</div><div data-a="reload">Aggiorna</div><div data-a="copy">Copia</div></div>
 <script>
 const P=new URLSearchParams(location.search);const CH=(P.get('channel')||'').toLowerCase();
 const log=document.getElementById('log'),more=document.getElementById('more');
@@ -79,5 +94,42 @@ function connect(){
  }};
  ws.onclose=()=>setTimeout(connect,3000);
 }
+
+// --- zoom e menu del tasto destro ---
+let zoom=+(localStorage.getItem('pbZoom')||1);function applyZoom(){document.body.style.zoom=zoom;localStorage.setItem('pbZoom',zoom)}applyZoom();
+const menu=document.getElementById('menu');
+document.addEventListener('contextmenu',e=>{e.preventDefault();menu.style.display='block';menu.style.left=Math.min(e.clientX/zoom,innerWidth/zoom-180)+'px';menu.style.top=Math.min(e.clientY/zoom,innerHeight/zoom-180)+'px'});
+document.addEventListener('click',e=>{if(!menu.contains(e.target))menu.style.display='none'});
+menu.onclick=e=>{const a=e.target.dataset.a;menu.style.display='none';if(a==='in')zoom=Math.min(3,+(zoom+0.1).toFixed(2));if(a==='out')zoom=Math.max(0.5,+(zoom-0.1).toFixed(2));if(a==='reset')zoom=1;if(a==='reload')location.reload();if(a==='copy')document.execCommand('copy');applyZoom()};
+document.addEventListener('wheel',e=>{if(e.ctrlKey){e.preventDefault();zoom=Math.min(3,Math.max(0.5,+(zoom+(e.deltaY<0?0.1:-0.1)).toFixed(2)));applyZoom()}},{passive:false});
+// --- scrivere e moderare (permessi dati dal plugin, mai nell'indirizzo) ---
+let A=null;const input=document.getElementById('text');
+async function helix(method,path,body){if(!A)return null;const r=await fetch('https://api.twitch.tv/helix/'+path,{method,headers:{'Authorization':'Bearer '+A.token,'Client-Id':A.clientId,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});
+ if(r.status===204)return {};let j=null;try{j=await r.json()}catch(e){}if(!r.ok){add('⚠ '+esc((j&&j.message)||('Errore '+r.status)),'sys');return null}return j}
+window.pbAuth=d=>{const first=!A;A=d;input.disabled=false;input.placeholder='Scrivi in chat…';if(first)loadMyEmotes()};
+if(window.pbAuthData)window.pbAuth(window.pbAuthData);
+input.addEventListener('keydown',async e=>{if(e.key!=='Enter'||!input.value.trim()||!A)return;const m=input.value;input.value='';
+ const j=await helix('POST','chat/messages',{broadcaster_id:A.broadcasterId,sender_id:A.userId,message:m});
+ if(j&&j.data&&j.data[0]&&!j.data[0].is_sent)add('⚠ Messaggio non inviato: '+esc((j.data[0].drop_reason||{}).message||''),'sys')});
+const pops=['emotesPop','usersPop','setPop'].map(id=>document.getElementById(id));
+function toggle(p){const open=p.style.display==='block';pops.forEach(x=>x.style.display='none');p.style.display=open?'none':'block';return !open}
+let myEmotes=[];
+async function loadMyEmotes(){let cur='';myEmotes=[];for(let i=0;i<5;i++){const j=await helix('GET','chat/emotes/user?user_id='+A.userId+'&broadcaster_id='+A.broadcasterId+(cur?'&after='+cur:''));if(!j)break;
+ for(const e of j.data||[])myEmotes.push([e.name,j.template.replace('{{id}}',e.id).replace('{{format}}',e.format.includes('animated')?'animated':'static').replace('{{theme_mode}}','dark').replace('{{scale}}','2.0')]);cur=j.pagination&&j.pagination.cursor;if(!cur)break}}
+document.getElementById('bEm').onclick=()=>{const p=pops[0];if(!toggle(p))return;
+ const sec=(t,list)=>list.length?'<h4>'+t+'</h4><div class="grid">'+list.map(([n,u])=>'<img src="'+esc(u)+'" title="'+esc(n)+'" data-n="'+esc(n)+'">').join('')+'</div>':'';
+ const third=[...emotes.entries()].map(([n,v])=>[n,v.u]);p.innerHTML=sec('Twitch',myEmotes)+sec('7TV · BetterTTV · FrankerFaceZ',third)||'Nessuna emote';
+ p.onclick=e=>{const n=e.target.dataset&&e.target.dataset.n;if(n){input.value+=(input.value&&!input.value.endsWith(' ')?' ':'')+n+' ';input.focus()}}};
+document.getElementById('bUs').onclick=async()=>{const p=pops[1];if(!toggle(p))return;if(!A){p.textContent='Accedi dal pannello Prime Broadcaster.';return}
+ p.textContent='Carico…';const names=[];let cur='';for(let i=0;i<10;i++){const j=await helix('GET','chat/chatters?broadcaster_id='+A.broadcasterId+'&moderator_id='+A.userId+'&first=1000'+(cur?'&after='+cur:''));if(!j)break;for(const u of j.data||[])names.push(u.user_name);cur=j.pagination&&j.pagination.cursor;if(!cur)break}
+ names.sort((a,b)=>a.localeCompare(b));p.innerHTML='<h4>Utenti in chat ('+names.length+')</h4>'+names.map(n=>'<div>'+esc(n)+'</div>').join('')};
+document.getElementById('bSet').onclick=async()=>{const p=pops[2];if(!toggle(p))return;if(!A){p.textContent='Accedi dal pannello Prime Broadcaster.';return}
+ const [cs,sh]=await Promise.all([helix('GET','chat/settings?broadcaster_id='+A.broadcasterId+'&moderator_id='+A.userId),helix('GET','moderation/shield_mode?broadcaster_id='+A.broadcasterId+'&moderator_id='+A.userId)]);
+ const c=(cs&&cs.data&&cs.data[0])||{};const shield=!!(sh&&sh.data&&sh.data[0]&&sh.data[0].is_active);
+ const opts=[['emote_mode','Solo emote'],['follower_mode','Solo follower'],['subscriber_mode','Solo abbonati'],['slow_mode','Modalità lenta'],['unique_chat_mode','Chat unica']];
+ p.innerHTML='<h4>Impostazioni della chat</h4>'+opts.map(([k,l])=>'<div class="row"><span>'+l+'</span><button data-k="'+k+'">'+(c[k]?'Attiva':'Spenta')+'</button></div>').join('')+'<div class="row"><span>🛡 Modalità scudo</span><button data-k="shield">'+(shield?'Attiva':'Spenta')+'</button></div>';
+ p.onclick=async e=>{const k=e.target.dataset&&e.target.dataset.k;if(!k)return;const on=e.target.textContent!=='Attiva';
+  const ok=k==='shield'?await helix('PUT','moderation/shield_mode?broadcaster_id='+A.broadcasterId+'&moderator_id='+A.userId,{is_active:on})
+   :await helix('PATCH','chat/settings?broadcaster_id='+A.broadcasterId+'&moderator_id='+A.userId,{[k]:on});if(ok)e.target.textContent=on?'Attiva':'Spenta'}};
 if(CH){add('Chat di #'+esc(CH),'sys');connect()}else add('Nessun canale','sys');
 </script></body></html>`;

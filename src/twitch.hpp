@@ -50,6 +50,7 @@ public:
 	bool hasFeedScopes();
 	QString broadcasterId();
 	QString wsToken();
+	QString publicClientId();
 	bool helix(const char *method, const QString &pathAndQuery, const QJsonObject &body, QJsonObject *out);
 
 signals:

@@ -446,6 +446,8 @@ bool Twitch::setCategory(const QString &gameId)
 	HttpResponse r =
 		http_request("PATCH", "https://api.twitch.tv/helix/channels?broadcaster_id=" + uid.toStdString(),
 			     helixHeaders(id, tok), QJsonDocument(body).toJson(QJsonDocument::Compact).toStdString());
+	if (r.ok())
+		QMetaObject::invokeMethod(this, []() { twitchweb::reloadTwitchDocks(); });
 	return r.ok();
 }
 
@@ -465,6 +467,8 @@ bool Twitch::setTitle(const QString &title)
 	HttpResponse r =
 		http_request("PATCH", "https://api.twitch.tv/helix/channels?broadcaster_id=" + uid.toStdString(),
 			     helixHeaders(id, tok), QJsonDocument(body).toJson(QJsonDocument::Compact).toStdString());
+	if (r.ok())
+		QMetaObject::invokeMethod(this, []() { twitchweb::reloadTwitchDocks(); });
 	return r.ok();
 }
 
@@ -502,4 +506,9 @@ bool Twitch::helix(const char *method, const QString &pathAndQuery, const QJsonO
 	if (!r.ok())
 		obs_log(LOG_WARNING, "twitch: %s %s -> %d", method, pathAndQuery.toUtf8().constData(), r.status);
 	return r.ok();
+}
+
+QString Twitch::publicClientId()
+{
+	return clientId();
 }

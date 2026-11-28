@@ -72,6 +72,7 @@ struct VoskApi {
 	void *(*recognizer_new_grm)(void *, float, const char *) = nullptr;
 	int (*accept_s)(void *, const short *, int) = nullptr;
 	const char *(*result)(void *) = nullptr;
+	const char *(*partial)(void *) = nullptr;
 	void (*recognizer_free)(void *) = nullptr;
 	void (*set_log_level)(int) = nullptr;
 	void (*set_words)(void *, int) = nullptr;
@@ -96,6 +97,7 @@ bool loadVosk(const QString &dir)
 			(decltype(vosk.recognizer_new_grm))GetProcAddress(lib, "vosk_recognizer_new_grm");
 		vosk.accept_s = (decltype(vosk.accept_s))GetProcAddress(lib, "vosk_recognizer_accept_waveform_s");
 		vosk.result = (decltype(vosk.result))GetProcAddress(lib, "vosk_recognizer_result");
+		vosk.partial = (decltype(vosk.partial))GetProcAddress(lib, "vosk_recognizer_partial_result");
 		vosk.recognizer_free = (decltype(vosk.recognizer_free))GetProcAddress(lib, "vosk_recognizer_free");
 		vosk.set_log_level = (decltype(vosk.set_log_level))GetProcAddress(lib, "vosk_set_log_level");
 		vosk.set_words = (decltype(vosk.set_words))GetProcAddress(lib, "vosk_recognizer_set_words");
@@ -200,7 +202,9 @@ struct Engine {
 	std::vector<short> history;
 	long long fed = 0; // campioni dati al riconoscimento attuale
 	std::atomic<bool> dictation{false};
-	QString prompt; // nomi di scene, fonti e pannelli: Whisper li scrive giusti
+	std::atomic<bool> quickDone{false}; // comando già eseguito dal parziale: la frase finale si salta
+	QString prompt;                     // nomi di scene, fonti e pannelli: Whisper li scrive giusti
+	QStringList scenes;                 // copia per il thread del riconoscimento
 };
 
 Engine *engine = nullptr;
@@ -251,8 +255,21 @@ QString whisper(const QString &dir, const short *data, size_t n, const QString &
 		args << "-ac" << "768";
 	if (!prompt.isEmpty())
 		args << "--prompt" << prompt;
-	p.start(dir + "/whisper-cli.exe", args);
-	if (!p.waitForStarted(5000) || !p.waitForFinished(20000)) {
+	// Prima con la scheda video (Vulkan, molto più veloce); se non va, col processore
+	static std::atomic<bool> gpuBad{false};
+	QString gpu = dir + "/whisper-cli-vulkan.exe";
+	bool useGpu = !gpuBad && QFileInfo(gpu).isFile();
+	p.start(useGpu ? gpu : dir + "/whisper-cli.exe", args);
+	bool ok = p.waitForStarted(5000) && p.waitForFinished(20000) && p.exitCode() == 0;
+	if (!ok && useGpu) {
+		p.kill();
+		p.waitForFinished(2000);
+		gpuBad = true;
+		obs_log(LOG_WARNING, "comandi vocali: Whisper con la scheda video non va, uso il processore");
+		p.start(dir + "/whisper-cli.exe", args);
+		ok = p.waitForStarted(5000) && p.waitForFinished(20000);
+	}
+	if (!ok) {
 		p.kill();
 		return QString();
 	}
@@ -354,6 +371,8 @@ void Voice::updateGrammar()
 	engine->grammar = g;
 	engine->grammarChanged = true;
 }
+
+static bool isQuick(const QString &heard, const QStringList &scenes);
 
 Voice &Voice::instance()
 {
@@ -529,9 +548,25 @@ void Voice::startEngine()
 			e->fed += (long long)chunk.size();
 			if (e->history.size() > 16000 * 30)
 				e->history.erase(e->history.begin(), e->history.end() - 16000 * 20);
-			if (vosk.accept_s(rec, chunk.data(), (int)chunk.size())) {
+			if (!vosk.accept_s(rec, chunk.data(), (int)chunk.size())) {
+				// Frase ancora in corso: i comandi semplici partono appena sono chiari, senza aspettare
+				if (vosk.partial && !e->quickDone) {
+					QString part = QJsonDocument::fromJson(QByteArray(vosk.partial(rec)))
+							       .object()
+							       .value("partial")
+							       .toString()
+							       .trimmed();
+					if (part.startsWith("regia ") || part.startsWith("reggia "))
+						QMetaObject::invokeMethod(this,
+									  [this, part]() { handlePartial(part); });
+				}
+			} else {
 				QJsonObject r = QJsonDocument::fromJson(QByteArray(vosk.result(rec))).object();
 				QString text = r.value("text").toString().trimmed();
+				if (e->quickDone.exchange(false)) {
+					chunk.clear();
+					continue; // già eseguito mentre parlavi
+				}
 				// Un comando vale solo se la frase inizia con «regia», detta in modo chiaro.
 				// (Il resto della frase si capisce per intero: serve per titoli e categorie.)
 				QJsonArray list = r.value("result").toArray();
@@ -543,6 +578,21 @@ void Voice::startEngine()
 					// Con Whisper basta un «regia» probabile: la frase la riascolta lui
 					trusted = (first == "regia" || first == "reggia") &&
 						  w.value("conf").toDouble() >= (useWhisper ? 0.5 : 0.85);
+				}
+				// Comandi semplici capiti bene già da Vosk (scene, microfono, diretta, ...): subito, senza Whisper
+				bool quick = false;
+				if (trusted && !e->dictation) {
+					QStringList scenes;
+					{
+						std::lock_guard<std::mutex> lock(e->mutex);
+						scenes = e->scenes;
+					}
+					quick = isQuick(text, scenes);
+				}
+				if (quick) {
+					QMetaObject::invokeMethod(this, [this, text]() { tryQuick(text, true); });
+					chunk.clear();
+					continue;
 				}
 				// La frase la riscrive Whisper, che capisce molto meglio (anche i nomi inglesi)
 				if (useWhisper && (trusted || e->dictation) && !list.isEmpty()) {
@@ -684,6 +734,7 @@ QString afterOriginal(const QStringList &words, const QStringList &orig, const Q
 // Pronuncia imparata: come dici tu un nome (chiave fonetica) → il nome vero.
 QMap<QString, QString> aliases;
 bool aliasesLoaded = false;
+std::recursive_mutex aliasMutex; // letti anche dal thread del riconoscimento
 
 QString aliasPath()
 {
@@ -695,6 +746,7 @@ QString aliasPath()
 
 void loadAliases()
 {
+	std::lock_guard<std::recursive_mutex> lock(aliasMutex);
 	if (aliasesLoaded)
 		return;
 	aliasesLoaded = true;
@@ -708,6 +760,7 @@ void loadAliases()
 
 void learnAlias(const QString &said, const QString &name)
 {
+	std::lock_guard<std::recursive_mutex> lock(aliasMutex);
 	loadAliases();
 	QString key = phonetic(said);
 	if (key.isEmpty())
@@ -747,11 +800,14 @@ int bestMatch(const QString &said, const QStringList &names, double minimum = 0.
 	QString key = phonetic(said);
 	if (key.isEmpty())
 		return -1;
-	loadAliases();
-	if (aliases.contains(key)) {
-		int i = (int)names.indexOf(aliases.value(key));
-		if (i >= 0)
-			return i;
+	{
+		std::lock_guard<std::recursive_mutex> lock(aliasMutex);
+		loadAliases();
+		if (aliases.contains(key)) {
+			int i = (int)names.indexOf(aliases.value(key));
+			if (i >= 0)
+				return i;
+		}
 	}
 	int best = -1;
 	double bestSim = 0;
@@ -1274,6 +1330,7 @@ void Voice::updatePrompt()
 	prompt = prompt.left(700);
 	std::lock_guard<std::mutex> lock(engine->mutex);
 	engine->prompt = prompt;
+	engine->scenes = sceneNames();
 }
 
 // Whisper (modello small) si scarica da solo la prima volta: ~190 MB. Intanto funziona Vosk.
@@ -1348,4 +1405,85 @@ void Voice::offerChoices(const QString &said, const QStringList &names, std::fun
 			Assistant::instance().toast(micon() + L("Voice.Learned").arg(said, choices[b]));
 		});
 	QTimer::singleShot(15000, this, [key]() { Assistant::instance().hidePrompt(key); });
+}
+
+// Comandi «semplici» che Vosk capisce bene (scene, microfono, diretta, registrazione, studio):
+// si eseguono subito, anche a frase non finita, senza aspettare Whisper.
+static bool isQuick(const QString &heard, const QStringList &scenes)
+{
+	QStringList words;
+	for (QString w : heard.toLower().split(' ', Qt::SkipEmptyParts)) {
+		w.remove(QRegularExpression("^[^\\p{L}\\p{N}]+|[^\\p{L}\\p{N}]+$"));
+		words << w;
+	}
+	if (words.size() < 2 || (words.first() != "regia" && words.first() != "reggia"))
+		return false;
+	QStringList rest = words.mid(1);
+	auto has = [&](std::initializer_list<const char *> list) {
+		for (const char *w : list)
+			if (rest.contains(QString::fromUtf8(w)))
+				return true;
+		return false;
+	};
+	if (has({"fonte", "fonti", "titolo", "categoria", "pannello", "pannelli"}))
+		return false;
+	if (has({"trasmissione", "diretta", "live", "streaming", "registrazione"}))
+		return verbSense(rest) >= 0;
+	if (has({"registra"}))
+		return true;
+	if (has({"studio", "microfono"}))
+		return verbSense(rest) >= 0;
+	if (has({"muto"}))
+		return true;
+	if (has({"annulla"}))
+		return rest.size() <= 3;
+	if (has({"scena", "scene"})) {
+		QStringList w2 = after(rest, {"scena", "scene"}).split(' ', Qt::SkipEmptyParts);
+		if (!w2.isEmpty() && w2.first() == "numero")
+			w2.removeFirst();
+		if (w2.size() == 1 && numberOf(w2[0]) > 0 && numberOf(w2[0]) <= (int)scenes.size())
+			return true;
+		return !w2.isEmpty() && bestMatch(w2.join(' '), scenes, 0.75) >= 0;
+	}
+	return false;
+}
+
+bool Voice::tryQuick(const QString &heard, bool execute)
+{
+	bool quick = isQuick(heard, sceneNames());
+	if (quick && execute)
+		handle(heard, true);
+	return quick;
+}
+
+// Testo parziale della frase: se resta uguale per un attimo ed è un comando semplice e chiaro, parte.
+void Voice::handlePartial(const QString &text)
+{
+	if (!on || !engine || engine->quickDone)
+		return;
+	if (text != lastPartial) {
+		lastPartial = text;
+		lastPartialMs = QDateTime::currentMSecsSinceEpoch();
+	}
+	if (!partialTimer) {
+		partialTimer = new QTimer(this);
+		partialTimer->setInterval(100);
+		connect(partialTimer, &QTimer::timeout, this, [this]() {
+			if (!engine || engine->quickDone || lastPartial.isEmpty()) {
+				partialTimer->stop();
+				return;
+			}
+			if (QDateTime::currentMSecsSinceEpoch() - lastPartialMs < 350)
+				return;
+			partialTimer->stop();
+			QString t = lastPartial;
+			lastPartial.clear();
+			if (tryQuick(t, false)) {
+				engine->quickDone = true;
+				tryQuick(t, true);
+			}
+		});
+	}
+	if (!partialTimer->isActive())
+		partialTimer->start();
 }

@@ -16,6 +16,7 @@ protected:
 
 private:
 	void load();
+	void sendAuth();
 	QString channel() const;
 
 	QWidget *browser = nullptr;

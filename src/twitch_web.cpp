@@ -5,10 +5,12 @@
 #include <obs-module.h>
 #include <plugin-support.h>
 
+#include <QApplication>
 #include <QDesktopServices>
 #include <memory>
 #include <QTimer>
 #include <QUrl>
+#include <QDockWidget>
 #include <QVBoxLayout>
 
 namespace {
@@ -75,8 +77,13 @@ QDialog *twitchweb::open(const QString &url, const QString &title, const QString
 		QDesktopServices::openUrl(QUrl(url));
 		return nullptr;
 	}
-	auto *parent = static_cast<QWidget *>(obs_frontend_get_main_window());
+	// Sopra la finestra aperta in quel momento (es. «Filtri e impostazioni»), mai dietro
+	QWidget *parent = QApplication::activeModalWidget();
+	if (!parent)
+		parent = static_cast<QWidget *>(obs_frontend_get_main_window());
 	auto *dialog = new QDialog(parent);
+	if (QApplication::activeModalWidget())
+		dialog->setWindowModality(Qt::WindowModal);
 	dialog->setAttribute(Qt::WA_DeleteOnClose);
 	dialog->setWindowTitle(title);
 	dialog->resize(520, 760);
@@ -198,4 +205,32 @@ void twitchweb::shutdown()
 	}
 	delete cef;
 	cef = nullptr;
+}
+
+void twitchweb::runScript(QWidget *browser, const QString &js)
+{
+	for (const auto &p : panels)
+		if (p && p.data() == browser)
+			p->executeJavaScript(js.toStdString());
+}
+
+// Ricarica i pannelli browser di OBS per Twitch (es. «Informazioni sulla diretta») dopo un cambio
+// di titolo o categoria, così si vede subito.
+void twitchweb::reloadTwitchDocks()
+{
+	auto *main = static_cast<QWidget *>(obs_frontend_get_main_window());
+	if (!main)
+		return;
+	for (QDockWidget *dock : main->findChildren<QDockWidget *>()) {
+		QString id = dock->objectName().toLower();
+		QString title = dock->windowTitle().toLower();
+		if (!id.contains("twitchinfo") && !title.contains("informazioni sulla diretta") &&
+		    !title.contains("stream information"))
+			continue;
+		for (QWidget *w : dock->findChildren<QWidget *>()) {
+			QString cls = QString::fromLatin1(w->metaObject()->className());
+			if (cls.startsWith("QCefWidget"))
+				static_cast<QCefWidget *>(w)->reloadPage();
+		}
+	}
 }

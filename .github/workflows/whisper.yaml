@@ -20,6 +20,23 @@ jobs:
         run: |
           cmake -S wsrc -B wbuild -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF -DGGML_AVX=ON -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_SERVER=OFF
           cmake --build wbuild --config Release --target whisper-cli -j 4
+      - name: Vulkan SDK (per usare la scheda video)
+        id: vk
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $ver = (Invoke-WebRequest -UseBasicParsing https://vulkan.lunarg.com/sdk/latest/windows.txt).Content.Trim()
+          Invoke-WebRequest -UseBasicParsing "https://sdk.lunarg.com/sdk/download/$ver/windows/vulkansdk-windows-X64-$ver.exe" -OutFile vk.exe
+          Start-Process -Wait -FilePath .\vk.exe -ArgumentList "--root C:\VulkanSDK\$ver --accept-licenses --default-answer --confirm-command install"
+          "VULKAN_SDK=C:\VulkanSDK\$ver" | Out-File -FilePath $env:GITHUB_ENV -Append
+          "C:\VulkanSDK\$ver\Bin" | Out-File -FilePath $env:GITHUB_PATH -Append
+      - name: Compila con Vulkan
+        if: steps.vk.outcome == 'success'
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          cmake -S wsrc -B wbuild-vk -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON -DGGML_VULKAN=ON -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_SERVER=OFF
+          cmake --build wbuild-vk --config Release --target whisper-cli -j 4
       - name: Prepara lo zip
         shell: pwsh
         run: |
@@ -28,6 +45,8 @@ jobs:
           Copy-Item $exe.FullName whisper/
           Get-ChildItem $exe.DirectoryName -Filter *.dll | Copy-Item -Destination whisper/
           Copy-Item wsrc/LICENSE whisper/LICENSE-whisper.txt
+          $vk = Get-ChildItem -Recurse wbuild-vk -Filter whisper-cli.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($vk) { Copy-Item $vk.FullName whisper/whisper-cli-vulkan.exe }
           Compress-Archive -Path whisper/* -DestinationPath whisper-win64.zip -Force
       - name: Pubblica nella release "ultima"
         shell: pwsh

@@ -28,6 +28,8 @@ void close();
 // Browser incorporato in un pannello (es. la chat). nullptr se il browser di OBS non c'è.
 QWidget *createBrowser(QWidget *parent, const QString &url);
 void setUrl(QWidget *browser, const QString &url);
+void runScript(QWidget *browser, const QString &js);
+void reloadTwitchDocks();
 
 // Alla chiusura di OBS: libera il browser interno e i suoi cookie.
 void shutdown();
