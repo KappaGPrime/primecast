@@ -10,6 +10,7 @@ import android.text.style.ForegroundColorSpan
 import android.text.style.StyleSpan
 import android.view.Gravity
 import android.view.View
+import android.webkit.WebView
 import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -63,8 +64,9 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
     private val alertsText: TextView = root.findViewById(R.id.regiaAlerts)
     private val viewGroup: MaterialButtonToggleGroup = root.findViewById(R.id.regiaView)
     private val controlsScroll: View = root.findViewById(R.id.regiaControlsScroll)
-    private val chatScroll: ScrollView = root.findViewById(R.id.regiaChatScroll)
-    private val chatBox: LinearLayout = root.findViewById(R.id.regiaChat)
+    // Chat con tutte le emote (7TV, BetterTTV, FFZ): la stessa pagina del pannello in OBS
+    private val chatScroll: WebView = root.findViewById(R.id.regiaChatScroll)
+    private var chatLoaded = ""
     private val feedScroll: View = root.findViewById(R.id.regiaFeedScroll)
     private val feedBox: LinearLayout = root.findViewById(R.id.regiaFeed)
     private var feedKey = ""
@@ -98,9 +100,16 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
     private var structureKey = ""
     private var chatStatus = ""
 
-    private val chat = TwitchChat(::addChat) { s ->
-        chatStatus = s
-        render()
+    private fun chatStart(login: String) {
+        if (login == chatLoaded) return
+        chatLoaded = login
+        chatScroll.loadUrl("${Config.CHAT_URL}?ro=1&channel=${enc(login)}")
+    }
+
+    private fun chatStop() {
+        if (chatLoaded.isEmpty()) return
+        chatLoaded = ""
+        chatScroll.loadUrl("about:blank")
     }
 
     private val ticker = object : Runnable {
@@ -111,6 +120,9 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
     }
 
     init {
+        chatScroll.settings.javaScriptEnabled = true
+        chatScroll.settings.domStorageEnabled = true
+        chatScroll.setBackgroundColor(0xFF1F2129.toInt())
         channelButton.setOnClickListener { pickChannel() }
         teamButton.setOnClickListener { openTeam() }
         viewGroup.isSingleSelection = true
@@ -171,8 +183,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         channels = emptyList()
         channel = null
         disconnect()
-        chat.stop()
-        chatBox.removeAllViews()
+        chatStop()
         update()
     }
 
@@ -182,7 +193,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         main.removeCallbacks(ticker)
         if (!active) {
             disconnect()
-            chat.stop()
+            chatStop()
             render()
             return
         }
@@ -259,8 +270,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         channel = c
         prefs.edit().putString("regiaOwner", c.ownerId).apply()
         disconnect()
-        chat.stop()
-        chatBox.removeAllViews()
+        chatStop()
         update()
     }
 
@@ -403,7 +413,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         viewGroup.visibility = View.VISIBLE
         root.findViewById<View>(R.id.viewChat).visibility = if (chatAllowed) View.VISIBLE else View.GONE
         root.findViewById<View>(R.id.viewBoth).visibility = if (chatAllowed) View.VISIBLE else View.GONE
-        if (showChat && started && visible && c != null) chat.start(c.login) else chat.stop()
+        if (showChat && started && visible && c != null) chatStart(c.login) else chatStop()
 
         renderControls()
         renderFeed()
@@ -644,58 +654,6 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
 
     // --- chat ----------------------------------------------------------------------------------
 
-    private fun addChat(line: ChatLine) {
-        val tv = TextView(activity)
-        tv.textSize = 14f
-        tv.setTextColor(ContextCompat.getColor(activity, R.color.pb_text))
-        val sb = SpannableStringBuilder()
-        if (line.event != null && line.event != "highlight") {
-            val icon = when (line.event) {
-                "bits" -> "💎 "
-                "sub", "resub" -> "⭐ "
-                "subgift" -> "🎁 "
-                "raid" -> "🚀 "
-                "announcement" -> "📣 "
-                else -> "ℹ️ "
-            }
-            val start = sb.length
-            sb.append(icon).append(line.system ?: "")
-            sb.setSpan(StyleSpan(Typeface.BOLD), start, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            if (line.text.isNotEmpty()) sb.append("\n")
-            tv.setBackgroundColor(
-                when (line.event) {
-                    "notice" -> Color.TRANSPARENT
-                    "raid" -> 0x553A7BFF
-                    "bits" -> 0x5500B8D4
-                    else -> 0x559146FF
-                }
-            )
-            tv.setPadding(dp(6), dp(4), dp(6), dp(4))
-        }
-        if (line.text.isNotEmpty()) {
-            if (line.name.isNotEmpty()) {
-                val start = sb.length
-                sb.append(line.name).append(": ")
-                sb.setSpan(StyleSpan(Typeface.BOLD), start, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                val color = try {
-                    if (!line.color.isNullOrEmpty()) Color.parseColor(line.color) else 0xFFB57BFF.toInt()
-                } catch (_: Exception) {
-                    0xFFB57BFF.toInt()
-                }
-                sb.setSpan(ForegroundColorSpan(color), start, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            }
-            sb.append(line.text)
-        }
-        if (line.event == "highlight") tv.setBackgroundColor(0x339146FF)
-        tv.text = sb
-        val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
-        lp.bottomMargin = dp(3)
-        // Si scorre in fondo da solo solo se si era già in fondo (per leggere con calma i vecchi messaggi)
-        val atBottom = chatScroll.scrollY + chatScroll.height >= chatBox.height - dp(40)
-        chatBox.addView(tv, lp)
-        while (chatBox.childCount > MAX_CHAT) chatBox.removeViewAt(0)
-        if (atBottom) chatScroll.post { chatScroll.fullScroll(View.FOCUS_DOWN) }
-    }
 
     // --- registi (solo per il proprio canale) ------------------------------------------------------
 

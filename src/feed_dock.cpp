@@ -5,7 +5,14 @@
 
 #include <obs-module.h>
 
+#include <QApplication>
 #include <QCheckBox>
+#include <QContextMenuEvent>
+#include <QMenu>
+#include <QRegularExpression>
+#include <QWheelEvent>
+
+#include <algorithm>
 #include <QDateTime>
 #include <QDialog>
 #include <QDialogButtonBox>
@@ -96,6 +103,7 @@ FeedDock::FeedDock(QWidget *parent) : QWidget(parent)
 	cl->setSpacing(0);
 	scroll->setWidget(content);
 	root->addWidget(scroll, 1);
+	scroll->viewport()->installEventFilter(this); // Ctrl + rotellina = zoom
 
 	// In alto: LIVE, durata, spettatori
 	header = new QWidget(content);
@@ -192,6 +200,7 @@ FeedDock::FeedDock(QWidget *parent) : QWidget(parent)
 	clock->start(1000);
 	rebuild();
 	refreshStats();
+	applyZoom();
 }
 
 void FeedDock::showEvent(QShowEvent *event)
@@ -227,14 +236,14 @@ void FeedDock::refreshStats()
 	counters->setVisible(s.showCounters);
 	if (f.live) {
 		qint64 secs = QDateTime::currentSecsSinceEpoch() - f.liveSince;
-		liveDot->setStyleSheet("color: #e5484d; font-size: 14px;");
+		liveDot->setStyleSheet("color: #e5484d;");
 		liveText->setText(QString("LIVE  %1:%2:%3")
 					  .arg(secs / 3600)
 					  .arg((secs / 60) % 60, 2, 10, QChar('0'))
 					  .arg(secs % 60, 2, 10, QChar('0')));
 		liveText->setStyleSheet("color: #ff8a8d; font-weight: bold;");
 	} else {
-		liveDot->setStyleSheet("color: #5c5f6b; font-size: 14px;");
+		liveDot->setStyleSheet("color: #5c5f6b;");
 		liveText->setText(L("Feed.Offline"));
 		liveText->setStyleSheet("color: #a9abb8; font-weight: bold;");
 	}
@@ -292,6 +301,8 @@ void FeedDock::rebuild()
 		h->setSpacing(10);
 
 		auto *av = new QLabel(card);
+		av->setObjectName("pbAvatar");
+		av->setScaledContents(true);
 		av->setFixedSize(36, 36);
 		QPixmap pm = f.avatar(e);
 		if (!pm.isNull()) {
@@ -354,6 +365,75 @@ void FeedDock::rebuild()
 		rows->insertWidget(rows->count() - 1, card);
 	}
 	footer->setText(L("Feed.Footer").arg(v.size()));
+	applyZoom();
+}
+
+// Zoom come nei pannelli browser di OBS: tasto destro o Ctrl + rotellina. Ingrandisce testi e foto.
+void FeedDock::applyZoom()
+{
+	double z = Feed::instance().settings().zoom;
+	static const QRegularExpression re("font-size:\\s*(\\d+)px");
+	for (QWidget *w : findChildren<QWidget *>()) {
+		QVariant base = w->property("pbCss");
+		if (!base.isValid()) {
+			w->setProperty("pbCss", w->styleSheet());
+			base = w->styleSheet();
+		}
+		QString css = base.toString();
+		if (!css.contains("font-size"))
+			continue;
+		QString out;
+		int last = 0;
+		auto it = re.globalMatch(css);
+		while (it.hasNext()) {
+			auto m = it.next();
+			out += css.mid(last, m.capturedStart() - last);
+			out += QString("font-size: %1px").arg(qRound(m.captured(1).toInt() * z));
+			last = m.capturedEnd();
+		}
+		out += css.mid(last);
+		if (w->styleSheet() != out)
+			w->setStyleSheet(out);
+	}
+	QFont f = QApplication::font();
+	if (f.pointSizeF() > 0) {
+		f.setPointSizeF(f.pointSizeF() * z);
+		setFont(f);
+	}
+	for (QLabel *av : findChildren<QLabel *>("pbAvatar"))
+		av->setFixedSize(qRound(36 * z), qRound(36 * z));
+}
+
+void FeedDock::setZoom(double z)
+{
+	FeedSettings s = Feed::instance().settings();
+	s.zoom = std::clamp(z, 0.6, 2.5);
+	Feed::instance().setSettings(s); // ricostruisce e riapplica
+}
+
+void FeedDock::contextMenuEvent(QContextMenuEvent *event)
+{
+	QMenu menu(this);
+	double z = Feed::instance().settings().zoom;
+	menu.addAction(L("Feed.ZoomIn"), this, [this, z]() { setZoom(z + 0.1); });
+	menu.addAction(L("Feed.ZoomOut"), this, [this, z]() { setZoom(z - 0.1); });
+	menu.addAction(L("Feed.ZoomReset"), this, [this]() { setZoom(1.0); });
+	menu.addSeparator();
+	menu.addAction(L("Feed.Reload"), this, []() { emit Feed::instance().changed(); });
+	menu.addAction(L("Feed.Settings"), this, [this]() { openSettings(); });
+	menu.exec(event->globalPos());
+}
+
+bool FeedDock::eventFilter(QObject *obj, QEvent *event)
+{
+	if (event->type() == QEvent::Wheel) {
+		auto *we = static_cast<QWheelEvent *>(event);
+		if (we->modifiers() & Qt::ControlModifier) {
+			setZoom(Feed::instance().settings().zoom + (we->angleDelta().y() > 0 ? 0.1 : -0.1));
+			return true;
+		}
+	}
+	return QWidget::eventFilter(obj, event);
 }
 
 void FeedDock::openSettings()

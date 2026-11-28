@@ -16,12 +16,16 @@ public:
 
 protected:
 	void showEvent(class QShowEvent *event) override;
+	void contextMenuEvent(class QContextMenuEvent *event) override;
+	bool eventFilter(QObject *obj, QEvent *event) override;
 
 private:
 	void rebuild();
 	void refreshStats();
 	void openSettings();
 	void askStreamElements();
+	void applyZoom();
+	void setZoom(double z);
 
 	QWidget *header = nullptr;
 	QLabel *liveDot = nullptr;

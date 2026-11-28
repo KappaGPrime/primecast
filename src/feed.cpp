@@ -171,6 +171,7 @@ void Feed::load()
 		cfg.showCounters = s.value("showCounters").toBool(true);
 		cfg.onPhone = s.value("onPhone").toBool(true);
 		cfg.seAsked = s.value("seAsked").toBool(false);
+		cfg.zoom = s.value("zoom").toDouble(1.0);
 		qint64 limit = now() - 7 * 24 * 3600;
 		for (const auto &v : o.value("events").toArray()) {
 			QJsonObject e = v.toObject();
@@ -210,6 +211,7 @@ void Feed::save()
 	s["showCounters"] = cfg.showCounters;
 	s["onPhone"] = cfg.onPhone;
 	s["seAsked"] = cfg.seAsked;
+	s["zoom"] = cfg.zoom;
 	QJsonArray arr;
 	for (const FeedEvent &e : list) {
 		QJsonObject o;

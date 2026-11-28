@@ -42,6 +42,7 @@ struct FeedSettings {
 	bool onPhone = true;
 	QString seToken; // JWT di StreamElements (salvato cifrato)
 	bool seAsked = false;
+	double zoom = 1.0; // ingrandimento del pannello
 };
 
 class Feed : public QObject {

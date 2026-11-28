@@ -9,6 +9,7 @@ object Config {
     const val LOGIN_REDIRECT = "com.kappagprime.primebroadcaster://login"
 
     // Regia dal telefono: la "stanza" sul custode (Cloudflare), la stessa a cui si collega il plugin OBS.
+    const val CHAT_URL = "https://prime-broadcaster-files.killitaly.workers.dev/v1/chat"
     const val REGIA_URL = "wss://prime-broadcaster-files.killitaly.workers.dev/v1/regia/connect"
 
     // Porte su cui il telefono aspetta OBS (la prima libera).

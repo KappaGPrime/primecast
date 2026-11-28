@@ -31,10 +31,10 @@ html,body{margin:0;height:100%;background:#1f2129;color:#e6e7ee;font:14px/1.45 I
 </style></head><body><div id="log"></div><button id="more">Nuovi messaggi ↓</button>
 <div class="pop" id="emotesPop"></div><div class="pop" id="usersPop"></div><div class="pop" id="setPop"></div>
 <div id="bar"><input id="text" maxlength="500" placeholder="Accedi dal pannello Prime Broadcaster per scrivere" disabled>
-<button id="bEm" title="Emote">☺</button><button id="bUs" title="Utenti in chat">👥</button><button id="bSet" title="Impostazioni della chat">⚙</button></div>
+<button id="bSend" title="Invia">Invia</button><button id="bEm" title="Emote">☺</button><button id="bUs" title="Utenti in chat">👥</button><button id="bSet" title="Impostazioni della chat">⚙</button></div>
 <div id="menu"><div data-a="in">Zoom +</div><div data-a="out">Zoom −</div><div data-a="reset">Ripristina zoom</div><div data-a="reload">Aggiorna</div><div data-a="copy">Copia</div></div>
 <script>
-const P=new URLSearchParams(location.search);const CH=(P.get('channel')||'').toLowerCase();
+const P=new URLSearchParams(location.search);const CH=(P.get('channel')||'').toLowerCase();const RO=P.get('ro')==='1';
 const log=document.getElementById('log'),more=document.getElementById('more');
 const emotes=new Map();let badges={};let pinned=true;
 log.addEventListener('scroll',()=>{pinned=log.scrollTop+log.clientHeight>=log.scrollHeight-30;if(pinned)more.style.display='none'});
@@ -105,12 +105,15 @@ document.addEventListener('wheel',e=>{if(e.ctrlKey){e.preventDefault();zoom=Math
 // --- scrivere e moderare (permessi dati dal plugin, mai nell'indirizzo) ---
 let A=null;const input=document.getElementById('text');
 async function helix(method,path,body){if(!A)return null;const r=await fetch('https://api.twitch.tv/helix/'+path,{method,headers:{'Authorization':'Bearer '+A.token,'Client-Id':A.clientId,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});
- if(r.status===204)return {};let j=null;try{j=await r.json()}catch(e){}if(!r.ok){add('⚠ '+esc((j&&j.message)||('Errore '+r.status)),'sys');return null}return j}
+ if(r.status===204)return {};let j=null;try{j=await r.json()}catch(e){}if(!r.ok){const msg=(j&&j.message)||('Errore '+r.status);
+ if(/scope/i.test(msg)){if(!window.__pbScope){window.__pbScope=1;add('⚠ Mancano dei permessi di Twitch: nel pannello Prime Broadcaster premi il tasto di Twitch in basso («Scollega») e poi «Collega», oppure esci e rientra.','sys')}}
+ else add('⚠ '+esc(msg),'sys');return null}return j}
 window.pbAuth=d=>{const first=!A;A=d;input.disabled=false;input.placeholder='Scrivi in chat…';if(first)loadMyEmotes()};
 if(window.pbAuthData)window.pbAuth(window.pbAuthData);
-input.addEventListener('keydown',async e=>{if(e.key!=='Enter'||!input.value.trim()||!A)return;const m=input.value;input.value='';
+async function send(){if(!input.value.trim()||!A)return;const m=input.value;input.value='';
  const j=await helix('POST','chat/messages',{broadcaster_id:A.broadcasterId,sender_id:A.userId,message:m});
- if(j&&j.data&&j.data[0]&&!j.data[0].is_sent)add('⚠ Messaggio non inviato: '+esc((j.data[0].drop_reason||{}).message||''),'sys')});
+ if(j&&j.data&&j.data[0]&&!j.data[0].is_sent)add('⚠ Messaggio non inviato: '+esc((j.data[0].drop_reason||{}).message||''),'sys')}
+input.addEventListener('keydown',e=>{if(e.key==='Enter')send()});document.getElementById('bSend').onclick=send;
 const pops=['emotesPop','usersPop','setPop'].map(id=>document.getElementById(id));
 function toggle(p){const open=p.style.display==='block';pops.forEach(x=>x.style.display='none');p.style.display=open?'none':'block';return !open}
 let myEmotes=[];
@@ -131,5 +134,6 @@ document.getElementById('bSet').onclick=async()=>{const p=pops[2];if(!toggle(p))
  p.onclick=async e=>{const k=e.target.dataset&&e.target.dataset.k;if(!k)return;const on=e.target.textContent!=='Attiva';
   const ok=k==='shield'?await helix('PUT','moderation/shield_mode?broadcaster_id='+A.broadcasterId+'&moderator_id='+A.userId,{is_active:on})
    :await helix('PATCH','chat/settings?broadcaster_id='+A.broadcasterId+'&moderator_id='+A.userId,{[k]:on});if(ok)e.target.textContent=on?'Attiva':'Spenta'}};
+if(RO){document.getElementById('bar').style.display='none';log.style.bottom='0'}
 if(CH){add('Chat di #'+esc(CH),'sys');connect()}else add('Nessun canale','sys');
 </script></body></html>`;
