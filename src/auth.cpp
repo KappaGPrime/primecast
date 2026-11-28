@@ -293,6 +293,9 @@ void Auth::startLogin(std::function<void(bool, QString)> done)
 	connect(server, &QTcpServer::newConnection, this, [this]() {
 		while (server && server->hasPendingConnections()) {
 			QTcpSocket *socket = server->nextPendingConnection();
+			// la connessione non deve morire insieme al server, altrimenti la pagina
+			// di conferma non arriva al browser (che poi mostra "connessione negata")
+			socket->setParent(this);
 			connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
 			connect(socket, &QTcpSocket::readyRead, this, [this, socket]() {
 				QByteArray buf = socket->property("buf").toByteArray() + socket->readAll();
