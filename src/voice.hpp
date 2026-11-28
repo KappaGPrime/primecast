@@ -32,6 +32,11 @@ private:
 	void attachMic();
 	void updatePrompt();
 	void ensureWhisper();
+	void startWhisperServer();
+	void stopWhisperServer();
+	class QProcess *server = nullptr;
+	qint64 serverStartedMs = 0;
+	bool serverGpuBad = false;
 	void updateGrammar();
 	QString sceneKey;
 	void setStatus(const QString &text);

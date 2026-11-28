@@ -18,8 +18,8 @@ jobs:
       - name: Compila
         shell: pwsh
         run: |
-          cmake -S wsrc -B wbuild -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF -DGGML_AVX=ON -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_SERVER=OFF
-          cmake --build wbuild --config Release --target whisper-cli -j 4
+          cmake -S wsrc -B wbuild -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF -DGGML_AVX=ON -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_SERVER=ON
+          cmake --build wbuild --config Release --target whisper-cli whisper-server -j 4
       - name: Vulkan SDK (per usare la scheda video)
         id: vk
         continue-on-error: true
@@ -35,18 +35,22 @@ jobs:
         continue-on-error: true
         shell: pwsh
         run: |
-          cmake -S wsrc -B wbuild-vk -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON -DGGML_VULKAN=ON -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_SERVER=OFF
-          cmake --build wbuild-vk --config Release --target whisper-cli -j 4
+          cmake -S wsrc -B wbuild-vk -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON -DGGML_VULKAN=ON -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_SERVER=ON
+          cmake --build wbuild-vk --config Release --target whisper-cli whisper-server -j 4
       - name: Prepara lo zip
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force whisper | Out-Null
           $exe = Get-ChildItem -Recurse wbuild -Filter whisper-cli.exe | Select-Object -First 1
           Copy-Item $exe.FullName whisper/
+          $srv = Get-ChildItem -Recurse wbuild -Filter whisper-server.exe | Select-Object -First 1
+          if ($srv) { Copy-Item $srv.FullName whisper/ }
           Get-ChildItem $exe.DirectoryName -Filter *.dll | Copy-Item -Destination whisper/
           Copy-Item wsrc/LICENSE whisper/LICENSE-whisper.txt
           $vk = Get-ChildItem -Recurse wbuild-vk -Filter whisper-cli.exe -ErrorAction SilentlyContinue | Select-Object -First 1
           if ($vk) { Copy-Item $vk.FullName whisper/whisper-cli-vulkan.exe }
+          $vks = Get-ChildItem -Recurse wbuild-vk -Filter whisper-server.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($vks) { Copy-Item $vks.FullName whisper/whisper-server-vulkan.exe }
           Compress-Archive -Path whisper/* -DestinationPath whisper-win64.zip -Force
       - name: Pubblica nella release "ultima"
         shell: pwsh

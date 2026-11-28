@@ -209,6 +209,7 @@ struct Engine {
 
 Engine *engine = nullptr;
 std::atomic<int> whisperState{0}; // 0 assente, 1 in download, 2 pronto
+std::atomic<bool> whisperServerUp{false};
 
 const char *WHISPER_URL = "https://github.com/KappaGPrime/primecast/releases/download/ultima/whisper-win64.zip";
 const char *WHISPER_MODEL_URL = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small-q5_1.bin";
@@ -245,12 +246,40 @@ QString whisper(const QString &dir, const short *data, size_t n, const QString &
 {
 	QString wav = dir + "/frase.wav";
 	writeWav(wav, data, n);
+	// Prima il servizio sempre acceso (modello già caricato: risponde in pochi decimi di secondo)
+	if (whisperServerUp) {
+		QFile f(wav);
+		if (f.open(QIODevice::ReadOnly)) {
+			std::string boundary = "----pbwhisper7d1f";
+			auto field = [&](const char *name, const QString &value) {
+				return "--" + boundary + "\r\nContent-Disposition: form-data; name=\"" + name +
+				       "\"\r\n\r\n" + value.toStdString() + "\r\n";
+			};
+			std::string body = field("language", "it") + field("response_format", "text") +
+					   field("temperature", "0") +
+					   (prompt.isEmpty() ? "" : field("prompt", prompt)) +
+					   (n < 16000 * 9 ? field("audio_ctx", "768") : "");
+			body += "--" + boundary +
+				"\r\nContent-Disposition: form-data; name=\"file\"; filename=\"frase.wav\"\r\nContent-Type: audio/wav\r\n\r\n";
+			QByteArray audio = f.readAll();
+			body.append(audio.constData(), (size_t)audio.size());
+			body += "\r\n--" + boundary + "--\r\n";
+			HttpResponse r = http_request("POST", "http://127.0.0.1:47831/inference",
+						      {{"Content-Type", "multipart/form-data; boundary=" + boundary}},
+						      body);
+			if (r.ok()) {
+				QString out = QString::fromStdString(r.body).simplified();
+				out.remove(QRegularExpression("\\[[^\\]]*\\]"));
+				return out.trimmed();
+			}
+		}
+	}
 	QProcess p;
 #ifdef _WIN32
 	p.setCreateProcessArgumentsModifier([](QProcess::CreateProcessArguments *a) { a->flags |= CREATE_NO_WINDOW; });
 #endif
 	QStringList args = {"-m", dir + "/model.bin", "-f", wav, "-l", "it", "-nt", "-np", "-t", "6"};
-	QString bin = media::toolsDirPath() + "/whisper-bin2"; // programmi (CPU e scheda video)
+	QString bin = media::toolsDirPath() + "/whisper-bin3"; // programmi (CPU e scheda video)
 	// Frasi brevi: si lavora su meno audio (molto più veloce)
 	if (n < 16000 * 9)
 		args << "-ac" << "768";
@@ -399,6 +428,7 @@ void Voice::start()
 
 void Voice::shutdown()
 {
+	stopWhisperServer();
 	stopEngine();
 	if (timer)
 		timer->stop();
@@ -415,6 +445,7 @@ void Voice::setEnabled(bool enable)
 	if (on) {
 		startEngine();
 	} else {
+		stopWhisperServer();
 		stopEngine();
 		setStatus(L("Voice.Off"));
 	}
@@ -1338,10 +1369,12 @@ void Voice::updatePrompt()
 void Voice::ensureWhisper()
 {
 	QString dir = media::toolsDirPath() + "/whisper";
-	QString bin = media::toolsDirPath() + "/whisper-bin2";
+	QString bin = media::toolsDirPath() + "/whisper-bin3";
 	QDir().mkpath(dir);
-	if (QFileInfo(bin + "/whisper-cli.exe").isFile() && QFileInfo(dir + "/model.bin").size() > 100000000) {
+	if (QFileInfo(bin + "/whisper-cli.exe").isFile() && QFileInfo(dir + "/model.bin").size() > 100000000 &&
+	    (QFileInfo(bin + "/whisper-server.exe").isFile() || whisperState == 2)) {
 		whisperState = 2;
+		startWhisperServer();
 		return;
 	}
 	if (whisperState != 0)
@@ -1375,6 +1408,8 @@ void Voice::ensureWhisper()
 		}
 		whisperState = ok ? 2 : 0;
 		QMetaObject::invokeMethod(this, [this, ok, err]() {
+			if (ok)
+				startWhisperServer();
 			if (!on)
 				return;
 			setStatus(ok ? L("Voice.Listening").arg(micName) + "\n" + L("Voice.WhisperReady")
@@ -1489,4 +1524,53 @@ void Voice::handlePartial(const QString &text)
 	}
 	if (!partialTimer->isActive())
 		partialTimer->start();
+}
+
+// Whisper come servizio sempre acceso sul PC (solo in locale): il modello resta caricato nella
+// scheda video, così ogni comando è quasi immediato. Si chiude con i comandi vocali e con OBS.
+void Voice::startWhisperServer()
+{
+	if (server && server->state() != QProcess::NotRunning)
+		return;
+	QString bin = media::toolsDirPath() + "/whisper-bin3";
+	QString model = media::toolsDirPath() + "/whisper/model.bin";
+	QString exe = (!serverGpuBad && QFileInfo(bin + "/whisper-server-vulkan.exe").isFile())
+			      ? bin + "/whisper-server-vulkan.exe"
+			      : bin + "/whisper-server.exe";
+	if (!QFileInfo(exe).isFile())
+		return;
+	if (!server) {
+		server = new QProcess(this);
+#ifdef _WIN32
+		server->setCreateProcessArgumentsModifier(
+			[](QProcess::CreateProcessArguments *a) { a->flags |= CREATE_NO_WINDOW; });
+#endif
+		server->setProcessChannelMode(QProcess::MergedChannels);
+		connect(server, &QProcess::readyRead, server, [this]() { server->readAll(); });
+		connect(server, &QProcess::finished, this, [this]() {
+			whisperServerUp = false;
+			// Si è chiuso subito con la scheda video: si riprova col processore
+			if (serverStartedMs && QDateTime::currentMSecsSinceEpoch() - serverStartedMs < 15000 &&
+			    !serverGpuBad && server->program().contains("vulkan")) {
+				serverGpuBad = true;
+				QTimer::singleShot(500, this, [this]() { startWhisperServer(); });
+			}
+		});
+	}
+	serverStartedMs = QDateTime::currentMSecsSinceEpoch();
+	server->start(exe, {"-m", model, "-l", "it", "-t", "6", "--host", "127.0.0.1", "--port", "47831"});
+	// Pronto dopo il caricamento del modello
+	QTimer::singleShot(6000, this, [this]() {
+		whisperServerUp = server && server->state() == QProcess::Running;
+		obs_log(LOG_INFO, "comandi vocali: servizio Whisper %s", whisperServerUp ? "acceso" : "non partito");
+	});
+}
+
+void Voice::stopWhisperServer()
+{
+	whisperServerUp = false;
+	if (server && server->state() != QProcess::NotRunning) {
+		server->kill();
+		server->waitForFinished(2000);
+	}
 }
