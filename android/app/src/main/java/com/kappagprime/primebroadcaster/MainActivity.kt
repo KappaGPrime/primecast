@@ -20,6 +20,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import com.google.android.material.bottomnavigation.BottomNavigationView
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.materialswitch.MaterialSwitch
 
@@ -46,6 +47,7 @@ class MainActivity : AppCompatActivity() {
     private var previewAttached = false
     private var wasRunning = false
     private val stateListener: () -> Unit = { refresh() }
+    private lateinit var regia: RegiaController
 
     private val permissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
@@ -92,13 +94,28 @@ class MainActivity : AppCompatActivity() {
         preview = findViewById(R.id.preview)
 
         // Margini per barra di stato e barra di navigazione (Android 15+ disegna a tutto schermo).
-        val content = findViewById<View>(R.id.content)
-        ViewCompat.setOnApplyWindowInsetsListener(content) { v, insets ->
+        // La barra in basso si occupa da sé della barra di navigazione di Android.
+        val pages = findViewById<View>(R.id.pages)
+        ViewCompat.setOnApplyWindowInsetsListener(pages) { v, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
-            val pad = (16 * resources.displayMetrics.density).toInt()
-            v.setPadding(pad + bars.left, pad + bars.top, pad + bars.right, pad + bars.bottom)
+            v.setPadding(bars.left, bars.top, bars.right, 0)
             insets
         }
+
+        // Sezioni: "Invia al PC" e "Regia"
+        regia = RegiaController(this, findViewById(R.id.pageRegia))
+        val pageSend = findViewById<View>(R.id.pageSend)
+        val pageRegia = findViewById<View>(R.id.pageRegia)
+        val nav = findViewById<BottomNavigationView>(R.id.bottomNav)
+        nav.setOnItemSelectedListener { item ->
+            val onRegia = item.itemId == R.id.navRegia
+            pageSend.visibility = if (onRegia) View.GONE else View.VISIBLE
+            pageRegia.visibility = if (onRegia) View.VISIBLE else View.GONE
+            prefs.edit().putBoolean("onRegia", onRegia).apply()
+            regia.setVisible(onRegia)
+            true
+        }
+        if (prefs.getBoolean("onRegia", false)) nav.selectedItemId = R.id.navRegia
 
         modeGroup.check(if (prefs.getString("mode", "screen") == "camera") R.id.modeCamera else R.id.modeScreen)
         qualityGroup.check(
@@ -124,6 +141,7 @@ class MainActivity : AppCompatActivity() {
                         if (StreamState.running) StreamService.stop(this)
                         Auth.logout()
                         refresh()
+                        regia.accountChanged()
                     }
                     .setNegativeButton("Annulla", null)
                     .show()
@@ -174,9 +192,11 @@ class MainActivity : AppCompatActivity() {
         super.onStart()
         StreamState.listen(stateListener)
         refresh()
+        regia.onStart()
     }
 
     override fun onStop() {
+        regia.onStop()
         StreamState.unlisten(stateListener)
         super.onStop()
     }
@@ -195,6 +215,7 @@ class MainActivity : AppCompatActivity() {
                 if (error != null) showError("Accesso non riuscito: $error")
                 else statusText.text = "Accesso completato."
                 refresh()
+                regia.accountChanged()
             }
         }.start()
     }

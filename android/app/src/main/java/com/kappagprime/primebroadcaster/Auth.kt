@@ -25,6 +25,24 @@ object Auth {
     val userId: String get() = prefs.getString("uid", "").orEmpty()
     val displayName: String get() = prefs.getString("name", "").orEmpty()
 
+    // Nome utente Twitch (minuscolo): serve per la chat e per i permessi della regia.
+    val login: String get() = prefs.getString("login", "").orEmpty()
+
+    // Per chi aveva già fatto l'accesso prima che il nome utente venisse salvato. Bloccante.
+    fun ensureLogin(): String {
+        if (login.isNotEmpty()) return login
+        val token = accessToken() ?: return ""
+        try {
+            val res = Http.request("GET", "${Config.SUPABASE_URL}/auth/v1/user", Http.supabaseHeaders(token))
+            if (res.ok) {
+                val l = pickLogin(JSONObject(res.body))
+                if (l.isNotEmpty()) prefs.edit().putString("login", l).apply()
+            }
+        } catch (_: Exception) {
+        }
+        return login
+    }
+
     // Indirizzo da aprire nel browser per accedere con Twitch.
     fun loginUrl(): Uri {
         val verifier = randomVerifier()
@@ -104,7 +122,7 @@ object Auth {
     }
 
     private fun clear() {
-        prefs.edit().remove("access").remove("refresh").remove("expires_at").remove("uid").remove("name").apply()
+        prefs.edit().remove("access").remove("refresh").remove("expires_at").remove("uid").remove("name").remove("login").apply()
     }
 
     private fun applyTokenResponse(body: String): Boolean {
@@ -123,6 +141,7 @@ object Auth {
         if (user != null) {
             edit.putString("uid", user.optString("id"))
             edit.putString("name", pickName(user))
+            edit.putString("login", pickLogin(user))
         }
         edit.commit()
         return true
@@ -137,6 +156,15 @@ object Auth {
             }
         }
         return user.optString("email")
+    }
+
+    private fun pickLogin(user: JSONObject): String {
+        val meta = user.optJSONObject("user_metadata") ?: return ""
+        for (key in listOf("name", "preferred_username", "user_name", "slug")) {
+            val v = meta.optString(key).trim().lowercase()
+            if (v.matches(Regex("[a-z0-9_]{2,25}"))) return v
+        }
+        return ""
     }
 
     fun serverMessage(body: String): String {

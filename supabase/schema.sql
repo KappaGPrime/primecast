@@ -127,3 +127,36 @@ $$;
 
 revoke all on function public.my_phones() from public, anon;
 grant execute on function public.my_phones() to authenticated;
+
+-- ------------------------------------------------------------------------------------------
+-- Regia dal telefono (fase 3): chi può comandare l'OBS di chi, con quali permessi.
+-- Il proprietario aggiunge un regista con il suo nome Twitch; il regista vede la riga solo se
+-- è il suo nome (quello con cui ha fatto l'accesso con Twitch).
+
+create or replace function public.my_twitch_login() returns text
+language sql stable set search_path = '' as $$
+  select lower(coalesce(auth.jwt() -> 'user_metadata' ->> 'name', ''));
+$$;
+
+create table if not exists public.regia_access (
+  owner_id     uuid        not null default auth.uid() references auth.users (id) on delete cascade,
+  member_login text        not null check (member_login = lower(member_login) and char_length(member_login) between 1 and 50),
+  owner_name   text        not null default '',
+  owner_login  text        not null default '',
+  perms        jsonb       not null default '{}'::jsonb,
+  created_at   timestamptz not null default now(),
+  primary key (owner_id, member_login)
+);
+
+alter table public.regia_access enable row level security;
+
+drop policy if exists "regia_owner_all" on public.regia_access;
+create policy "regia_owner_all" on public.regia_access
+  for all to authenticated
+  using ((select auth.uid()) = owner_id) with check ((select auth.uid()) = owner_id);
+
+drop policy if exists "regia_member_read" on public.regia_access;
+create policy "regia_member_read" on public.regia_access
+  for select to authenticated using (member_login = (select public.my_twitch_login()));
+
+grant select, insert, update, delete on public.regia_access to authenticated;

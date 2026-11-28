@@ -8,3 +8,11 @@ workers_dev = true
 [[r2_buckets]]
 binding = "FILES"
 bucket_name = "prime-broadcaster-files"
+
+[[durable_objects.bindings]]
+name = "REGIA"
+class_name = "RegiaRoom"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["RegiaRoom"]

@@ -79,8 +79,9 @@ export default {
 	async fetch(request, rawEnv) {
 		const env = { ...DEFAULTS, ...rawEnv };
 		const url = new URL(request.url);
-		const parts = url.pathname.split('/').filter(Boolean); // v1, files|uploads|usage, ...
+		const parts = url.pathname.split('/').filter(Boolean); // v1, files|uploads|usage|regia, ...
 		if (parts[0] !== 'v1') return error(404, 'non trovato');
+		if (parts[1] === 'regia') return regiaConnect(request, env, url);
 
 		const uid = await userId(request, env);
 		if (!uid) return error(401, 'accesso non valido');
@@ -173,3 +174,139 @@ export default {
 		return error(405, 'operazione non permessa');
 	},
 };
+
+// ------------------------------------------------------------------------------------------------
+// Regia dal telefono: OBS (plugin) e telefoni si collegano in WebSocket a una "stanza" per ogni
+// proprietario (Durable Object). OBS manda lo stato, i telefoni mandano comandi; la stanza
+// controlla i permessi di ogni regista prima di passare un comando a OBS.
+
+const ALL_PERMS = { scenes: true, audio: true, sources: true, stream: true, record: true, chat: true, preview: true };
+
+// Quale permesso serve per ogni comando
+const CMD_PERM = { scene: 'scenes', mute: 'audio', volume: 'audio', item: 'sources', stream: 'stream', record: 'record' };
+
+async function regiaConnect(request, env, url) {
+	if (request.headers.get('upgrade') !== 'websocket') return error(426, 'serve WebSocket');
+	const owner = url.searchParams.get('owner') || '';
+	const role = url.searchParams.get('role') === 'obs' ? 'obs' : 'phone';
+	if (!/^[0-9a-f-]{36}$/.test(owner)) return error(400, 'proprietario non valido');
+
+	const auth = request.headers.get('authorization') || '';
+	const uid = await userId(request, env);
+	if (!uid) return error(401, 'accesso non valido');
+
+	let perms = null;
+	if (uid === owner) {
+		perms = ALL_PERMS;
+	} else if (role === 'phone') {
+		// Il regista legge la sua riga (le regole del database gliela mostrano solo se è il suo nome)
+		const res = await fetch(
+			`${env.SUPABASE_URL}/rest/v1/regia_access?select=perms&owner_id=eq.${owner}&limit=1`,
+			{ headers: { apikey: env.SUPABASE_KEY, authorization: auth } },
+		);
+		const rows = res.ok ? await res.json() : [];
+		if (!rows.length) return error(403, 'non sei regista di questo canale');
+		perms = rows[0].perms || {};
+	}
+	if (!perms) return error(403, 'solo il proprietario collega OBS');
+
+	const id = env.REGIA.idFromName(owner);
+	const headers = new Headers(request.headers);
+	headers.set('x-pb-role', role);
+	headers.set('x-pb-perms', JSON.stringify(perms));
+	headers.set('x-pb-user', uid);
+	return env.REGIA.get(id).fetch(new Request(request.url, { headers }));
+}
+
+export class RegiaRoom {
+	constructor(ctx, env) {
+		this.ctx = ctx;
+		this.env = env;
+		this.state = null; // ultimo stato di OBS (in memoria; se manca lo si richiede a OBS)
+	}
+
+	async fetch(request) {
+		const role = request.headers.get('x-pb-role');
+		const perms = JSON.parse(request.headers.get('x-pb-perms') || '{}');
+		const user = request.headers.get('x-pb-user') || '';
+		const pair = new WebSocketPair();
+		const [client, server] = Object.values(pair);
+		this.ctx.acceptWebSocket(server, [role]);
+		server.serializeAttachment({ role, perms, user });
+
+		if (role === 'obs') {
+			// Un solo OBS per proprietario: il nuovo sostituisce il vecchio
+			for (const ws of this.ctx.getWebSockets('obs')) if (ws !== server) ws.close(4000, 'sostituito');
+			this.broadcast({ t: 'obs', online: true });
+		} else {
+			const online = this.ctx.getWebSockets('obs').length > 0;
+			server.send(JSON.stringify({ t: 'hello', perms, obs: online }));
+			if (this.state) server.send(this.state);
+			else this.toObs({ t: 'need_state' });
+		}
+		return new Response(null, { status: 101, webSocket: client });
+	}
+
+	broadcast(obj) {
+		const text = typeof obj === 'string' ? obj : JSON.stringify(obj);
+		for (const ws of this.ctx.getWebSockets('phone')) {
+			try {
+				ws.send(text);
+			} catch (e) {}
+		}
+	}
+
+	toObs(obj) {
+		const text = JSON.stringify(obj);
+		for (const ws of this.ctx.getWebSockets('obs')) {
+			try {
+				ws.send(text);
+			} catch (e) {}
+		}
+	}
+
+	async webSocketMessage(ws, message) {
+		if (typeof message !== 'string' || message.length > 512 * 1024) return;
+		const info = ws.deserializeAttachment() || {};
+		let msg;
+		try {
+			msg = JSON.parse(message);
+		} catch (e) {
+			return;
+		}
+		if (info.role === 'obs') {
+			if (msg.t === 'state') this.state = message;
+			if (msg.t === 'state' || msg.t === 'event' || msg.t === 'result') this.broadcast(message);
+			return;
+		}
+		// telefono
+		if (msg.t === 'ping') {
+			ws.send(JSON.stringify({ t: 'pong' }));
+			return;
+		}
+		if (msg.t === 'cmd') {
+			const need = CMD_PERM[msg.cmd];
+			if (!need || !info.perms[need]) {
+				ws.send(JSON.stringify({ t: 'result', ok: false, error: 'permesso mancante', id: msg.id }));
+				return;
+			}
+			if (this.ctx.getWebSockets('obs').length === 0) {
+				ws.send(JSON.stringify({ t: 'result', ok: false, error: 'OBS non è collegato', id: msg.id }));
+				return;
+			}
+			this.toObs({ ...msg, by: info.user });
+		}
+	}
+
+	async webSocketClose(ws) {
+		const info = ws.deserializeAttachment() || {};
+		if (info.role === 'obs' && this.ctx.getWebSockets('obs').filter((w) => w !== ws).length === 0) {
+			this.state = null;
+			this.broadcast({ t: 'obs', online: false });
+		}
+	}
+
+	async webSocketError(ws) {
+		await this.webSocketClose(ws);
+	}
+}

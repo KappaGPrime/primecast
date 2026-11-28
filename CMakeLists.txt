@@ -55,6 +55,8 @@ target_sources(
     src/phone_receiver.hpp
     src/media_tools.cpp
     src/media_tools.hpp
+    src/regia.cpp
+    src/regia.hpp
     src/config.hpp
 )
 

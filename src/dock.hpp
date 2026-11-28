@@ -9,6 +9,7 @@
 #include <vector>
 
 class QLabel;
+class QCheckBox;
 class QListWidget;
 class QPushButton;
 class QProgressBar;
@@ -57,6 +58,9 @@ private:
 	QPushButton *useButton;
 	QPushButton *deleteButton;
 	QLabel *status;
+	QCheckBox *regiaCheck;
+	QLabel *regiaLabel;
+	void refreshRegia();
 	QProgressBar *progressBar;
 
 	std::vector<CloudCollection> cloudItems;

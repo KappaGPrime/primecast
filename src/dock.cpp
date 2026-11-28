@@ -31,6 +31,8 @@
 #include <QRegularExpression>
 #include <QProgressBar>
 #include <QVBoxLayout>
+#include <QCheckBox>
+#include "regia.hpp"
 
 #include <memory>
 #include <thread>
@@ -103,6 +105,17 @@ PrimeCastDock::PrimeCastDock(QWidget *parent) : QWidget(parent)
 	cloudLayout->addWidget(refreshButton);
 	root->addWidget(cloudBox, 1);
 
+	// Regia dal telefono: scene, audio e fonti comandati dall'app (anche dai registi autorizzati)
+	auto *regiaBox = new QGroupBox(T("Regia.Title"), this);
+	auto *regiaLayout = new QVBoxLayout(regiaBox);
+	regiaCheck = new QCheckBox(T("Regia.Enable"), regiaBox);
+	regiaCheck->setToolTip(T("Regia.Tip"));
+	regiaLabel = new QLabel(regiaBox);
+	regiaLabel->setWordWrap(true);
+	regiaLayout->addWidget(regiaCheck);
+	regiaLayout->addWidget(regiaLabel);
+	root->addWidget(regiaBox);
+
 	status = new QLabel(this);
 	status->setWordWrap(true);
 	status->setTextInteractionFlags(Qt::TextSelectableByMouse);
@@ -132,6 +145,12 @@ PrimeCastDock::PrimeCastDock(QWidget *parent) : QWidget(parent)
 		refreshAccount();
 		refreshCloud();
 	});
+
+	regiaCheck->setChecked(Regia::instance().enabled());
+	connect(regiaCheck, &QCheckBox::toggled, this, [](bool on) { Regia::instance().setEnabled(on); });
+	connect(&Regia::instance(), &Regia::statusChanged, this, [this]() { refreshRegia(); });
+	connect(&Auth::instance(), &Auth::changed, this, [this]() { refreshRegia(); });
+	refreshRegia();
 
 	refreshAccount();
 	refreshLocal();
@@ -163,7 +182,8 @@ QMap<QString, QString> PrimeCastDock::locateLargeFiles(const std::vector<LocalFi
 		QString found = cloud::findByNameAndSize(folder, lf.name, lf.size);
 		if (found.isEmpty() &&
 		    QMessageBox::question(this, T("Dock.Title"),
-					  T("Confirm.FindLarge").arg(lf.name, cloud::humanSize(lf.size))) == QMessageBox::Yes) {
+					  T("Confirm.FindLarge").arg(lf.name, cloud::humanSize(lf.size))) ==
+			    QMessageBox::Yes) {
 			found = QFileDialog::getOpenFileName(this, T("Dialog.FindLarge").arg(lf.name), folder,
 							     lf.name + " (" + lf.name + ");;* (*)");
 			if (!found.isEmpty()) {
@@ -307,8 +327,9 @@ void PrimeCastDock::refreshCloud(bool quiet)
 			 list->clear();
 			 QLocale locale;
 			 for (const CloudCollection &c : cloudItems)
-				 list->addItem(T("Cloud.Item").arg(c.name, c.device,
-								  locale.toString(c.updated, QLocale::ShortFormat)));
+				 list->addItem(T("Cloud.Item")
+						       .arg(c.name, c.device,
+							    locale.toString(c.updated, QLocale::ShortFormat)));
 			 if (!error->isEmpty())
 				 setStatus(*error, true);
 			 else if (!quiet)
@@ -355,8 +376,8 @@ void PrimeCastDock::onUploadClicked()
 	for (const CloudCollection &c : cloudItems) {
 		if (c.name != name)
 			continue;
-		QString question = T("Confirm.Overwrite")
-					   .arg(name, c.device, QLocale().toString(c.updated, QLocale::ShortFormat));
+		QString question =
+			T("Confirm.Overwrite").arg(name, c.device, QLocale().toString(c.updated, QLocale::ShortFormat));
 		if (QMessageBox::question(this, T("Dock.Title"), question) != QMessageBox::Yes)
 			return;
 		break;
@@ -381,8 +402,8 @@ void PrimeCastDock::onUploadClicked()
 		for (const LocalFile &lf : big) {
 			list += QString("\n• %1 (%2)").arg(lf.name, cloud::humanSize(lf.size));
 			QString ext = QFileInfo(lf.name).suffix().toLower();
-			anyVideo = anyVideo || QStringList{"mp4", "mov", "mkv", "webm", "avi", "flv", "m4v", "ts", "mts",
-							   "m2ts", "wmv", "mpg", "mpeg"}
+			anyVideo = anyVideo || QStringList{"mp4", "mov", "mkv",  "webm", "avi", "flv", "m4v",
+							   "ts",  "mts", "m2ts", "wmv",  "mpg", "mpeg"}
 						       .contains(ext);
 		}
 		if (!big.empty()) {
@@ -645,8 +666,21 @@ void PrimeCastDock::repairMissing(bool manual)
 			 if (!error->isEmpty())
 				 msg += "\n" + *error;
 			 if (*fixed > 0 || manual || !unresolved->isEmpty())
-				 showResult(msg, unresolved->isEmpty() ? QStringList()
-								       : QStringList{T("Repair.Unresolved").arg(
-										 unresolved->join(", "))});
+				 showResult(msg,
+					    unresolved->isEmpty()
+						    ? QStringList()
+						    : QStringList{T("Repair.Unresolved").arg(unresolved->join(", "))});
 		 });
+}
+
+void PrimeCastDock::refreshRegia()
+{
+	if (!Regia::instance().enabled())
+		regiaLabel->setText(T("Regia.Off"));
+	else if (!Auth::instance().loggedIn())
+		regiaLabel->setText(T("Regia.NeedLogin"));
+	else if (Regia::instance().connected())
+		regiaLabel->setText(T("Regia.On"));
+	else
+		regiaLabel->setText(T("Regia.Connecting"));
 }

@@ -1,185 +1,32 @@
 <?xml version="1.0" encoding="utf-8"?>
-<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@+id/scroll"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@color/pb_bg"
-    android:fillViewport="true">
+    android:orientation="vertical">
 
-    <LinearLayout
-        android:id="@+id/content"
+    <FrameLayout
+        android:id="@+id/pages"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1">
+
+        <include
+            android:id="@+id/pageSend"
+            layout="@layout/layout_send" />
+
+        <include
+            android:id="@+id/pageRegia"
+            layout="@layout/layout_regia"
+            android:visibility="gone" />
+    </FrameLayout>
+
+    <com.google.android.material.bottomnavigation.BottomNavigationView
+        android:id="@+id/bottomNav"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:orientation="vertical"
-        android:padding="16dp">
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginBottom="16dp"
-            android:text="Prime Broadcaster"
-            android:textColor="@color/pb_text"
-            android:textSize="26sp"
-            android:textStyle="bold" />
-
-        <!-- Account -->
-        <LinearLayout style="@style/PB.Card">
-
-            <TextView
-                style="@style/PB.Title"
-                android:text="Account" />
-
-            <TextView
-                android:id="@+id/accountText"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginBottom="8dp"
-                android:textColor="@color/pb_text_dim"
-                android:textSize="14sp" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/loginButton"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="Accedi con Twitch" />
-        </LinearLayout>
-
-        <!-- Cosa mandare -->
-        <LinearLayout
-            android:id="@+id/sourceCard"
-            style="@style/PB.Card">
-
-            <TextView
-                style="@style/PB.Title"
-                android:text="Cosa mandare al PC" />
-
-            <RadioGroup
-                android:id="@+id/modeGroup"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content">
-
-                <RadioButton
-                    android:id="@+id/modeScreen"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="Schermo e audio del gioco"
-                    android:textColor="@color/pb_text" />
-
-                <RadioButton
-                    android:id="@+id/modeCamera"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="Fotocamera e microfono"
-                    android:textColor="@color/pb_text" />
-            </RadioGroup>
-
-            <com.google.android.material.materialswitch.MaterialSwitch
-                android:id="@+id/frontSwitch"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="Fotocamera frontale"
-                android:textColor="@color/pb_text" />
-
-            <TextView
-                android:id="@+id/screenHint"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:text="Quando Android lo chiede puoi scegliere «Una singola app» (per esempio solo il gioco): notifiche e messaggi non finiranno in live."
-                android:textColor="@color/pb_text_dim"
-                android:textSize="13sp" />
-        </LinearLayout>
-
-        <!-- Qualità -->
-        <LinearLayout
-            android:id="@+id/qualityCard"
-            style="@style/PB.Card">
-
-            <TextView
-                style="@style/PB.Title"
-                android:text="Qualità" />
-
-            <RadioGroup
-                android:id="@+id/qualityGroup"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content">
-
-                <RadioButton
-                    android:id="@+id/qualityHigh"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="Alta — 1080p a 60 fps"
-                    android:textColor="@color/pb_text" />
-
-                <RadioButton
-                    android:id="@+id/qualityMedium"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="Media — 1080p a 30 fps"
-                    android:textColor="@color/pb_text" />
-
-                <RadioButton
-                    android:id="@+id/qualityLow"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="Leggera — 720p a 30 fps (Wi-Fi debole)"
-                    android:textColor="@color/pb_text" />
-            </RadioGroup>
-
-            <com.google.android.material.materialswitch.MaterialSwitch
-                android:id="@+id/hevcSwitch"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="HEVC (H.265): immagine più pulita con meno rete"
-                android:textColor="@color/pb_text" />
-        </LinearLayout>
-
-        <!-- Anteprima fotocamera -->
-        <FrameLayout
-            android:id="@+id/previewBox"
-            android:layout_width="match_parent"
-            android:layout_height="260dp"
-            android:layout_marginBottom="12dp"
-            android:background="@drawable/card"
-            android:visibility="gone">
-
-            <SurfaceView
-                android:id="@+id/preview"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent" />
-        </FrameLayout>
-
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/switchButton"
-            style="@style/Widget.Material3.Button.TonalButton"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginBottom="8dp"
-            android:text="Cambia fotocamera (frontale / posteriore)"
-            android:visibility="gone" />
-
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/startButton"
-            android:layout_width="match_parent"
-            android:layout_height="64dp"
-            android:text="Invia al PC"
-            android:textSize="18sp" />
-
-        <TextView
-            android:id="@+id/statusText"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:gravity="center"
-            android:textColor="@color/pb_text"
-            android:textSize="15sp" />
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="20dp"
-            android:text="In OBS aggiungi la fonte «Telefono (Prime Broadcaster)»: trova da sola questo telefono tramite il tuo account. Telefono e PC devono essere sulla stessa rete (stesso Wi-Fi o stesso router)."
-            android:textColor="@color/pb_text_dim"
-            android:textSize="13sp" />
-    </LinearLayout>
-</ScrollView>
+        android:background="@color/pb_card"
+        app:labelVisibilityMode="labeled"
+        app:menu="@menu/bottom_nav" />
+</LinearLayout>
