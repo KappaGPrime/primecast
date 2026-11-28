@@ -48,12 +48,31 @@ jobs:
             echo "fixed=false" >> "$GITHUB_OUTPUT"
           fi
 
+      # Chiave di riserva: creata una volta sola e poi conservata nella cache di GitHub
+      # (sempre la stessa, così gli aggiornamenti dell'app si installano sopra).
       - name: Chiave di riserva (cache) 🗝️
         if: steps.key.outputs.fixed != 'true'
         uses: actions/cache@v4
         with:
-          path: ~/.android/debug.keystore
-          key: pb-debug-keystore-v1
+          path: ~/pb-keys
+          key: pb-signing-key-v2
+
+      - name: Prepara la chiave di riserva
+        if: steps.key.outputs.fixed != 'true'
+        run: |
+          mkdir -p ~/pb-keys
+          if [ ! -f ~/pb-keys/pb.p12 ]; then
+            echo "Creo la chiave di riserva"
+            keytool -genkeypair -keystore ~/pb-keys/pb.p12 -storetype PKCS12 -alias primebroadcaster \
+              -keyalg RSA -keysize 4096 -validity 36500 -storepass primebroadcaster -keypass primebroadcaster \
+              -dname "CN=Prime Broadcaster, O=KappaGPrime, C=IT"
+          fi
+          {
+            echo "PB_KEYSTORE_FILE=$HOME/pb-keys/pb.p12"
+            echo "PB_KEYSTORE_PASSWORD=primebroadcaster"
+            echo "PB_KEY_ALIAS=primebroadcaster"
+            echo "PB_KEY_PASSWORD=primebroadcaster"
+          } >> "$GITHUB_ENV"
 
       - name: Compila 🧱
         working-directory: android
