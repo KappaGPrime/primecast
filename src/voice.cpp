@@ -249,9 +249,10 @@ bool setMicMuted(void *param, obs_source_t *src)
 // Una sola parola d'inizio, lunga e chiara: le lettere ("o", "bi", "esse") facevano scattare comandi
 // a caso mentre si parlava.
 const QStringList WAKE_WORDS = {"regia"};
-const QStringList MIC_WORDS = {"microfono", "mic",    "muto",     "muta",    "smuta",  "spegni",   "disattiva",
-			       "togli",     "chiudi", "silenzia", "accendi", "attiva", "riattiva", "rimetti",
-			       "riaccendi", "apri",   "il",       "lo",      "al"};
+const QStringList MIC_WORDS = {"microfono",  "muto",     "muta",    "smuta",     "spegni",  "disattiva",
+			       "disabilita", "togli",    "chiudi",  "silenzia",  "blocca",  "accendi",
+			       "attiva",     "riattiva", "abilita", "riabilita", "rimetti", "riaccendi",
+			       "apri",       "sblocca",  "il",      "lo",        "al",      "metti"};
 const QStringList SCENE_WORDS = {"scena",  "scene", "metti",  "mettimi", "cambia", "cambiami", "seleziona",
 				 "passa",  "vai",   "mostra", "apri",    "porta",  "portami",  "la",
 				 "a",      "alla",  "al",     "sulla",   "sul",    "su",       "nella",
@@ -538,10 +539,13 @@ void Voice::handle(const QString &heard, bool trusted)
 	// Microfono: muta / spegni / disattiva / chiudi / silenzia / togli il microfono / metti muto
 	//            accendi / attiva / riattiva / riaccendi / rimetti / apri il microfono / togli il muto / smuta
 	if (has({"microfono", "muto", "smuta"})) {
-		bool unmute = has({"accendi", "attiva", "riattiva", "rimetti", "riaccendi", "apri", "smuta"}) ||
+		bool unmute = has({"accendi", "attiva", "riattiva", "abilita", "riabilita", "rimetti", "riaccendi",
+				   "apri", "sblocca", "smuta"}) ||
 			      (has({"togli"}) && has({"muto"}));
-		bool mute = !unmute && (has({"muta", "spegni", "disattiva", "chiudi", "silenzia", "togli"}) ||
-					(has({"metti"}) && has({"muto"})));
+		bool mute =
+			!unmute &&
+			(has({"muta", "spegni", "disattiva", "disabilita", "chiudi", "silenzia", "blocca", "togli"}) ||
+			 (has({"metti"}) && has({"muto"})));
 		if (!unmute && !mute)
 			return;
 		lastCommandMs = nowMs;
