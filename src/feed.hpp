@@ -23,6 +23,7 @@ struct FeedEvent {
 	QString msg;
 	QString avatarUrl;
 	QString seId;     // attività StreamElements (per rimandare l'avviso)
+	QString seRaw;    // l'attività com'è arrivata da StreamElements (serve per ripeterla)
 	double value = 0; // bit, mesi, quantità regalata, spettatori del raid, euro
 	qint64 time = 0;  // secondi
 	bool big = false;

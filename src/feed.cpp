@@ -186,6 +186,7 @@ void Feed::load()
 			ev.msg = e.value("msg").toString();
 			ev.avatarUrl = e.value("avatar").toString();
 			ev.seId = e.value("se").toString();
+			ev.seRaw = e.value("seRaw").toString();
 			ev.value = e.value("value").toDouble();
 			ev.time = (qint64)e.value("time").toDouble();
 			if (ev.time >= limit)
@@ -225,6 +226,7 @@ void Feed::save()
 		o["msg"] = e.msg;
 		o["avatar"] = e.avatarUrl;
 		o["se"] = e.seId;
+		o["seRaw"] = e.seRaw;
 		o["value"] = e.value;
 		o["time"] = (double)e.time;
 		arr.append(o);
@@ -578,6 +580,7 @@ static FeedEvent fromStreamElements(const QJsonObject &a)
 	QString type = a.value("type").toString();
 	QJsonObject d = a.value("data").toObject();
 	e.seId = a.value("_id").toString();
+	e.seRaw = QString::fromUtf8(QJsonDocument(a).toJson(QJsonDocument::Compact));
 	e.id = "se-" + e.seId;
 	e.time = parseTime(a.value("createdAt").toString());
 	e.name = d.value("displayName").toString(d.value("username").toString());
@@ -762,29 +765,30 @@ void Feed::replay(const FeedEvent &e)
 		return;
 	QString token = cfg.seToken;
 	QString id = e.seId;
-	std::thread([token, id]() {
+	QString raw = e.seRaw;
+	std::thread([token, id, raw]() {
 		HttpHeaders h{{"Authorization", "Bearer " + token.toStdString()}, {"Content-Type", "application/json"}};
 		HttpResponse me = http_request("GET", "https://api.streamelements.com/kappa/v2/channels/me", h);
 		QString channel =
 			QJsonDocument::fromJson(QByteArray::fromStdString(me.body)).object().value("_id").toString();
-		int code = 0;
-		std::string body;
-		if (!channel.isEmpty()) {
-			// Come il tasto del sito di StreamElements (v3); se non va, la versione vecchia
-			HttpResponse r = http_request("POST",
-						      "https://api.streamelements.com/kappa/v3/activities/" +
-							      channel.toStdString() + "/" + id.toStdString() + "/replay",
-						      h, "{}");
-			if (!r.ok())
-				r = http_request("POST",
-						 "https://api.streamelements.com/kappa/v2/activities/" +
-							 channel.toStdString() + "/" + id.toStdString() + "/replay",
-						 h, "{}");
-			code = r.status;
-			body = r.body.substr(0, 200);
+		if (channel.isEmpty())
+			return;
+		// Come il tasto «ripeti» del sito di StreamElements: si rimanda l'attività intera come prova
+		QJsonObject act = QJsonDocument::fromJson(raw.toUtf8()).object();
+		if (act.isEmpty()) {
+			HttpResponse g = http_request("GET",
+						      "https://api.streamelements.com/kappa/v2/activities/" +
+							      channel.toStdString() + "/" + id.toStdString(),
+						      h);
+			act = QJsonDocument::fromJson(QByteArray::fromStdString(g.body)).object();
 		}
-		obs_log(LOG_INFO, "feed: avviso rimandato (attivita %s, risposta %d) %s", id.toUtf8().constData(), code,
-			body.c_str());
+		act["isMock"] = true;
+		HttpResponse r = http_request("POST",
+					      "https://api.streamelements.com/kappa/v2/activities/" + channel.toStdString() +
+						      "/mock",
+					      h, QJsonDocument(act).toJson(QJsonDocument::Compact).toStdString());
+		obs_log(LOG_INFO, "feed: avviso rimandato (attivita %s, risposta %d) %s", id.toUtf8().constData(),
+			r.status, r.body.substr(0, 200).c_str());
 	}).detach();
 }
 
@@ -803,13 +807,12 @@ void Feed::seControl(const char *event, bool on)
 			QJsonDocument::fromJson(QByteArray::fromStdString(me.body)).object().value("_id").toString();
 		if (channel.isEmpty())
 			return;
-		std::string v = on ? "true" : "false";
-		std::string data = ev == "overlay:mute" ? "{\"muted\":" + v + "}" : "{\"paused\":" + v + ",\"state\":" + v + "}";
-		std::string body = std::string("{\"type\":\"") + ev + "\",\"data\":" + data + "}";
-		HttpResponse r = http_request("POST",
-					      "https://api.streamelements.com/kappa/v2/overlays/" + channel.toStdString() +
-						      "/broadcast",
-					      h, body);
+		// Come i tasti pausa e muto del sito di StreamElements
+		std::string action = ev == "overlay:mute" ? (on ? "mute" : "unmute") : (on ? "pause" : "unpause");
+		HttpResponse r = http_request("PUT",
+					      "https://api.streamelements.com/kappa/v3/overlays/" + channel.toStdString() +
+						      "/action",
+					      h, "{\"action\":\"" + action + "\"}");
 		obs_log(LOG_INFO, "feed: %s %s (risposta %d) %s", ev.c_str(), on ? "si" : "no", r.status,
 			r.body.substr(0, 800).c_str());
 	}).detach();
