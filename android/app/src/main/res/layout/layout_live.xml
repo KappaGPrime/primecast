@@ -1,10 +1,64 @@
 <?xml version="1.0" encoding="utf-8"?>
-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<!-- Diretta in verticale (stile A «Studio scuro») -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#000000">
+    android:background="@color/pb_bg"
+    android:orientation="vertical">
 
-    <!-- Anteprima con le stesse proporzioni della diretta -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingLeft="16dp"
+        android:paddingRight="12dp"
+        android:paddingTop="10dp"
+        android:paddingBottom="8dp">
+
+        <TextView
+            android:id="@+id/liveBadge"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:textColor="@color/pb_text"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/liveFlip"
+            style="@style/Widget.Material3.Button.IconButton.Filled.Tonal"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:layout_marginStart="6dp"
+            android:contentDescription="Gira la fotocamera"
+            app:backgroundTint="@color/pb_card"
+            app:icon="@drawable/ic_flip"
+            app:iconTint="@color/pb_text" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/liveSettings"
+            style="@style/Widget.Material3.Button.IconButton.Filled.Tonal"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:layout_marginStart="6dp"
+            android:contentDescription="Impostazioni"
+            app:backgroundTint="@color/pb_card"
+            app:icon="@drawable/ic_settings"
+            app:iconTint="@color/pb_text" />
+    </LinearLayout>
+
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_marginLeft="12dp"
+        android:layout_marginRight="12dp"
+        android:layout_weight="1"
+        android:background="@drawable/card">
+
     <com.kappagprime.primebroadcaster.AspectFrame
         android:id="@+id/liveFrame"
         android:layout_width="match_parent"
@@ -23,157 +77,139 @@
             android:visibility="gone" />
     </com.kappagprime.primebroadcaster.AspectFrame>
 
-    <!-- In alto: stato della diretta -->
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_gravity="top"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:padding="10dp">
-
-        <TextView
-            android:id="@+id/liveBadge"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:background="@drawable/pill"
-            android:paddingLeft="10dp"
-            android:paddingTop="4dp"
-            android:paddingRight="10dp"
-            android:paddingBottom="4dp"
-            android:textColor="#FFFFFF"
-            android:textSize="14sp"
-            android:textStyle="bold" />
-
-        <View
-            android:layout_width="0dp"
-            android:layout_height="1dp"
-            android:layout_weight="1" />
-
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/liveSources"
-            style="@style/Widget.Material3.Button.TonalButton"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginEnd="6dp"
-            android:text="Fonti" />
-
-        
-
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/liveSettings"
-            style="@style/Widget.Material3.Button.TonalButton"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="Impostazioni" />
-    </LinearLayout>
-
-    <!-- In basso: comandi -->
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_gravity="bottom"
-        android:orientation="vertical"
-        android:padding="10dp">
-
         <TextView
             android:id="@+id/liveStatus"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginBottom="6dp"
+            android:layout_gravity="bottom"
+            android:layout_margin="8dp"
             android:background="@drawable/pill"
             android:gravity="center"
-            android:padding="6dp"
+            android:padding="8dp"
             android:textColor="#FFFFFF"
-            android:textSize="14sp"
+            android:textSize="13sp"
             android:visibility="gone" />
+    </FrameLayout>
 
-        <LinearLayout
-            android:id="@+id/liveChatRow"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginBottom="6dp"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:visibility="gone">
+    <LinearLayout
+        android:id="@+id/liveChatRow"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingLeft="12dp"
+        android:paddingRight="12dp"
+        android:paddingTop="6dp"
+        android:visibility="gone">
 
-            <EditText
-                android:id="@+id/liveChatInput"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:background="@drawable/pill"
-                android:hint="Scrivi in chat"
-                android:imeOptions="actionSend"
-                android:inputType="text"
-                android:maxLength="500"
-                android:padding="10dp"
-                android:textColor="#FFFFFF"
-                android:textColorHint="#AAFFFFFF"
-                android:textSize="15sp" />
+        <EditText
+            android:id="@+id/liveChatInput"
+            android:layout_width="0dp"
+            android:layout_height="48dp"
+            android:layout_weight="1"
+            android:background="@drawable/card"
+            android:hint="Scrivi in chat (anche /comandi)"
+            android:imeOptions="actionSend"
+            android:inputType="text"
+            android:maxLength="500"
+            android:paddingLeft="14dp"
+            android:paddingRight="14dp"
+            android:textColor="@color/pb_text"
+            android:textColorHint="@color/pb_text_dim"
+            android:textSize="15sp" />
 
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/liveChatSend"
-                style="@style/Widget.Material3.Button.TonalButton"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="6dp"
-                android:text="Invia" />
-        </LinearLayout>
-
-        <!-- Scene: 4 alla volta, le altre scorrendo -->
-        <HorizontalScrollView
-            android:id="@+id/liveScenesScroll"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginBottom="6dp"
-            android:scrollbars="none"
-            android:visibility="gone">
-
-            <LinearLayout
-                android:id="@+id/liveScenes"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal" />
-        </HorizontalScrollView>
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/liveFlip"
-                style="@style/Widget.Material3.Button.TonalButton"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="Gira" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/liveMic"
-                style="@style/Widget.Material3.Button.TonalButton"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="6dp"
-                android:text="Microfono" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/liveLayout"
-                style="@style/Widget.Material3.Button.TonalButton"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="6dp"
-                android:text="Posizioni" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/liveGo"
-                android:layout_width="0dp"
-                android:layout_height="56dp"
-                android:layout_marginStart="8dp"
-                android:layout_weight="1"
-                android:text="Vai in diretta"
-                android:textSize="16sp" />
-        </LinearLayout>
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/liveChatSend"
+            android:layout_width="wrap_content"
+            android:layout_height="48dp"
+            android:layout_marginStart="8dp"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
+            android:text="Invia"
+            app:cornerRadius="14dp" />
     </LinearLayout>
-</FrameLayout>
+
+    <HorizontalScrollView
+        android:id="@+id/liveScenesScroll"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingLeft="12dp"
+        android:paddingTop="10dp"
+        android:scrollbars="none"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:id="@+id/liveScenes"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal" />
+    </HorizontalScrollView>
+
+    <LinearLayout
+        android:id="@+id/liveKeys"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:paddingLeft="8dp"
+        android:paddingRight="8dp"
+        android:paddingTop="6dp">
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/liveSources"
+            style="@style/PB.LiveKey"
+            android:layout_width="0dp"
+            android:layout_height="56dp"
+            android:layout_weight="1"
+            android:layout_margin="4dp"
+            android:text="Fonti"
+            app:icon="@drawable/ic_src" />
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/liveMic"
+            style="@style/PB.LiveKey"
+            android:layout_width="0dp"
+            android:layout_height="56dp"
+            android:layout_weight="1"
+            android:layout_margin="4dp"
+            android:text="Microfono"
+            app:icon="@drawable/ic_mic" />
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/liveLayout"
+            style="@style/PB.LiveKey"
+            android:layout_width="0dp"
+            android:layout_height="56dp"
+            android:layout_weight="1"
+            android:layout_margin="4dp"
+            android:text="Posizioni"
+            app:icon="@drawable/ic_move" />
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/liveChatToggle"
+            style="@style/PB.LiveKey"
+            android:layout_width="0dp"
+            android:layout_height="56dp"
+            android:layout_weight="1"
+            android:layout_margin="4dp"
+            android:text="Chat"
+            app:icon="@drawable/ic_chat" />
+    </LinearLayout>
+
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingLeft="12dp"
+        android:paddingRight="12dp"
+        android:paddingTop="6dp"
+        android:paddingBottom="12dp">
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/liveGo"
+            android:layout_width="match_parent"
+            android:layout_height="56dp"
+            
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
+            android:text="Vai in diretta"
+            android:textSize="16sp"
+            android:textStyle="bold"
+            app:cornerRadius="14dp" />
+    </FrameLayout>
+</LinearLayout>

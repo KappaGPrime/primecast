@@ -28,6 +28,25 @@
         <item name="android:layout_marginBottom">12dp</item>
     </style>
 
+    <!-- Tasti della Diretta (stile A «Studio scuro»): icona sopra, testo piccolo -->
+    <style name="PB.LiveKey" parent="Widget.Material3.Button.UnelevatedButton">
+        <item name="android:layout_height">56dp</item>
+        <item name="android:insetTop">0dp</item>
+        <item name="android:insetBottom">0dp</item>
+        <item name="android:paddingTop">6dp</item>
+        <item name="android:paddingBottom">4dp</item>
+        <item name="android:paddingLeft">2dp</item>
+        <item name="android:paddingRight">2dp</item>
+        <item name="android:textSize">11sp</item>
+        <item name="android:textColor">@color/pb_text</item>
+        <item name="backgroundTint">@color/pb_card</item>
+        <item name="cornerRadius">14dp</item>
+        <item name="iconGravity">top</item>
+        <item name="iconPadding">2dp</item>
+        <item name="iconSize">20dp</item>
+        <item name="iconTint">@color/pb_text</item>
+    </style>
+
     <style name="PB.Title" parent="">
         <item name="android:layout_width">wrap_content</item>
         <item name="android:layout_height">wrap_content</item>

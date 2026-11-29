@@ -317,6 +317,7 @@ class LiveController(
     private var gameName: String? = null
     private var channelLoaded = false
 
+    private var chatOpen = false
     private val listener: () -> Unit = { render() }
     private val micColors = micButton.textColors
 
@@ -345,6 +346,10 @@ class LiveController(
         })
         root.findViewById<View>(R.id.liveFlip).setOnClickListener { Live.switchCamera() }
         micButton.setOnClickListener { Live.micMuted = !Live.micMuted }
+        root.findViewById<View>(R.id.liveChatToggle).setOnClickListener {
+            chatOpen = !chatOpen
+            render()
+        }
         statusText.setOnClickListener {
             Live.error = null
             statusText.visibility = View.GONE
@@ -374,7 +379,8 @@ class LiveController(
         started = false
         Live.unlisten(listener)
         // Senza diretta la fotocamera si spegne appena l'app va in secondo piano
-        Live.closePreview()
+        // (non quando lo schermo gira: la pagina si ricostruisce e riprende la stessa anteprima)
+        if (!activity.isChangingConfigurations) Live.closePreview()
     }
 
     fun setVisible(v: Boolean) {
@@ -454,7 +460,7 @@ class LiveController(
         edit.invalidate()
         layoutButton.text = if (v) "Fatto" else "Posizioni"
         // Mentre sistemi le posizioni i tasti spariscono: tutta l'immagine resta libera da toccare
-        for (id in listOf(R.id.liveFlip, R.id.liveMic, R.id.liveGo, R.id.liveSettings, R.id.liveSources))
+        for (id in listOf(R.id.liveFlip, R.id.liveMic, R.id.liveGo, R.id.liveSettings, R.id.liveSources, R.id.liveChatToggle))
             root.findViewById<View>(id).visibility = if (v) View.GONE else View.VISIBLE
         if (v) {
             scenesScroll.visibility = View.GONE
@@ -844,8 +850,15 @@ class LiveController(
             Live.Phase.PREVIEW -> "Anteprima"
             Live.Phase.OFF -> "Diretta dal telefono"
         }
-        badge.setBackgroundResource(R.drawable.pill)
-        if (phase == Live.Phase.LIVE || phase == Live.Phase.RECONNECTING) badge.background.mutate().setTint(0xE6EB0400.toInt())
+        if (phase == Live.Phase.LIVE || phase == Live.Phase.RECONNECTING) {
+            badge.setBackgroundResource(R.drawable.pill)
+            badge.background.mutate().setTint(ContextCompat.getColor(activity, R.color.pb_live))
+            badge.setPadding(dp(10), dp(5), dp(10), dp(5))
+            (badge.layoutParams as? LinearLayout.LayoutParams)?.let { it.width = LinearLayout.LayoutParams.WRAP_CONTENT; it.weight = 0f }
+        } else {
+            badge.background = null
+            badge.setPadding(0, 0, 0, 0)
+        }
 
         val err = Live.error
         val msg = err ?: Live.status
@@ -856,11 +869,14 @@ class LiveController(
             statusText.visibility = View.GONE
         }
 
-        chatRow.visibility = if (phase == Live.Phase.LIVE && TwitchApi.hasTokens) View.VISIBLE else View.GONE
+        chatRow.visibility = if (chatOpen) View.VISIBLE else View.GONE
         micButton.text = if (Live.micMuted) "Mic spento" else "Microfono"
-        if (Live.micMuted) micButton.setTextColor(ContextCompat.getColor(activity, R.color.pb_live))
-        else micButton.setTextColor(micColors)
-        go.text = if (live) "Termina" else "Vai in diretta"
+        micButton.setIconResource(if (Live.micMuted) R.drawable.ic_mic_off else R.drawable.ic_mic)
+        val micColor = if (Live.micMuted) ContextCompat.getColor(activity, R.color.pb_live) else ContextCompat.getColor(activity, R.color.pb_text)
+        micButton.setTextColor(micColor)
+        micButton.iconTint = android.content.res.ColorStateList.valueOf(micColor)
+        go.text = if (live) "Termina la diretta" else "Vai in diretta"
+        go.setIconResource(if (live) R.drawable.ic_stop else 0)
         go.setBackgroundColor(ContextCompat.getColor(activity, if (live) R.color.pb_live else R.color.pb_purple))
         go.isEnabled = phase != Live.Phase.STARTING
         if (editing) {
@@ -895,11 +911,20 @@ class LiveController(
             b.insetTop = 0
             b.insetBottom = 0
             b.minHeight = 0
-            b.cornerRadius = dp(8)
+            b.cornerRadius = dp(14)
             b.setPadding(dp(4), 0, dp(4), 0)
             b.setTextColor(0xFFFFFFFF.toInt())
-            b.setBackgroundColor(if (active) ContextCompat.getColor(activity, R.color.pb_purple) else 0xB3000000.toInt())
-            scenesRow.addView(b, LinearLayout.LayoutParams(w, dp(40)).apply { marginEnd = dp(6) })
+            b.backgroundTintList = android.content.res.ColorStateList.valueOf(
+                ContextCompat.getColor(activity, if (active) R.color.pb_purple else R.color.pb_card)
+            )
+            b.strokeWidth = if (active) 0 else dp(1)
+            b.textSize = 13f
+            val vertical = scenesRow.orientation == LinearLayout.VERTICAL
+            scenesRow.addView(
+                b,
+                if (vertical) LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(52)).apply { bottomMargin = dp(8) }
+                else LinearLayout.LayoutParams(w, dp(52)).apply { marginEnd = dp(8) }
+            )
             return b
         }
         for (sc in scenes) {
