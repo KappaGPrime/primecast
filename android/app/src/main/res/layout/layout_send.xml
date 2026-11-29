@@ -246,6 +246,15 @@
                 android:text="Fotocamera frontale"
                 android:textColor="@color/pb_text"
                 android:textSize="15sp" />
+            <View android:layout_width="match_parent" android:layout_height="1dp" android:background="#2B2E38" />
+
+            <com.google.android.material.materialswitch.MaterialSwitch
+                android:id="@+id/landscapeSwitch"
+                android:layout_width="match_parent"
+                android:layout_height="52dp"
+                android:text="Orizzontale (spento: verticale)"
+                android:textColor="@color/pb_text"
+                android:textSize="15sp" />
 
             <View android:layout_width="match_parent" android:layout_height="1dp" android:background="#2B2E38" />
 

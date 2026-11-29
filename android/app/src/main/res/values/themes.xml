@@ -9,6 +9,14 @@
         <item name="android:statusBarColor">@color/pb_bg</item>
         <item name="android:navigationBarColor">@color/pb_bg</item>
         <item name="android:windowBackground">@color/pb_bg</item>
+        <item name="materialSwitchStyle">@style/PB.Switch</item>
+    </style>
+
+    <!-- Interruttori: viola quando accesi (come nelle bozze) -->
+    <style name="PB.Switch" parent="Widget.Material3.CompoundButton.MaterialSwitch">
+        <item name="trackTint">@color/switch_track</item>
+        <item name="thumbTint">@color/switch_thumb</item>
+        <item name="trackDecorationTint">@android:color/transparent</item>
     </style>
 
     <!-- Finestra a tutto schermo (impostazioni della diretta) -->

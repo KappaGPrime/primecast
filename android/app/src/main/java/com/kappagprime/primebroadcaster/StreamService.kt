@@ -291,7 +291,7 @@ class StreamService : Service() {
         cam.open(longSide) {
             main.post {
                 if (stopping) return@post
-                cameraRotation = currentDeviceRotation()
+                cameraRotation = fixRotation(currentDeviceRotation())
                 cam.setRotation(cameraRotation)
                 val (w, h) = cameraSize(cam, cameraRotation)
                 val enc = newVideoEncoder(w, h)
@@ -305,7 +305,8 @@ class StreamService : Service() {
             override fun onOrientationChanged(orientation: Int) {
                 if (orientation == ORIENTATION_UNKNOWN) return
                 val snapped = ((orientation + 45) / 90 * 90) % 360
-                val rotation = (360 - snapped) % 360 // come Display.getRotation(), in gradi
+                // orientamento scelto nell'app: si segue solo il verso (destra/sinistra), mai il cambio
+                val rotation = fixRotation((360 - snapped) % 360) // come Display.getRotation(), in gradi
                 if (rotation == cameraRotation) {
                     pendingRotation = -1
                     return
@@ -340,6 +341,26 @@ class StreamService : Service() {
                 StreamState.notifyChanged()
             }
         }
+    }
+
+    // Orizzontale o verticale fissi (scelto in «Invia al PC»): l'immagine non si gira più da sola
+    private fun fixRotation(r: Int): Int {
+        val landscape = getSharedPreferences("settings", MODE_PRIVATE).getBoolean("send_landscape", true)
+        val natPortrait = currentDeviceRotationNatural()
+        val isLand = if (natPortrait) r % 180 != 0 else r % 180 == 0
+        return when {
+            landscape == isLand -> r
+            natPortrait && landscape -> if (cameraRotation == 270) 270 else 90
+            natPortrait -> 0
+            landscape -> 0
+            else -> 90
+        }
+    }
+
+    private fun currentDeviceRotationNatural(): Boolean = resources.configuration.let {
+        val r = currentDeviceRotation()
+        val portraitNow = it.orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT
+        if (r % 180 == 0) portraitNow else !portraitNow
     }
 
     private fun currentDeviceRotation(): Int {

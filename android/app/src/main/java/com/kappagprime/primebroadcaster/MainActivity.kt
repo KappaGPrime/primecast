@@ -184,6 +184,10 @@ class MainActivity : AppCompatActivity() {
         modeGroup.setOnCheckedChangeListener { _, _ -> saveSettings(); refresh() }
         qualityGroup.setOnCheckedChangeListener { _, _ -> saveSettings() }
         frontSwitch.setOnCheckedChangeListener { _, _ -> saveSettings() }
+        findViewById<MaterialSwitch>(R.id.landscapeSwitch).apply {
+            isChecked = prefs.getBoolean("send_landscape", true)
+            setOnCheckedChangeListener { _, on -> prefs.edit().putBoolean("send_landscape", on).apply() }
+        }
         naturalSwitch.setOnCheckedChangeListener { _, _ -> saveSettings() }
         hevcSwitch.setOnCheckedChangeListener { _, _ -> saveSettings() }
 
@@ -365,6 +369,8 @@ class MainActivity : AppCompatActivity() {
         val running = StreamState.running
         val camera = isCamera()
         frontSwitch.visibility = if (camera) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.landscapeSwitch).visibility = if (camera) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.landscapeSwitch).isEnabled = !running
         naturalSwitch.visibility = if (camera) View.VISIBLE else View.GONE
         naturalHint.visibility = if (camera) View.VISIBLE else View.GONE
         naturalSwitch.isEnabled = !running
