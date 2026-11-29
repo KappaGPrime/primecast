@@ -776,19 +776,30 @@ void Feed::replay(const FeedEvent &e)
 		// Come il tasto «ripeti» del sito di StreamElements: si rimanda l'attività intera come prova
 		QJsonObject act = QJsonDocument::fromJson(raw.toUtf8()).object();
 		if (act.isEmpty()) {
-			HttpResponse g = http_request("GET",
-						      "https://api.streamelements.com/kappa/v2/activities/" +
-							      channel.toStdString() + "/" + id.toStdString(),
-						      h);
-			act = QJsonDocument::fromJson(QByteArray::fromStdString(g.body)).object();
+			// Non c'è un indirizzo per una sola attività: si cerca nell'elenco degli ultimi 30 giorni
+			QString after = QDateTime::currentDateTimeUtc().addDays(-30).toString(Qt::ISODateWithMs);
+			QString before = QDateTime::currentDateTimeUtc().addSecs(60).toString(Qt::ISODateWithMs);
+			HttpResponse g = http_request(
+				"GET",
+				"https://api.streamelements.com/kappa/v2/activities/" + channel.toStdString() +
+					"?limit=500&after=" + after.toStdString() + "&before=" + before.toStdString() +
+					"&mincheer=0&minhost=0&minsub=0&mintip=0&origin=feed"
+					"&types=follower&types=subscriber&types=tip&types=cheer&types=raid",
+				h);
+			for (const QJsonValue &v : QJsonDocument::fromJson(QByteArray::fromStdString(g.body)).array())
+				if (v.toObject().value("_id").toString() == id) {
+					act = v.toObject();
+					break;
+				}
 		}
 		act["isMock"] = true;
 		if (act.value("provider").toString().isEmpty())
 			act["provider"] = "twitch";
 		act["channel"] = channel;
-		if (act.value("type").toString().isEmpty())
-			obs_log(LOG_WARNING, "feed: attivita %s senza dati: %s", id.toUtf8().constData(),
-				QJsonDocument(act).toJson(QJsonDocument::Compact).left(300).constData());
+		if (act.value("type").toString().isEmpty()) {
+			obs_log(LOG_WARNING, "feed: attivita %s non trovata su StreamElements", id.toUtf8().constData());
+			return;
+		}
 		HttpResponse r = http_request("POST",
 					      "https://api.streamelements.com/kappa/v2/activities/" + channel.toStdString() +
 						      "/mock",
