@@ -70,7 +70,7 @@ class LayoutEditView(context: Context, attrs: AttributeSet?) : View(context, att
         isFakeBoldText = true
         setShadowLayer(3 * density, 0f, 1 * density, 0xFF000000.toInt())
     }
-    private val handle = 26 * density
+    private val handle = 34 * density
 
     private var drag: LiveOverlay.Box? = null
     private var mode = 0 // 0 sposta, 1 ridimensiona, 2 ritaglia
@@ -169,11 +169,16 @@ class LayoutEditView(context: Context, attrs: AttributeSet?) : View(context, att
                 }
                 lastX = e.x
                 lastY = e.y
-                if (drag != null) parent?.requestDisallowInterceptTouchEvent(true)
-                return drag != null
+                parent?.requestDisallowInterceptTouchEvent(true)
+                return true // anche fuori dai riquadri: serve per il pinch con due dita
             }
             MotionEvent.ACTION_POINTER_DOWN -> {
-                // due dita: pizzica per ingrandire o rimpicciolire il riquadro toccato
+                // due dita: pizzica per ingrandire o rimpicciolire il riquadro toccato (o quello tra le dita)
+                if (drag == null && e.pointerCount >= 2) {
+                    val mx = (e.getX(0) + e.getX(1)) / 2 / width
+                    val my = (e.getY(0) + e.getY(1)) / 2 / height
+                    drag = ov.boxes().asReversed().firstOrNull { b -> !ov.isLocked(b.key) && ov.rectOf(b.key)?.contains(mx, my) == true }
+                }
                 val box = drag ?: return true
                 if (e.pointerCount >= 2) {
                     pinchStart = kotlin.math.hypot(e.getX(0) - e.getX(1), e.getY(0) - e.getY(1)).coerceAtLeast(1f)
@@ -240,7 +245,7 @@ class LayoutEditView(context: Context, attrs: AttributeSet?) : View(context, att
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 drag?.let { b ->
                     ov.rectOf(b.key)?.let { ov.setRectOf(b.key, it, persist = true) }
-                    ov.web(b.key)?.let { ov.setCrop(b.key, it.crop, persist = true) }
+                    if (mode == 2) ov.web(b.key)?.let { ov.setCrop(b.key, it.crop, persist = true) }
                 }
                 drag = null
                 pinchRect = null
@@ -404,6 +409,7 @@ class LiveController(
             Live.setPreviewSurface(preview.holder.surface, preview.width, preview.height)
         }
         Live.overlay?.placeholder = editing && !isLive()
+        Live.overlay?.onLayoutChanged = { edit.invalidate() }
     }
 
     private fun restartPreview() {

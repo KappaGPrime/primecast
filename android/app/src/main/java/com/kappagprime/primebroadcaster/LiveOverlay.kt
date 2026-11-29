@@ -207,6 +207,8 @@ class LiveOverlay(private val context: android.content.Context) : GlOverlay {
                 it.crop = prefs.getString("crop_" + src.key, null)?.split(',')?.mapNotNull { v -> v.toFloatOrNull() }
                     ?.takeIf { c -> c.size == 4 }?.let { c -> RectF(c[0], c[1], c[2], c[3]) } ?: RectF()
                 it.rect = loadWebRect(src)
+                // Prima volta: il riquadro si stringe da solo attorno al contenuto (niente pagina intera vuota)
+                if (!prefs.contains("crop_" + src.key)) it.onBounds = { bb -> autoFit(it, bb) }
                 it.setVisible(prefs.getBoolean("vis_" + src.key, true))
             }
         }
@@ -262,6 +264,25 @@ class LiveOverlay(private val context: android.content.Context) : GlOverlay {
         l.crop = RectF(c)
         if (persist) prefs.edit().putString("crop_$key", "${c.left},${c.top},${c.right},${c.bottom}").apply()
     }
+
+    private fun autoFit(l: WebLayer, bb: RectF) {
+        l.onBounds = null
+        if (bb.width() <= 0.01f || bb.height() <= 0.01f || prefs.contains("crop_" + l.source.key)) return
+        val r = l.rect
+        val c = l.crop
+        // il riquadro attuale mostra la pagina da c.left a 1-c.right: si tiene il contenuto dov'è
+        val pw = 1f - c.left - c.right
+        val ph = 1f - c.top - c.bottom
+        val nr = RectF(
+            r.left + (bb.left - c.left) / pw * r.width(), r.top + (bb.top - c.top) / ph * r.height(),
+            r.left + (bb.right - c.left) / pw * r.width(), r.top + (bb.bottom - c.top) / ph * r.height()
+        )
+        setCrop(l.source.key, RectF(bb.left, bb.top, 1f - bb.right, 1f - bb.bottom), true)
+        setRectOf(l.source.key, nr, true)
+        onLayoutChanged?.invoke()
+    }
+
+    var onLayoutChanged: (() -> Unit)? = null
 
     fun resetCrop(key: String) = setCrop(key, RectF(), true)
 

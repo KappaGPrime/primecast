@@ -325,7 +325,11 @@ function layout(wrap,clip,el,it,nw,nh){
  clip.style.left=ox+'px';clip.style.top=oy+'px';clip.style.width=(cw*sx)+'px';clip.style.height=(ch*sy)+'px';
  el.style.width=nw+'px';el.style.height=nh+'px';
  el.style.transform='translate('+(-c.l*sx)+'px,'+(-c.t*sy)+'px) scale('+sx+','+sy+')';
- wrap.style.visibility='visible'}
+ wrap.style.visibility='visible';report()}
+let rt=0;function report(){clearTimeout(rt);rt=setTimeout(()=>{let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;const k=SPEC.w/innerWidth;
+ for(const el of document.querySelectorAll('#root>.it')){if(el.style.visibility!=='visible')continue;const r=el.getBoundingClientRect();
+  x0=Math.min(x0,r.left*k);y0=Math.min(y0,r.top*k);x1=Math.max(x1,r.right*k);y1=Math.max(y1,r.bottom*k)}
+ if(x1>x0&&window.PB)PB.bounds(Math.max(0,x0)/SPEC.w,Math.max(0,y0)/SPEC.h,Math.min(SPEC.w,x1)/SPEC.w,Math.min(SPEC.h,y1)/SPEC.h)},400)}
 function add(parent,it){
  if(it.visible===false)return;
  const wrap=document.createElement('div');wrap.className='it';const clip=document.createElement('div');clip.className='c';
@@ -359,6 +363,8 @@ class WebLayer(private val context: Context, val source: PcSource) {
     @Volatile var crop = RectF()
     val aspect get() = source.width * (1f - crop.left - crop.right) / (source.height * (1f - crop.top - crop.bottom)).coerceAtLeast(1f)
     @Volatile var loadError: String? = null
+    // Dove sta davvero il contenuto nella pagina (frazioni): serve per stringere il riquadro attorno
+    var onBounds: ((RectF) -> Unit)? = null
     // Nascosto dal pulsante «Overlay» (la pagina si ferma; riaccendendolo riparte dall'inizio)
     @Volatile var visible = true
         private set
@@ -471,6 +477,12 @@ class WebLayer(private val context: Context, val source: PcSource) {
             @Suppress("DEPRECATION")
             w.settings.allowFileAccessFromFileURLs = true
             val frames = frameUrls()
+            w.addJavascriptInterface(object {
+                @android.webkit.JavascriptInterface
+                fun bounds(l: Float, t: Float, r: Float, b: Float) {
+                    main.post { onBounds?.invoke(RectF(l, t, r, b)) }
+                }
+            }, "PB")
             w.webViewClient = object : WebViewClient() {
                 // Alcune pagine (es. i widget di Twitch) rifiutano di stare dentro un'altra pagina:
                 // le scarichiamo noi senza quel divieto, come fa il Browser di OBS.
