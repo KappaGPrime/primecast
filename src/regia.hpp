@@ -1,7 +1,11 @@
 #pragma once
 
+#include <QJsonObject>
+#include <QJsonValue>
 #include <QObject>
 #include <QString>
+
+typedef struct obs_source obs_source_t;
 
 // Regia dal telefono: il plugin tiene un collegamento con la "stanza" del proprietario sul custode
 // (Cloudflare), manda lo stato di OBS (scene, audio, fonti, live/registrazione) ed esegue i comandi
@@ -29,6 +33,8 @@ signals:
 private:
 	Regia() = default;
 	void runCommand(const QString &json);
+	void sendProps(obs_source_t *src, const QJsonValue &id);
+	void applyProp(obs_source_t *src, const QJsonObject &m);
 
 	friend struct RegiaPrivate;
 };

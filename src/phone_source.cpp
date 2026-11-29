@@ -17,6 +17,7 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <map>
 #include <mutex>
 #include <set>
 #include <string>
@@ -47,6 +48,10 @@ std::vector<Phone> cachedPhones;
 struct PhoneSource;
 std::mutex sourcesMutex;
 std::set<PhoneSource *> sources;
+// Il telefono accetta un solo collegamento: se più fonti vogliono lo stesso telefono (es. la stessa
+// fotocamera in due scene), una sola si collega e passa le immagini anche alle altre.
+// Protetta da sourcesMutex.
+std::map<std::string, PhoneSource *> holders;
 
 const char *T(const char *key)
 {
@@ -61,8 +66,9 @@ struct PhoneSource {
 	std::condition_variable cv;
 	bool stop = false;
 	bool poke = false;
-	std::string wanted; // id del telefono scelto ("" = il primo che trasmette)
-	std::string status; // stato da mostrare nelle proprietà
+	std::string wanted;    // id del telefono scelto ("" = il primo che trasmette)
+	std::string status;    // stato da mostrare nelle proprietà
+	std::string following; // telefono ricevuto tramite un'altra fonte (sotto sourcesMutex)
 
 	std::thread worker;
 };
@@ -225,6 +231,26 @@ void workerLoop(PhoneSource *s)
 			continue;
 		}
 
+		// Se un'altra fonte è già collegata a questo telefono, si usano le sue immagini.
+		bool shared = false;
+		{
+			std::lock_guard<std::mutex> lock(sourcesMutex);
+			auto h = holders.find(chosen->id);
+			if (h != holders.end() && h->second != s) {
+				s->following = chosen->id;
+				shared = true;
+			} else {
+				holders[chosen->id] = s;
+				s->following.clear();
+			}
+		}
+		if (shared) {
+			setStatus(s, std::string(T("Phone.Status.Connected")) + " " + chosen->name);
+			if (waitOrStop(s, 3000))
+				break;
+			continue;
+		}
+
 		// Prima l'indirizzo sulla stessa rete del PC, poi gli altri.
 		Phone phone = *chosen;
 		std::vector<std::string> ips;
@@ -240,17 +266,38 @@ void workerLoop(PhoneSource *s)
 			setStatus(s, std::string(T("Phone.Status.Connected")) + " " + phone.name);
 			obs_log(LOG_INFO, "collegato al telefono %s", phone.name.c_str());
 		};
-		cb.video = [s](struct obs_source_frame *frame) {
+		std::string phoneId = phone.id;
+		cb.video = [s, phoneId](struct obs_source_frame *frame) {
 			obs_source_output_video(s->self, frame);
+			std::lock_guard<std::mutex> lock(sourcesMutex);
+			for (PhoneSource *f : sources)
+				if (f != s && f->following == phoneId)
+					obs_source_output_video(f->self, frame);
 		};
-		cb.audio = [s](const uint8_t *pcm, uint32_t frames, int channels, uint64_t ts) {
+		cb.audio = [s, phoneId](const uint8_t *pcm, uint32_t frames, int channels, uint64_t ts) {
 			outputAudio(s, pcm, frames, channels, ts);
+			std::lock_guard<std::mutex> lock(sourcesMutex);
+			for (PhoneSource *f : sources)
+				if (f != s && f->following == phoneId)
+					outputAudio(f, pcm, frames, channels, ts);
 		};
 
 		std::string runError;
 		bool connected = s->receiver.run(ips, phone.port, phone.pass, cb, runError);
 		// Il telefono si è fermato o la rete è caduta: l'immagine si toglie e si riprova.
 		obs_source_output_video(s->self, nullptr);
+		{
+			// Si lascia il telefono: le fonti che lo ricevevano da qui se lo riprendono da sole.
+			std::lock_guard<std::mutex> lock(sourcesMutex);
+			auto h = holders.find(phoneId);
+			if (h != holders.end() && h->second == s)
+				holders.erase(h);
+			for (PhoneSource *f : sources)
+				if (f != s && f->following == phoneId) {
+					f->following.clear();
+					obs_source_output_video(f->self, nullptr);
+				}
+		}
 		if (connected) {
 			obs_log(LOG_INFO, "telefono scollegato");
 			setStatus(s, T("Phone.Status.Waiting"));
@@ -319,6 +366,8 @@ void phone_destroy(void *data)
 	{
 		std::lock_guard<std::mutex> lock(sourcesMutex);
 		sources.erase(s);
+		for (auto it = holders.begin(); it != holders.end();)
+			it = it->second == s ? holders.erase(it) : std::next(it);
 	}
 	{
 		std::lock_guard<std::mutex> lock(s->mutex);

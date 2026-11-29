@@ -17,6 +17,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QStringList>
 #include <QMetaObject>
 #include <QTimer>
 
@@ -274,18 +275,34 @@ void Regia::unload()
 // ------------------------------------------------------------------------------------------------
 // Stato di OBS per i telefoni
 
-static bool collectAudio(void *param, obs_source_t *src)
+// Audio: i canali globali (Audio desktop, Mic/Aux) e le fonti con audio della scena attuale, anche
+// se nascoste. L'elenco non cambia quando si accende/spegne una fonte, così sul telefono le righe
+// non si spostano sotto il dito.
+static void addAudio(QJsonArray &arr, QStringList &seen, obs_source_t *src)
 {
-	auto *arr = static_cast<QJsonArray *>(param);
-	uint32_t flags = obs_source_get_output_flags(src);
-	if (!(flags & OBS_SOURCE_AUDIO) || !obs_source_active(src))
-		return true;
+	if (!src || !(obs_source_get_output_flags(src) & OBS_SOURCE_AUDIO))
+		return;
+	QString name = sourceName(src);
+	if (name.isEmpty() || seen.contains(name))
+		return;
+	seen << name;
 	QJsonObject a;
-	a["name"] = sourceName(src);
+	a["name"] = name;
 	a["muted"] = obs_source_muted(src);
 	float mul = obs_source_get_volume(src);
 	a["db"] = mul > 0 ? (double)mul_to_db(mul) : -100.0;
-	arr->append(a);
+	arr.append(a);
+}
+
+struct AudioCollect {
+	QJsonArray *arr;
+	QStringList *seen;
+};
+
+static bool collectSceneAudio(obs_scene_t *, obs_sceneitem_t *item, void *param)
+{
+	auto *c = static_cast<AudioCollect *>(param);
+	addAudio(*c->arr, *c->seen, obs_sceneitem_get_source(item));
 	return true;
 }
 
@@ -333,7 +350,19 @@ void Regia::publish(bool force)
 	st["items"] = items;
 
 	QJsonArray audio;
-	obs_enum_sources(collectAudio, &audio);
+	QStringList seen;
+	for (int ch = 1; ch <= 6; ch++) {
+		obs_source_t *g = obs_get_output_source(ch);
+		addAudio(audio, seen, g);
+		obs_source_release(g);
+	}
+	if (obs_source_t *cur = obs_frontend_get_current_scene()) {
+		if (obs_scene_t *sc = obs_scene_from_source(cur)) {
+			AudioCollect c{&audio, &seen};
+			obs_scene_enum_items(sc, collectSceneAudio, &c);
+		}
+		obs_source_release(cur);
+	}
 	st["audio"] = audio;
 
 	bool streaming = obs_frontend_streaming_active();
@@ -373,6 +402,151 @@ void Regia::publish(bool force)
 	// Se l'invio non riesce la rete è caduta: si chiude e il thread si ricollega.
 	if (d->ws && !d->ws->send(text))
 		d->ws->abort();
+}
+
+// ------------------------------------------------------------------------------------------------
+// Proprietà di una fonte (come la finestra «Proprietà» di OBS), per cambiarle dal telefono
+
+static QJsonValue dataValue(obs_data_t *settings, const char *name, enum obs_property_type type,
+			    enum obs_combo_format fmt)
+{
+	switch (type) {
+	case OBS_PROPERTY_BOOL:
+		return obs_data_get_bool(settings, name);
+	case OBS_PROPERTY_INT:
+		return (double)obs_data_get_int(settings, name);
+	case OBS_PROPERTY_FLOAT:
+		return obs_data_get_double(settings, name);
+	case OBS_PROPERTY_LIST:
+		if (fmt == OBS_COMBO_FORMAT_INT)
+			return (double)obs_data_get_int(settings, name);
+		if (fmt == OBS_COMBO_FORMAT_FLOAT)
+			return obs_data_get_double(settings, name);
+		if (fmt == OBS_COMBO_FORMAT_BOOL)
+			return obs_data_get_bool(settings, name);
+		return QString::fromUtf8(obs_data_get_string(settings, name));
+	default:
+		return QString::fromUtf8(obs_data_get_string(settings, name));
+	}
+}
+
+void Regia::sendProps(obs_source_t *src, const QJsonValue &id)
+{
+	obs_properties_t *props = obs_source_properties(src);
+	obs_data_t *settings = obs_source_get_settings(src);
+	QJsonArray list;
+	if (props) {
+		// Fa scattare i controlli di OBS che mostrano/nascondono campi (es. metodo di cattura)
+		obs_properties_apply_settings(props, settings);
+		for (obs_property_t *p = obs_properties_first(props); p; obs_property_next(&p)) {
+			if (!obs_property_visible(p))
+				continue;
+			enum obs_property_type type = obs_property_get_type(p);
+			const char *name = obs_property_name(p);
+			QJsonObject o;
+			o["name"] = QString::fromUtf8(name);
+			o["label"] =
+				QString::fromUtf8(obs_property_description(p) ? obs_property_description(p) : name);
+			o["enabled"] = obs_property_enabled(p);
+			enum obs_combo_format fmt = OBS_COMBO_FORMAT_INVALID;
+			bool info = false;
+			switch (type) {
+			case OBS_PROPERTY_BOOL:
+				o["type"] = "bool";
+				break;
+			case OBS_PROPERTY_INT:
+				o["type"] = "int";
+				o["min"] = obs_property_int_min(p);
+				o["max"] = obs_property_int_max(p);
+				o["step"] = obs_property_int_step(p);
+				break;
+			case OBS_PROPERTY_FLOAT:
+				o["type"] = "float";
+				o["min"] = obs_property_float_min(p);
+				o["max"] = obs_property_float_max(p);
+				o["step"] = obs_property_float_step(p);
+				break;
+			case OBS_PROPERTY_TEXT:
+				if (obs_property_text_type(p) == OBS_TEXT_INFO) {
+					o["type"] = "info";
+					info = true;
+				} else if (obs_property_text_type(p) == OBS_TEXT_PASSWORD) {
+					continue; // le password non escono dal PC
+				} else {
+					o["type"] = "text";
+				}
+				break;
+			case OBS_PROPERTY_LIST: {
+				o["type"] = "list";
+				fmt = obs_property_list_format(p);
+				o["format"] = fmt == OBS_COMBO_FORMAT_INT     ? "int"
+					      : fmt == OBS_COMBO_FORMAT_FLOAT ? "float"
+					      : fmt == OBS_COMBO_FORMAT_BOOL  ? "bool"
+									      : "string";
+				QJsonArray items;
+				size_t n = obs_property_list_item_count(p);
+				for (size_t i = 0; i < n; i++) {
+					if (obs_property_list_item_disabled(p, i))
+						continue;
+					QJsonObject it;
+					const char *iname = obs_property_list_item_name(p, i);
+					it["label"] = QString::fromUtf8(iname ? iname : "");
+					if (fmt == OBS_COMBO_FORMAT_INT)
+						it["value"] = (double)obs_property_list_item_int(p, i);
+					else if (fmt == OBS_COMBO_FORMAT_FLOAT)
+						it["value"] = obs_property_list_item_float(p, i);
+					else if (fmt == OBS_COMBO_FORMAT_BOOL)
+						it["value"] = obs_property_list_item_bool(p, i);
+					else {
+						const char *v = obs_property_list_item_string(p, i);
+						it["value"] = QString::fromUtf8(v ? v : "");
+					}
+					items.append(it);
+				}
+				o["items"] = items;
+				break;
+			}
+			default:
+				continue; // percorsi, colori, caratteri, pulsanti…: si cambiano dal PC
+			}
+			if (!info)
+				o["value"] = dataValue(settings, name, type, fmt);
+			list.append(o);
+		}
+		obs_properties_destroy(props);
+	}
+	obs_data_release(settings);
+
+	QJsonObject r;
+	r["t"] = "props";
+	r["id"] = id;
+	r["source"] = sourceName(src);
+	r["list"] = list;
+	std::lock_guard<std::mutex> lock(d->mutex);
+	if (d->ws)
+		d->ws->send(QJsonDocument(r).toJson(QJsonDocument::Compact).toStdString());
+}
+
+void Regia::applyProp(obs_source_t *src, const QJsonObject &m)
+{
+	QByteArray name = m.value("name").toString().toUtf8();
+	QJsonValue v = m.value("value");
+	QString type = m.value("type").toString();
+	QString fmt = m.value("format").toString();
+	if (name.isEmpty())
+		return;
+	obs_data_t *data = obs_data_create();
+	if (type == "bool" || (type == "list" && fmt == "bool"))
+		obs_data_set_bool(data, name.constData(), v.toBool());
+	else if (type == "int" || (type == "list" && fmt == "int"))
+		obs_data_set_int(data, name.constData(), (long long)v.toDouble());
+	else if (type == "float" || (type == "list" && fmt == "float"))
+		obs_data_set_double(data, name.constData(), v.toDouble());
+	else
+		obs_data_set_string(data, name.constData(), v.toString().toUtf8().constData());
+	obs_source_update(src, data);
+	obs_data_release(data);
+	obs_log(LOG_INFO, "regia: proprietà %s cambiata", name.constData());
 }
 
 void Regia::runCommand(const QString &json)
@@ -425,6 +599,16 @@ void Regia::runCommand(const QString &json)
 		else
 			ok = false, error = "fonte non trovata";
 		obs_source_release(s);
+	} else if (cmd == "props" || cmd == "setprop") {
+		obs_source_t *src = byName(m.value("source").toString());
+		if (!src) {
+			ok = false, error = "fonte non trovata";
+		} else {
+			if (cmd == "setprop")
+				applyProp(src, m);
+			sendProps(src, m.value("id"));
+		}
+		obs_source_release(src);
 	} else if (cmd == "stream") {
 		bool on = m.value("on").toBool();
 		if (on && !obs_frontend_streaming_active())

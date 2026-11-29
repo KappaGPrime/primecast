@@ -45,7 +45,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         val PERMS = listOf(
             "scenes" to "Cambiare scena",
             "audio" to "Audio (togliere e rimettere)",
-            "sources" to "Mostrare e nascondere le fonti",
+            "sources" to "Mostrare, nascondere e modificare le fonti",
             "stream" to "Avviare e fermare la diretta",
             "record" to "Avviare e fermare la registrazione",
             "chat" to "Vedere la chat",
@@ -98,6 +98,11 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
     private var stateAt = 0L
     private var nextId = 1
     private var structureKey = ""
+    // Interruttori appena toccati: per un attimo vale la scelta fatta, non lo stato che arriva
+    private val pendingUntil = HashMap<String, Long>()
+    private var propsDialog: AlertDialog? = null
+    private var propsSource = ""
+    private var propsBox: LinearLayout? = null
     private var chatStatus = ""
 
     private fun chatStart(login: String) {
@@ -288,6 +293,8 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
                 connecting = false
                 if (token == null) {
                     statusText.text = "Accesso scaduto: rientra con Twitch."
+                    // Il rinnovo dell'accesso a volte arriva un attimo dopo: si riprova da soli
+                    main.postDelayed({ if (gen == generation && started && visible) connect() }, 5_000)
                     return@post
                 }
                 val req = Request.Builder()
@@ -352,6 +359,15 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
                 backoff = 2_000
                 perms = m.optJSONObject("perms") ?: JSONObject()
                 obsOnline = m.optBoolean("obs")
+                // Se lo stato di OBS non arriva, lo si richiede
+                val g = generation
+                main.postDelayed({
+                    if (g == generation && connected && state == null) socket?.send("{\"t\":\"need_state\"}")
+                }, 2_500)
+            }
+            "props" -> {
+                showProps(m)
+                return
             }
             "obs" -> {
                 obsOnline = m.optBoolean("online")
@@ -566,18 +582,22 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
             val row = audioBox.getChildAt(i) as LinearLayout
             val a = audio.getJSONObject(i)
             val sw = row.getChildAt(1) as MaterialSwitch
-            sw.tag = null
-            sw.isChecked = !a.optBoolean("muted")
-            sw.tag = a.optString("name")
+            if (!isPending("a:" + a.optString("name"))) {
+                sw.tag = null
+                sw.isChecked = !a.optBoolean("muted")
+                sw.tag = a.optString("name")
+            }
             (row.getChildAt(0) as TextView).text = audioLabel(a)
         }
         for (i in 0 until minOf(itemsBox.childCount, items.length())) {
             val row = itemsBox.getChildAt(i) as LinearLayout
             val sw = row.getChildAt(1) as MaterialSwitch
             val it = items.getJSONObject(i)
-            sw.tag = null
-            sw.isChecked = it.optBoolean("visible")
-            sw.tag = it.optLong("id")
+            if (!isPending("i:" + it.optLong("id"))) {
+                sw.tag = null
+                sw.isChecked = it.optBoolean("visible")
+                sw.tag = it.optLong("id")
+            }
         }
     }
 
@@ -613,6 +633,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
             val a = audio.getJSONObject(i)
             audioBox.addView(row(audioLabel(a), !a.optBoolean("muted"), a.optString("name")) { sw, on ->
                 val name = sw.tag as? String ?: return@row
+                pendingUntil["a:$name"] = System.currentTimeMillis() + 2_000
                 send(JSONObject().put("cmd", "mute").put("source", name).put("muted", !on))
             })
         }
@@ -622,10 +643,15 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         itemsBox.removeAllViews()
         for (i in 0 until items.length()) {
             val it = items.getJSONObject(i)
-            itemsBox.addView(row(it.optString("name"), it.optBoolean("visible"), it.optLong("id")) { sw, on ->
+            val name = it.optString("name")
+            val r = row("$name  ›", it.optBoolean("visible"), it.optLong("id")) { sw, on ->
                 val id = sw.tag as? Long ?: return@row
+                pendingUntil["i:$id"] = System.currentTimeMillis() + 2_000
                 send(JSONObject().put("cmd", "item").put("scene", scene).put("id", id).put("visible", on))
-            })
+            }
+            // Tocco sul nome: le proprietà della fonte, come in OBS
+            if (can("sources")) r.getChildAt(0).setOnClickListener { openProps(name) }
+            itemsBox.addView(r)
         }
     }
 
@@ -650,6 +676,134 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         }
         r.addView(sw)
         return r
+    }
+
+    private fun isPending(key: String): Boolean {
+        val until = pendingUntil[key] ?: return false
+        if (System.currentTimeMillis() < until) return true
+        pendingUntil.remove(key)
+        return false
+    }
+
+    // --- proprietà di una fonte -----------------------------------------------------------------
+
+    private fun openProps(source: String) {
+        propsSource = source
+        val box = LinearLayout(activity)
+        box.orientation = LinearLayout.VERTICAL
+        box.setPadding(dp(20), dp(8), dp(20), dp(8))
+        val wait = TextView(activity)
+        wait.text = "Carico le proprietà…"
+        box.addView(wait)
+        val scroll = ScrollView(activity)
+        scroll.addView(box)
+        propsBox = box
+        propsDialog?.dismiss()
+        propsDialog = AlertDialog.Builder(activity)
+            .setTitle(source)
+            .setView(scroll)
+            .setPositiveButton("Chiudi", null)
+            .setOnDismissListener { propsBox = null; propsSource = "" }
+            .show()
+        send(JSONObject().put("cmd", "props").put("source", source))
+    }
+
+    private fun setProp(p: JSONObject, value: Any) {
+        send(
+            JSONObject().put("cmd", "setprop").put("source", propsSource).put("name", p.optString("name"))
+                .put("type", p.optString("type")).put("format", p.optString("format")).put("value", value)
+        )
+    }
+
+    private fun showProps(m: JSONObject) {
+        val box = propsBox ?: return
+        if (m.optString("source") != propsSource) return
+        box.removeAllViews()
+        val list = m.optJSONArray("list") ?: JSONArray()
+        if (list.length() == 0) {
+            val t = TextView(activity)
+            t.text = "Questa fonte non ha proprietà da cambiare dal telefono."
+            box.addView(t)
+        }
+        for (i in 0 until list.length()) {
+            val p = list.getJSONObject(i)
+            val label = p.optString("label")
+            val enabled = p.optBoolean("enabled", true)
+            when (p.optString("type")) {
+                "info" -> {
+                    val t = TextView(activity)
+                    t.text = label
+                    t.alpha = 0.7f
+                    t.setPadding(0, dp(6), 0, dp(6))
+                    box.addView(t)
+                }
+                "bool" -> {
+                    val r = row(label, p.optBoolean("value"), "p") { _, on -> setProp(p, on) }
+                    r.getChildAt(1).isEnabled = enabled
+                    box.addView(r)
+                }
+                "list" -> {
+                    val items = p.optJSONArray("items") ?: JSONArray()
+                    val cur = p.opt("value")
+                    var curLabel = ""
+                    for (j in 0 until items.length()) {
+                        val it = items.getJSONObject(j)
+                        if (it.opt("value").toString() == cur.toString() ||
+                            (cur is Number && it.opt("value") is Number && (it.opt("value") as Number).toDouble() == cur.toDouble())
+                        ) curLabel = it.optString("label")
+                    }
+                    val b = MaterialButton(activity, null, com.google.android.material.R.attr.materialButtonOutlinedStyle)
+                    b.isAllCaps = false
+                    b.text = "$label: ${curLabel.ifEmpty { "—" }}"
+                    b.isEnabled = enabled && items.length() > 0
+                    b.setOnClickListener {
+                        val labels = Array(items.length()) { items.getJSONObject(it).optString("label") }
+                        AlertDialog.Builder(activity).setTitle(label).setItems(labels) { _, which ->
+                            setProp(p, items.getJSONObject(which).opt("value") ?: "")
+                        }.show()
+                    }
+                    box.addView(b)
+                }
+                "int", "float" -> {
+                    val isInt = p.optString("type") == "int"
+                    val t = TextView(activity)
+                    t.text = label
+                    t.setPadding(0, dp(8), 0, 0)
+                    box.addView(t)
+                    val e = EditText(activity)
+                    val v = p.optDouble("value", 0.0)
+                    e.setText(if (isInt) v.toLong().toString() else v.toString())
+                    e.inputType = android.text.InputType.TYPE_CLASS_NUMBER or
+                        android.text.InputType.TYPE_NUMBER_FLAG_SIGNED or
+                        (if (isInt) 0 else android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL)
+                    e.isEnabled = enabled
+                    e.imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_DONE
+                    e.setSingleLine()
+                    e.setOnEditorActionListener { _, _, _ ->
+                        val n = e.text.toString().replace(',', '.').toDoubleOrNull()
+                        if (n != null) setProp(p, if (isInt) n.toLong() else n)
+                        false
+                    }
+                    box.addView(e)
+                }
+                "text" -> {
+                    val t = TextView(activity)
+                    t.text = label
+                    t.setPadding(0, dp(8), 0, 0)
+                    box.addView(t)
+                    val e = EditText(activity)
+                    e.setText(p.optString("value"))
+                    e.isEnabled = enabled
+                    e.imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_DONE
+                    e.setSingleLine()
+                    e.setOnEditorActionListener { _, _, _ ->
+                        setProp(p, e.text.toString())
+                        false
+                    }
+                    box.addView(e)
+                }
+            }
+        }
     }
 
     // --- chat ----------------------------------------------------------------------------------

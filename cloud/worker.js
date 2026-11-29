@@ -220,7 +220,16 @@ export default {
 const ALL_PERMS = { scenes: true, audio: true, sources: true, stream: true, record: true, chat: true, preview: true };
 
 // Quale permesso serve per ogni comando
-const CMD_PERM = { scene: 'scenes', mute: 'audio', volume: 'audio', item: 'sources', stream: 'stream', record: 'record' };
+const CMD_PERM = {
+	scene: 'scenes',
+	mute: 'audio',
+	volume: 'audio',
+	item: 'sources',
+	props: 'sources',
+	setprop: 'sources',
+	stream: 'stream',
+	record: 'record',
+};
 
 async function regiaConnect(request, env, url) {
 	if (request.headers.get('upgrade') !== 'websocket') return error(426, 'serve WebSocket');
@@ -278,8 +287,9 @@ export class RegiaRoom {
 		} else {
 			const online = this.ctx.getWebSockets('obs').length > 0;
 			server.send(JSON.stringify({ t: 'hello', perms, obs: online }));
+			// Lo stato in memoria subito (se c'è), poi comunque uno fresco da OBS
 			if (this.state) server.send(this.state);
-			else this.toObs({ t: 'need_state' });
+			this.toObs({ t: 'need_state' });
 		}
 		return new Response(null, { status: 101, webSocket: client });
 	}
@@ -313,12 +323,17 @@ export class RegiaRoom {
 		}
 		if (info.role === 'obs') {
 			if (msg.t === 'state') this.state = message;
-			if (msg.t === 'state' || msg.t === 'event' || msg.t === 'result') this.broadcast(message);
+			if (msg.t === 'state' || msg.t === 'event' || msg.t === 'result' || msg.t === 'props') this.broadcast(message);
 			return;
 		}
 		// telefono
 		if (msg.t === 'ping') {
 			ws.send(JSON.stringify({ t: 'pong' }));
+			return;
+		}
+		if (msg.t === 'need_state') {
+			if (this.state) ws.send(this.state);
+			this.toObs({ t: 'need_state' });
 			return;
 		}
 		if (msg.t === 'cmd') {

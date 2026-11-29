@@ -1115,8 +1115,9 @@ void Voice::handle(const QString &heard, bool trusted)
 		return;
 	}
 
-	// Diretta
-	if (has({"trasmissione", "diretta", "live", "streaming", "stream"})) {
+	// Diretta (solo con un verbo chiaro e mai se si parla di titolo/categoria: «titolo in live …»)
+	if (has({"trasmissione", "diretta", "live", "streaming", "stream"}) && sense >= 0 &&
+	    !has({"titolo", "categoria", "gioco"})) {
 		bool start = sense != 0;
 		bool active = obs_frontend_streaming_active();
 		if (start == active) {
@@ -1133,7 +1134,7 @@ void Voice::handle(const QString &heard, bool trusted)
 	}
 
 	// Registrazione
-	if (has({"registrazione", "registra", "registrare"})) {
+	if (has({"registrazione", "registra", "registrare"}) && !has({"titolo", "categoria", "gioco"})) {
 		bool start = sense != 0;
 		if (start == obs_frontend_recording_active())
 			return;
@@ -1463,7 +1464,7 @@ static bool isQuick(const QString &heard, const QStringList &scenes)
 				return true;
 		return false;
 	};
-	if (has({"fonte", "fonti", "titolo", "categoria", "pannello", "pannelli"}))
+	if (has({"fonte", "fonti", "titolo", "categoria", "gioco", "pannello", "pannelli"}))
 		return false;
 	if (has({"trasmissione", "diretta", "live", "streaming", "registrazione"}))
 		return verbSense(rest) >= 0;
