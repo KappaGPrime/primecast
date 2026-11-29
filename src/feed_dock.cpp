@@ -52,9 +52,9 @@ struct Kind {
 };
 
 const Kind KINDS[] = {
-	{"follow", "Feed.Kind.Follow", "#2b3b5c", "#9cc1ff"}, {"sub", "Feed.Kind.Sub", "#3b2b5c", "#cbb2ff"},
-	{"gift", "Feed.Kind.Gift", "#3b2b5c", "#cbb2ff"},     {"bits", "Feed.Kind.Bits", "#1f4a4f", "#7ee6f0"},
-	{"raid", "Feed.Kind.Raid", "#4f3a1f", "#ffc27a"},     {"tip", "Feed.Kind.Tip", "#1f4f30", "#8ff0b0"}};
+	{"follow", "Feed.Kind.Follow", "#1e3157", "#7fb0ff"}, {"sub", "Feed.Kind.Sub", "#4f2e14", "#ffa057"},
+	{"gift", "Feed.Kind.Gift", "#4f1c22", "#ff7a85"},     {"bits", "Feed.Kind.Bits", "#3b2b5c", "#cbb2ff"},
+	{"raid", "Feed.Kind.Raid", "#4a421a", "#ffe066"},     {"tip", "Feed.Kind.Tip", "#1f4f30", "#8ff0b0"}};
 
 const Kind *kindOf(const QString &id)
 {
