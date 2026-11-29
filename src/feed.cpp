@@ -782,6 +782,31 @@ void Feed::replay(const FeedEvent &e)
 	}).detach();
 }
 
+void Feed::seControl(const char *event, bool on)
+{
+	if (cfg.seToken.isEmpty()) {
+		setStatus(QString::fromUtf8("Per pausa e muto serve StreamElements collegato."));
+		return;
+	}
+	QString token = cfg.seToken;
+	std::string ev = event;
+	std::thread([token, ev, on]() {
+		HttpHeaders h{{"Authorization", "Bearer " + token.toStdString()}, {"Content-Type", "application/json"}};
+		HttpResponse me = http_request("GET", "https://api.streamelements.com/kappa/v2/channels/me", h);
+		QString channel =
+			QJsonDocument::fromJson(QByteArray::fromStdString(me.body)).object().value("_id").toString();
+		if (channel.isEmpty())
+			return;
+		std::string body = std::string("{\"event\":\"") + ev + "\",\"data\":" + (on ? "true" : "false") + "}";
+		HttpResponse r = http_request("POST",
+					      "https://api.streamelements.com/kappa/v2/channels/" + channel.toStdString() +
+						      "/socket",
+					      h, body);
+		obs_log(LOG_INFO, "feed: %s %s (risposta %d) %s", ev.c_str(), on ? "si" : "no", r.status,
+			r.body.substr(0, 200).c_str());
+	}).detach();
+}
+
 // --- spettatori e live --------------------------------------------------------------------------------
 
 static void statsLoop()

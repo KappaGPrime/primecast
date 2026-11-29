@@ -126,6 +126,40 @@ FeedDock::FeedDock(QWidget *parent) : QWidget(parent)
 	top->addStretch(1);
 	top->addWidget(viewers);
 	top->addWidget(vlabel);
+	// Pausa/riprendi gli avvisi (non partono più a schermo) e muto (partono senza audio)
+	{
+		const QString st = "QToolButton { border: 1px solid #3a3d4a; background: #272a34; color: #e6e7ee;"
+				   " border-radius: 6px; min-width: 28px; min-height: 28px; font-size: 15px; }"
+				   "QToolButton:hover { background: #323543; }"
+				   "QToolButton:checked { background: #4f1c22; border-color: #ff7a85; color: #ff7a85; }";
+		auto *pause = new QToolButton(header);
+		pause->setCheckable(true);
+		pause->setText(QString::fromUtf8("⏸"));
+		pause->setToolTip(QString::fromUtf8("Metti in pausa gli avvisi (non partono a schermo)"));
+		pause->setStyleSheet(st);
+		pause->setCursor(Qt::PointingHandCursor);
+		connect(pause, &QToolButton::toggled, this, [pause](bool on) {
+			pause->setText(QString::fromUtf8(on ? "▶" : "⏸"));
+			pause->setToolTip(QString::fromUtf8(on ? "Avvisi in pausa: premi per farli ripartire"
+							       : "Metti in pausa gli avvisi (non partono a schermo)"));
+			Feed::instance().seControl("overlay:togglequeue", on);
+		});
+		auto *mute = new QToolButton(header);
+		mute->setCheckable(true);
+		mute->setText(QString::fromUtf8("🔔"));
+		mute->setToolTip(QString::fromUtf8("Togli l'audio agli avvisi"));
+		mute->setStyleSheet(st);
+		mute->setCursor(Qt::PointingHandCursor);
+		connect(mute, &QToolButton::toggled, this, [mute](bool on) {
+			mute->setText(QString::fromUtf8(on ? "🔕" : "🔔"));
+			mute->setToolTip(QString::fromUtf8(on ? "Avvisi muti: premi per ridare l'audio"
+							      : "Togli l'audio agli avvisi"));
+			Feed::instance().seControl("overlay:mute", on);
+		});
+		top->addSpacing(8);
+		top->addWidget(pause);
+		top->addWidget(mute);
+	}
 	hl->addLayout(top);
 
 	counters = new QWidget(header);

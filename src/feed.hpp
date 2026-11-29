@@ -74,6 +74,7 @@ public:
 	QString status() const { return statusText; }
 	bool seConnected() const { return seOnline; }
 	void replay(const FeedEvent &e);
+	void seControl(const char *event, bool on);
 
 	QJsonArray recentJson(int n) const; // per la regia
 
