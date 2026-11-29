@@ -250,6 +250,7 @@ class LiveOverlay(private val context: android.content.Context) : GlOverlay {
 
     fun boxes(): List<Box> {
         val out = mutableListOf<Box>()
+        if (cameraVisible) out += Box("camera", "Fotocamera", outW.toFloat() / outH)
         for (w in webLayers) if (w.visible) out += Box(w.source.key, w.source.name, w.aspect)
         if (showChat) out += Box("chat", "Chat", null)
         if (showAlerts) out += Box("alert", "Alert dell'app", null)
@@ -257,6 +258,20 @@ class LiveOverlay(private val context: android.content.Context) : GlOverlay {
     }
 
     fun web(key: String) = webLayers.firstOrNull { it.source.key == key }
+
+    // Fotocamera della scena: riquadro spostabile come le altre fonti (di partenza tutta l'immagine)
+    @Volatile var cameraVisible = true
+    @Volatile private var camRect = RectF(0f, 0f, 1f, 1f)
+    private var camScene = ""
+
+    fun setCameraScene(sceneId: String, visible: Boolean) {
+        camScene = sceneId
+        cameraVisible = visible
+        val p = prefs.getString("cam_${sceneId}" + if (landscape) "_l" else "_p", null)?.split(',')?.mapNotNull { it.toFloatOrNull() }
+        camRect = if (p != null && p.size == 4) RectF(p[0], p[1], p[2], p[3]) else RectF(0f, 0f, 1f, 1f)
+    }
+
+    override fun cameraRect(): RectF? = if (cameraVisible) camRect else null
 
     // Ritaglio di un overlay (solo pagine/scene): frazioni da togliere ai quattro lati.
     fun setCrop(key: String, c: RectF, persist: Boolean) {
@@ -287,6 +302,7 @@ class LiveOverlay(private val context: android.content.Context) : GlOverlay {
     fun resetCrop(key: String) = setCrop(key, RectF(), true)
 
     fun rectOf(key: String): RectF? = when (key) {
+        "camera" -> RectF(camRect)
         "chat" -> rect(CHAT)
         "alert" -> rect(ALERT)
         else -> webLayers.firstOrNull { it.source.key == key }?.rect?.let { RectF(it) }
@@ -294,6 +310,11 @@ class LiveOverlay(private val context: android.content.Context) : GlOverlay {
 
     fun setRectOf(key: String, r: RectF, persist: Boolean) {
         when (key) {
+            "camera" -> {
+                camRect = RectF(r)
+                if (persist) prefs.edit().putString("cam_${camScene}" + (if (landscape) "_l" else "_p"),
+                    "${r.left},${r.top},${r.right},${r.bottom}").apply()
+            }
             "chat" -> setRect(CHAT, r, persist)
             "alert" -> setRect(ALERT, r, persist)
             else -> {

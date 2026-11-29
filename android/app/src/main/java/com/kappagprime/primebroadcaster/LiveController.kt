@@ -334,6 +334,7 @@ class LiveController(
         }
         layoutButton.setOnClickListener { setEditing(!editing) }
         root.findViewById<View>(R.id.liveOverlays).setOnClickListener { toggleOverlays() }
+        root.findViewById<View>(R.id.liveSources).setOnClickListener { addSourceMenu() }
         edit.onDelete = { box -> deleteBox(box) }
         root.findViewById<View>(R.id.liveSettings).setOnClickListener { openSettings() }
         go.setOnClickListener { onGo() }
@@ -436,7 +437,7 @@ class LiveController(
         edit.invalidate()
         layoutButton.text = if (v) "Fatto" else "Posizioni"
         // Mentre sistemi le posizioni i tasti spariscono: tutta l'immagine resta libera da toccare
-        for (id in listOf(R.id.liveFlip, R.id.liveMic, R.id.liveGo, R.id.liveSettings, R.id.liveOverlays))
+        for (id in listOf(R.id.liveFlip, R.id.liveMic, R.id.liveGo, R.id.liveSettings, R.id.liveOverlays, R.id.liveSources))
             root.findViewById<View>(id).visibility = if (v) View.GONE else View.VISIBLE
         if (v) {
             scenesScroll.visibility = View.GONE
@@ -625,7 +626,7 @@ class LiveController(
             pickWebSources(pendingWeb) { chosen ->
                 // Con gli alert di StreamElements quelli dell'app si spengono (niente doppioni)
                 if (pendingWeb.isEmpty() && chosen.isNotEmpty()) showAlerts.isChecked = false
-                pendingWeb = chosen
+                pendingWeb = pendingWeb.filter { it.collection == "telefono" } + chosen
                 showWeb()
             }
         }
@@ -898,18 +899,135 @@ class LiveController(
         button("+", false).setOnClickListener { newScene() }
     }
 
+    // ---------------------------------------------------------------- fonti del telefono
+
+    private fun addSourceMenu() {
+        if (Live.phase == Live.Phase.OFF) return
+        val items = arrayOf(
+            "Cattura dello schermo (giochi e app)",
+            "Fotocamera posteriore",
+            "Fotocamera frontale",
+            "Immagine o GIF dal telefono",
+            "Testo",
+            "Fonti da OBS",
+        )
+        AlertDialog.Builder(activity)
+            .setTitle("Aggiungi alla scena «${PhoneScenes.current(prefs)?.name ?: ""}»")
+            .setItems(items) { _, i ->
+                when (i) {
+                    0 -> addToScene(PcSource("Schermo", "screen", null, "telefono", w = Live.screenSize().first, h = Live.screenSize().second))
+                    1 -> setSceneCamera("back")
+                    2 -> setSceneCamera("front")
+                    3 -> imagePicker.launch("image/*")
+                    4 -> askText()
+                    5 -> pickWebSources(PhoneScenes.current(prefs)?.sources.orEmpty()) { chosen ->
+                        val sc = PhoneScenes.current(prefs) ?: return@pickWebSources
+                        val phone = sc.sources.filter { it.collection == "telefono" }
+                        saveSceneSources(phone + chosen)
+                    }
+                }
+            }
+            .show()
+    }
+
+    private fun saveSceneSources(list: List<PcSource>) {
+        val sc = PhoneScenes.current(prefs) ?: return
+        val all = PhoneScenes.load(prefs)
+        all.firstOrNull { it.id == sc.id }?.sources = list
+        PhoneScenes.save(prefs, all)
+        applyScene()
+    }
+
+    private fun addToScene(src: PcSource) {
+        val sc = PhoneScenes.current(prefs) ?: return
+        if (sc.sources.any { it.id == src.id && src.kind == "screen" }) {
+            toast("La cattura dello schermo è già in questa scena.")
+            return
+        }
+        saveSceneSources(sc.sources + src)
+    }
+
+    private fun setSceneCamera(mode: String) {
+        val sc = PhoneScenes.current(prefs) ?: return
+        val all = PhoneScenes.load(prefs)
+        all.firstOrNull { it.id == sc.id }?.camera = mode
+        PhoneScenes.save(prefs, all)
+        applyScene()
+    }
+
+    // Permesso di Android per catturare lo schermo (resta finché la diretta o l'anteprima sono aperte)
+    private fun askScreen() {
+        val mpm = activity.getSystemService(android.media.projection.MediaProjectionManager::class.java)
+        val intent = if (Build.VERSION.SDK_INT >= 34)
+            mpm.createScreenCaptureIntent(android.media.projection.MediaProjectionConfig.createConfigForDefaultDisplay())
+        else mpm.createScreenCaptureIntent()
+        screenLauncher.launch(intent)
+    }
+
+    private val screenLauncher = activity.registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        if (r.resultCode == android.app.Activity.RESULT_OK && r.data != null) LiveService.start(activity, r.resultCode, r.data)
+        else toast("Senza il permesso la cattura dello schermo resta nera.")
+    }
+
+    private val imagePicker = activity.registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri == null) return@registerForActivityResult
+        Thread {
+            try {
+                val dir = java.io.File(activity.filesDir, "telefono").apply { mkdirs() }
+                val type = activity.contentResolver.getType(uri).orEmpty()
+                val ext = when {
+                    type.contains("gif") -> "gif"
+                    type.contains("png") -> "png"
+                    type.contains("webp") -> "webp"
+                    else -> "jpg"
+                }
+                val f = java.io.File(dir, "img_${System.currentTimeMillis()}.$ext")
+                activity.contentResolver.openInputStream(uri)!!.use { input -> f.outputStream().use { input.copyTo(it) } }
+                val item = org.json.JSONObject().put("t", "image").put("src", "file://" + f.absolutePath)
+                    .put("x", Live.outW / 2.0).put("y", Live.outH / 2.0).put("al", 0)
+                main.post { addToScene(PcSource("Immagine", "image", phoneSpec(item), "telefono", url = f.name)) }
+            } catch (e: Exception) {
+                main.post { toast("Immagine non caricata: ${e.message}") }
+            }
+        }.start()
+    }
+
+    private fun phoneSpec(item: org.json.JSONObject) =
+        org.json.JSONObject().put("w", Live.outW).put("h", Live.outH).put("items", org.json.JSONArray().put(item))
+
+    private fun askText() {
+        val input = EditText(activity).apply { hint = "Scritta da mostrare" }
+        val box = LinearLayout(activity).apply { setPadding(dp(20), dp(8), dp(20), 0); addView(input) }
+        AlertDialog.Builder(activity)
+            .setTitle("Testo")
+            .setView(box)
+            .setPositiveButton("Aggiungi") { _, _ ->
+                val t = input.text.toString().trim()
+                if (t.isEmpty()) return@setPositiveButton
+                val item = org.json.JSONObject().put("t", "text").put("text", t).put("face", "sans-serif")
+                    .put("size", (Live.outH * 0.07).toInt()).put("bold", true).put("color", "#ffffff")
+                    .put("outline", true).put("ow", 3).put("oc", "#000").put("shadow", true)
+                    .put("x", Live.outW / 2.0).put("y", Live.outH / 2.0).put("al", 0)
+                addToScene(PcSource(t.take(20), "text", phoneSpec(item), "telefono", url = System.currentTimeMillis().toString()))
+            }
+            .setNegativeButton("Annulla", null)
+            .show()
+    }
+
     // Cestino: toglie la fonte dalla scena attuale (chat e alert dell'app si spengono)
     private fun deleteBox(box: LiveOverlay.Box) {
         val sc = PhoneScenes.current(prefs)
         val what = when (box.key) {
+            "camera" -> "Togliere la fotocamera dalla scena «${sc?.name ?: ""}»?"
             "chat" -> "Spegnere la chat a schermo?"
             "alert" -> "Spegnere gli alert dell'app?"
             else -> "Togliere «${box.label}» dalla scena «${sc?.name ?: ""}»?"
         }
         AlertDialog.Builder(activity)
             .setMessage(what)
-            .setPositiveButton(if (box.key.startsWith("web:")) "Togli" else "Spegni") { _, _ ->
+            .setPositiveButton(if (box.key.startsWith("web:") || box.key == "camera") "Togli" else "Spegni") { _, _ ->
                 when (box.key) {
+                    "camera" -> setSceneCamera("none")
                     "chat" -> Live.overlay?.showChat = false
                     "alert" -> Live.overlay?.showAlerts = false
                     else -> if (sc != null) {
@@ -927,6 +1045,10 @@ class LiveController(
 
     private fun applyScene() {
         Live.overlay?.setWebSources(PhoneScenes.currentSources(prefs))
+        PhoneScenes.current(prefs)?.let { sc ->
+            Live.applySceneCamera(sc.id, sc.camera)
+            if (sc.sources.any { it.kind == "screen" } && !Live.hasProjection) askScreen()
+        }
         scenesKey = ""
         renderScenes()
         edit.invalidate()

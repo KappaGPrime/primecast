@@ -40,7 +40,11 @@ class PcSource(
 ) {
     val width get() = spec?.optInt("w", 1920) ?: w
     val height get() = spec?.optInt("h", 1080) ?: h
-    val id get() = if (spec != null) "$collection/$kind/$name" else url
+    val id get() = when {
+        collection == "telefono" -> "$collection/$kind/$name/$url"
+        spec != null || kind == "screen" -> "$collection/$kind/$name"
+        else -> url
+    }
     val key get() = "web:" + (if (scope.isEmpty()) id else "$scope|$id").hashCode().toUInt().toString(16)
 
     fun scoped(s: String) = PcSource(name, kind, spec, collection, url, w, h, s)
@@ -53,6 +57,7 @@ class PcSource(
             "video" -> "Video"
             "text" -> "Testo"
             "color" -> "Colore"
+            "screen" -> "Schermo"
             else -> "Overlay"
         } + " · " + name
 
@@ -68,7 +73,7 @@ class PcSource(
         fun listFromJson(s: String?): List<PcSource> = try {
             val a = JSONArray(s ?: "[]")
             (0 until a.length()).mapNotNull { a.optJSONObject(it)?.let(::fromJson) }
-                .filter { it.spec != null || it.url.isNotEmpty() }
+                .filter { it.spec != null || it.url.isNotEmpty() || it.kind == "screen" }
         } catch (_: Exception) {
             emptyList()
         }
@@ -447,6 +452,7 @@ class WebLayer(private val context: Context, val source: PcSource) {
         st = null
         surface = null
         main.post {
+            if (source.kind == "screen" && sf != null) Live.detachScreen(sf)
             detach()
             sf?.release()
             s?.release()
@@ -454,6 +460,11 @@ class WebLayer(private val context: Context, val source: PcSource) {
     }
 
     private fun prepare(sf: Surface) {
+        if (source.kind == "screen") {
+            // Cattura dello schermo del telefono: la dà Live (un solo display per il permesso di Android)
+            main.post { if (surface === sf) Live.attachScreen(sf) }
+            return
+        }
         if (source.spec == null) {
             main.post { attach(sf, source.url) }
             return
@@ -583,7 +594,8 @@ class WebLayer(private val context: Context, val source: PcSource) {
 }
 
 // Scene del telefono: ognuna ha le sue fonti (prese da OBS) con posizioni e ritagli suoi.
-class PhoneScene(val id: String, var name: String, var sources: List<PcSource>)
+// camera: "front", "back" oppure "none" (scena senza fotocamera, per esempio solo il gioco)
+class PhoneScene(val id: String, var name: String, var sources: List<PcSource>, var camera: String = "back")
 
 object PhoneScenes {
     fun load(prefs: android.content.SharedPreferences): MutableList<PhoneScene> {
@@ -600,7 +612,8 @@ object PhoneScenes {
             val a = JSONArray(raw)
             (0 until a.length()).mapNotNull { i ->
                 val o = a.optJSONObject(i) ?: return@mapNotNull null
-                PhoneScene(o.optString("id"), o.optString("name"), PcSource.listFromJson(o.optJSONArray("sources")?.toString()))
+                PhoneScene(o.optString("id"), o.optString("name"), PcSource.listFromJson(o.optJSONArray("sources")?.toString()),
+                    o.optString("camera", "back"))
             }.toMutableList()
         } catch (_: Exception) {
             mutableListOf()
@@ -609,7 +622,8 @@ object PhoneScenes {
 
     fun save(prefs: android.content.SharedPreferences, list: List<PhoneScene>) {
         val a = JSONArray()
-        for (s in list) a.put(JSONObject().put("id", s.id).put("name", s.name).put("sources", JSONArray(PcSource.listToJson(s.sources))))
+        for (s in list) a.put(JSONObject().put("id", s.id).put("name", s.name).put("camera", s.camera)
+            .put("sources", JSONArray(PcSource.listToJson(s.sources))))
         prefs.edit().putString("phone_scenes", a.toString()).apply()
     }
 

@@ -116,9 +116,14 @@ object Live {
         ov.setWebSources(PhoneScenes.currentSources(app.getSharedPreferences("live", Context.MODE_PRIVATE)))
         ov.onAlertShown = { if (chimeOn) chime.play() }
         overlay = ov
-        val cam = CameraCapture(app, front, fps) { msg -> main.post { fail(msg) } }
+        val scene = PhoneScenes.current(app.getSharedPreferences("live", Context.MODE_PRIVATE))
+        val cam = CameraCapture(app, if (scene != null && scene.camera != "none") scene.camera == "front" else front, fps) { msg -> main.post { fail(msg) } }
         camera = cam
         cam.setPlannedOutput(w, h)
+        cam.startTicking()
+        PhoneScenes.current(app.getSharedPreferences("live", Context.MODE_PRIVATE))?.let { sc ->
+            ov.setCameraScene(sc.id, sc.camera != "none")
+        }
         cam.overlay = ov
         phase = Phase.PREVIEW
         status = ""
@@ -285,6 +290,8 @@ object Live {
     fun setProjection(mp: android.media.projection.MediaProjection) {
         projection?.stop()
         projection = mp
+        screenDisplay = null
+        screenSurface?.let { attachScreen(it) }
         try {
             overlayAudio?.stop()
             overlayAudio = OverlayAudio(mp).also { it.start() }
@@ -457,10 +464,6 @@ object Live {
         val v = video
         val a = aac
         val m = mic
-        val oa = overlayAudio
-        val pr = projection
-        overlayAudio = null
-        projection = null
         val fx = effects.toList()
         effects.clear()
         rtmp = null
@@ -474,11 +477,6 @@ object Live {
             } catch (_: Exception) {
             }
             m?.stop()
-            oa?.stop()
-            try {
-                pr?.stop()
-            } catch (_: Exception) {
-            }
             for (e in fx) try {
                 e.release()
             } catch (_: Exception) {
@@ -492,7 +490,74 @@ object Live {
         viewers = null
         kbps = 0
         currentBitrate = targetBitrate
+        // con la cattura dello schermo in uso il servizio resta (Android chiude il permesso senza)
+        if (projection == null) LiveService.stop(app)
+    }
+
+    val hasProjection get() = projection != null
+
+    private fun releaseProjection() {
+        val oa = overlayAudio
+        val pr = projection
+        val vd = screenDisplay
+        overlayAudio = null
+        projection = null
+        screenDisplay = null
+        screenSurface = null
+        Thread {
+            oa?.stop()
+            vd?.release()
+            try {
+                pr?.stop()
+            } catch (_: Exception) {
+            }
+        }.start()
         LiveService.stop(app)
+    }
+
+    // ---------------------------------------------------------------- cattura dello schermo
+
+    private var screenDisplay: android.hardware.display.VirtualDisplay? = null
+    private var screenSurface: Surface? = null
+
+    // Grandezza della cattura: come l'uscita (orizzontale o verticale), il gioco si adatta dentro.
+    fun screenSize(): Pair<Int, Int> = Pair(outW, outH)
+
+    fun attachScreen(sf: Surface) {
+        screenSurface = sf
+        val mp = projection ?: return
+        val vd = screenDisplay
+        if (vd != null) {
+            vd.surface = sf
+            return
+        }
+        try {
+            val dpi = app.resources.displayMetrics.densityDpi
+            screenDisplay = mp.createVirtualDisplay(
+                "pb-screen", outW, outH, dpi, android.hardware.display.DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+                sf, null, null
+            )
+        } catch (e: Exception) {
+            Log.w(TAG, "cattura dello schermo: ${e.message}")
+            error = "Cattura dello schermo non riuscita: ${e.message}"
+            notifyChanged()
+        }
+    }
+
+    fun detachScreen(sf: Surface) {
+        if (screenSurface === sf) {
+            screenSurface = null
+            screenDisplay?.surface = null
+        }
+    }
+
+    // Scena del telefono: fotocamera frontale, posteriore o nessuna
+    fun applySceneCamera(sceneId: String, mode: String) {
+        overlay?.setCameraScene(sceneId, mode != "none")
+        val cam = camera ?: return
+        val wantFront = mode == "front"
+        if (mode != "none" && cam.front != wantFront) switchCamera()
+        notifyChanged()
     }
 
     private fun fail(message: String) {
@@ -513,6 +578,7 @@ object Live {
             userStopped = true
             endLive()
         }
+        releaseProjection()
         orientationListener?.disable()
         orientationListener = null
         chat?.stop()
@@ -646,7 +712,10 @@ class OverlayAudio(projection: android.media.projection.MediaProjection) {
 
     init {
         val config = android.media.AudioPlaybackCaptureConfiguration.Builder(projection)
-            .addMatchingUid(android.os.Process.myUid())
+            // audio dei giochi e delle app (come «Audio del desktop» in OBS), overlay compresi
+            .addMatchingUsage(android.media.AudioAttributes.USAGE_MEDIA)
+            .addMatchingUsage(android.media.AudioAttributes.USAGE_GAME)
+            .addMatchingUsage(android.media.AudioAttributes.USAGE_UNKNOWN)
             .build()
         val format = AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(48_000)
             .setChannelMask(AudioFormat.CHANNEL_IN_STEREO).build()

@@ -36,6 +36,8 @@ interface GlOverlay {
     // x, y, w, h: il riquadro dell'immagine nella superficie attuale (viewport di OpenGL).
     fun glDraw(x: Int, y: Int, w: Int, h: Int)
     fun glRelease()
+    // Dove va la fotocamera (frazioni dell'immagine); null = nascosta in questa scena
+    fun cameraRect(): android.graphics.RectF? = android.graphics.RectF(0f, 0f, 1f, 1f)
 }
 
 // Fotocamera: Camera2 -> texture OpenGL -> codificatore (+ anteprima nell'app).
@@ -97,6 +99,30 @@ class CameraCapture(
     // Dimensioni dell'uscita da mostrare nell'anteprima quando il codificatore non c'è ancora.
     @Volatile private var plannedW = 0
     @Volatile private var plannedH = 0
+
+    // Diretta dal telefono: si disegna a tempo (fps fissi) e non solo quando arriva un'immagine dalla
+    // fotocamera, così schermo del gioco e overlay vanno avanti anche con la fotocamera nascosta.
+    @Volatile private var ticking = false
+    @Volatile private var newFrame = false
+    private val tick = object : Runnable {
+        override fun run() {
+            if (!ticking || eglDisplay == EGL14.EGL_NO_DISPLAY) return
+            handler.postDelayed(this, (1000L / fps).coerceAtLeast(10))
+            try {
+                drawFrame()
+            } catch (e: Exception) {
+                Log.w(TAG, "disegno: ${e.message}")
+            }
+        }
+    }
+
+    fun startTicking() {
+        handler.post {
+            if (ticking) return@post
+            ticking = true
+            handler.post(tick)
+        }
+    }
 
     fun setPlannedOutput(width: Int, height: Int) {
         plannedW = width
@@ -276,7 +302,7 @@ class CameraCapture(
 
         val st = SurfaceTexture(texId)
         st.setDefaultBufferSize(captureSize.width, captureSize.height)
-        st.setOnFrameAvailableListener({ drawFrame() }, handler)
+        st.setOnFrameAvailableListener({ if (ticking) newFrame = true else drawFrame() }, handler)
         surfaceTexture = st
         cameraSurface = Surface(st)
     }
@@ -346,14 +372,18 @@ class CameraCapture(
     private fun drawFrame() {
         if (eglDisplay == EGL14.EGL_NO_DISPLAY) return
         val st = surfaceTexture ?: return
+        val update = !ticking || newFrame
+        newFrame = false
         if (encoderSurface == EGL14.EGL_NO_SURFACE && previewSurface == EGL14.EGL_NO_SURFACE) {
             EGL14.eglMakeCurrent(eglDisplay, pbuffer, pbuffer, eglContext)
-            st.updateTexImage()
+            if (update) st.updateTexImage()
             return
         }
         EGL14.eglMakeCurrent(eglDisplay, pbuffer, pbuffer, eglContext)
-        st.updateTexImage()
-        st.getTransformMatrix(stMatrix)
+        if (update) {
+            st.updateTexImage()
+            st.getTransformMatrix(stMatrix)
+        }
         val now = System.nanoTime()
         val ov = overlay
         if (ov !== activeOverlay) {
@@ -364,7 +394,7 @@ class CameraCapture(
         if (encoderSurface != EGL14.EGL_NO_SURFACE) {
             EGL14.eglMakeCurrent(eglDisplay, encoderSurface, encoderSurface, eglContext)
             // Verso OBS la frontale non è specchiata (le scritte si leggono dritte).
-            draw(0, 0, encoderW, encoderH, rotMatrix(rotation, unmirror = front))
+            drawCamera(0, 0, encoderW, encoderH, rotMatrix(rotation, unmirror = front), ov)
             ov?.glDraw(0, 0, encoderW, encoderH)
             EGLExt.eglPresentationTimeANDROID(eglDisplay, encoderSurface, now)
             EGL14.eglSwapBuffers(eglDisplay, encoderSurface)
@@ -380,10 +410,27 @@ class CameraCapture(
             val scale = minOf(previewW.toFloat() / outW, previewH.toFloat() / outH)
             val w = (outW * scale).toInt()
             val h = (outH * scale).toInt()
-            draw((previewW - w) / 2, (previewH - h) / 2, w, h, rotMatrix(rotation, unmirror = false))
+            drawCamera((previewW - w) / 2, (previewH - h) / 2, w, h, rotMatrix(rotation, unmirror = false), ov)
             ov?.glDraw((previewW - w) / 2, (previewH - h) / 2, w, h)
             EGL14.eglSwapBuffers(eglDisplay, previewSurface)
         }
+    }
+
+    // Sfondo nero e fotocamera nel suo riquadro (o niente se la scena non la usa).
+    private fun drawCamera(x: Int, y: Int, w: Int, h: Int, rot: FloatArray, ov: GlOverlay?) {
+        val r = if (ov == null) android.graphics.RectF(0f, 0f, 1f, 1f) else ov.cameraRect()
+        GLES20.glViewport(x, y, w, h)
+        GLES20.glEnable(GLES20.GL_SCISSOR_TEST)
+        GLES20.glScissor(x, y, w, h)
+        GLES20.glClearColor(0f, 0f, 0f, 1f)
+        GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
+        GLES20.glDisable(GLES20.GL_SCISSOR_TEST)
+        if (r == null) return
+        draw(
+            (x + r.left * w).toInt(), (y + (1f - r.bottom) * h).toInt(),
+            (r.width() * w).toInt().coerceAtLeast(1), (r.height() * h).toInt().coerceAtLeast(1), rot
+        )
+        GLES20.glViewport(x, y, w, h)
     }
 
     private fun draw(x: Int, y: Int, w: Int, h: Int, rot: FloatArray) {
@@ -439,6 +486,7 @@ class CameraCapture(
             session = null
             camera?.close()
             camera = null
+            ticking = false
             surfaceTexture?.setOnFrameAvailableListener(null)
             if (eglDisplay != EGL14.EGL_NO_DISPLAY) {
                 try {

@@ -58,7 +58,7 @@ class LiveService : Service() {
         @Suppress("DEPRECATION")
         val data: Intent? = intent?.getParcelableExtra(EXTRA_DATA)
         val type = ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA or (if (mic) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0) or
-            (if (data != null) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION else 0)
+            (if (data != null || Live.hasProjection) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION else 0)
         try {
             startForeground(NOTIFICATION_ID, notification(), type)
         } catch (e: Exception) {
@@ -101,7 +101,7 @@ class LiveService : Service() {
         )
         return Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat)
-            .setContentTitle("In diretta su Twitch")
+            .setContentTitle(if (Live.phase == Live.Phase.PREVIEW) "Prime Broadcaster: cattura dello schermo" else "In diretta su Twitch")
             .setContentText("Prime Broadcaster")
             .setContentIntent(open)
             .setOngoing(true)
