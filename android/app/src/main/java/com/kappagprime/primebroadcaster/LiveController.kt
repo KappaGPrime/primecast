@@ -856,8 +856,10 @@ class LiveController(
             badge.setPadding(dp(10), dp(5), dp(10), dp(5))
             (badge.layoutParams as? LinearLayout.LayoutParams)?.let { it.width = LinearLayout.LayoutParams.WRAP_CONTENT; it.weight = 0f }
         } else {
-            badge.background = null
-            badge.setPadding(0, 0, 0, 0)
+            // anche fuori diretta una «pillola», come nella bozza
+            badge.setBackgroundResource(R.drawable.card)
+            badge.setPadding(dp(10), dp(5), dp(10), dp(5))
+            (badge.layoutParams as? LinearLayout.LayoutParams)?.let { it.width = LinearLayout.LayoutParams.WRAP_CONTENT; it.weight = 0f }
         }
 
         val err = Live.error
@@ -917,8 +919,10 @@ class LiveController(
             b.backgroundTintList = android.content.res.ColorStateList.valueOf(
                 ContextCompat.getColor(activity, if (active) R.color.pb_purple else R.color.pb_card)
             )
-            b.strokeWidth = if (active) 0 else dp(1)
+            b.strokeWidth = 0
             b.textSize = 13f
+            b.letterSpacing = 0f
+            b.isAllCaps = false
             val vertical = scenesRow.orientation == LinearLayout.VERTICAL
             scenesRow.addView(
                 b,
@@ -938,7 +942,14 @@ class LiveController(
                 true
             }
         }
-        button("+", false).setOnClickListener { newScene() }
+        button("+", false).apply {
+            background = ContextCompat.getDrawable(activity, R.drawable.scene_add)
+            backgroundTintList = null
+            setTextColor(ContextCompat.getColor(activity, R.color.pb_text_dim))
+            textSize = 20f
+            contentDescription = "Nuova scena"
+            setOnClickListener { newScene() }
+        }
     }
 
     // ---------------------------------------------------------------- fonti del telefono

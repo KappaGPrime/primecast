@@ -28,6 +28,11 @@
             android:textSize="13sp"
             android:textStyle="bold" />
 
+        <View
+            android:layout_width="0dp"
+            android:layout_height="1dp"
+            android:layout_weight="1" />
+
         <com.google.android.material.button.MaterialButton
             android:id="@+id/liveFlip"
             style="@style/Widget.Material3.Button.IconButton.Filled.Tonal"
@@ -57,7 +62,8 @@
         android:layout_marginLeft="12dp"
         android:layout_marginRight="12dp"
         android:layout_weight="1"
-        android:background="@drawable/card">
+        android:background="@drawable/preview_bg"
+        android:clipToOutline="true">
 
     <com.kappagprime.primebroadcaster.AspectFrame
         android:id="@+id/liveFrame"

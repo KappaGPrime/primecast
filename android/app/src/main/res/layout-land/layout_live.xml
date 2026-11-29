@@ -34,7 +34,8 @@
             android:layout_width="match_parent"
             android:layout_height="0dp"
             android:layout_weight="1"
-            android:background="@drawable/card">
+            android:background="@drawable/preview_bg"
+        android:clipToOutline="true">
 
     <com.kappagprime.primebroadcaster.AspectFrame
         android:id="@+id/liveFrame"
@@ -71,6 +72,11 @@
                     android:textColor="@color/pb_text"
                     android:textSize="12sp"
                     android:textStyle="bold" />
+
+        <View
+            android:layout_width="0dp"
+            android:layout_height="1dp"
+            android:layout_weight="1" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/liveFlip"
