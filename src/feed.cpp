@@ -799,13 +799,13 @@ void Feed::seControl(const char *event, bool on)
 			return;
 		std::string v = on ? "true" : "false";
 		std::string data = ev == "overlay:mute" ? "{\"muted\":" + v + "}" : "{\"paused\":" + v + ",\"state\":" + v + "}";
-		std::string body = std::string("{\"event\":\"") + ev + "\",\"data\":" + data + "}";
+		std::string body = std::string("{\"type\":\"") + ev + "\",\"data\":" + data + "}";
 		HttpResponse r = http_request("POST",
-					      "https://api.streamelements.com/kappa/v2/channels/" + channel.toStdString() +
-						      "/socket",
+					      "https://api.streamelements.com/kappa/v2/overlays/" + channel.toStdString() +
+						      "/broadcast",
 					      h, body);
 		obs_log(LOG_INFO, "feed: %s %s (risposta %d) %s", ev.c_str(), on ? "si" : "no", r.status,
-			r.body.substr(0, 200).c_str());
+			r.body.substr(0, 800).c_str());
 	}).detach();
 }
 

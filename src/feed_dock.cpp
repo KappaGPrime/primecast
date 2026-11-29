@@ -306,7 +306,7 @@ void FeedDock::rebuild()
 		auto *b = new QPushButton(L(k.label));
 		b->setCursor(Qt::PointingHandCursor);
 		b->setStyleSheet(
-			QString("QPushButton { font-size: 11px; font-weight: bold; padding: 4px 8px;"
+			QString("QPushButton { font-family: 'Segoe UI', Arial; font-size: 12px; font-weight: 600; padding: 4px 10px;"
 				" border-radius: 12px; border: 1px solid %1; background: %2; color: %3; }")
 				.arg(off ? "#3a3d4a" : k.fg, off ? "transparent" : k.bg, off ? "#8b8d99" : k.fg));
 		QString id = k.id;
@@ -362,7 +362,7 @@ void FeedDock::rebuild()
 		auto *name = new QLabel(e.name, card);
 		name->setStyleSheet("font-weight: bold; font-size: 13px;");
 		auto *tag = new QLabel(L(k->label), card);
-		tag->setStyleSheet(QString("font-size: 10px; font-weight: bold; padding: 1px 5px; border-radius: 4px;"
+		tag->setStyleSheet(QString("font-family: 'Segoe UI', Arial; font-size: 11px; font-weight: 600; padding: 1px 6px; border-radius: 4px;"
 					   " background: %1; color: %2;")
 					   .arg(k->bg, k->fg));
 		nameRow->addWidget(name);
