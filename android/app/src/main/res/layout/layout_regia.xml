@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
@@ -38,8 +39,13 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="6dp"
         android:layout_marginBottom="6dp"
+        android:background="@drawable/card"
+        android:paddingLeft="12dp"
+        android:paddingTop="6dp"
+        android:paddingRight="12dp"
+        android:paddingBottom="6dp"
         android:textColor="@color/pb_text"
-        android:textSize="15sp"
+        android:textSize="13sp"
         android:textStyle="bold" />
 
     <TextView
@@ -47,7 +53,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginBottom="6dp"
-        android:background="#D32F2F"
+        android:background="@drawable/alert_bg"
         android:padding="8dp"
         android:textColor="#FFFFFF"
         android:textSize="14sp"
@@ -108,44 +114,24 @@
             android:orientation="vertical"
             android:paddingBottom="8dp">
 
-            <LinearLayout
-                android:id="@+id/regiaLiveRow"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal">
 
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/regiaStream"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="Avvia diretta" />
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/regiaRecord"
-                    style="@style/Widget.Material3.Button.TonalButton"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="8dp"
-                    android:layout_weight="1"
-                    android:text="Registra" />
-            </LinearLayout>
 
             <TextView
                 android:id="@+id/regiaScenesTitle"
-                style="@style/PB.Title"
+                style="@style/PB.Section"
                 android:layout_marginTop="8dp"
                 android:text="Scene" />
 
-            <com.google.android.material.chip.ChipGroup
+            <GridLayout
                 android:id="@+id/regiaScenes"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="8dp" />
+                android:layout_marginBottom="8dp"
+                android:columnCount="3" />
 
             <TextView
                 android:id="@+id/regiaAudioTitle"
-                style="@style/PB.Title"
+                style="@style/PB.Section"
                 android:text="Audio" />
 
             <LinearLayout
@@ -153,17 +139,23 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="8dp"
+                android:background="@drawable/card"
+                android:paddingLeft="14dp"
+                android:paddingRight="8dp"
                 android:orientation="vertical" />
 
             <TextView
                 android:id="@+id/regiaItemsTitle"
-                style="@style/PB.Title"
+                style="@style/PB.Section"
                 android:text="Fonti della scena" />
 
             <LinearLayout
                 android:id="@+id/regiaItems"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:background="@drawable/card"
+                android:paddingLeft="14dp"
+                android:paddingRight="8dp"
                 android:orientation="vertical" />
         </LinearLayout>
     </ScrollView>
@@ -188,4 +180,36 @@
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="2" />
+            <LinearLayout
+                android:id="@+id/regiaLiveRow"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:paddingTop="8dp"
+                android:paddingBottom="10dp">
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/regiaStream"
+                    android:layout_width="0dp"
+                    android:layout_height="52dp"
+                    android:layout_weight="1"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:text="Avvia diretta"
+                    android:textStyle="bold"
+                    app:cornerRadius="14dp" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/regiaRecord"
+                    android:layout_width="0dp"
+                    android:layout_height="52dp"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:textColor="@color/pb_text"
+                    app:backgroundTint="@color/pb_card"
+                    app:cornerRadius="14dp"
+                    android:layout_marginStart="8dp"
+                    android:layout_weight="1"
+                    android:text="Registra" />
+            </LinearLayout>
 </LinearLayout>

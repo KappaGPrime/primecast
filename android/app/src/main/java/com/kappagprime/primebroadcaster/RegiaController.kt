@@ -74,7 +74,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
     private val streamButton: MaterialButton = root.findViewById(R.id.regiaStream)
     private val recordButton: MaterialButton = root.findViewById(R.id.regiaRecord)
     private val scenesTitle: View = root.findViewById(R.id.regiaScenesTitle)
-    private val scenesBox: ChipGroup = root.findViewById(R.id.regiaScenes)
+    private val scenesBox: android.widget.GridLayout = root.findViewById(R.id.regiaScenes)
     private val audioTitle: View = root.findViewById(R.id.regiaAudioTitle)
     private val audioBox: LinearLayout = root.findViewById(R.id.regiaAudio)
     private val itemsTitle: View = root.findViewById(R.id.regiaItemsTitle)
@@ -575,8 +575,8 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
             buildItems(items, current)
         }
         for (i in 0 until scenesBox.childCount) {
-            val chip = scenesBox.getChildAt(i) as Chip
-            chip.isChecked = chip.tag == current
+            val b = scenesBox.getChildAt(i) as MaterialButton
+            styleScene(b, b.tag == current)
         }
         for (i in 0 until minOf(audioBox.childCount, audio.length())) {
             val row = audioBox.getChildAt(i) as LinearLayout
@@ -601,23 +601,39 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         }
     }
 
+    // Scene in griglia da 3 (stile A): quella in onda bordata di rosso
+    private fun styleScene(b: MaterialButton, onAir: Boolean) {
+        b.backgroundTintList = android.content.res.ColorStateList.valueOf(if (onAir) 0xFF3A1219.toInt() else ContextCompat.getColor(activity, R.color.pb_card))
+        b.strokeColor = android.content.res.ColorStateList.valueOf(ContextCompat.getColor(activity, R.color.pb_live))
+        b.strokeWidth = if (onAir) dp(2) else 0
+    }
+
     private fun buildScenes(scenes: JSONArray) {
         scenesBox.removeAllViews()
         for (i in 0 until scenes.length()) {
             val name = scenes.optString(i)
-            val chip = Chip(activity)
-            chip.text = name
-            chip.tag = name
-            chip.isCheckable = true
-            chip.isCheckedIconVisible = false
-            chip.textSize = 16f
-            chip.chipMinHeight = dp(44).toFloat()
-            chip.setOnClickListener {
-                // Torna com'era finché OBS non conferma il cambio (così si vede la scena vera)
-                chip.isChecked = chip.tag == state?.optString("current")
-                send(JSONObject().put("cmd", "scene").put("name", name))
-            }
-            scenesBox.addView(chip)
+            val b = MaterialButton(activity)
+            b.text = name
+            b.tag = name
+            b.isAllCaps = false
+            b.maxLines = 2
+            b.textSize = 13f
+            b.insetTop = 0
+            b.insetBottom = 0
+            b.minHeight = 0
+            b.minWidth = 0
+            b.cornerRadius = dp(14)
+            b.setTextColor(ContextCompat.getColor(activity, R.color.pb_text))
+            styleScene(b, name == state?.optString("current"))
+            b.setOnClickListener { send(JSONObject().put("cmd", "scene").put("name", name)) }
+            val lp = android.widget.GridLayout.LayoutParams(
+                android.widget.GridLayout.spec(android.widget.GridLayout.UNDEFINED),
+                android.widget.GridLayout.spec(android.widget.GridLayout.UNDEFINED, 1f)
+            )
+            lp.width = 0
+            lp.height = dp(56)
+            lp.setMargins(dp(4), dp(4), dp(4), dp(4))
+            scenesBox.addView(b, lp)
         }
     }
 

@@ -357,7 +357,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun refresh() {
         val logged = Auth.loggedIn
-        accountText.text = if (logged) "Collegato come ${Auth.displayName}" else "Non collegato"
+        accountText.text = if (logged) "● Collegato" else "Non collegato"
+        findViewById<TextView>(R.id.accountName).text = if (logged) Auth.displayName else "Prime Broadcaster"
+        findViewById<TextView>(R.id.accountAvatar).text = if (logged) Auth.displayName.take(1).uppercase() else "?"
         loginButton.text = if (logged) "Esci" else "Accedi con Twitch"
 
         val running = StreamState.running
@@ -375,7 +377,13 @@ class MainActivity : AppCompatActivity() {
         startButton.setBackgroundColor(
             if (running) ContextCompat.getColor(this, R.color.pb_live) else ContextCompat.getColor(this, R.color.pb_purple)
         )
-        previewBox.visibility = if (running && StreamState.mode == "camera") View.VISIBLE else View.GONE
+        // L'anteprima c'è sempre, come nella bozza: dice cosa sta succedendo
+        previewBox.visibility = View.VISIBLE
+        findViewById<TextView>(R.id.previewLabel).text = when {
+            running && StreamState.mode == "camera" -> "Anteprima · fotocamera"
+            running -> "Sto mandando lo schermo al PC"
+            else -> "Anteprima · ferma"
+        }
         switchButton.visibility = if (running && StreamState.mode == "camera") View.VISIBLE else View.GONE
         if (!running || StreamState.mode != "camera") frontSwitch.isChecked = prefs.getBoolean("front", false)
         if (running && StreamState.mode == "camera") attachPreview()

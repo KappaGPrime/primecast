@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Invia al PC (stile A, come la bozza) -->
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/scroll"
@@ -14,50 +15,123 @@
         android:orientation="vertical"
         android:padding="16dp">
 
-        <TextView
-            android:layout_width="wrap_content"
+        <!-- Account: tondo con l'iniziale, nome e stato, Esci piccolo -->
+        <LinearLayout
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginBottom="16dp"
-            android:text="Prime Broadcaster"
-            android:textColor="@color/pb_text"
-            android:textSize="26sp"
-            android:textStyle="bold" />
-
-        <!-- Account -->
-        <LinearLayout style="@style/PB.Card">
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
 
             <TextView
-                style="@style/PB.Title"
-                android:text="Account" />
+                android:id="@+id/accountAvatar"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:background="@drawable/avatar"
+                android:gravity="center"
+                android:text="?"
+                android:textColor="#FFFFFF"
+                android:textSize="18sp"
+                android:textStyle="bold" />
 
-            <TextView
-                android:id="@+id/accountText"
-                android:layout_width="match_parent"
+            <LinearLayout
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="8dp"
-                android:textColor="@color/pb_text_dim"
-                android:textSize="14sp" />
+                android:layout_marginStart="12dp"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/accountName"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:textColor="@color/pb_text"
+                    android:textSize="17sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/accountText"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:textColor="@color/pb_ok"
+                    android:textSize="13sp" />
+            </LinearLayout>
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/loginButton"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="Accedi con Twitch" />
+                android:layout_width="wrap_content"
+                android:layout_height="40dp"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:minWidth="0dp"
+                android:paddingLeft="16dp"
+                android:paddingRight="16dp"
+                android:text="Esci"
+                android:textColor="@color/pb_text"
+                android:textSize="13sp"
+                app:backgroundTint="@color/pb_card"
+                app:cornerRadius="14dp" />
         </LinearLayout>
 
-        <!-- Cosa mandare -->
-        <LinearLayout
-            android:id="@+id/sourceCard"
-            style="@style/PB.Card">
+        <!-- Anteprima -->
+        <FrameLayout
+            android:id="@+id/previewBox"
+            android:layout_width="match_parent"
+            android:layout_height="220dp"
+            android:layout_marginTop="16dp"
+            android:background="@drawable/preview_bg"
+            android:clipToOutline="true">
+
+            <SurfaceView
+                android:id="@+id/preview"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent" />
 
             <TextView
-                style="@style/PB.Title"
-                android:text="Cosa mandare al PC" />
+                android:id="@+id/previewLabel"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_margin="10dp"
+                android:background="@drawable/pill"
+                android:paddingLeft="10dp"
+                android:paddingTop="4dp"
+                android:paddingRight="10dp"
+                android:paddingBottom="4dp"
+                android:text="Anteprima"
+                android:textColor="#FFFFFF"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+        </FrameLayout>
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/switchButton"
+            style="@style/Widget.Material3.Button.TonalButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="Cambia fotocamera (frontale / posteriore)"
+            android:visibility="gone" />
+
+        <LinearLayout
+            android:id="@+id/sourceCard"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:layout_marginBottom="6dp"
+                android:text="Cosa mando al PC"
+                android:textColor="@color/pb_text_dim"
+                android:textSize="13sp" />
 
             <RadioGroup
                 android:id="@+id/modeGroup"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:layout_marginLeft="-4dp"
+                android:layout_marginRight="-4dp"
                 android:orientation="horizontal">
 
                 <RadioButton
@@ -71,7 +145,7 @@
                     android:gravity="center"
                     android:text="Fotocamera"
                     android:textColor="@color/pb_text"
-                    android:textSize="14sp"
+                    android:textSize="15sp"
                     android:textStyle="bold" />
 
                 <RadioButton
@@ -85,69 +159,45 @@
                     android:gravity="center"
                     android:text="Schermo / gioco"
                     android:textColor="@color/pb_text"
-                    android:textSize="14sp"
+                    android:textSize="15sp"
                     android:textStyle="bold" />
             </RadioGroup>
-
-            <com.google.android.material.materialswitch.MaterialSwitch
-                android:id="@+id/frontSwitch"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="Fotocamera frontale"
-                android:textColor="@color/pb_text" />
-
-            <com.google.android.material.materialswitch.MaterialSwitch
-                android:id="@+id/naturalSwitch"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="Audio naturale (locali e posti rumorosi)"
-                android:textColor="@color/pb_text" />
-
-            <TextView
-                android:id="@+id/naturalHint"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="Acceso: il microfono senza la riduzione del rumore del telefono, la voce non viene mai tagliata. Spento: il telefono pulisce la voce (meglio in una stanza silenziosa)."
-                android:textColor="@color/pb_text_dim"
-                android:textSize="13sp" />
-
-            <TextView
-                android:id="@+id/screenHint"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:text="Quando Android lo chiede puoi scegliere «Una singola app» (per esempio solo il gioco): notifiche e messaggi non finiranno in live."
-                android:textColor="@color/pb_text_dim"
-                android:textSize="13sp" />
         </LinearLayout>
 
-        <!-- Qualità -->
+        <!-- Impostazioni in un solo blocco -->
         <LinearLayout
             android:id="@+id/qualityCard"
-            style="@style/PB.Card">
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:background="@drawable/card"
+            android:orientation="vertical"
+            android:paddingLeft="16dp"
+            android:paddingTop="6dp"
+            android:paddingRight="16dp"
+            android:paddingBottom="6dp">
 
             <TextView
-                style="@style/PB.Title"
-                android:text="Qualità" />
-
-            <TextView
-                android:layout_width="match_parent"
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="4dp"
-                android:text="720p 30 se il Wi-Fi è debole"
-                android:textColor="@color/pb_text_dim"
-                android:textSize="12sp" />
+                android:layout_marginTop="8dp"
+                android:text="Qualità"
+                android:textColor="@color/pb_text"
+                android:textSize="15sp" />
 
             <RadioGroup
                 android:id="@+id/qualityGroup"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:layout_marginLeft="-4dp"
+                android:layout_marginRight="-4dp"
+                android:layout_marginBottom="6dp"
                 android:orientation="horizontal">
 
                 <RadioButton
                     android:id="@+id/qualityHigh"
                     android:layout_width="0dp"
-                    android:layout_height="72dp"
+                    android:layout_height="44dp"
                     android:layout_weight="1"
                     android:layout_margin="4dp"
                     android:background="@drawable/tile"
@@ -155,13 +205,13 @@
                     android:gravity="center"
                     android:text="1080p 60"
                     android:textColor="@color/pb_text"
-                    android:textSize="14sp"
+                    android:textSize="13sp"
                     android:textStyle="bold" />
 
                 <RadioButton
                     android:id="@+id/qualityMedium"
                     android:layout_width="0dp"
-                    android:layout_height="72dp"
+                    android:layout_height="44dp"
                     android:layout_weight="1"
                     android:layout_margin="4dp"
                     android:background="@drawable/tile"
@@ -169,13 +219,13 @@
                     android:gravity="center"
                     android:text="1080p 30"
                     android:textColor="@color/pb_text"
-                    android:textSize="14sp"
+                    android:textSize="13sp"
                     android:textStyle="bold" />
 
                 <RadioButton
                     android:id="@+id/qualityLow"
                     android:layout_width="0dp"
-                    android:layout_height="72dp"
+                    android:layout_height="44dp"
                     android:layout_weight="1"
                     android:layout_margin="4dp"
                     android:background="@drawable/tile"
@@ -183,41 +233,82 @@
                     android:gravity="center"
                     android:text="720p 30"
                     android:textColor="@color/pb_text"
-                    android:textSize="14sp"
+                    android:textSize="13sp"
                     android:textStyle="bold" />
             </RadioGroup>
+
+            <View android:layout_width="match_parent" android:layout_height="1dp" android:background="#2B2E38" />
+
+            <com.google.android.material.materialswitch.MaterialSwitch
+                android:id="@+id/frontSwitch"
+                android:layout_width="match_parent"
+                android:layout_height="52dp"
+                android:text="Fotocamera frontale"
+                android:textColor="@color/pb_text"
+                android:textSize="15sp" />
+
+            <View android:layout_width="match_parent" android:layout_height="1dp" android:background="#2B2E38" />
+
+            <com.google.android.material.materialswitch.MaterialSwitch
+                android:id="@+id/naturalSwitch"
+                android:layout_width="match_parent"
+                android:layout_height="52dp"
+                android:text="Audio naturale"
+                android:textColor="@color/pb_text"
+                android:textSize="15sp" />
+
+            <View android:layout_width="match_parent" android:layout_height="1dp" android:background="#2B2E38" />
 
             <com.google.android.material.materialswitch.MaterialSwitch
                 android:id="@+id/hevcSwitch"
                 android:layout_width="match_parent"
+                android:layout_height="52dp"
+                android:text="HEVC (meno rete, più pulito)"
+                android:textColor="@color/pb_text"
+                android:textSize="15sp" />
+
+            <TextView
+                android:id="@+id/naturalHint"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="HEVC (H.265): immagine più pulita con meno rete"
-                android:textColor="@color/pb_text" />
+                android:layout_marginBottom="8dp"
+                android:text="Audio naturale: niente riduzione del rumore, la voce non viene mai tagliata (locali e posti rumorosi)."
+                android:textColor="@color/pb_text_dim"
+                android:textSize="12sp" />
+
+            <TextView
+                android:id="@+id/screenHint"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="8dp"
+                android:text="Quando Android lo chiede puoi scegliere «Una singola app»: notifiche e messaggi non finiscono in live."
+                android:textColor="@color/pb_text_dim"
+                android:textSize="12sp" />
         </LinearLayout>
 
-        <!-- Anteprima fotocamera -->
-        <FrameLayout
-            android:id="@+id/previewBox"
+        <View
             android:layout_width="match_parent"
-            android:layout_height="260dp"
-            android:layout_marginBottom="12dp"
-            android:background="@drawable/card"
-            android:visibility="gone">
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:minHeight="16dp" />
 
-            <SurfaceView
-                android:id="@+id/preview"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent" />
-        </FrameLayout>
-
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/switchButton"
-            style="@style/Widget.Material3.Button.TonalButton"
+        <TextView
+            android:id="@+id/statusText"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginBottom="8dp"
-            android:text="Cambia fotocamera (frontale / posteriore)"
-            android:visibility="gone" />
+            android:gravity="center"
+            android:textColor="@color/pb_text"
+            android:textSize="14sp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="10dp"
+            android:gravity="center"
+            android:text="In OBS la fonte «Telefono (Prime Broadcaster)» lo trova da sola"
+            android:textColor="@color/pb_text_dim"
+            android:textSize="12sp" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/startButton"
@@ -226,25 +317,8 @@
             android:insetTop="0dp"
             android:insetBottom="0dp"
             android:text="Invia al PC"
+            android:textSize="16sp"
             android:textStyle="bold"
-            app:cornerRadius="14dp"
-            android:textSize="18sp" />
-
-        <TextView
-            android:id="@+id/statusText"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:gravity="center"
-            android:textColor="@color/pb_text"
-            android:textSize="15sp" />
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="20dp"
-            android:text="In OBS aggiungi la fonte «Telefono (Prime Broadcaster)»: trova da sola questo telefono tramite il tuo account. Telefono e PC devono essere sulla stessa rete (stesso Wi-Fi o stesso router)."
-            android:textColor="@color/pb_text_dim"
-            android:textSize="13sp" />
+            app:cornerRadius="14dp" />
     </LinearLayout>
 </ScrollView>
