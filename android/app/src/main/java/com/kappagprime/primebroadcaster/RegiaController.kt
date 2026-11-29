@@ -594,7 +594,9 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
                 sw.isChecked = !a.optBoolean("muted")
                 sw.tag = a.optString("name")
             }
-            (row.getChildAt(0) as TextView).text = audioLabel(a)
+            val col = row.getChildAt(0) as LinearLayout
+            (col.getChildAt(0) as TextView).text = audioLabel(a)
+            (col.getChildAt(1) as LevelMeter).set(a.optDouble("level", -100.0))
         }
         for (i in 0 until minOf(itemsBox.childCount, items.length())) {
             val row = itemsBox.getChildAt(i) as LinearLayout
@@ -654,11 +656,21 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         audioBox.removeAllViews()
         for (i in 0 until audio.length()) {
             val a = audio.getJSONObject(i)
-            audioBox.addView(row(audioLabel(a), !a.optBoolean("muted"), a.optString("name")) { sw, on ->
+            val r = row(audioLabel(a), !a.optBoolean("muted"), a.optString("name")) { sw, on ->
                 val name = sw.tag as? String ?: return@row
                 pendingUntil["a:$name"] = System.currentTimeMillis() + 2_000
                 send(JSONObject().put("cmd", "mute").put("source", name).put("muted", !on))
-            })
+            }
+            // Nome con sotto la stanghetta del livello, come il mixer di OBS
+            val label = r.getChildAt(0)
+            r.removeViewAt(0)
+            val col = LinearLayout(activity)
+            col.orientation = LinearLayout.VERTICAL
+            col.addView(label)
+            val meter = LevelMeter(activity)
+            col.addView(meter, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(6)).apply { topMargin = dp(4); bottomMargin = dp(4); marginEnd = dp(12) })
+            r.addView(col, 0, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            audioBox.addView(r)
         }
     }
 
@@ -979,4 +991,35 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
     private fun toast(s: String) = Toast.makeText(activity, s, Toast.LENGTH_LONG).show()
     private fun dp(v: Int) = (v * activity.resources.displayMetrics.density).toInt()
     private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
+}
+
+
+// Stanghetta del livello audio: verde, gialla sopra -20 dB, rossa sopra -9 dB (come OBS);
+// scende piano come i misuratori veri, così si legge bene anche con aggiornamenti ogni 1/4 di secondo.
+class LevelMeter(context: android.content.Context) : View(context) {
+    private var level = 0f
+    private val bg = android.graphics.Paint().apply { color = 0xFF2B2E38.toInt() }
+    private val fg = android.graphics.Paint()
+    private val rect = android.graphics.RectF()
+
+    fun set(db: Double) {
+        val v = if (db <= -60) 0f else ((db + 60) / 60).toFloat().coerceIn(0f, 1f)
+        level = if (v >= level) v else maxOf(v, level - 0.08f)
+        fg.color = when {
+            db > -9 -> 0xFFE5243B.toInt()
+            db > -20 -> 0xFFF5C542.toInt()
+            else -> 0xFF7DE3A6.toInt()
+        }
+        invalidate()
+    }
+
+    override fun onDraw(c: android.graphics.Canvas) {
+        val r = height / 2f
+        rect.set(0f, 0f, width.toFloat(), height.toFloat())
+        c.drawRoundRect(rect, r, r, bg)
+        if (level > 0f) {
+            rect.set(0f, 0f, width * level, height.toFloat())
+            c.drawRoundRect(rect, r, r, fg)
+        }
+    }
 }

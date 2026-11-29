@@ -20,6 +20,9 @@
 #include <QStringList>
 #include <QMetaObject>
 #include <QTimer>
+#include <map>
+#include <mutex>
+#include <string>
 
 #include <atomic>
 #include <condition_variable>
@@ -158,7 +161,7 @@ void Regia::start()
 	// Lo stato si raccoglie nel thread dell'interfaccia (le API di OBS lo vogliono lì)
 	d->timer = new QTimer(this);
 	connect(d->timer, &QTimer::timeout, this, [this]() { publish(false); });
-	d->timer->start(500);
+	d->timer->start(250); // anche per le stanghette dell'audio
 
 	connect(&Assistant::instance(), &Assistant::alertsChanged, this, [this]() { publish(false); });
 	connect(&Feed::instance(), &Feed::changed, this, [this]() { publish(false); });
@@ -278,6 +281,44 @@ void Regia::unload()
 // Audio: i canali globali (Audio desktop, Mic/Aux) e le fonti con audio della scena attuale, anche
 // se nascoste. L'elenco non cambia quando si accende/spegne una fonte, così sul telefono le righe
 // non si spostano sotto il dito.
+// Livello in tempo reale di ogni fonte audio (la "stanghetta" sul telefono): il picco più alto
+// tra un invio e l'altro, in dB, dopo il volume impostato.
+struct Meter {
+	obs_volmeter_t *vm = nullptr;
+	float peak = -100.0f;
+};
+static std::mutex meterMx;
+static std::map<std::string, Meter *> meters;
+
+static void meterCb(void *param, const float[MAX_AUDIO_CHANNELS], const float peak[MAX_AUDIO_CHANNELS],
+		    const float[MAX_AUDIO_CHANNELS])
+{
+	auto *m = static_cast<Meter *>(param);
+	float p = -100.0f;
+	for (int i = 0; i < MAX_AUDIO_CHANNELS; i++)
+		if (peak[i] > p)
+			p = peak[i];
+	std::lock_guard<std::mutex> l(meterMx);
+	if (p > m->peak)
+		m->peak = p;
+}
+
+static double takeLevel(obs_source_t *src, const QString &name)
+{
+	std::string key = name.toStdString();
+	std::lock_guard<std::mutex> l(meterMx);
+	Meter *&m = meters[key];
+	if (!m) {
+		m = new Meter();
+		m->vm = obs_volmeter_create(OBS_FADER_LOG);
+		obs_volmeter_attach_source(m->vm, src);
+		obs_volmeter_add_callback(m->vm, meterCb, m);
+	}
+	double v = m->peak;
+	m->peak = -100.0f;
+	return v;
+}
+
 static void addAudio(QJsonArray &arr, QStringList &seen, obs_source_t *src)
 {
 	if (!src || !(obs_source_get_output_flags(src) & OBS_SOURCE_AUDIO))
@@ -291,6 +332,7 @@ static void addAudio(QJsonArray &arr, QStringList &seen, obs_source_t *src)
 	a["muted"] = obs_source_muted(src);
 	float mul = obs_source_get_volume(src);
 	a["db"] = mul > 0 ? (double)mul_to_db(mul) : -100.0;
+	a["level"] = obs_source_muted(src) ? -100.0 : takeLevel(src, name);
 	arr.append(a);
 }
 

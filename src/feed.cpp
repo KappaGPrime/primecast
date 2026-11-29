@@ -770,10 +770,16 @@ void Feed::replay(const FeedEvent &e)
 		int code = 0;
 		std::string body;
 		if (!channel.isEmpty()) {
+			// Come il tasto del sito di StreamElements (v3); se non va, la versione vecchia
 			HttpResponse r = http_request("POST",
-						      "https://api.streamelements.com/kappa/v2/activities/" +
+						      "https://api.streamelements.com/kappa/v3/activities/" +
 							      channel.toStdString() + "/" + id.toStdString() + "/replay",
 						      h, "{}");
+			if (!r.ok())
+				r = http_request("POST",
+						 "https://api.streamelements.com/kappa/v2/activities/" +
+							 channel.toStdString() + "/" + id.toStdString() + "/replay",
+						 h, "{}");
 			code = r.status;
 			body = r.body.substr(0, 200);
 		}
