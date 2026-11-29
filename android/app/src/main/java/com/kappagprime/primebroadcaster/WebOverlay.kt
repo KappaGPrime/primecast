@@ -81,7 +81,8 @@ class PcSource(
 object OverlayCatalog {
     private const val PREFIX = "primebroadcaster://"
 
-    class ObsScene(val name: String, val collection: String, val items: List<PcSource>)
+    // skipped: fonti che il telefono non può mostrare (cattura del gioco, finestra, schermo, file rimasti sul PC)
+    class ObsScene(val name: String, val collection: String, val items: List<PcSource>, val skipped: List<String> = emptyList())
     class Catalog(val sources: List<PcSource>, val scenes: List<ObsScene>)
 
     fun fetch(): Catalog {
@@ -118,14 +119,24 @@ object OverlayCatalog {
         // Scene di OBS: ogni elemento diventa una fonte a sé (da copiare in una scena del telefono)
         for (sc in scenes) {
             val list = mutableListOf<PcSource>()
+            val skipped = mutableListOf<String>()
             val items = sc.optJSONObject("settings")?.optJSONArray("items") ?: continue
             for (i in 0 until items.length()) {
                 val it = items.optJSONObject(i) ?: continue
-                val src = b.lookup(it) ?: continue
-                val c = b.content(src, 0) ?: continue
-                list += PcSource(src.optString("name"), c.optString("t"), b.spec(JSONArray().put(b.place(it, c))), collName)
+                val src = b.lookup(it)
+                if (src == null) {
+                    skipped += it.optString("name")
+                    continue
+                }
+                val c = b.content(src, 0)
+                if (c == null) {
+                    skipped += src.optString("name")
+                    continue
+                }
+                // anche quelle nascoste in OBS: sul telefono partono accese ma si possono spegnere
+                list += PcSource(src.optString("name"), c.optString("t"), b.spec(JSONArray().put(b.place(it, c).put("visible", true))), collName)
             }
-            if (list.isNotEmpty()) sceneOut += ObsScene(sc.optString("name"), collName, list)
+            sceneOut += ObsScene(sc.optString("name"), collName, list, skipped)
         }
         // Le singole fonti, nella posizione in cui stanno nella prima scena che le usa
         for (src in all) {

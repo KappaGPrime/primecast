@@ -971,9 +971,16 @@ class LiveController(
                 }
                 AlertDialog.Builder(activity)
                     .setTitle("Copia da OBS")
-                    .setItems(cat.scenes.map { it.name }.toTypedArray()) { _, i ->
+                    .setItems(cat.scenes.map { "${it.name}  (${it.items.size} fonti)" }.toTypedArray()) { _, i ->
                         val sc = cat.scenes[i]
                         addScene(sc.name, sc.items)
+                        val msg = StringBuilder("Scena «${sc.name}» copiata con ${sc.items.size} fonti:\n")
+                        sc.items.forEach { msg.append("• ").append(it.label).append('\n') }
+                        if (sc.skipped.isNotEmpty()) {
+                            msg.append("\nNon disponibili sul telefono (catture del gioco, finestre, schermo, file rimasti solo sul PC):\n")
+                            sc.skipped.forEach { msg.append("• ").append(it).append('\n') }
+                        }
+                        AlertDialog.Builder(activity).setMessage(msg.toString()).setPositiveButton("OK", null).show()
                     }
                     .setNegativeButton("Annulla", null)
                     .show()
