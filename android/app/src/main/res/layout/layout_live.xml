@@ -119,6 +119,22 @@
                 android:text="Invia" />
         </LinearLayout>
 
+        <!-- Scene: 4 alla volta, le altre scorrendo -->
+        <HorizontalScrollView
+            android:id="@+id/liveScenesScroll"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="6dp"
+            android:scrollbars="none"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:id="@+id/liveScenes"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal" />
+        </HorizontalScrollView>
+
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

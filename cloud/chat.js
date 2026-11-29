@@ -113,7 +113,7 @@ if(window.pbAuthData)window.pbAuth(window.pbAuthData);
 // Comandi come nella chat di Twitch: si eseguono e basta, non finiscono in chat.
 async function userId(login){login=(login||'').replace(/^@/,'').toLowerCase();if(!login)return null;const j=await helix('GET','users?login='+encodeURIComponent(login));const u=j&&j.data&&j.data[0];if(!u){add('⚠ Utente non trovato: '+esc(login),'sys');return null}return u}
 const B=()=>'broadcaster_id='+A.broadcasterId,BM=()=>B()+'&moderator_id='+A.userId;
-function dur(s){if(!s)return 600;const m=/^(\d+)([smhdw]?)$/.exec(s);if(!m)return parseInt(s)||600;return (+m[1])*({'':1,s:1,m:60,h:3600,d:86400,w:604800}[m[2]])}
+function dur(s){if(!s)return 600;const m=/^(\\d+)([smhdw]?)$/.exec(s);if(!m)return parseInt(s)||600;return (+m[1])*({'':1,s:1,m:60,h:3600,d:86400,w:604800}[m[2]])}
 const ok=t=>add('✔ '+esc(t),'sys');
 const CMD={
  mod:async a=>{const u=await userId(a[0]);if(u&&await helix('POST','moderation/moderators?'+B()+'&user_id='+u.id))ok(u.display_name+' ora è moderatore')},
@@ -145,8 +145,13 @@ const CMD={
  help:async()=>add('Comandi: /mod /unmod /vip /unvip /ban /unban /timeout nome 10m /untimeout /clear /slow 30 /slowoff /followers 10m /followersoff /subscribers /subscribersoff /emoteonly /emoteonlyoff /uniquechat /uniquechatoff /announce testo /raid nome /unraid /shoutout nome /marker /commercial 30 /color red /w nome testo','sys'),
 };
 CMD.so=CMD.shoutout;CMD.untimeout=CMD.unban;CMD.whisper=CMD.w;CMD.comandi=CMD.help;
+// Cronologia: freccia su = messaggi vecchi, freccia giù = più recenti (come su Twitch)
+const hist=JSON.parse(localStorage.getItem('pbHist')||'[]');let hi=-1,draft='';
+input.addEventListener('keydown',e=>{if(e.key==='ArrowUp'&&hist.length){if(hi===-1)draft=input.value;hi=Math.min(hist.length-1,hi+1);input.value=hist[hist.length-1-hi];e.preventDefault()}
+ else if(e.key==='ArrowDown'&&hi>=0){hi--;input.value=hi<0?draft:hist[hist.length-1-hi];e.preventDefault()}});
 async function send(){if(!input.value.trim()||!A)return;const m=input.value;input.value='';
- if(m.startsWith('/')){const parts=m.slice(1).trim().split(/\s+/);const c=CMD[(parts.shift()||'').toLowerCase()];
+ hi=-1;if(hist[hist.length-1]!==m){hist.push(m);if(hist.length>100)hist.shift();localStorage.setItem('pbHist',JSON.stringify(hist))}
+ if(m.startsWith('/')){const parts=m.slice(1).trim().split(/\\s+/);const c=CMD[(parts.shift()||'').toLowerCase()];
   if(c){try{await c(parts)}catch(e){add('⚠ '+esc(String(e)),'sys')}}else add('⚠ Comando sconosciuto. Scrivi /help per la lista.','sys');return}
  const j=await helix('POST','chat/messages',{broadcaster_id:A.broadcasterId,sender_id:A.userId,message:m});
  if(j&&j.data&&j.data[0]&&!j.data[0].is_sent)add('⚠ Messaggio non inviato: '+esc((j.data[0].drop_reason||{}).message||''),'sys')}

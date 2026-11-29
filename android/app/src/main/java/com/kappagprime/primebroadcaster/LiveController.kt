@@ -198,6 +198,9 @@ class LiveController(
     private val go: MaterialButton = root.findViewById(R.id.liveGo)
     private val micButton: MaterialButton = root.findViewById(R.id.liveMic)
     private val layoutButton: MaterialButton = root.findViewById(R.id.liveLayout)
+    private val scenesScroll: View = root.findViewById(R.id.liveScenesScroll)
+    private val scenesRow: LinearLayout = root.findViewById(R.id.liveScenes)
+    private var scenesKey = ""
 
     private var visible = false
     private var started = false
@@ -735,6 +738,40 @@ class LiveController(
         go.setBackgroundColor(ContextCompat.getColor(activity, if (live) R.color.pb_live else R.color.pb_purple))
         go.isEnabled = phase != Live.Phase.STARTING
         if (editing) edit.invalidate()
+        renderScenes()
+    }
+
+    // Riga delle scene: tocchi una scena e si vede solo quella (le altre fonti restano come sono).
+    private fun renderScenes() {
+        val layers = Live.overlay?.webLayers.orEmpty().filter { it.source.kind == "scene" }
+        val key = layers.joinToString("|") { it.source.key + it.visible }
+        if (key == scenesKey) return
+        scenesKey = key
+        scenesRow.removeAllViews()
+        scenesScroll.visibility = if (layers.isEmpty()) View.GONE else View.VISIBLE
+        if (layers.isEmpty()) return
+        val size = ((root.width.takeIf { it > 0 } ?: activity.resources.displayMetrics.widthPixels) - dp(20)) / 4
+        for (l in layers) {
+            val b = MaterialButton(activity, null, com.google.android.material.R.attr.materialButtonOutlinedStyle)
+            b.text = l.source.name
+            b.maxLines = 2
+            b.textSize = 12f
+            b.insetTop = 0
+            b.insetBottom = 0
+            b.cornerRadius = dp(10)
+            b.setPadding(dp(4), dp(4), dp(4), dp(4))
+            if (l.visible) {
+                b.setBackgroundColor(ContextCompat.getColor(activity, R.color.pb_purple))
+                b.setTextColor(0xFFFFFFFF.toInt())
+            } else b.setBackgroundColor(0xB3000000.toInt())
+            b.setOnClickListener {
+                val ov = Live.overlay ?: return@setOnClickListener
+                for (o in layers) ov.setWebVisible(o.source.key, o === l)
+                edit.invalidate()
+                renderScenes()
+            }
+            scenesRow.addView(b, LinearLayout.LayoutParams(size - dp(6), (size * 0.7f).toInt()).apply { marginEnd = dp(6) })
+        }
     }
 
     private fun clockText(secs: Long): String {

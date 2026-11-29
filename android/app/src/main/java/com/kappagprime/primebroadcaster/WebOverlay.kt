@@ -448,7 +448,18 @@ class WebLayer(private val context: Context, val source: PcSource) {
             w.settings.allowFileAccess = true // immagini e video delle scene scaricati sul telefono
             @Suppress("DEPRECATION")
             w.settings.allowFileAccessFromFileURLs = true
+            val frames = frameUrls()
             w.webViewClient = object : WebViewClient() {
+                // Alcune pagine (es. i widget di Twitch) rifiutano di stare dentro un'altra pagina:
+                // le scarichiamo noi senza quel divieto, come fa il Browser di OBS.
+                override fun shouldInterceptRequest(
+                    view: WebView?, request: android.webkit.WebResourceRequest?
+                ): android.webkit.WebResourceResponse? {
+                    val u = request?.url?.toString() ?: return null
+                    if (request.isForMainFrame || request.method != "GET" || u !in frames) return null
+                    return fetchFrame(u, request.requestHeaders)
+                }
+
                 override fun onReceivedError(
                     view: WebView?, request: android.webkit.WebResourceRequest?, error: android.webkit.WebResourceError?
                 ) {
@@ -467,6 +478,44 @@ class WebLayer(private val context: Context, val source: PcSource) {
             loadError = e.message
         }
     }
+
+    private fun frameUrls(): Set<String> {
+        val out = HashSet<String>()
+        fun walk(a: JSONArray?) {
+            if (a == null) return
+            for (i in 0 until a.length()) {
+                val it = a.optJSONObject(i) ?: continue
+                if (it.optString("t") == "browser" && it.optString("url").isNotEmpty()) out += it.optString("url")
+                walk(it.optJSONArray("items"))
+            }
+        }
+        walk(source.spec?.optJSONArray("items"))
+        return out
+    }
+
+    private fun fetchFrame(url: String, headers: Map<String, String>?): android.webkit.WebResourceResponse? = try {
+        val b = okhttp3.Request.Builder().url(url)
+        headers?.forEach { (k, v) -> if (!k.equals("Referer", true)) b.header(k, v) }
+        val res = frameClient.newCall(b.build()).execute()
+        val type = res.header("Content-Type") ?: "text/html"
+        val mime = type.substringBefore(';').trim()
+        val charset = Regex("charset=([^;]+)").find(type)?.groupValues?.get(1)?.trim() ?: "utf-8"
+        val keep = HashMap<String, String>()
+        for ((k, v) in res.headers) {
+            val lk = k.lowercase()
+            if (lk == "x-frame-options" || lk == "content-security-policy" || lk == "content-type" || lk == "content-length" ||
+                lk == "content-encoding" || lk == "transfer-encoding") continue
+            keep[k] = v
+        }
+        android.webkit.WebResourceResponse(
+            mime, charset, res.code, res.message.ifEmpty { "OK" }, keep, res.body?.byteStream()
+        )
+    } catch (e: Exception) {
+        Log.w(TAG, "pagina $url: ${e.message}")
+        null
+    }
+
+    private val frameClient = okhttp3.OkHttpClient()
 
     private fun detach() {
         try {

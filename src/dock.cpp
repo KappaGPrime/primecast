@@ -30,6 +30,7 @@
 #include <QEvent>
 #include <QRegularExpression>
 #include <QProgressBar>
+#include "setup_wizard.hpp"
 #include <QVBoxLayout>
 #include <QCheckBox>
 #include <QScrollArea>
@@ -161,6 +162,10 @@ PrimeCastDock::PrimeCastDock(QWidget *parent) : QWidget(parent)
 	helpLayout->addWidget(assistCheck);
 	helpLayout->addWidget(popupCheck);
 	helpLayout->addWidget(checkButton);
+	auto *setupButton = new QPushButton(QString::fromUtf8("Impostazioni consigliate"), helpBox);
+	setupButton->setToolTip(QString::fromUtf8("Controlla PC e connessione e prepara OBS per la diretta"));
+	helpLayout->addWidget(setupButton);
+	connect(setupButton, &QPushButton::clicked, this, [this]() { setupwizard::run(this); });
 	helpLayout->addWidget(twitchButton);
 	helpLayout->addWidget(voiceCheck);
 	helpLayout->addWidget(voiceLabel);
@@ -169,7 +174,9 @@ PrimeCastDock::PrimeCastDock(QWidget *parent) : QWidget(parent)
 	status = new QLabel(this);
 	status->setWordWrap(true);
 	status->setTextInteractionFlags(Qt::TextSelectableByMouse);
-	root->addWidget(status);
+	// Stato e barra in alto, fuori dall'area che scorre: si vedono subito senza scorrere
+	status->setContentsMargins(8, 4, 8, 0);
+	outer->insertWidget(0, status);
 
 	// Barra verde dell'avanzamento: si vede subito che sta lavorando.
 	progressBar = new QProgressBar(this);
@@ -179,7 +186,7 @@ PrimeCastDock::PrimeCastDock(QWidget *parent) : QWidget(parent)
 				   " color: white; text-align: center; font-weight: bold; }"
 				   "QProgressBar::chunk { background-color: #00c853; border-radius: 4px; }");
 	progressBar->hide();
-	root->addWidget(progressBar);
+	outer->insertWidget(1, progressBar);
 
 	if (QWidget *main = static_cast<QWidget *>(obs_frontend_get_main_window()))
 		main->installEventFilter(this);
