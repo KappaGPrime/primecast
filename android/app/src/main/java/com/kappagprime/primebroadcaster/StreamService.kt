@@ -53,6 +53,7 @@ class StreamService : Service() {
         const val ACTION_START = "start"
         const val ACTION_STOP = "stop"
         const val ACTION_SWITCH_CAMERA = "switch_camera"
+        const val ACTION_ORIENTATION = "orientation"
         const val EXTRA_MODE = "mode"           // "screen" | "camera"
         const val EXTRA_QUALITY = "quality"     // "high" | "medium" | "low"
         const val EXTRA_HEVC = "hevc"
@@ -99,6 +100,7 @@ class StreamService : Service() {
             ACTION_START -> if (!StreamState.running) start(intent) else Log.i(TAG, "già in trasmissione")
             ACTION_STOP -> stopAll(null)
             ACTION_SWITCH_CAMERA -> switchCamera()
+            ACTION_ORIENTATION -> camera?.let { rotateCamera(cameraRotation) }
         }
         return START_NOT_STICKY
     }
@@ -369,7 +371,7 @@ class StreamService : Service() {
     private fun rotateCamera(rotation: Int) {
         val cam = camera ?: return
         if (stopping) return
-        val oldPortrait = cameraSize(cam, cameraRotation).let { it.second > it.first }
+        val oldPortrait = video?.let { it.height > it.width } ?: cameraSize(cam, cameraRotation).let { it.second > it.first }
         cameraRotation = rotation
         val (w, h) = cameraSize(cam, rotation)
         cam.setRotation(rotation)
@@ -380,6 +382,7 @@ class StreamService : Service() {
             video = enc
             cam.setEncoderSurface(enc.inputSurface, enc.width, enc.height)
             main.postDelayed({ Thread { old?.stop() }.start() }, 300)
+            StreamState.notifyChanged()
         }
         Log.i(TAG, "rotazione fotocamera: $rotation°")
     }

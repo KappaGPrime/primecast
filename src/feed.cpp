@@ -797,7 +797,9 @@ void Feed::seControl(const char *event, bool on)
 			QJsonDocument::fromJson(QByteArray::fromStdString(me.body)).object().value("_id").toString();
 		if (channel.isEmpty())
 			return;
-		std::string body = std::string("{\"event\":\"") + ev + "\",\"data\":" + (on ? "true" : "false") + "}";
+		std::string v = on ? "true" : "false";
+		std::string data = ev == "overlay:mute" ? "{\"muted\":" + v + "}" : "{\"paused\":" + v + ",\"state\":" + v + "}";
+		std::string body = std::string("{\"event\":\"") + ev + "\",\"data\":" + data + "}";
 		HttpResponse r = http_request("POST",
 					      "https://api.streamelements.com/kappa/v2/channels/" + channel.toStdString() +
 						      "/socket",

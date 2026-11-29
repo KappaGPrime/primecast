@@ -167,8 +167,13 @@ class LiveOverlay(private val context: android.content.Context) : GlOverlay {
 
     private fun key(layer: Int) = (if (layer == CHAT) "chat" else "alert") + if (landscape) "_l" else "_p"
 
+    // Se nell'altro verso del telefono la posizione non è mai stata sistemata, si parte da quella
+    // dell'altro verso (stesse proporzioni dello schermo), così girando il telefono resta tutto in ordine.
+    private fun other(k: String) = if (k.endsWith("_l")) k.dropLast(2) + "_p" else k.dropLast(2) + "_l"
+    private fun saved(k: String): String? = prefs.getString(k, null) ?: prefs.getString(other(k), null)
+
     private fun loadRect(layer: Int): RectF {
-        val s = prefs.getString(key(layer), null) ?: return defaultRect(layer, landscape)
+        val s = saved(key(layer)) ?: return defaultRect(layer, landscape)
         val p = s.split(',').mapNotNull { it.toFloatOrNull() }
         return if (p.size == 4) RectF(p[0], p[1], p[2], p[3]) else defaultRect(layer, landscape)
     }
@@ -247,7 +252,7 @@ class LiveOverlay(private val context: android.content.Context) : GlOverlay {
     }
 
     private fun loadWebRect(src: PcSource): RectF {
-        val p = prefs.getString(webKey(src), null)?.split(',')?.mapNotNull { it.toFloatOrNull() }
+        val p = saved(webKey(src))?.split(',')?.mapNotNull { it.toFloatOrNull() }
         return if (p != null && p.size == 4) RectF(p[0], p[1], p[2], p[3]) else defaultWebRect(src)
     }
 
@@ -273,7 +278,7 @@ class LiveOverlay(private val context: android.content.Context) : GlOverlay {
     fun setCameraScene(sceneId: String, visible: Boolean) {
         camScene = sceneId
         cameraVisible = visible
-        val p = prefs.getString("cam_${sceneId}" + if (landscape) "_l" else "_p", null)?.split(',')?.mapNotNull { it.toFloatOrNull() }
+        val p = saved("cam_${sceneId}" + if (landscape) "_l" else "_p")?.split(',')?.mapNotNull { it.toFloatOrNull() }
         camRect = if (p != null && p.size == 4) RectF(p[0], p[1], p[2], p[3]) else RectF(0f, 0f, 1f, 1f)
     }
 

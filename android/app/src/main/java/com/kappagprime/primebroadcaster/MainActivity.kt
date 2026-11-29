@@ -222,6 +222,14 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        findViewById<MaterialButton>(R.id.orientButton).setOnClickListener {
+            val on = !prefs.getBoolean("send_landscape", true)
+            prefs.edit().putBoolean("send_landscape", on).apply()
+            findViewById<MaterialSwitch>(R.id.landscapeSwitch).isChecked = on
+            if (StreamState.running) startService(Intent(this, StreamService::class.java).setAction(StreamService.ACTION_ORIENTATION))
+            refresh()
+        }
+
         switchButton.setOnClickListener {
             if (!StreamState.running) {
                 frontSwitch.isChecked = !frontSwitch.isChecked
@@ -373,8 +381,10 @@ class MainActivity : AppCompatActivity() {
         val running = StreamState.running
         val camera = isCamera()
         frontSwitch.visibility = View.GONE // la fotocamera si cambia solo con il tasto sotto l'anteprima
-        findViewById<View>(R.id.landscapeSwitch).visibility = if (camera) View.VISIBLE else View.GONE
-        findViewById<View>(R.id.landscapeSwitch).isEnabled = !running
+        findViewById<View>(R.id.landscapeSwitch).visibility = View.GONE // ora è il tasto accanto alla fotocamera
+        val orient = findViewById<MaterialButton>(R.id.orientButton)
+        orient.visibility = if (camera) View.VISIBLE else View.GONE
+        orient.text = if (prefs.getBoolean("send_landscape", true)) "Orizzontale" else "Verticale"
         naturalSwitch.visibility = if (camera) View.VISIBLE else View.GONE
         naturalHint.visibility = if (camera) View.VISIBLE else View.GONE
         naturalSwitch.isEnabled = !running
@@ -395,7 +405,7 @@ class MainActivity : AppCompatActivity() {
             else -> "Anteprima · ferma"
         }
         switchButton.visibility = if (camera) View.VISIBLE else View.GONE
-        switchButton.text = if (running) "Cambia fotocamera" else if (frontSwitch.isChecked) "Fotocamera: frontale (tocca per la posteriore)" else "Fotocamera: posteriore (tocca per la frontale)"
+        switchButton.text = if ((if (running) StreamService.camera?.front else null) ?: frontSwitch.isChecked) "Frontale" else "Posteriore"
         if (!running || StreamState.mode != "camera") frontSwitch.isChecked = prefs.getBoolean("front", false)
         if (running && StreamState.mode == "camera") attachPreview()
 

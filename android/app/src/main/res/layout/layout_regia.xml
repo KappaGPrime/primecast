@@ -14,39 +14,69 @@
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/regiaChannel"
-            style="@style/Widget.Material3.Button.TonalButton"
-            android:layout_width="0dp"
+        <TextView
+            android:id="@+id/regiaStatus"
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
+            android:maxWidth="230dp"
             android:ellipsize="end"
             android:maxLines="1"
+            android:textColor="@color/pb_text"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+
+        <Space
+            android:layout_width="0dp"
+            android:layout_height="1dp"
+            android:layout_weight="1" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/regiaChannel"
+            style="@style/Widget.Material3.Button.TextButton"
+            android:layout_width="wrap_content"
+            android:layout_height="40dp"
+            android:maxWidth="140dp"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:minWidth="0dp"
+            android:textColor="@color/pb_text_dim"
+            android:textSize="12sp"
             android:text="Canale" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/regiaTeam"
-            style="@style/Widget.Material3.Button.OutlinedButton"
+            style="@style/Widget.Material3.Button.TextButton"
             android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="8dp"
+            android:layout_height="40dp"
+            android:minWidth="0dp"
+            android:textColor="@color/pb_text_dim"
+            android:textSize="12sp"
             android:text="Registi" />
     </LinearLayout>
 
-    <TextView
-        android:id="@+id/regiaStatus"
+    <FrameLayout
+        android:id="@+id/regiaProgramBox"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="6dp"
-        android:layout_marginBottom="6dp"
-        android:background="@drawable/card"
-        android:paddingLeft="12dp"
-        android:paddingTop="6dp"
-        android:paddingRight="12dp"
-        android:paddingBottom="6dp"
-        android:textColor="@color/pb_text"
-        android:textSize="13sp"
-        android:textStyle="bold" />
+        android:layout_height="180dp"
+        android:layout_marginTop="8dp"
+        android:layout_marginBottom="8dp"
+        android:background="@drawable/preview_bg"
+        android:clipToOutline="true">
+
+        <TextView
+            android:id="@+id/regiaProgram"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_margin="10dp"
+            android:background="@drawable/pill"
+            android:paddingLeft="10dp"
+            android:paddingTop="4dp"
+            android:paddingRight="10dp"
+            android:paddingBottom="4dp"
+            android:text="Programma"
+            android:textColor="#FFFFFF"
+            android:textSize="11sp" />
+    </FrameLayout>
 
     <TextView
         android:id="@+id/regiaAlerts"
@@ -70,15 +100,15 @@
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/viewControls"
-            style="@style/Widget.Material3.Button.OutlinedButton"
+            style="@style/PB.RegiaTile"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="Comandi" />
+            android:text="Fonti" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/viewBoth"
-            style="@style/Widget.Material3.Button.OutlinedButton"
+            style="@style/PB.RegiaTile"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
@@ -86,15 +116,15 @@
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/viewFeed"
-            style="@style/Widget.Material3.Button.OutlinedButton"
+            style="@style/PB.RegiaTile"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="Feed" />
+            android:text="Attività" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/viewChat"
-            style="@style/Widget.Material3.Button.OutlinedButton"
+            style="@style/PB.RegiaTile"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
@@ -189,6 +219,19 @@
                 android:paddingBottom="10dp">
 
                 <com.google.android.material.button.MaterialButton
+                    android:id="@+id/regiaRecord"
+                    android:layout_width="0dp"
+                    android:layout_height="52dp"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:textColor="@color/pb_text"
+                    app:backgroundTint="@color/pb_card"
+                    app:cornerRadius="14dp"
+                    android:layout_marginEnd="8dp"
+                    android:layout_weight="1"
+                    android:text="● Registra"
+                    android:textStyle="bold" />
+                <com.google.android.material.button.MaterialButton
                     android:id="@+id/regiaStream"
                     android:layout_width="0dp"
                     android:layout_height="52dp"
@@ -199,17 +242,5 @@
                     android:textStyle="bold"
                     app:cornerRadius="14dp" />
 
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/regiaRecord"
-                    android:layout_width="0dp"
-                    android:layout_height="52dp"
-                    android:insetTop="0dp"
-                    android:insetBottom="0dp"
-                    android:textColor="@color/pb_text"
-                    app:backgroundTint="@color/pb_card"
-                    app:cornerRadius="14dp"
-                    android:layout_marginStart="8dp"
-                    android:layout_weight="1"
-                    android:text="Registra" />
             </LinearLayout>
 </LinearLayout>

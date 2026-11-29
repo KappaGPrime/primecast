@@ -75,4 +75,16 @@
         <item name="android:textStyle">bold</item>
         <item name="android:layout_marginBottom">8dp</item>
     </style>
+    <style name="PB.RegiaTile" parent="Widget.Material3.Button">
+        <item name="android:layout_height">52dp</item>
+        <item name="android:insetTop">0dp</item>
+        <item name="android:insetBottom">0dp</item>
+        <item name="android:layout_marginStart">4dp</item>
+        <item name="android:layout_marginEnd">4dp</item>
+        <item name="backgroundTint">@color/regia_tile</item>
+        <item name="android:textColor">@color/pb_text</item>
+        <item name="cornerRadius">14dp</item>
+        <item name="strokeColor">@color/pb_purple</item>
+        <item name="strokeWidth">0dp</item>
+    </style>
 </resources>

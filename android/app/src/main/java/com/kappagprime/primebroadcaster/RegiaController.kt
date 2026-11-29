@@ -428,7 +428,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         chatScroll.visibility = if (showChat) View.VISIBLE else View.GONE
         viewGroup.visibility = View.VISIBLE
         root.findViewById<View>(R.id.viewChat).visibility = if (chatAllowed) View.VISIBLE else View.GONE
-        root.findViewById<View>(R.id.viewBoth).visibility = if (chatAllowed) View.VISIBLE else View.GONE
+        root.findViewById<View>(R.id.viewBoth).visibility = View.GONE // come la bozza: Fonti, Chat, Attività
         if (showChat && started && visible && c != null) chatStart(c.login) else chatStop()
 
         renderControls()
@@ -509,8 +509,8 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         }
         val passed = (System.currentTimeMillis() - stateAt) / 1000
         val parts = mutableListOf<String>()
-        if (st.optBoolean("streaming")) parts += "● LIVE ${clock(st.optLong("streamSecs") + passed)}"
-        else parts += "Non in diretta"
+        if (st.optBoolean("streaming")) parts += "● OBS IN DIRETTA ${clock(st.optLong("streamSecs") + passed)}"
+        else parts += "OBS non in diretta"
         if (st.optBoolean("recording")) parts += "● REC ${clock(st.optLong("recordSecs") + passed)}"
         val dropped = st.optDouble("dropped", 0.0)
         if (st.optBoolean("streaming") && dropped >= 0.5) parts += "frame persi ${"%.1f".format(dropped)}%"
@@ -518,9 +518,16 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         if (fps > 0 && fps < 25) parts += "${fps.toInt()} fps"
         if (chatStatus.isNotEmpty() && chatScroll.visibility == View.VISIBLE && !chatStatus.startsWith("Chat di")) parts += chatStatus
         statusText.text = parts.joinToString("   ")
-        statusText.setTextColor(
-            ContextCompat.getColor(activity, if (st.optBoolean("streaming")) R.color.pb_live else R.color.pb_text)
-        )
+        // Pillola come nella bozza: rossa in diretta, grigia fuori
+        val onAir = st.optBoolean("streaming")
+        statusText.setTextColor(if (onAir) Color.WHITE else ContextCompat.getColor(activity, R.color.pb_text_dim))
+        statusText.background = android.graphics.drawable.GradientDrawable().apply {
+            cornerRadius = dp(14).toFloat()
+            setColor(if (onAir) ContextCompat.getColor(activity, R.color.pb_live) else ContextCompat.getColor(activity, R.color.pb_card))
+        }
+        statusText.setPadding(dp(10), dp(5), dp(10), dp(5))
+        val cur = st.optString("current")
+        root.findViewById<TextView>(R.id.regiaProgram).text = if (cur.isNotEmpty()) "Programma · $cur" else "Programma"
     }
 
     private fun clock(secs: Long): String {

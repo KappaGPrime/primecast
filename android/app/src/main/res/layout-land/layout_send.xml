@@ -45,14 +45,38 @@
                 android:textSize="12sp"
                 android:textStyle="bold" />
         </FrameLayout>
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/switchButton"
-            style="@style/Widget.Material3.Button.TonalButton"
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
-            android:text="Cambia fotocamera (frontale / posteriore)"
-            android:visibility="gone" />
+            android:orientation="horizontal">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/switchButton"
+                style="@style/Widget.Material3.Button.TonalButton"
+                android:layout_width="0dp"
+                android:layout_height="52dp"
+                android:layout_weight="1"
+                android:layout_marginEnd="4dp"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:text="Posteriore"
+                app:icon="@drawable/ic_flip"
+                app:cornerRadius="14dp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/orientButton"
+                style="@style/Widget.Material3.Button.TonalButton"
+                android:layout_width="0dp"
+                android:layout_height="52dp"
+                android:layout_weight="1"
+                android:layout_marginStart="4dp"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:text="Orizzontale"
+                app:icon="@drawable/ic_rotate"
+                app:cornerRadius="14dp" />
+        </LinearLayout>
         <com.google.android.material.button.MaterialButton
             android:id="@+id/startButton"
             android:layout_marginTop="8dp"
