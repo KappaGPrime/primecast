@@ -72,6 +72,8 @@ class LayoutEditView(context: Context, attrs: AttributeSet?) : View(context, att
     }
     private val handle = 34 * density
 
+    // Cestino in alto a sinistra di ogni riquadro (chiede conferma il controller)
+    var onDelete: ((LiveOverlay.Box) -> Unit)? = null
     private var drag: LiveOverlay.Box? = null
     private var mode = 0 // 0 sposta, 1 ridimensiona, 2 ritaglia
     private var side = 0 // lato del ritaglio: 1 sinistra, 2 sopra, 3 destra, 4 sotto
@@ -96,7 +98,10 @@ class LayoutEditView(context: Context, attrs: AttributeSet?) : View(context, att
             fill.color = (color and 0x00FFFFFF) or 0x22000000
             canvas.drawRect(px, fill)
             canvas.drawRect(px, stroke)
-            canvas.drawText(box.label, px.left + 8 * density, px.top + 20 * density, label)
+            fill.color = 0xCC000000.toInt()
+            canvas.drawCircle(px.left + handle * 0.6f, px.top + handle * 0.6f, handle / 2f, fill)
+            canvas.drawText("🗑", px.left + handle * 0.6f - label.textSize * 0.55f, px.top + handle * 0.6f + label.textSize * 0.38f, label)
+            canvas.drawText(box.label, px.left + handle * 1.3f, px.top + 20 * density, label)
             val locked = ov.isLocked(box.key)
             fill.color = if (locked) 0xFFEB0400.toInt() else 0xCC000000.toInt()
             canvas.drawCircle(px.right - handle * 0.6f, px.top + handle * 0.6f, handle / 2f, fill)
@@ -129,6 +134,10 @@ class LayoutEditView(context: Context, attrs: AttributeSet?) : View(context, att
                 val boxes = ov.boxes().asReversed()
                 for (box in boxes) {
                     val r = ov.rectOf(box.key) ?: continue
+                    if (near(e.x, e.y, r.left * width + handle * 0.6f, r.top * height + handle * 0.6f, handle * 0.7f)) {
+                        onDelete?.invoke(box)
+                        return true
+                    }
                     if (near(e.x, e.y, r.right * width - handle * 0.6f, r.top * height + handle * 0.6f, handle * 0.7f)) {
                         ov.setLocked(box.key, !ov.isLocked(box.key))
                         invalidate()
@@ -325,6 +334,7 @@ class LiveController(
         }
         layoutButton.setOnClickListener { setEditing(!editing) }
         root.findViewById<View>(R.id.liveOverlays).setOnClickListener { toggleOverlays() }
+        edit.onDelete = { box -> deleteBox(box) }
         root.findViewById<View>(R.id.liveSettings).setOnClickListener { openSettings() }
         go.setOnClickListener { onGo() }
         root.findViewById<View>(R.id.liveChatSend).setOnClickListener { sendChat() }
@@ -886,6 +896,33 @@ class LiveController(
             }
         }
         button("+", false).setOnClickListener { newScene() }
+    }
+
+    // Cestino: toglie la fonte dalla scena attuale (chat e alert dell'app si spengono)
+    private fun deleteBox(box: LiveOverlay.Box) {
+        val sc = PhoneScenes.current(prefs)
+        val what = when (box.key) {
+            "chat" -> "Spegnere la chat a schermo?"
+            "alert" -> "Spegnere gli alert dell'app?"
+            else -> "Togliere «${box.label}» dalla scena «${sc?.name ?: ""}»?"
+        }
+        AlertDialog.Builder(activity)
+            .setMessage(what)
+            .setPositiveButton(if (box.key.startsWith("web:")) "Togli" else "Spegni") { _, _ ->
+                when (box.key) {
+                    "chat" -> Live.overlay?.showChat = false
+                    "alert" -> Live.overlay?.showAlerts = false
+                    else -> if (sc != null) {
+                        val all = PhoneScenes.load(prefs)
+                        all.firstOrNull { it.id == sc.id }?.let { s -> s.sources = s.sources.filter { it.scoped(s.id).key != box.key } }
+                        PhoneScenes.save(prefs, all)
+                        applyScene()
+                    }
+                }
+                edit.invalidate()
+            }
+            .setNegativeButton("Annulla", null)
+            .show()
     }
 
     private fun applyScene() {
