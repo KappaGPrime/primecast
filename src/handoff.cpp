@@ -253,7 +253,7 @@ bool toPhone(QString *error)
 			lastScene = curName;
 		obs_frontend_set_current_scene(mask);
 		obs_source_release(mask);
-		delay = 2000; // chi guarda vede la maschera prima che OBS si stacchi
+		delay = 1500; // il telefono è già partito: OBS mostra la maschera un attimo e si stacca
 	}
 	obs_log(LOG_INFO, "passaggio: dal PC al telefono");
 	QTimer::singleShot(delay, []() {

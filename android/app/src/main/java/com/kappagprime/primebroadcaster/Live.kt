@@ -488,32 +488,41 @@ object Live {
             if (st.streaming) return@request done("OBS è già in diretta.")
             val masked = showMask(ctx, true)
             main.postDelayed({
-                stopLive()
+                // OBS parte subito; il telefono si stacca «a strappo» (come una rete persa), senza dire
+                // a Twitch che la diretta è finita: così Twitch aspetta il nuovo arrivato sulla stessa diretta.
+                ObsLink.request(JSONObject().put("cmd", "handoff_to_pc"), 8000) { ok, _, e ->
+                    showMask(ctx, false)
+                    done(if (ok) null else (e ?: "OBS non è partito: avvia la diretta da OBS."))
+                }
+                dropLive()
                 status = "Diretta passata al PC."
                 notifyChanged()
-                // un attimo per far chiudere a Twitch la connessione del telefono
-                main.postDelayed({
-                    ObsLink.request(JSONObject().put("cmd", "handoff_to_pc"), 8000) { ok, _, e ->
-                        showMask(ctx, false)
-                        done(if (ok) null else (e ?: "OBS non è partito: avvia la diretta da OBS."))
-                    }
-                }, 1500)
             }, if (masked) 2000 else 0)
         }
     }
 
     // Dal PC al telefono: OBS mette la maschera e si stacca, poi parte il telefono (con la sua maschera).
     fun handoffFromPc(ctx: android.content.Context, startLive: () -> Unit, done: (String?) -> Unit) {
-        ObsLink.request(JSONObject().put("cmd", "handoff_to_phone"), 8000) { ok, _, err ->
-            if (!ok) return@request done(err ?: "OBS non ha risposto.")
-            val masked = showMask(ctx, true)
-            // OBS si stacca dopo la sua maschera (2 secondi): si parte subito dopo
-            main.postDelayed({
-                startLive()
-                if (masked) main.postDelayed({ showMask(ctx, false) }, 5000)
-                done(null)
-            }, 3000)
+        val masked = showMask(ctx, true)
+        // Prima parte il telefono (con la maschera), poi OBS si stacca: niente buco in mezzo
+        startLive()
+        if (masked) main.postDelayed({ showMask(ctx, false) }, 7000)
+        main.postDelayed({
+            ObsLink.request(JSONObject().put("cmd", "handoff_to_phone"), 8000) { ok, _, err ->
+                done(if (ok) null else (err ?: "OBS non ha risposto: chiudi la diretta da OBS."))
+            }
+        }, 3000)
+    }
+
+    // Chiude la connessione con Twitch di colpo, senza il saluto finale (come se cadesse la rete).
+    fun dropLive() {
+        try {
+            val c = rtmp
+            val sock = c?.javaClass?.getMethod("getJavaSocket")?.invoke(c) as? java.net.Socket
+            sock?.close()
+        } catch (_: Throwable) {
         }
+        stopLive()
     }
 
     fun stopLive() {
