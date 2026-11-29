@@ -240,6 +240,8 @@ const CMD_PERM = {
 	props: 'sources',
 	setprop: 'sources',
 	stream: 'stream',
+	handoff_to_pc: 'stream',
+	handoff_to_phone: 'stream',
 	record: 'record',
 };
 
