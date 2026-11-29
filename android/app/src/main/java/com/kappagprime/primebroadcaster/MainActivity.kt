@@ -83,8 +83,35 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Se l'app si chiude per un errore: si salva il motivo, e alla riapertura si riparte
+        // dalla pagina «Invia al PC» in verticale (così non resta bloccata) e lo si mostra.
+        val crashPrefs = getSharedPreferences("crash", MODE_PRIVATE)
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { t, e ->
+            try {
+                val sw = java.io.StringWriter()
+                e.printStackTrace(java.io.PrintWriter(sw))
+                crashPrefs.edit().putString("last", sw.toString().take(6000)).commit()
+                getSharedPreferences("settings", MODE_PRIVATE).edit().putString("page", "send").commit()
+                getSharedPreferences("live", MODE_PRIVATE).edit().putBoolean("landscape", false).commit()
+            } catch (_: Throwable) {
+            }
+            previous?.uncaughtException(t, e)
+        }
         Auth.init(this)
         setContentView(R.layout.activity_main)
+        crashPrefs.getString("last", null)?.let { trace ->
+            crashPrefs.edit().remove("last").apply()
+            androidx.appcompat.app.AlertDialog.Builder(this)
+                .setTitle("L'app si era chiusa per un errore")
+                .setMessage(trace.take(1500))
+                .setPositiveButton("Copia il dettaglio") { _, _ ->
+                    getSystemService(android.content.ClipboardManager::class.java)
+                        .setPrimaryClip(android.content.ClipData.newPlainText("errore", trace))
+                }
+                .setNegativeButton("Chiudi", null)
+                .show()
+        }
         accountText = findViewById(R.id.accountText)
         loginButton = findViewById(R.id.loginButton)
         modeGroup = findViewById(R.id.modeGroup)
