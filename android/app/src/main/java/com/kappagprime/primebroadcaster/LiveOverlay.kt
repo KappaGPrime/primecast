@@ -199,14 +199,27 @@ class LiveOverlay(private val context: android.content.Context) : GlOverlay {
 
     fun setWebSources(list: List<PcSource>) {
         val old = webLayers
-        val keep = old.filter { l -> list.any { it.url == l.source.url } }
+        val keep = old.filter { l -> list.any { it.id == l.source.id } }
         old.filter { it !in keep }.forEach { retired += it }
         webLayers = list.map { src ->
-            keep.firstOrNull { it.source.url == src.url } ?: WebLayer(context, src).also { it.rect = loadWebRect(src) }
+            keep.firstOrNull { it.source.id == src.id } ?: WebLayer(context, src).also {
+                it.rect = loadWebRect(src)
+                it.setVisible(prefs.getBoolean("vis_" + src.key, true))
+            }
         }
     }
 
     fun reloadWeb() = webLayers.forEach { it.reload() }
+
+    // Mostra o nasconde un overlay al volo (es. l'outro): riacceso riparte dall'inizio.
+    fun setWebVisible(key: String, v: Boolean) {
+        webLayers.firstOrNull { it.source.key == key }?.setVisible(v)
+        prefs.edit().putBoolean("vis_$key", v).apply()
+    }
+
+    // Lucchetto: un riquadro bloccato non si sposta e non si ridimensiona per sbaglio.
+    fun isLocked(key: String) = prefs.getBoolean("lock_$key", false)
+    fun setLocked(key: String, v: Boolean) = prefs.edit().putBoolean("lock_$key", v).apply()
 
     private fun webKey(src: PcSource) = src.key + if (landscape) "_l" else "_p"
 
@@ -232,7 +245,7 @@ class LiveOverlay(private val context: android.content.Context) : GlOverlay {
 
     fun boxes(): List<Box> {
         val out = mutableListOf<Box>()
-        for (w in webLayers) out += Box(w.source.key, w.source.name, w.source.width.toFloat() / w.source.height)
+        for (w in webLayers) if (w.visible) out += Box(w.source.key, w.source.name, w.source.width.toFloat() / w.source.height)
         if (showChat) out += Box("chat", "Chat", null)
         if (showAlerts) out += Box("alert", "Alert dell'app", null)
         return out
@@ -401,8 +414,12 @@ class LiveOverlay(private val context: android.content.Context) : GlOverlay {
 
     // ---------------------------------------------------------------- alert
 
-    fun pushAlert(a: LiveAlert) {
+    // Alert di prova: si vede anche con gli alert dell'app spenti.
+    @Volatile private var forceAlert = false
+
+    fun pushAlert(a: LiveAlert, force: Boolean = false) {
         main.post {
+            if (force) forceAlert = true
             alerts.addLast(a)
             if (layers[ALERT].startNs == 0L && !alertBusy) nextAlert()
         }
@@ -416,6 +433,7 @@ class LiveOverlay(private val context: android.content.Context) : GlOverlay {
         if (a == null) {
             alertBusy = false
             currentAlert = null
+            forceAlert = false
             return
         }
         alertBusy = true
@@ -528,7 +546,7 @@ class LiveOverlay(private val context: android.content.Context) : GlOverlay {
         GLES20.glUseProgram(programOes)
         for (l in list) {
             l.glUpdate()
-            if (!l.hasFrame) continue
+            if (!l.hasFrame || !l.visible) continue
             val r = l.rect
             GLES20.glViewport(
                 (x + r.left * w).toInt(), (y + h - r.bottom * h).toInt(),
@@ -575,7 +593,7 @@ class LiveOverlay(private val context: android.content.Context) : GlOverlay {
                 // l'anteprima e la diretta usano la stessa texture: la bitmap non serve più
                 bmp.recycle()
             }
-            if (!layer.visible || !layer.hasImage) continue
+            if (!(layer.visible || (i == ALERT && forceAlert)) || !layer.hasImage) continue
             var alpha = 1f
             var scale = 1f
             var slide = 0f

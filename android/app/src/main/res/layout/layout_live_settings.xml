@@ -158,7 +158,7 @@
 
             <TextView
                 style="@style/PB.Title"
-                android:text="Overlay del PC (StreamElements e altri)" />
+                android:text="Overlay del PC (scene, StreamElements, immagini, video)" />
 
             <TextView
                 android:id="@+id/liveWebList"
@@ -192,7 +192,7 @@
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="Sono le fonti «Browser» delle tue scene caricate nel cloud dal plugin (per esempio l'AlertBox di StreamElements): alert, donazioni, GIF, immagini, suoni e scritte restano quelli che hai impostato sul sito di StreamElements, uguali al PC. Per provarli usa «Emula» su StreamElements. Con i suoni accesi Android chiede ogni volta il permesso di registrare l'audio dell'app."
+                android:text="Puoi scegliere una scena intera (per esempio la cornice con i Pokémon) o una sola fonte: browser (AlertBox di StreamElements, chat, timer), immagini, GIF, video (outro) e testi. Arrivano dalle scene caricate nel cloud dal plugin e compaiono nella stessa posizione che hanno in OBS. Alert e donazioni di StreamElements restano quelli impostati sul loro sito (per provarli usa «Emula» su StreamElements). Col pulsante «Overlay» in alto li accendi e spegni al volo. Con i suoni accesi Android chiede ogni volta il permesso di registrare l'audio dell'app."
                 android:textColor="@color/pb_text_dim"
                 android:textSize="13sp" />
         </LinearLayout>

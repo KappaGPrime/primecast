@@ -41,6 +41,9 @@ private:
 	void finishLogin(bool ok, const QString &error);
 
 	std::mutex mutex;
+	// Un solo rinnovo alla volta: Supabase cambia il codice a ogni rinnovo e, se lo stesso codice
+	// viene usato due volte da thread diversi, chiude la sessione (e si veniva buttati fuori).
+	std::mutex refreshMutex;
 	QString access;
 	QString refresh;
 	qint64 expiresAt = 0;

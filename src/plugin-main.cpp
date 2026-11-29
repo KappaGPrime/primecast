@@ -33,6 +33,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include "feed.hpp"
 #include "feed_dock.hpp"
 #include "chat_dock.hpp"
+#include "setup_wizard.hpp"
 
 OBS_DECLARE_MODULE()
 OBS_MODULE_USE_DEFAULT_LOCALE(PLUGIN_NAME, "en-US")
@@ -65,6 +66,10 @@ static void on_frontend_event(enum obs_frontend_event event, void *)
 			dock->installControlsButton();
 			dock->updateStreamButton();
 		}
+		// Prima apertura col plugin: proposta delle impostazioni consigliate
+		QTimer::singleShot(2500, [] {
+			setupwizard::askOnFirstRun(static_cast<QWidget *>(obs_frontend_get_main_window()));
+		});
 		[[fallthrough]];
 	case OBS_FRONTEND_EVENT_SCENE_COLLECTION_CHANGED:
 		if (dock) {
@@ -125,6 +130,9 @@ bool obs_module_load(void)
 				dock->showDock();
 		},
 		nullptr);
+	obs_frontend_add_tools_menu_item(
+		"Prime Broadcaster: impostazioni consigliate",
+		[](void *) { setupwizard::run(static_cast<QWidget *>(obs_frontend_get_main_window())); }, nullptr);
 	obs_log(LOG_INFO, "plugin caricato (versione %s)", PLUGIN_VERSION);
 	return true;
 }

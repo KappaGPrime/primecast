@@ -3,6 +3,7 @@
 #include "twitch.hpp"
 #include "config.hpp"
 #include "http.hpp"
+#include "plugin-support.h"
 
 #include <obs-module.h>
 #include <util/platform.h>
@@ -225,6 +226,13 @@ bool Auth::applyTokenResponse(const std::string &body, QString &error)
 
 QString Auth::accessToken(QString &error)
 {
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		if (!refresh.isEmpty() && !access.isEmpty() && expiresAt - 120 > QDateTime::currentSecsSinceEpoch())
+			return access;
+	}
+	// Chi arriva mentre un altro thread sta rinnovando aspetta e usa il codice nuovo
+	std::lock_guard<std::mutex> refreshing(refreshMutex);
 	QString currentRefresh;
 	{
 		std::lock_guard<std::mutex> lock(mutex);
@@ -248,6 +256,13 @@ QString Auth::accessToken(QString &error)
 		return QString();
 	}
 	if (res.status >= 400 && res.status < 500) {
+		{
+			// Codice già cambiato nel frattempo (rinnovo riuscito altrove): non è una sessione scaduta
+			std::lock_guard<std::mutex> lock(mutex);
+			if (refresh != currentRefresh && !access.isEmpty())
+				return access;
+		}
+		obs_log(LOG_WARNING, "accesso: rinnovo rifiutato (%d) %s", res.status, res.body.substr(0, 200).c_str());
 		// sessione scaduta o revocata: bisogna rifare l'accesso
 		clear();
 		QMetaObject::invokeMethod(this, [this]() { emit changed(); }, Qt::QueuedConnection);
@@ -400,7 +415,9 @@ void Auth::startLogin(std::function<void(bool, QString)> done)
 	// Insieme all'accesso, il permesso di cambiare categoria e titolo (niente secondo passaggio)
 	q.addQueryItem("scopes", "user:read:email channel:manage:broadcast moderator:read:followers "
 				 "channel:read:subscriptions bits:read user:write:chat user:read:emotes "
-				 "moderator:read:chatters moderator:manage:chat_settings moderator:manage:shield_mode");
+				 "moderator:read:chatters moderator:manage:chat_settings moderator:manage:shield_mode "
+				 // comandi della chat (/mod, /vip, /ban, /timeout, /raid, /shoutout, ...)
+				 "channel:manage:moderators channel:manage:vips moderator:manage:banned_users moderator:manage:chat_messages moderator:manage:announcements channel:manage:raids moderator:manage:shoutouts channel:edit:commercial user:manage:chat_color user:manage:whispers");
 	// Twitch mostra sempre la pagina di conferma con «Non sei tu?»: così si può cambiare account.
 	q.addQueryItem("force_verify", "true");
 	url.setQuery(q);

@@ -21,60 +21,315 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 
-// Una fonte «Browser» delle scene di OBS (per esempio l'AlertBox di StreamElements).
-class PcSource(val name: String, val url: String, val width: Int, val height: Int, val scene: String = "") {
-    val key get() = "web:" + url.hashCode().toUInt().toString(16)
+// Un overlay preso dalle scene di OBS: una scena intera, oppure una sola fonte (browser, immagine,
+// video/GIF, testo, colore) nella stessa posizione che ha nella scena del PC.
+// spec: {"w":1920,"h":1080,"items":[...]} — vedi OverlayCatalog.
+class PcSource(
+    val name: String,
+    val kind: String,
+    val spec: JSONObject?,
+    val collection: String = "",
+    // vecchio formato (solo pagina web)
+    val url: String = "",
+    private val w: Int = 1920,
+    private val h: Int = 1080,
+) {
+    val width get() = spec?.optInt("w", 1920) ?: w
+    val height get() = spec?.optInt("h", 1080) ?: h
+    val id get() = if (spec != null) "$collection/$kind/$name" else url
+    val key get() = "web:" + id.hashCode().toUInt().toString(16)
 
-    fun toJson(): JSONObject = JSONObject().put("name", name).put("url", url).put("w", width).put("h", height)
+    val label: String
+        get() = when (kind) {
+            "scene" -> "Scena"
+            "browser" -> "Browser"
+            "image" -> "Immagine"
+            "video" -> "Video"
+            "text" -> "Testo"
+            "color" -> "Colore"
+            else -> "Overlay"
+        } + " · " + name
+
+    fun toJson(): JSONObject = JSONObject().put("name", name).put("kind", kind).put("collection", collection)
+        .put("url", url).put("w", w).put("h", h).apply { if (spec != null) put("spec", spec) }
 
     companion object {
-        fun fromJson(o: JSONObject) = PcSource(o.optString("name"), o.optString("url"), o.optInt("w", 1920), o.optInt("h", 1080))
+        fun fromJson(o: JSONObject) = PcSource(
+            o.optString("name"), o.optString("kind", "browser"), o.optJSONObject("spec"), o.optString("collection"),
+            o.optString("url"), o.optInt("w", 1920), o.optInt("h", 1080)
+        )
 
         fun listFromJson(s: String?): List<PcSource> = try {
             val a = JSONArray(s ?: "[]")
-            (0 until a.length()).mapNotNull { a.optJSONObject(it)?.let(::fromJson) }.filter { it.url.isNotEmpty() }
+            (0 until a.length()).mapNotNull { a.optJSONObject(it)?.let(::fromJson) }
+                .filter { it.spec != null || it.url.isNotEmpty() }
         } catch (_: Exception) {
             emptyList()
         }
 
         fun listToJson(l: List<PcSource>) = JSONArray().apply { l.forEach { put(it.toJson()) } }.toString()
-
-        // Le fonti «Browser» (con indirizzo internet) delle raccolte di scene caricate nel cloud dal plugin.
-        fun fetchFromCloud(): List<PcSource> {
-            val token = Auth.accessToken() ?: throw java.io.IOException("accesso scaduto")
-            val res = Http.request(
-                "GET", "${Config.SUPABASE_URL}/rest/v1/collections?select=name,sources:data->collection->sources&order=updated_at.desc",
-                Http.supabaseHeaders(token)
-            )
-            if (!res.ok) throw java.io.IOException("errore ${res.status}")
-            val rows = JSONArray(res.body)
-            val out = LinkedHashMap<String, PcSource>()
-            for (i in 0 until rows.length()) {
-                val row = rows.optJSONObject(i) ?: continue
-                val sources = row.optJSONArray("sources") ?: continue
-                for (j in 0 until sources.length()) {
-                    val s = sources.optJSONObject(j) ?: continue
-                    if (s.optString("id") != "browser_source") continue
-                    val st = s.optJSONObject("settings") ?: continue
-                    if (st.optBoolean("is_local_file", false)) continue
-                    val url = st.optString("url")
-                    if (!url.startsWith("http")) continue
-                    if (out.containsKey(url)) continue
-                    out[url] = PcSource(
-                        s.optString("name"), url, st.optInt("width", 800).coerceIn(16, 3840),
-                        st.optInt("height", 600).coerceIn(16, 2160), row.optString("name")
-                    )
-                }
-            }
-            return out.values.toList()
-        }
     }
 }
 
-// Pagina web (overlay) disegnata sopra la fotocamera: la pagina gira in un display virtuale
-// privato dell'app, che finisce in una texture di OpenGL. Animazioni, GIF e video funzionano
-// come nel Browser di OBS, anche con l'app in secondo piano.
+// Legge le raccolte di scene caricate nel cloud dal plugin e prepara la lista degli overlay.
+object OverlayCatalog {
+    private const val PREFIX = "primebroadcaster://"
+
+    fun fetch(): List<PcSource> {
+        val token = Auth.accessToken() ?: throw java.io.IOException("accesso scaduto")
+        val res = Http.request(
+            "GET",
+            "${Config.SUPABASE_URL}/rest/v1/collections?select=name,collection:data->collection,files:data->files,canvas:data->canvas&order=updated_at.desc",
+            Http.supabaseHeaders(token)
+        )
+        if (!res.ok) throw java.io.IOException("errore ${res.status}")
+        val rows = JSONArray(res.body)
+        val out = mutableListOf<PcSource>()
+        for (i in 0 until rows.length()) {
+            val row = rows.optJSONObject(i) ?: continue
+            val coll = row.optJSONObject("collection") ?: continue
+            val files = row.optJSONObject("files") ?: JSONObject()
+            val canvas = row.optJSONObject("canvas")
+            val cw = canvas?.optInt("w", 1920) ?: 1920
+            val ch = canvas?.optInt("h", 1080) ?: 1080
+            out += fromCollection(row.optString("name"), coll, files, cw, ch)
+        }
+        return out
+    }
+
+    private fun fromCollection(collName: String, coll: JSONObject, files: JSONObject, cw: Int, ch: Int): List<PcSource> {
+        val sources = coll.optJSONArray("sources") ?: return emptyList()
+        val all = (0 until sources.length()).mapNotNull { sources.optJSONObject(it) }
+        val b = Builder(all, files, cw, ch)
+        val result = mutableListOf<PcSource>()
+        val scenes = all.filter { it.optString("id") == "scene" }
+        for (sc in scenes) {
+            val items = b.itemsOf(sc, 0)
+            if (items.length() > 0) result += PcSource(sc.optString("name"), "scene", b.spec(items), collName)
+        }
+        // Le singole fonti, nella posizione in cui stanno nella prima scena che le usa
+        for (src in all) {
+            val id = src.optString("id")
+            if (id == "scene" || id == "group") continue
+            val c = b.content(src, 0) ?: continue
+            val kind = c.optString("t")
+            var placed: JSONObject? = null
+            loop@ for (sc in scenes) {
+                val items = sc.optJSONObject("settings")?.optJSONArray("items") ?: continue
+                for (i in 0 until items.length()) {
+                    val it = items.optJSONObject(i) ?: continue
+                    if (b.lookup(it) === src) {
+                        placed = b.place(it, c).put("visible", true)
+                        break@loop
+                    }
+                }
+            }
+            result += PcSource(src.optString("name"), kind, b.spec(JSONArray().put(placed ?: c)), collName)
+        }
+        return result
+    }
+
+    private class Builder(all: List<JSONObject>, private val files: JSONObject, private val cw: Int, private val ch: Int) {
+        private val byUuid = all.filter { it.optString("uuid").isNotEmpty() }.associateBy { it.optString("uuid") }
+        private val byName = all.associateBy { it.optString("name") }
+
+        fun lookup(item: JSONObject): JSONObject? {
+            val u = item.optString("source_uuid")
+            return (if (u.isNotEmpty()) byUuid[u] else null) ?: byName[item.optString("name")]
+        }
+
+        fun spec(items: JSONArray): JSONObject = JSONObject().put("w", cw).put("h", ch).put("items", items)
+
+        private fun fileRef(path: String?): JSONObject? {
+            if (path == null || !path.startsWith(PREFIX)) return null
+            val key = path.removePrefix(PREFIX)
+            val meta = files.optJSONObject(key) ?: return null
+            return JSONObject().put("key", key).put("name", meta.optString("name")).put("size", meta.optLong("size"))
+                .put("store", meta.optString("store"))
+        }
+
+        private fun color(c: Long, abgr: Boolean, opacity: Int = 100): String {
+            val r = c and 0xFF
+            val g = (c shr 8) and 0xFF
+            val bl = (c shr 16) and 0xFF
+            val a = if (abgr) ((c shr 24) and 0xFF) / 255.0 else 1.0
+            return "rgba($r,$g,$bl,${"%.3f".format(java.util.Locale.US, a * opacity / 100.0)})"
+        }
+
+        // Contenuto della fonte (senza posizione). null = tipo non supportato o file rimasto sul PC.
+        fun content(src: JSONObject, depth: Int): JSONObject? {
+            val st = src.optJSONObject("settings") ?: JSONObject()
+            val id = src.optString("id")
+            if (id == "browser_source") {
+                val o = JSONObject().put("t", "browser").put("w", st.optInt("width", 800)).put("h", st.optInt("height", 600))
+                if (st.optBoolean("is_local_file", false)) {
+                    o.put("file", fileRef(st.optString("local_file")) ?: return null)
+                } else {
+                    val u = st.optString("url")
+                    if (!u.startsWith("http")) return null
+                    o.put("url", u)
+                }
+                return o
+            }
+            if (id == "image_source") return JSONObject().put("t", "image").put("file", fileRef(st.optString("file")) ?: return null)
+            if (id == "ffmpeg_source") {
+                val o = JSONObject().put("t", "video").put("loop", st.optBoolean("looping", false))
+                if (st.optBoolean("is_local_file", true)) o.put("file", fileRef(st.optString("local_file")) ?: return null)
+                else o.put("url", st.optString("input").ifEmpty { return null })
+                return o
+            }
+            if (id == "vlc_source") {
+                val first = st.optJSONArray("playlist")?.optJSONObject(0)?.optString("value")
+                return JSONObject().put("t", "video").put("file", fileRef(first) ?: return null).put("loop", st.optBoolean("loop", true))
+            }
+            if (id.startsWith("text_gdiplus") || id.startsWith("text_ft2")) {
+                val font = st.optJSONObject("font") ?: JSONObject()
+                val flags = font.optInt("flags", 0)
+                val gdi = id.startsWith("text_gdiplus")
+                val col = if (gdi) color(st.optLong("color", 0xFFFFFF), false, st.optInt("opacity", 100))
+                else color(st.optLong("color1", 0xFFFFFFFFL), true)
+                return JSONObject().put("t", "text").put("text", st.optString("text"))
+                    .put("face", font.optString("face", "Arial")).put("size", font.optInt("size", 64))
+                    .put("bold", flags and 1 != 0).put("italic", flags and 2 != 0).put("color", col)
+                    .put("outline", st.optBoolean("outline", false)).put("ow", st.optInt("outline_size", 2))
+                    .put("oc", if (gdi) color(st.optLong("outline_color", 0), false) else "#000")
+                    .put("shadow", st.optBoolean("drop_shadow", false))
+            }
+            if (id.startsWith("color_source")) {
+                return JSONObject().put("t", "color").put("color", color(st.optLong("color", 0xFFFFFFFFL), true))
+                    .put("w", st.optInt("width", cw)).put("h", st.optInt("height", ch))
+            }
+            if (id == "scene" || id == "group") {
+                if (depth > 6) return null
+                return JSONObject().put("t", "group").put("w", cw).put("h", ch).put("items", itemsOf(src, depth + 1))
+            }
+            return null
+        }
+
+        // Posizione dell'elemento nella scena, come la salva OBS.
+        fun place(item: JSONObject, c: JSONObject): JSONObject {
+            val pos = item.optJSONObject("pos")
+            val scale = item.optJSONObject("scale")
+            val bounds = item.optJSONObject("bounds")
+            return c.put("x", pos?.optDouble("x", 0.0) ?: 0.0).put("y", pos?.optDouble("y", 0.0) ?: 0.0)
+                .put("sx", scale?.optDouble("x", 1.0) ?: 1.0).put("sy", scale?.optDouble("y", 1.0) ?: 1.0)
+                .put("rot", item.optDouble("rot", 0.0)).put("al", item.optInt("align", 5))
+                .put("bt", item.optInt("bounds_type", 0)).put("ba", item.optInt("bounds_align", 0))
+                .put("bw", bounds?.optDouble("x", 0.0) ?: 0.0).put("bh", bounds?.optDouble("y", 0.0) ?: 0.0)
+                .put("crop", JSONObject().put("l", item.optInt("crop_left")).put("t", item.optInt("crop_top"))
+                    .put("r", item.optInt("crop_right")).put("b", item.optInt("crop_bottom")))
+                .put("visible", item.optBoolean("visible", true))
+        }
+
+        fun itemsOf(scene: JSONObject, depth: Int): JSONArray {
+            val out = JSONArray()
+            val items = scene.optJSONObject("settings")?.optJSONArray("items") ?: return out
+            for (i in 0 until items.length()) {
+                val it = items.optJSONObject(i) ?: continue
+                val src = lookup(it) ?: continue
+                val c = content(src, depth) ?: continue
+                out.put(place(it, c))
+            }
+            return out
+        }
+    }
+
+    // Scarica i file usati dall'overlay e scrive la pagina che lo ricompone. Bloccante.
+    fun preparePage(context: Context, src: PcSource): File {
+        val spec = JSONObject(src.spec.toString())
+        val dir = File(context.filesDir, "overlay").apply { mkdirs() }
+        fun resolve(arr: JSONArray?) {
+            if (arr == null) return
+            for (i in 0 until arr.length()) {
+                val it = arr.optJSONObject(i) ?: continue
+                it.optJSONObject("file")?.let { f ->
+                    val local = ensureFile(dir, f)
+                    if (local != null) it.put("src", "file://" + local.absolutePath)
+                }
+                resolve(it.optJSONArray("items"))
+            }
+        }
+        resolve(spec.optJSONArray("items"))
+        val page = File(dir, src.key.replace(':', '_') + ".html")
+        page.writeText(PAGE.replace("__SPEC__", spec.toString().replace("</", "<\\/")))
+        return page
+    }
+
+    private fun ensureFile(dir: File, f: JSONObject): File? {
+        val key = f.optString("key")
+        val name = File(f.optString("name").ifEmpty { key }).name
+        val dest = File(File(dir, key.substringBeforeLast('.')), name)
+        val size = f.optLong("size")
+        if (dest.isFile && (size <= 0 || dest.length() == size)) return dest
+        val token = Auth.accessToken() ?: return null
+        return try {
+            if (f.optString("store") == "r2") {
+                Http.download("${Config.FILES_URL}/v1/files/$key", mapOf("Authorization" to "Bearer $token"), dest)
+            } else {
+                Http.download(
+                    "${Config.SUPABASE_URL}/storage/v1/object/authenticated/files/${Auth.userId}/$key",
+                    Http.supabaseHeaders(token), dest
+                )
+            }
+            dest
+        } catch (e: Exception) {
+            Log.w("PB-Overlay", "file $name: ${e.message}")
+            null
+        }
+    }
+
+    // Pagina che ricompone gli elementi come in OBS (posizione, scala, rotazione, limiti, ritaglio).
+    private const val PAGE = """<!doctype html><html><head><meta charset="utf-8">
+<style>html,body{margin:0;width:100%;height:100%;overflow:hidden;background:transparent}
+.it{position:absolute;visibility:hidden}.c{position:absolute;overflow:hidden}.c>*{position:absolute;left:0;top:0;display:block;transform-origin:0 0;margin:0}
+iframe{border:0;background:transparent}</style></head><body><div id="root"></div><script>
+const SPEC=__SPEC__;
+const root=document.getElementById('root');
+root.style.cssText='position:absolute;left:0;top:0;width:'+SPEC.w+'px;height:'+SPEC.h+'px;transform-origin:0 0';
+function fit(){root.style.transform='scale('+(innerWidth/SPEC.w)+','+(innerHeight/SPEC.h)+')'}
+addEventListener('resize',fit);fit();
+function layout(wrap,clip,el,it,nw,nh){
+ const c=it.crop||{l:0,t:0,r:0,b:0};
+ const cw=Math.max(1,nw-c.l-c.r),ch=Math.max(1,nh-c.t-c.b);
+ let sx=Math.abs(it.sx==null?1:it.sx),sy=Math.abs(it.sy==null?1:it.sy);
+ let bw=cw*sx,bh=ch*sy,ox=0,oy=0;
+ if(it.bt){const BW=it.bw,BH=it.bh;let fx,fy;
+  if(it.bt===1){fx=BW/cw;fy=BH/ch}else{let f;if(it.bt===2)f=Math.min(BW/cw,BH/ch);else if(it.bt===3)f=Math.max(BW/cw,BH/ch);else if(it.bt===4)f=BW/cw;else if(it.bt===5)f=BH/ch;else f=Math.min(1,Math.min(BW/cw,BH/ch));fx=fy=f}
+  sx=fx;sy=fy;const iw=cw*fx,ih=ch*fy,ba=it.ba||0;
+  ox=(ba&1)?0:(ba&2)?BW-iw:(BW-iw)/2;oy=(ba&4)?0:(ba&8)?BH-ih:(BH-ih)/2;bw=BW;bh=BH}
+ const al=it.al==null?5:it.al;
+ const ax=(al&1)?0:(al&2)?bw:bw/2,ay=(al&4)?0:(al&8)?bh:bh/2;
+ wrap.style.left=((it.x||0)-ax)+'px';wrap.style.top=((it.y||0)-ay)+'px';wrap.style.width=bw+'px';wrap.style.height=bh+'px';
+ wrap.style.transformOrigin=ax+'px '+ay+'px';wrap.style.transform='rotate('+(it.rot||0)+'deg)';
+ clip.style.left=ox+'px';clip.style.top=oy+'px';clip.style.width=(cw*sx)+'px';clip.style.height=(ch*sy)+'px';
+ el.style.width=nw+'px';el.style.height=nh+'px';
+ el.style.transform='translate('+(-c.l*sx)+'px,'+(-c.t*sy)+'px) scale('+sx+','+sy+')';
+ wrap.style.visibility='visible'}
+function add(parent,it){
+ if(it.visible===false)return;
+ const wrap=document.createElement('div');wrap.className='it';const clip=document.createElement('div');clip.className='c';
+ wrap.appendChild(clip);parent.appendChild(wrap);let el;const done=(w,h)=>layout(wrap,clip,el,it,w,h);
+ switch(it.t){
+  case 'image':el=new Image();el.onload=()=>done(el.naturalWidth,el.naturalHeight);clip.appendChild(el);el.src=it.src||'';break;
+  case 'video':el=document.createElement('video');el.autoplay=true;el.loop=!!it.loop;el.playsInline=true;
+   el.onloadedmetadata=()=>done(el.videoWidth,el.videoHeight);clip.appendChild(el);el.src=it.src||it.url||'';el.play().catch(()=>{});break;
+  case 'browser':el=document.createElement('iframe');el.allow='autoplay';el.setAttribute('allowtransparency','true');
+   clip.appendChild(el);el.src=it.src||it.url;setTimeout(()=>done(it.w||800,it.h||600),0);break;
+  case 'color':el=document.createElement('div');el.style.background=it.color;clip.appendChild(el);setTimeout(()=>done(it.w,it.h),0);break;
+  case 'text':el=document.createElement('div');el.textContent=it.text;
+   el.style.cssText='white-space:pre;line-height:1.2;font-family:"'+(it.face||'Arial')+'",sans-serif;font-size:'+it.size+'px;color:'+it.color+';font-weight:'+(it.bold?700:400)+';font-style:'+(it.italic?'italic':'normal')+(it.outline?';-webkit-text-stroke:'+it.ow+'px '+it.oc:'')+(it.shadow?';text-shadow:3px 3px 2px #000':'');
+   clip.appendChild(el);requestAnimationFrame(()=>done(el.offsetWidth,el.offsetHeight));break;
+  case 'group':el=document.createElement('div');clip.appendChild(el);for(const ch of it.items||[])add(el,ch);setTimeout(()=>done(it.w,it.h),0);break;
+ }}
+for(const it of SPEC.items||[])add(root,it);
+</script></body></html>"""
+}
+
+// Overlay disegnato sopra la fotocamera: la pagina gira in un display virtuale privato dell'app,
+// che finisce in una texture di OpenGL. Animazioni, GIF e video funzionano come in OBS, anche con
+// l'app in secondo piano.
 class WebLayer(private val context: Context, val source: PcSource) {
     companion object {
         private const val TAG = "PB-Web"
@@ -82,6 +337,9 @@ class WebLayer(private val context: Context, val source: PcSource) {
 
     @Volatile var rect = RectF()
     @Volatile var loadError: String? = null
+    // Nascosto dal pulsante «Overlay» (la pagina si ferma; riaccendendolo riparte dall'inizio)
+    @Volatile var visible = true
+        private set
 
     private val main = Handler(Looper.getMainLooper())
     private var tex = 0
@@ -95,8 +353,18 @@ class WebLayer(private val context: Context, val source: PcSource) {
     private var display: VirtualDisplay? = null
     private var presentation: Presentation? = null
     private var web: WebView? = null
+    private var pageUrl: String? = null
 
     val textureId get() = tex
+
+    fun setVisible(v: Boolean) {
+        if (visible == v) return
+        visible = v
+        main.post {
+            val w = web ?: return@post
+            if (v) pageUrl?.let { w.loadUrl(it) } else w.loadUrl("about:blank")
+        }
+    }
 
     // Thread di OpenGL: prepara la texture la prima volta, poi prende l'ultima immagine della pagina.
     fun glUpdate() {
@@ -115,7 +383,7 @@ class WebLayer(private val context: Context, val source: PcSource) {
             st = s
             val sf = Surface(s)
             surface = sf
-            main.post { attach(sf) }
+            prepare(sf)
             return
         }
         if (frameReady) {
@@ -146,8 +414,24 @@ class WebLayer(private val context: Context, val source: PcSource) {
         }
     }
 
+    private fun prepare(sf: Surface) {
+        if (source.spec == null) {
+            main.post { attach(sf, source.url) }
+            return
+        }
+        Thread {
+            val url = try {
+                "file://" + OverlayCatalog.preparePage(context, source).absolutePath
+            } catch (e: Exception) {
+                loadError = e.message
+                null
+            }
+            if (url != null) main.post { if (surface === sf) attach(sf, url) }
+        }.start()
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
-    private fun attach(sf: Surface) {
+    private fun attach(sf: Surface, url: String) {
         detach()
         try {
             val dm = context.getSystemService(DisplayManager::class.java)
@@ -161,8 +445,9 @@ class WebLayer(private val context: Context, val source: PcSource) {
             w.settings.javaScriptEnabled = true
             w.settings.domStorageEnabled = true
             w.settings.mediaPlaybackRequiresUserGesture = false // suoni e video degli alert
-            w.settings.loadWithOverviewMode = false
-            w.settings.useWideViewPort = false
+            w.settings.allowFileAccess = true // immagini e video delle scene scaricati sul telefono
+            @Suppress("DEPRECATION")
+            w.settings.allowFileAccessFromFileURLs = true
             w.webViewClient = object : WebViewClient() {
                 override fun onReceivedError(
                     view: WebView?, request: android.webkit.WebResourceRequest?, error: android.webkit.WebResourceError?
@@ -173,7 +458,8 @@ class WebLayer(private val context: Context, val source: PcSource) {
             w.webChromeClient = WebChromeClient()
             p.setContentView(w, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
             p.show()
-            w.loadUrl(source.url)
+            pageUrl = url
+            w.loadUrl(if (visible) url else "about:blank")
             web = w
             presentation = p
         } catch (e: Exception) {
@@ -198,6 +484,6 @@ class WebLayer(private val context: Context, val source: PcSource) {
     }
 
     fun reload() {
-        main.post { web?.reload() }
+        main.post { if (visible) pageUrl?.let { web?.loadUrl(it) } }
     }
 }

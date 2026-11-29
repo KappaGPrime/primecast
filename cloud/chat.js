@@ -110,7 +110,44 @@ async function helix(method,path,body){if(!A)return null;const r=await fetch('ht
  else add('⚠ '+esc(msg),'sys');return null}return j}
 window.pbAuth=d=>{const first=!A;A=d;input.disabled=false;input.placeholder='Scrivi in chat…';if(first)loadMyEmotes()};
 if(window.pbAuthData)window.pbAuth(window.pbAuthData);
+// Comandi come nella chat di Twitch: si eseguono e basta, non finiscono in chat.
+async function userId(login){login=(login||'').replace(/^@/,'').toLowerCase();if(!login)return null;const j=await helix('GET','users?login='+encodeURIComponent(login));const u=j&&j.data&&j.data[0];if(!u){add('⚠ Utente non trovato: '+esc(login),'sys');return null}return u}
+const B=()=>'broadcaster_id='+A.broadcasterId,BM=()=>B()+'&moderator_id='+A.userId;
+function dur(s){if(!s)return 600;const m=/^(\d+)([smhdw]?)$/.exec(s);if(!m)return parseInt(s)||600;return (+m[1])*({'':1,s:1,m:60,h:3600,d:86400,w:604800}[m[2]])}
+const ok=t=>add('✔ '+esc(t),'sys');
+const CMD={
+ mod:async a=>{const u=await userId(a[0]);if(u&&await helix('POST','moderation/moderators?'+B()+'&user_id='+u.id))ok(u.display_name+' ora è moderatore')},
+ unmod:async a=>{const u=await userId(a[0]);if(u&&await helix('DELETE','moderation/moderators?'+B()+'&user_id='+u.id))ok(u.display_name+' non è più moderatore')},
+ vip:async a=>{const u=await userId(a[0]);if(u&&await helix('POST','channels/vips?'+B()+'&user_id='+u.id))ok(u.display_name+' ora è VIP')},
+ unvip:async a=>{const u=await userId(a[0]);if(u&&await helix('DELETE','channels/vips?'+B()+'&user_id='+u.id))ok(u.display_name+' non è più VIP')},
+ ban:async a=>{const u=await userId(a[0]);if(u&&await helix('POST','moderation/bans?'+BM(),{data:{user_id:u.id,reason:a.slice(1).join(' ')}}))ok(u.display_name+' bannato')},
+ timeout:async a=>{const u=await userId(a[0]);const d=dur(a[1]);if(u&&await helix('POST','moderation/bans?'+BM(),{data:{user_id:u.id,duration:d,reason:a.slice(2).join(' ')}}))ok(u.display_name+' in timeout per '+d+' secondi')},
+ unban:async a=>{const u=await userId(a[0]);if(u&&await helix('DELETE','moderation/bans?'+BM()+'&user_id='+u.id))ok(u.display_name+' sbannato')},
+ clear:async()=>{if(await helix('DELETE','moderation/chat?'+BM()))ok('Chat pulita')},
+ slow:async a=>{if(await helix('PATCH','chat/settings?'+BM(),{slow_mode:true,slow_mode_wait_time:parseInt(a[0])||30}))ok('Modalità lenta attiva')},
+ slowoff:async()=>{if(await helix('PATCH','chat/settings?'+BM(),{slow_mode:false}))ok('Modalità lenta spenta')},
+ followers:async a=>{if(await helix('PATCH','chat/settings?'+BM(),{follower_mode:true,follower_mode_duration:Math.round(dur(a[0]||'0')/60)}))ok('Solo follower')},
+ followersoff:async()=>{if(await helix('PATCH','chat/settings?'+BM(),{follower_mode:false}))ok('Chat aperta a tutti')},
+ subscribers:async()=>{if(await helix('PATCH','chat/settings?'+BM(),{subscriber_mode:true}))ok('Solo abbonati')},
+ subscribersoff:async()=>{if(await helix('PATCH','chat/settings?'+BM(),{subscriber_mode:false}))ok('Chat aperta a tutti')},
+ emoteonly:async()=>{if(await helix('PATCH','chat/settings?'+BM(),{emote_mode:true}))ok('Solo emote')},
+ emoteonlyoff:async()=>{if(await helix('PATCH','chat/settings?'+BM(),{emote_mode:false}))ok('Solo emote spento')},
+ uniquechat:async()=>{if(await helix('PATCH','chat/settings?'+BM(),{unique_chat_mode:true}))ok('Chat unica attiva')},
+ uniquechatoff:async()=>{if(await helix('PATCH','chat/settings?'+BM(),{unique_chat_mode:false}))ok('Chat unica spenta')},
+ announce:async a=>{if(await helix('POST','chat/announcements?'+BM(),{message:a.join(' ')}))ok('Annuncio mandato')},
+ raid:async a=>{const u=await userId(a[0]);if(u&&await helix('POST','raids?from_broadcaster_id='+A.broadcasterId+'&to_broadcaster_id='+u.id))ok('Raid verso '+u.display_name+' in preparazione')},
+ unraid:async()=>{if(await helix('DELETE','raids?'+B()))ok('Raid annullato')},
+ shoutout:async a=>{const u=await userId(a[0]);if(u&&await helix('POST','chat/shoutouts?from_broadcaster_id='+A.broadcasterId+'&to_broadcaster_id='+u.id+'&moderator_id='+A.userId))ok('Shoutout a '+u.display_name)},
+ marker:async a=>{if(await helix('POST','streams/markers',{user_id:A.broadcasterId,description:a.join(' ')}))ok('Segnalibro messo')},
+ commercial:async a=>{if(await helix('POST','channels/commercial',{broadcaster_id:A.broadcasterId,length:parseInt(a[0])||30}))ok('Pubblicità partita')},
+ color:async a=>{if(await helix('PUT','chat/color?user_id='+A.userId+'&color='+encodeURIComponent(a[0]||'')))ok('Colore cambiato')},
+ w:async a=>{const u=await userId(a[0]);if(u&&await helix('POST','whispers?from_user_id='+A.userId+'&to_user_id='+u.id,{message:a.slice(1).join(' ')}))ok('Sussurro a '+u.display_name)},
+ help:async()=>add('Comandi: /mod /unmod /vip /unvip /ban /unban /timeout nome 10m /untimeout /clear /slow 30 /slowoff /followers 10m /followersoff /subscribers /subscribersoff /emoteonly /emoteonlyoff /uniquechat /uniquechatoff /announce testo /raid nome /unraid /shoutout nome /marker /commercial 30 /color red /w nome testo','sys'),
+};
+CMD.so=CMD.shoutout;CMD.untimeout=CMD.unban;CMD.whisper=CMD.w;CMD.comandi=CMD.help;
 async function send(){if(!input.value.trim()||!A)return;const m=input.value;input.value='';
+ if(m.startsWith('/')){const parts=m.slice(1).trim().split(/\s+/);const c=CMD[(parts.shift()||'').toLowerCase()];
+  if(c){try{await c(parts)}catch(e){add('⚠ '+esc(String(e)),'sys')}}else add('⚠ Comando sconosciuto. Scrivi /help per la lista.','sys');return}
  const j=await helix('POST','chat/messages',{broadcaster_id:A.broadcasterId,sender_id:A.userId,message:m});
  if(j&&j.data&&j.data[0]&&!j.data[0].is_sent)add('⚠ Messaggio non inviato: '+esc((j.data[0].drop_reason||{}).message||''),'sys')}
 input.addEventListener('keydown',e=>{if(e.key==='Enter')send()});document.getElementById('bSend').onclick=send;

@@ -661,6 +661,14 @@ bool upload(const QString &name, const QByteArray &collectionJson, const Progres
 	payload["collection"] = collection;
 	payload["files"] = files;
 	payload["local"] = localFiles;
+	{
+		// Grandezza della scena (per ricomporre gli overlay sul telefono nella stessa posizione)
+		obs_video_info ovi = {};
+		QJsonObject canvas;
+		canvas["w"] = obs_get_video_info(&ovi) ? (int)ovi.base_width : 1920;
+		canvas["h"] = obs_get_video_info(&ovi) ? (int)ovi.base_height : 1080;
+		payload["canvas"] = canvas;
+	}
 
 	QJsonObject row;
 	row["user_id"] = uid;

@@ -96,6 +96,18 @@ export default {
 		const uid = await userId(request, env);
 		if (!uid) return error(401, 'accesso non valido');
 
+		// Misura della velocità di invio (impostazioni consigliate del plugin): legge e butta via
+		if (parts[1] === 'speedtest' && request.method === 'POST') {
+			let size = 0;
+			const reader = request.body ? request.body.getReader() : null;
+			if (reader) for (;;) {
+				const { done, value } = await reader.read();
+				if (done) break;
+				size += value.byteLength;
+			}
+			return json({ size });
+		}
+
 		// Rinnovo del permesso Twitch (categoria e titolo) ottenuto insieme all'accesso: l'app Twitch
 		// dell'accesso ha un segreto, che sta solo qui (segreto TWITCH_CLIENT_SECRET del Worker).
 		if (parts[1] === 'twitch' && parts[2] === 'refresh' && request.method === 'POST') {

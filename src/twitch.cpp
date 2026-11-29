@@ -305,6 +305,13 @@ void Twitch::unlink()
 
 bool Twitch::refresh()
 {
+	std::lock_guard<std::mutex> refreshing(refreshMutex);
+	{
+		// rinnovato da un altro thread mentre si aspettava
+		std::lock_guard<std::mutex> lock(mutex);
+		if (!access.isEmpty() && expiresAt - 120 > now())
+			return true;
+	}
 	QString id = clientId();
 	QString rt;
 	bool viaServer;

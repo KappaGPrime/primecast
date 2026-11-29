@@ -12,7 +12,9 @@ object TwitchApi {
     const val SCOPES = "user:read:email channel:manage:broadcast moderator:read:followers " +
         "channel:read:subscriptions bits:read user:write:chat user:read:emotes " +
         "moderator:read:chatters moderator:manage:chat_settings moderator:manage:shield_mode " +
-        "channel:read:stream_key"
+        "channel:read:stream_key " +
+        // comandi della chat (/mod, /vip, /ban, /timeout, /raid, /shoutout, ...)
+        "channel:manage:moderators channel:manage:vips moderator:manage:banned_users moderator:manage:chat_messages moderator:manage:announcements channel:manage:raids moderator:manage:shoutouts channel:edit:commercial user:manage:chat_color user:manage:whispers"
 
     private lateinit var prefs: SharedPreferences
     private val lock = Any()
@@ -195,9 +197,75 @@ object TwitchApi {
         return s.optInt("viewer_count", 0)
     }
 
-    fun sendChat(text: String): Boolean {
-        if (!ensureUser()) return false
+    // Messaggio in chat oppure comando (/mod, /ban, ...). Restituisce null se tutto ok, altrimenti l'errore.
+    fun sendChat(text: String): String? {
+        if (!ensureUser()) return "manca il permesso di Twitch"
+        if (text.startsWith("/")) return command(text)
         val b = JSONObject().put("broadcaster_id", userId).put("sender_id", userId).put("message", text)
-        return helix("POST", "chat/messages", b).ok
+        val r = helix("POST", "chat/messages", b)
+        if (!r.ok) return lastError
+        val d = r.json().optJSONArray("data")?.optJSONObject(0)
+        if (d != null && !d.optBoolean("is_sent", true)) {
+            return "non inviato: " + (d.optJSONObject("drop_reason")?.optString("message") ?: "")
+        }
+        return null
+    }
+
+    private fun userIdOf(login: String?): String? {
+        val l = login?.removePrefix("@")?.lowercase().orEmpty()
+        if (l.isEmpty()) return null
+        val r = helix("GET", "users?login=" + java.net.URLEncoder.encode(l, "UTF-8"))
+        return r.json().optJSONArray("data")?.optJSONObject(0)?.optString("id")
+    }
+
+    private fun duration(s: String?): Int {
+        if (s.isNullOrEmpty()) return 600
+        val m = Regex("^(\\d+)([smhdw]?)$").find(s) ?: return s.toIntOrNull() ?: 600
+        val n = m.groupValues[1].toInt()
+        return n * when (m.groupValues[2]) { "m" -> 60; "h" -> 3600; "d" -> 86400; "w" -> 604800; else -> 1 }
+    }
+
+    // I comandi si eseguono e basta: non finiscono in chat.
+    private fun command(text: String): String? {
+        val parts = text.substring(1).trim().split(Regex("\\s+"))
+        val cmd = parts.firstOrNull()?.lowercase().orEmpty()
+        val a = parts.drop(1)
+        val b = "broadcaster_id=$userId"
+        val bm = "$b&moderator_id=$userId"
+        fun user(): String = userIdOf(a.getOrNull(0)) ?: throw IllegalArgumentException("utente non trovato")
+        fun settings(o: JSONObject) = helix("PATCH", "chat/settings?$bm", o)
+        val r: Result = try {
+            when (cmd) {
+                "mod" -> helix("POST", "moderation/moderators?$b&user_id=${user()}")
+                "unmod" -> helix("DELETE", "moderation/moderators?$b&user_id=${user()}")
+                "vip" -> helix("POST", "channels/vips?$b&user_id=${user()}")
+                "unvip" -> helix("DELETE", "channels/vips?$b&user_id=${user()}")
+                "ban" -> helix("POST", "moderation/bans?$bm", JSONObject().put("data", JSONObject().put("user_id", user()).put("reason", a.drop(1).joinToString(" "))))
+                "timeout" -> helix("POST", "moderation/bans?$bm", JSONObject().put("data",
+                    JSONObject().put("user_id", user()).put("duration", duration(a.getOrNull(1))).put("reason", a.drop(2).joinToString(" "))))
+                "unban", "untimeout" -> helix("DELETE", "moderation/bans?$bm&user_id=${user()}")
+                "clear" -> helix("DELETE", "moderation/chat?$bm")
+                "slow" -> settings(JSONObject().put("slow_mode", true).put("slow_mode_wait_time", a.getOrNull(0)?.toIntOrNull() ?: 30))
+                "slowoff" -> settings(JSONObject().put("slow_mode", false))
+                "followers" -> settings(JSONObject().put("follower_mode", true).put("follower_mode_duration", duration(a.getOrNull(0) ?: "0") / 60))
+                "followersoff" -> settings(JSONObject().put("follower_mode", false))
+                "subscribers" -> settings(JSONObject().put("subscriber_mode", true))
+                "subscribersoff" -> settings(JSONObject().put("subscriber_mode", false))
+                "emoteonly" -> settings(JSONObject().put("emote_mode", true))
+                "emoteonlyoff" -> settings(JSONObject().put("emote_mode", false))
+                "uniquechat" -> settings(JSONObject().put("unique_chat_mode", true))
+                "uniquechatoff" -> settings(JSONObject().put("unique_chat_mode", false))
+                "announce" -> helix("POST", "chat/announcements?$bm", JSONObject().put("message", a.joinToString(" ")))
+                "raid" -> helix("POST", "raids?from_broadcaster_id=$userId&to_broadcaster_id=${user()}")
+                "unraid" -> helix("DELETE", "raids?$b")
+                "shoutout", "so" -> helix("POST", "chat/shoutouts?from_broadcaster_id=$userId&to_broadcaster_id=${user()}&moderator_id=$userId")
+                "marker" -> helix("POST", "streams/markers", JSONObject().put("user_id", userId).put("description", a.joinToString(" ")))
+                "commercial" -> helix("POST", "channels/commercial", JSONObject().put("broadcaster_id", userId).put("length", a.getOrNull(0)?.toIntOrNull() ?: 30))
+                else -> return "comando sconosciuto"
+            }
+        } catch (e: IllegalArgumentException) {
+            return e.message
+        }
+        return if (r.ok) null else lastError
     }
 }

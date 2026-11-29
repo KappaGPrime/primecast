@@ -66,6 +66,7 @@ private:
 	bool refresh();
 
 	std::mutex mutex;
+	std::mutex refreshMutex; // un solo rinnovo alla volta
 	QString cid;
 	QString access;
 	QString refreshToken;

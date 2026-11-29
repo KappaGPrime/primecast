@@ -201,7 +201,7 @@ object Live {
     }
 
     fun testAlert() {
-        overlay?.pushAlert(LiveAlert("follow", Auth.displayName.ifEmpty { "Spettatore" }, "Alert di prova"))
+        overlay?.pushAlert(LiveAlert("follow", Auth.displayName.ifEmpty { "Spettatore" }, "Alert di prova"), force = true)
     }
 
     // ---------------------------------------------------------------- diretta
@@ -536,14 +536,15 @@ object Live {
         shutdown()
     }
 
-    fun sendChat(text: String, done: (Boolean) -> Unit) {
+    // done(null) = inviato (o comando eseguito), altrimenti il motivo dell'errore
+    fun sendChat(text: String, done: (String?) -> Unit) {
         Thread {
-            val ok = try {
+            val err = try {
                 TwitchApi.sendChat(text)
-            } catch (_: Exception) {
-                false
+            } catch (e: Exception) {
+                e.message ?: "errore"
             }
-            main.post { done(ok) }
+            main.post { done(err) }
         }.start()
     }
 

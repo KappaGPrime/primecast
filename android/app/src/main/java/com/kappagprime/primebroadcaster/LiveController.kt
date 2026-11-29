@@ -94,8 +94,15 @@ class LayoutEditView(context: Context, attrs: AttributeSet?) : View(context, att
             canvas.drawRect(px, fill)
             canvas.drawRect(px, stroke)
             canvas.drawText(box.label, px.left + 8 * density, px.top + 20 * density, label)
-            fill.color = color
-            canvas.drawCircle(px.right, px.bottom, handle / 2.2f, fill)
+            val locked = ov.isLocked(box.key)
+            // lucchetto in alto a destra (tocca per bloccare/sbloccare)
+            fill.color = if (locked) 0xFFEB0400.toInt() else 0xCC000000.toInt()
+            canvas.drawCircle(px.right - handle * 0.6f, px.top + handle * 0.6f, handle / 2f, fill)
+            canvas.drawText(if (locked) "🔒" else "🔓", px.right - handle * 0.6f - label.textSize * 0.55f, px.top + handle * 0.6f + label.textSize * 0.38f, label)
+            if (!locked) {
+                fill.color = color
+                canvas.drawCircle(px.right, px.bottom, handle / 2.2f, fill)
+            }
         }
     }
 
@@ -104,9 +111,18 @@ class LayoutEditView(context: Context, attrs: AttributeSet?) : View(context, att
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 drag = null
-                // in cima quelli disegnati per ultimi; prima gli angoli (ridimensionare), poi l'interno
+                // in cima quelli disegnati per ultimi; prima i lucchetti, poi gli angoli, poi l'interno
                 val boxes = ov.boxes().asReversed()
                 for (box in boxes) {
+                    val r = ov.rectOf(box.key) ?: continue
+                    if (kotlin.math.hypot(e.x - (r.right * width - handle * 0.6f), e.y - (r.top * height + handle * 0.6f)) < handle * 0.7f) {
+                        ov.setLocked(box.key, !ov.isLocked(box.key))
+                        invalidate()
+                        return true
+                    }
+                }
+                for (box in boxes) {
+                    if (ov.isLocked(box.key)) continue
                     val r = ov.rectOf(box.key) ?: continue
                     if (kotlin.math.hypot(e.x - r.right * width, e.y - r.bottom * height) < handle) {
                         drag = box
@@ -115,6 +131,7 @@ class LayoutEditView(context: Context, attrs: AttributeSet?) : View(context, att
                     }
                 }
                 if (drag == null) for (box in boxes) {
+                    if (ov.isLocked(box.key)) continue
                     val r = ov.rectOf(box.key) ?: continue
                     if (r.contains(e.x / width, e.y / height)) {
                         drag = box
@@ -227,6 +244,7 @@ class LiveController(
             statusText.visibility = View.GONE
         }
         layoutButton.setOnClickListener { setEditing(!editing) }
+        root.findViewById<View>(R.id.liveOverlays).setOnClickListener { toggleOverlays() }
         root.findViewById<View>(R.id.liveSettings).setOnClickListener { openSettings() }
         go.setOnClickListener { onGo() }
         root.findViewById<View>(R.id.liveChatSend).setOnClickListener { sendChat() }
@@ -394,7 +412,10 @@ class LiveController(
         val text = chatInput.text.toString().trim()
         if (text.isEmpty()) return
         chatInput.setText("")
-        Live.sendChat(text) { ok -> if (!ok) toast("Messaggio non inviato (serve rifare l'accesso con Twitch?).") }
+        Live.sendChat(text) { err ->
+            if (err != null) toast("Chat: $err")
+            else if (text.startsWith("/")) toast("Comando eseguito.")
+        }
     }
 
     private fun loadChannel() {
@@ -480,7 +501,7 @@ class LiveController(
         val webSound = v.findViewById<MaterialSwitch>(R.id.liveWebSound)
         webSound.isChecked = prefs.getBoolean("web_sound", true)
         fun showWeb() {
-            webList.text = if (pendingWeb.isEmpty()) "Nessun overlay scelto." else pendingWeb.joinToString("\n") { "• " + it.name }
+            webList.text = if (pendingWeb.isEmpty()) "Nessun overlay scelto." else pendingWeb.joinToString("\n") { "• " + it.label }
         }
         showWeb()
 
@@ -559,11 +580,31 @@ class LiveController(
         dialog.show()
     }
 
+    // Mostra/nasconde gli overlay al volo (anche in diretta): utile per outro, intro, schermate.
+    private fun toggleOverlays() {
+        val ov = Live.overlay
+        val layers = ov?.webLayers.orEmpty()
+        if (ov == null || layers.isEmpty()) {
+            toast("Nessun overlay: sceglili in Impostazioni → Overlay del PC.")
+            return
+        }
+        val names = layers.map { it.source.label }.toTypedArray()
+        val checked = BooleanArray(layers.size) { layers[it].visible }
+        AlertDialog.Builder(activity)
+            .setTitle("Overlay visibili")
+            .setMultiChoiceItems(names, checked) { _, i, on ->
+                ov.setWebVisible(layers[i].source.key, on)
+                edit.invalidate()
+            }
+            .setPositiveButton("Chiudi", null)
+            .show()
+    }
+
     private fun pickWebSources(current: List<PcSource>, onPick: (List<PcSource>) -> Unit) {
         toast("Cerco gli overlay nelle tue scene…")
         Thread {
             val result = try {
-                Result.success(PcSource.fetchFromCloud())
+                Result.success(OverlayCatalog.fetch())
             } catch (e: Exception) {
                 Result.failure(e)
             }
@@ -575,20 +616,14 @@ class LiveController(
                 }
                 if (list.isEmpty()) {
                     AlertDialog.Builder(activity)
-                        .setMessage("Nelle scene caricate nel cloud non ci sono fonti «Browser» con un indirizzo internet. In OBS, dal pannello Prime Broadcaster, carica di nuovo la raccolta di scene con gli overlay di StreamElements.")
+                        .setMessage("Nel cloud non ci sono scene. In OBS, dal pannello Prime Broadcaster, carica la raccolta di scene con i tuoi overlay.")
                         .setPositiveButton("OK", null)
                         .show()
                     return@post
                 }
-                val checked = BooleanArray(list.size) { i -> current.any { it.url == list[i].url } }
-                val labels = list.map { s ->
-                    val host = try {
-                        android.net.Uri.parse(s.url).host.orEmpty().removePrefix("www.")
-                    } catch (_: Exception) {
-                        ""
-                    }
-                    "${s.name}  ($host)"
-                }.toTypedArray()
+                val checked = BooleanArray(list.size) { i -> current.any { it.id == list[i].id } }
+                val many = list.map { it.collection }.distinct().size > 1
+                val labels = list.map { s -> s.label + if (many) "  (${s.collection})" else "" }.toTypedArray()
                 AlertDialog.Builder(activity)
                     .setTitle("Overlay da mostrare")
                     .setMultiChoiceItems(labels, checked) { _, i, on -> checked[i] = on }
