@@ -201,7 +201,7 @@
         <LinearLayout style="@style/PB.Card">
             <TextView
                 style="@style/PB.Title"
-                android:text="Alert e chat a schermo" />
+                android:text="Impostazioni app" />
             <com.google.android.material.materialswitch.MaterialSwitch
                 android:id="@+id/liveShowAlerts"
                 android:layout_width="match_parent"

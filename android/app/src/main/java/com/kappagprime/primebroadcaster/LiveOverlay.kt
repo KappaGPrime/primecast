@@ -138,11 +138,17 @@ class LiveOverlay(private val context: android.content.Context) : GlOverlay {
     var onAlertShown: ((LiveAlert) -> Unit)? = null
 
     init {
-        showChat = prefs.getBoolean("showChat", true)
-        showAlerts = prefs.getBoolean("showAlerts", true)
-        textScale = prefs.getFloat("textScale", 1f)
-        chatBackground = prefs.getBoolean("chatBg", true)
-        chatFade = prefs.getBoolean("chatFade", false)
+        // prima si leggono tutte, poi si impostano (ogni impostazione salva anche le altre)
+        val sc = prefs.getBoolean("showChat", true)
+        val sa = prefs.getBoolean("showAlerts", true)
+        val ts = prefs.getFloat("textScale", 1f)
+        val bg = prefs.getBoolean("chatBg", true)
+        val cf = prefs.getBoolean("chatFade", false)
+        showChat = sc
+        showAlerts = sa
+        textScale = ts
+        chatBackground = bg
+        chatFade = cf
     }
 
     private fun save() {
