@@ -595,7 +595,7 @@ class WebLayer(private val context: Context, val source: PcSource) {
 
 // Scene del telefono: ognuna ha le sue fonti (prese da OBS) con posizioni e ritagli suoi.
 // camera: "front", "back" oppure "none" (scena senza fotocamera, per esempio solo il gioco)
-class PhoneScene(val id: String, var name: String, var sources: List<PcSource>, var camera: String = "back")
+class PhoneScene(val id: String, var name: String, var sources: List<PcSource>, var camera: String = "none")
 
 object PhoneScenes {
     fun load(prefs: android.content.SharedPreferences): MutableList<PhoneScene> {
@@ -604,16 +604,28 @@ object PhoneScenes {
             // dalla versione di prima: le fonti scelte diventano la prima scena
             val old = PcSource.listFromJson(prefs.getString("web_sources", null))
             val first = PhoneScene("s1", "Scena 1", old)
+            prefs.edit().putBoolean("cam_neutral_v1", true).apply()
             save(prefs, listOf(first))
             prefs.edit().putString("scene_current", first.id).apply()
             return mutableListOf(first)
+        }
+        // Una volta sola: le scene partono neutre, la fotocamera si aggiunge da «Fonti»
+        if (!prefs.getBoolean("cam_neutral_v1", false)) {
+            prefs.edit().putBoolean("cam_neutral_v1", true).apply()
+            val fixed = try {
+                JSONArray(raw).also { a -> for (i in 0 until a.length()) a.optJSONObject(i)?.put("camera", "none") }.toString()
+            } catch (_: Exception) {
+                raw
+            }
+            prefs.edit().putString("phone_scenes", fixed).apply()
+            return load(prefs)
         }
         return try {
             val a = JSONArray(raw)
             (0 until a.length()).mapNotNull { i ->
                 val o = a.optJSONObject(i) ?: return@mapNotNull null
                 PhoneScene(o.optString("id"), o.optString("name"), PcSource.listFromJson(o.optJSONArray("sources")?.toString()),
-                    o.optString("camera", "back"))
+                    o.optString("camera", "none"))
             }.toMutableList()
         } catch (_: Exception) {
             mutableListOf()

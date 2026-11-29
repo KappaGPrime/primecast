@@ -288,7 +288,10 @@ object Live {
 
     // Suoni degli overlay (StreamElements...) presi direttamente dall'app e mescolati al microfono.
     fun setProjection(mp: android.media.projection.MediaProjection) {
-        projection?.stop()
+        try {
+            projection?.stop()
+        } catch (_: Exception) {
+        }
         projection = mp
         screenDisplay = null
         screenSurface?.let { attachScreen(it) }
