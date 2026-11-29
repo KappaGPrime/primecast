@@ -666,7 +666,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
             r.removeViewAt(0)
             val col = LinearLayout(activity)
             col.orientation = LinearLayout.VERTICAL
-            col.addView(label)
+            col.addView(label, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
             val meter = LevelMeter(activity)
             col.addView(meter, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(6)).apply { topMargin = dp(4); bottomMargin = dp(4); marginEnd = dp(12) })
             r.addView(col, 0, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
