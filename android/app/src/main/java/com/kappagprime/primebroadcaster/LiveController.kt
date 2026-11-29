@@ -73,9 +73,12 @@ class LayoutEditView(context: Context, attrs: AttributeSet?) : View(context, att
     private val handle = 26 * density
 
     private var drag: LiveOverlay.Box? = null
-    private var resizing = false
+    private var mode = 0 // 0 sposta, 1 ridimensiona, 2 ritaglia
+    private var side = 0 // lato del ritaglio: 1 sinistra, 2 sopra, 3 destra, 4 sotto
     private var lastX = 0f
     private var lastY = 0f
+    private var pinchStart = 0f
+    private var pinchRect: RectF? = null
 
     private fun colorFor(key: String) = when (key) {
         "chat" -> 0xFF00E5FF.toInt()
@@ -95,48 +98,73 @@ class LayoutEditView(context: Context, attrs: AttributeSet?) : View(context, att
             canvas.drawRect(px, stroke)
             canvas.drawText(box.label, px.left + 8 * density, px.top + 20 * density, label)
             val locked = ov.isLocked(box.key)
-            // lucchetto in alto a destra (tocca per bloccare/sbloccare)
             fill.color = if (locked) 0xFFEB0400.toInt() else 0xCC000000.toInt()
             canvas.drawCircle(px.right - handle * 0.6f, px.top + handle * 0.6f, handle / 2f, fill)
             canvas.drawText(if (locked) "🔒" else "🔓", px.right - handle * 0.6f - label.textSize * 0.55f, px.top + handle * 0.6f + label.textSize * 0.38f, label)
             if (!locked) {
                 fill.color = color
                 canvas.drawCircle(px.right, px.bottom, handle / 2.2f, fill)
+                if (ov.web(box.key) != null) {
+                    // maniglie del ritaglio a metà dei lati
+                    fill.color = 0xFFFFFFFF.toInt()
+                    val w = 5 * density
+                    val l = 18 * density
+                    canvas.drawRect(px.left - w, px.centerY() - l, px.left + w, px.centerY() + l, fill)
+                    canvas.drawRect(px.right - w, px.centerY() - l, px.right + w, px.centerY() + l, fill)
+                    canvas.drawRect(px.centerX() - l, px.top - w, px.centerX() + l, px.top + w, fill)
+                    canvas.drawRect(px.centerX() - l, px.bottom - w, px.centerX() + l, px.bottom + w, fill)
+                }
             }
         }
     }
+
+    private fun near(x: Float, y: Float, px: Float, py: Float, d: Float) = kotlin.math.hypot(x - px, y - py) < d
 
     override fun onTouchEvent(e: MotionEvent): Boolean {
         val ov = Live.overlay ?: return false
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 drag = null
-                // in cima quelli disegnati per ultimi; prima i lucchetti, poi gli angoli, poi l'interno
+                pinchRect = null
                 val boxes = ov.boxes().asReversed()
                 for (box in boxes) {
                     val r = ov.rectOf(box.key) ?: continue
-                    if (kotlin.math.hypot(e.x - (r.right * width - handle * 0.6f), e.y - (r.top * height + handle * 0.6f)) < handle * 0.7f) {
+                    if (near(e.x, e.y, r.right * width - handle * 0.6f, r.top * height + handle * 0.6f, handle * 0.7f)) {
                         ov.setLocked(box.key, !ov.isLocked(box.key))
                         invalidate()
                         return true
                     }
                 }
-                for (box in boxes) {
+                loop@ for (box in boxes) {
                     if (ov.isLocked(box.key)) continue
                     val r = ov.rectOf(box.key) ?: continue
-                    if (kotlin.math.hypot(e.x - r.right * width, e.y - r.bottom * height) < handle) {
-                        drag = box
-                        resizing = true
-                        break
+                    val l = r.left * width
+                    val t = r.top * height
+                    val rr = r.right * width
+                    val b = r.bottom * height
+                    if (near(e.x, e.y, rr, b, handle)) {
+                        drag = box; mode = 1; break@loop
+                    }
+                    if (ov.web(box.key) != null) {
+                        val cx = (l + rr) / 2
+                        val cy = (t + b) / 2
+                        side = when {
+                            near(e.x, e.y, l, cy, handle) -> 1
+                            near(e.x, e.y, cx, t, handle) -> 2
+                            near(e.x, e.y, rr, cy, handle) -> 3
+                            near(e.x, e.y, cx, b, handle) -> 4
+                            else -> 0
+                        }
+                        if (side != 0) {
+                            drag = box; mode = 2; break@loop
+                        }
                     }
                 }
                 if (drag == null) for (box in boxes) {
                     if (ov.isLocked(box.key)) continue
                     val r = ov.rectOf(box.key) ?: continue
                     if (r.contains(e.x / width, e.y / height)) {
-                        drag = box
-                        resizing = false
-                        break
+                        drag = box; mode = 0; break
                     }
                 }
                 lastX = e.x
@@ -144,34 +172,78 @@ class LayoutEditView(context: Context, attrs: AttributeSet?) : View(context, att
                 if (drag != null) parent?.requestDisallowInterceptTouchEvent(true)
                 return drag != null
             }
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                // due dita: pizzica per ingrandire o rimpicciolire il riquadro toccato
+                val box = drag ?: return true
+                if (e.pointerCount >= 2) {
+                    pinchStart = kotlin.math.hypot(e.getX(0) - e.getX(1), e.getY(0) - e.getY(1)).coerceAtLeast(1f)
+                    pinchRect = ov.rectOf(box.key)
+                }
+                return true
+            }
             MotionEvent.ACTION_MOVE -> {
                 val box = drag ?: return false
+                val start = pinchRect
+                if (start != null && e.pointerCount >= 2) {
+                    val f = kotlin.math.hypot(e.getX(0) - e.getX(1), e.getY(0) - e.getY(1)) / pinchStart
+                    val w = (start.width() * f).coerceIn(0.08f, 3f)
+                    val h = if (box.aspect != null) w * Live.outW / box.aspect / Live.outH else (start.height() * f).coerceIn(0.06f, 3f)
+                    val r = RectF(start.centerX() - w / 2, start.centerY() - h / 2, start.centerX() + w / 2, start.centerY() + h / 2)
+                    ov.setRectOf(box.key, r, persist = false)
+                    invalidate()
+                    return true
+                }
                 val dx = (e.x - lastX) / width
                 val dy = (e.y - lastY) / height
                 lastX = e.x
                 lastY = e.y
                 val r = ov.rectOf(box.key) ?: return false
-                if (resizing) {
-                    r.right = (r.right + dx).coerceIn(r.left + 0.08f, 1.5f)
-                    val aspect = box.aspect
-                    if (aspect != null) {
-                        // le pagine web mantengono le loro proporzioni
-                        r.bottom = r.top + r.width() * Live.outW / aspect / Live.outH
-                    } else {
-                        r.bottom = (r.bottom + dy).coerceIn(r.top + 0.06f, 1f)
+                when (mode) {
+                    1 -> {
+                        r.right = (r.right + dx).coerceIn(r.left + 0.08f, 3f)
+                        val aspect = box.aspect
+                        if (aspect != null) r.bottom = r.top + r.width() * Live.outW / aspect / Live.outH
+                        else r.bottom = (r.bottom + dy).coerceIn(r.top + 0.06f, 3f)
                     }
-                } else {
-                    val nx = (r.left + dx).coerceIn(-r.width() + 0.05f, 0.95f)
-                    val ny = (r.top + dy).coerceIn(-r.height() + 0.05f, 0.95f)
-                    r.offsetTo(nx, ny)
+                    2 -> {
+                        val wl = ov.web(box.key) ?: return false
+                        val c = RectF(wl.crop)
+                        // quanto della pagina c'è in un'unità dell'immagine
+                        val perX = (1f - c.left - c.right) / r.width()
+                        val perY = (1f - c.top - c.bottom) / r.height()
+                        when (side) {
+                            1 -> { val n = (c.left + dx * perX).coerceIn(0f, 0.95f - c.right); r.left += (n - c.left) / perX; c.left = n }
+                            3 -> { val n = (c.right - dx * perX).coerceIn(0f, 0.95f - c.left); r.right -= (n - c.right) / perX; c.right = n }
+                            2 -> { val n = (c.top + dy * perY).coerceIn(0f, 0.95f - c.bottom); r.top += (n - c.top) / perY; c.top = n }
+                            4 -> { val n = (c.bottom - dy * perY).coerceIn(0f, 0.95f - c.top); r.bottom -= (n - c.bottom) / perY; c.bottom = n }
+                        }
+                        ov.setCrop(box.key, c, persist = false)
+                    }
+                    else -> {
+                        val nx = (r.left + dx).coerceIn(-r.width() + 0.05f, 0.95f)
+                        val ny = (r.top + dy).coerceIn(-r.height() + 0.05f, 0.95f)
+                        r.offsetTo(nx, ny)
+                    }
                 }
                 ov.setRectOf(box.key, r, persist = false)
                 invalidate()
                 return true
             }
+            MotionEvent.ACTION_POINTER_UP -> {
+                pinchRect = null
+                // si continua col dito rimasto
+                val keep = if (e.actionIndex == 0) 1 else 0
+                lastX = e.getX(keep)
+                lastY = e.getY(keep)
+                return true
+            }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                drag?.let { b -> ov.rectOf(b.key)?.let { ov.setRectOf(b.key, it, persist = true) } }
+                drag?.let { b ->
+                    ov.rectOf(b.key)?.let { ov.setRectOf(b.key, it, persist = true) }
+                    ov.web(b.key)?.let { ov.setCrop(b.key, it.crop, persist = true) }
+                }
                 drag = null
+                pinchRect = null
                 invalidate()
                 return true
             }
@@ -575,6 +647,8 @@ class LiveController(
                 .putBoolean("chime", chime.isChecked).putBoolean("web_sound", webSound.isChecked)
                 .putString("web_sources", PcSource.listToJson(pendingWeb)).apply()
             edit.invalidate()
+            scenesKey = ""
+            renderScenes()
             dialog.dismiss()
             if (changed && !isLive()) restartPreview()
             // Titolo e categoria si salvano subito su Twitch anche durante la diretta
@@ -743,7 +817,7 @@ class LiveController(
 
     // Riga delle scene: tocchi una scena e si vede solo quella (le altre fonti restano come sono).
     private fun renderScenes() {
-        val layers = Live.overlay?.webLayers.orEmpty().filter { it.source.kind == "scene" }
+        val layers = Live.overlay?.webLayers.orEmpty()
         val key = layers.joinToString("|") { it.source.key + it.visible }
         if (key == scenesKey) return
         scenesKey = key
@@ -753,7 +827,7 @@ class LiveController(
         val size = ((root.width.takeIf { it > 0 } ?: activity.resources.displayMetrics.widthPixels) - dp(20)) / 4
         for (l in layers) {
             val b = MaterialButton(activity, null, com.google.android.material.R.attr.materialButtonOutlinedStyle)
-            b.text = l.source.name
+            b.text = (if (l.source.kind == "scene") "" else "◉ ") + l.source.name
             b.maxLines = 2
             b.textSize = 12f
             b.insetTop = 0
@@ -766,7 +840,10 @@ class LiveController(
             } else b.setBackgroundColor(0xB3000000.toInt())
             b.setOnClickListener {
                 val ov = Live.overlay ?: return@setOnClickListener
-                for (o in layers) ov.setWebVisible(o.source.key, o === l)
+                // le scene si escludono a vicenda; le altre fonti si accendono e spengono
+                if (l.source.kind == "scene") {
+                    for (o in layers) if (o.source.kind == "scene") ov.setWebVisible(o.source.key, o === l)
+                } else ov.setWebVisible(l.source.key, !l.visible)
                 edit.invalidate()
                 renderScenes()
             }

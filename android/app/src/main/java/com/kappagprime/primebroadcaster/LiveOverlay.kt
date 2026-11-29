@@ -184,7 +184,8 @@ class LiveOverlay(private val context: android.content.Context) : GlOverlay {
             layers[i].rect = defaultRect(i, landscape)
         }
         for (w in webLayers) {
-            prefs.edit().remove(webKey(w.source)).apply()
+            prefs.edit().remove(webKey(w.source)).remove("crop_" + w.source.key).apply()
+            w.crop = RectF()
             w.rect = defaultWebRect(w.source)
         }
         redrawChat()
@@ -203,6 +204,8 @@ class LiveOverlay(private val context: android.content.Context) : GlOverlay {
         old.filter { it !in keep }.forEach { retired += it }
         webLayers = list.map { src ->
             keep.firstOrNull { it.source.id == src.id } ?: WebLayer(context, src).also {
+                it.crop = prefs.getString("crop_" + src.key, null)?.split(',')?.mapNotNull { v -> v.toFloatOrNull() }
+                    ?.takeIf { c -> c.size == 4 }?.let { c -> RectF(c[0], c[1], c[2], c[3]) } ?: RectF()
                 it.rect = loadWebRect(src)
                 it.setVisible(prefs.getBoolean("vis_" + src.key, true))
             }
@@ -245,11 +248,22 @@ class LiveOverlay(private val context: android.content.Context) : GlOverlay {
 
     fun boxes(): List<Box> {
         val out = mutableListOf<Box>()
-        for (w in webLayers) if (w.visible) out += Box(w.source.key, w.source.name, w.source.width.toFloat() / w.source.height)
+        for (w in webLayers) if (w.visible) out += Box(w.source.key, w.source.name, w.aspect)
         if (showChat) out += Box("chat", "Chat", null)
         if (showAlerts) out += Box("alert", "Alert dell'app", null)
         return out
     }
+
+    fun web(key: String) = webLayers.firstOrNull { it.source.key == key }
+
+    // Ritaglio di un overlay (solo pagine/scene): frazioni da togliere ai quattro lati.
+    fun setCrop(key: String, c: RectF, persist: Boolean) {
+        val l = web(key) ?: return
+        l.crop = RectF(c)
+        if (persist) prefs.edit().putString("crop_$key", "${c.left},${c.top},${c.right},${c.bottom}").apply()
+    }
+
+    fun resetCrop(key: String) = setCrop(key, RectF(), true)
 
     fun rectOf(key: String): RectF? = when (key) {
         "chat" -> rect(CHAT)
@@ -536,7 +550,7 @@ class LiveOverlay(private val context: android.content.Context) : GlOverlay {
     private val uv: FloatBuffer = floatBuffer(0f, 1f, 1f, 1f, 0f, 0f, 1f, 0f) // bitmap: prima riga in alto
 
     private var programOes = 0
-    private val uvOes: FloatBuffer = floatBuffer(0f, 0f, 1f, 0f, 0f, 1f, 1f, 1f)
+    private val uvCrop: FloatBuffer = floatBuffer(0f, 0f, 1f, 0f, 0f, 1f, 1f, 1f)
 
     private fun drawWeb(x: Int, y: Int, w: Int, h: Int) {
         while (true) retired.poll()?.glRelease() ?: break
@@ -560,7 +574,14 @@ class LiveOverlay(private val context: android.content.Context) : GlOverlay {
             GLES20.glEnableVertexAttribArray(pos)
             GLES20.glVertexAttribPointer(pos, 2, GLES20.GL_FLOAT, false, 0, quad)
             GLES20.glEnableVertexAttribArray(tc)
-            GLES20.glVertexAttribPointer(tc, 2, GLES20.GL_FLOAT, false, 0, uvOes)
+            val c = l.crop
+            val u0 = c.left
+            val u1 = 1f - c.right
+            val v0 = c.bottom // le coordinate della texture partono dal basso
+            val v1 = 1f - c.top
+            uvCrop.position(0)
+            uvCrop.put(floatArrayOf(u0, v0, u1, v0, u0, v1, u1, v1)).position(0)
+            GLES20.glVertexAttribPointer(tc, 2, GLES20.GL_FLOAT, false, 0, uvCrop)
             GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
             GLES20.glDisableVertexAttribArray(pos)
             GLES20.glDisableVertexAttribArray(tc)

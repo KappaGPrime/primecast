@@ -506,11 +506,19 @@ void PrimeCastDock::onUploadClicked()
 			box.setText(T(anyVideo ? "Confirm.BigVideos" : "Confirm.BigFiles").arg(list));
 			QPushButton *yes = box.addButton(T(anyVideo ? "Button.Compress" : "Button.UploadBig"),
 							 QMessageBox::AcceptRole);
-			box.addButton(T("Button.KeepLocal"), QMessageBox::RejectRole);
+			QPushButton *keep = box.addButton(T("Button.KeepLocal"), QMessageBox::NoRole);
+			// La X (o Esc) annulla il caricamento: non parte niente
+			QPushButton *cancel = box.addButton(QString::fromUtf8("Annulla"), QMessageBox::RejectRole);
+			box.setEscapeButton(cancel);
 			box.setDefaultButton(yes);
 			box.exec();
 			if (!self)
 				return;
+			if (box.clickedButton() != yes && box.clickedButton() != keep) {
+				self->setBusy(false);
+				self->setStatus(QString::fromUtf8("Caricamento annullato."));
+				return;
+			}
 			compress = box.clickedButton() == yes;
 		}
 

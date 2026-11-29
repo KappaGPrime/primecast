@@ -336,6 +336,9 @@ class WebLayer(private val context: Context, val source: PcSource) {
     }
 
     @Volatile var rect = RectF()
+    // Ritaglio in frazioni della pagina (sinistra, sopra, destra, sotto)
+    @Volatile var crop = RectF()
+    val aspect get() = source.width * (1f - crop.left - crop.right) / (source.height * (1f - crop.top - crop.bottom)).coerceAtLeast(1f)
     @Volatile var loadError: String? = null
     // Nascosto dal pulsante «Overlay» (la pagina si ferma; riaccendendolo riparte dall'inizio)
     @Volatile var visible = true
