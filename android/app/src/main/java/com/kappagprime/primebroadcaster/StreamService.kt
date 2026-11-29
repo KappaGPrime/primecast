@@ -344,18 +344,9 @@ class StreamService : Service() {
     }
 
     // Orizzontale o verticale fissi (scelto in «Invia al PC»): l'immagine non si gira più da sola
-    private fun fixRotation(r: Int): Int {
-        val landscape = getSharedPreferences("settings", MODE_PRIVATE).getBoolean("send_landscape", true)
-        val natPortrait = currentDeviceRotationNatural()
-        val isLand = if (natPortrait) r % 180 != 0 else r % 180 == 0
-        return when {
-            landscape == isLand -> r
-            natPortrait && landscape -> if (cameraRotation == 270) 270 else 90
-            natPortrait -> 0
-            landscape -> 0
-            else -> 90
-        }
-    }
+    // L'immagine segue sempre il verso del telefono (resta dritta); la forma dell'uscita
+    // (orizzontale o verticale) la decide l'interruttore e la fotocamera viene ritagliata al centro.
+    private fun fixRotation(r: Int): Int = r
 
     private fun currentDeviceRotationNatural(): Boolean = resources.configuration.let {
         val r = currentDeviceRotation()
@@ -370,11 +361,9 @@ class StreamService : Service() {
     }
 
     private fun cameraSize(cam: CameraCapture, rotation: Int): Pair<Int, Int> {
-        val natural = cam.naturalSize()
         val longSide = align8(shortSide * 16.0 / 9.0)
-        val naturalPortrait = natural.height >= natural.width
-        val portrait = if (rotation % 180 == 0) naturalPortrait else !naturalPortrait
-        return if (portrait) Pair(shortSide, longSide) else Pair(longSide, shortSide)
+        val landscape = getSharedPreferences("settings", MODE_PRIVATE).getBoolean("send_landscape", true)
+        return if (landscape) Pair(longSide, shortSide) else Pair(shortSide, longSide)
     }
 
     private fun rotateCamera(rotation: Int) {

@@ -9,6 +9,7 @@
 #include <QCheckBox>
 #include <QContextMenuEvent>
 #include <QMenu>
+#include <QTimer>
 #include <QRegularExpression>
 #include <QWheelEvent>
 
@@ -352,14 +353,23 @@ void FeedDock::rebuild()
 		right->addWidget(time, 0, Qt::AlignRight);
 		if (!e.seId.isEmpty()) {
 			auto *replay = new QToolButton(card);
-			replay->setText(QString::fromUtf8("↻"));
+			replay->setText(QString::fromUtf8("⟳"));
 			replay->setToolTip(L("Feed.Replay"));
 			replay->setCursor(Qt::PointingHandCursor);
-			replay->setStyleSheet(
-				"QToolButton { border: 1px solid #3a3d4a; background: #272a34; color: #e6e7ee;"
-				" border-radius: 6px; min-width: 26px; min-height: 26px; }");
+			const QString base = "QToolButton { border: 1px solid #3a3d4a; background: #272a34; color: #e6e7ee;"
+					     " border-radius: 6px; min-width: 26px; min-height: 26px; font-size: 16px; font-weight: bold; }"
+					     "QToolButton:hover { background: #323543; }";
+			const Kind *k = kindOf(e.type);
+			const QString hit = QString("QToolButton { border: 1px solid %1; background: %2; color: %1;"
+						    " border-radius: 6px; min-width: 26px; min-height: 26px; font-size: 16px; font-weight: bold; }")
+						    .arg(k ? k->fg : "#cbb2ff", k ? k->bg : "#3b2b5c");
+			replay->setStyleSheet(base);
 			FeedEvent copy = e;
-			connect(replay, &QToolButton::clicked, this, [copy]() { Feed::instance().replay(copy); });
+			connect(replay, &QToolButton::clicked, this, [copy, replay, base, hit]() {
+				replay->setStyleSheet(hit);
+				QTimer::singleShot(700, replay, [replay, base]() { replay->setStyleSheet(base); });
+				Feed::instance().replay(copy);
+			});
 			right->addWidget(replay, 0, Qt::AlignRight);
 		}
 		right->addStretch(1);

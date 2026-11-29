@@ -435,7 +435,20 @@ class CameraCapture(
         GLES20.glViewport(x, y, w, h)
     }
 
-    private fun draw(x: Int, y: Int, w: Int, h: Int, rot: FloatArray) {
+    private fun draw(x: Int, y: Int, w: Int, h: Int, rot0: FloatArray) {
+        // Ritaglio al centro: l'immagine resta dritta e senza deformazioni anche se il riquadro
+        // ha un'altra forma (es. telefono in verticale e uscita orizzontale).
+        val nat = naturalSize()
+        val swap = rotation % 180 != 0
+        val ia = if (swap) nat.height.toFloat() / nat.width else nat.width.toFloat() / nat.height
+        val oa = w.toFloat() / h
+        val su = if (oa < ia) oa / ia else 1f
+        val sv = if (oa > ia) ia / oa else 1f
+        val rot = rot0.copyOf()
+        val a = rot0[0]; val d = rot0[1]; val b = rot0[4]; val e = rot0[5]
+        rot[0] = a * su; rot[1] = d * su; rot[4] = b * sv; rot[5] = e * sv
+        rot[12] = rot0[12] + a * 0.5f * (1 - su) + b * 0.5f * (1 - sv)
+        rot[13] = rot0[13] + d * 0.5f * (1 - su) + e * 0.5f * (1 - sv)
         GLES20.glViewport(x, y, w, h)
         GLES20.glUseProgram(program)
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)

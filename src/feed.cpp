@@ -767,14 +767,18 @@ void Feed::replay(const FeedEvent &e)
 		HttpResponse me = http_request("GET", "https://api.streamelements.com/kappa/v2/channels/me", h);
 		QString channel =
 			QJsonDocument::fromJson(QByteArray::fromStdString(me.body)).object().value("_id").toString();
-		bool ok = false;
-		if (!channel.isEmpty())
-			ok = http_request("POST",
-					  "https://api.streamelements.com/kappa/v2/activities/" +
-						  channel.toStdString() + "/" + id.toStdString() + "/replay",
-					  h, "{}")
-				     .ok();
-		obs_log(LOG_INFO, "feed: avviso rimandato %s", ok ? "ok" : "non riuscito");
+		int code = 0;
+		std::string body;
+		if (!channel.isEmpty()) {
+			HttpResponse r = http_request("POST",
+						      "https://api.streamelements.com/kappa/v2/activities/" +
+							      channel.toStdString() + "/" + id.toStdString() + "/replay",
+						      h, "{}");
+			code = r.status;
+			body = r.body.substr(0, 200);
+		}
+		obs_log(LOG_INFO, "feed: avviso rimandato (attivita %s, risposta %d) %s", id.toUtf8().constData(), code,
+			body.c_str());
 	}).detach();
 }
 

@@ -5,12 +5,10 @@ export const CHAT_HTML = `<!doctype html>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
 html,body{margin:0;height:100%;background:#1f2129;color:#e6e7ee;font:14px/1.45 Inter,"Segoe UI",system-ui,sans-serif}
-#head{position:absolute;top:0;left:0;right:0;height:92px;border-bottom:1px solid #2e313c;box-sizing:border-box}
+#head{position:absolute;top:0;left:0;right:0;height:37px;border-bottom:1px solid #2e313c;box-sizing:border-box}
 #title{height:36px;display:flex;align-items:center;justify-content:center;font-weight:700;position:relative}
 #bUs{position:absolute;right:6px;top:4px;height:28px;min-width:28px;border-radius:6px;border:1px solid #3a3d4a;background:#272a34;color:#e6e7ee;cursor:pointer}
-#top{height:56px;display:flex;justify-content:space-around;align-items:center;border-top:1px solid #2e313c;padding:0 4px}
-.td{display:flex;align-items:center;gap:6px;min-width:0;font-size:12px}.td img{width:28px;height:28px;border-radius:50%}.td b{display:block;max-width:80px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.td span{color:#a9abb8}
-#log{position:absolute;top:92px;left:0;right:0;bottom:44px;overflow-y:auto;padding:6px 10px;box-sizing:border-box}
+#log{position:absolute;top:37px;left:0;right:0;bottom:44px;overflow-y:auto;padding:6px 10px;box-sizing:border-box}
 #bar{position:absolute;left:0;right:0;bottom:0;height:44px;display:flex;gap:6px;align-items:center;padding:6px 8px;box-sizing:border-box;border-top:1px solid #2e313c;background:#1f2129}
 #bar input{flex:1;min-width:0;height:30px;border-radius:6px;border:1px solid #3a3d4a;background:#272a34;color:#e6e7ee;padding:0 8px;font:inherit}
 #bar button,.pop button{height:30px;min-width:30px;border-radius:6px;border:1px solid #3a3d4a;background:#272a34;color:#e6e7ee;cursor:pointer;font:inherit}
@@ -33,7 +31,7 @@ html,body{margin:0;height:100%;background:#1f2129;color:#e6e7ee;font:14px/1.45 I
 .sys{color:#a9abb8;font-style:italic}
 .mention{background:#4a2a2a}
 #more{position:fixed;left:50%;bottom:52px;transform:translateX(-50%);display:none;background:#6d5bd0;color:#fff;border:0;border-radius:16px;padding:6px 14px;font-weight:700;cursor:pointer}
-</style></head><body><div id="head"><div id="title"><span id="chName">Chat</span><button id="bUs" title="Utenti in chat">👥</button></div><div id="top"></div></div><div id="log"></div><button id="more">Nuovi messaggi ↓</button>
+</style></head><body><div id="head"><div id="title"><span id="chName">Chat</span><button id="bUs" title="Utenti in chat">👥</button></div></div><div id="log"></div><button id="more">Nuovi messaggi ↓</button>
 <div class="pop" id="emotesPop"></div><div class="pop" id="usersPop"></div><div class="pop" id="setPop"></div>
 <div id="bar"><input id="text" maxlength="500" placeholder="Accedi dal pannello Prime Broadcaster per scrivere" disabled>
 <button id="bSend" title="Invia">Invia</button><button id="bEm" title="Emote">☺</button><button id="bSet" title="Impostazioni della chat">⚙</button></div>
@@ -113,10 +111,7 @@ async function helix(method,path,body){if(!A)return null;const r=await fetch('ht
  if(r.status===204)return {};let j=null;try{j=await r.json()}catch(e){}if(!r.ok){const msg=(j&&j.message)||('Errore '+r.status);
  if(/scope/i.test(msg)){if(!window.__pbScope){window.__pbScope=1;add('⚠ Mancano dei permessi di Twitch: nel pannello Prime Broadcaster premi il tasto di Twitch in basso («Scollega») e poi «Collega», oppure esci e rientra.','sys')}}
  else add('⚠ '+esc(msg),'sys');return null}return j}
-window.pbAuth=d=>{const first=!A;A=d;input.disabled=false;input.placeholder='Scrivi in chat…';if(first){loadMyEmotes();loadTop();setInterval(loadTop,120000)}};
-async function loadTop(){const j=await helix('GET','bits/leaderboard?count=3&period=week');const l=(j&&j.data)||[];const el=document.getElementById('top');if(!l.length){el.innerHTML='';return}
- const u=await helix('GET','users?'+l.map(x=>'id='+x.user_id).join('&'));const pic={};for(const x of (u&&u.data)||[])pic[x.id]=x.profile_image_url;
- el.innerHTML=l.map(x=>'<div class="td"><img src="'+esc(pic[x.user_id]||'')+'"><div><b>'+x.rank+'. '+esc(x.user_name)+'</b><span>'+x.score+' bit</span></div></div>').join('')}
+window.pbAuth=d=>{const first=!A;A=d;input.disabled=false;input.placeholder='Scrivi in chat…';if(first)loadMyEmotes()};
 if(window.pbAuthData)window.pbAuth(window.pbAuthData);
 // Comandi come nella chat di Twitch: si eseguono e basta, non finiscono in chat.
 async function userId(login){login=(login||'').replace(/^@/,'').toLowerCase();if(!login)return null;const j=await helix('GET','users?login='+encodeURIComponent(login));const u=j&&j.data&&j.data[0];if(!u){add('⚠ Utente non trovato: '+esc(login),'sys');return null}return u}

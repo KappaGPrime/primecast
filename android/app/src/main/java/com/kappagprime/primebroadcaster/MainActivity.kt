@@ -223,6 +223,10 @@ class MainActivity : AppCompatActivity() {
         }
 
         switchButton.setOnClickListener {
+            if (!StreamState.running) {
+                frontSwitch.isChecked = !frontSwitch.isChecked
+                saveSettings(); refresh(); return@setOnClickListener
+            }
             startService(Intent(this, StreamService::class.java).setAction(StreamService.ACTION_SWITCH_CAMERA))
         }
 
@@ -368,7 +372,7 @@ class MainActivity : AppCompatActivity() {
 
         val running = StreamState.running
         val camera = isCamera()
-        frontSwitch.visibility = if (camera) View.VISIBLE else View.GONE
+        frontSwitch.visibility = View.GONE // la fotocamera si cambia solo con il tasto sotto l'anteprima
         findViewById<View>(R.id.landscapeSwitch).visibility = if (camera) View.VISIBLE else View.GONE
         findViewById<View>(R.id.landscapeSwitch).isEnabled = !running
         naturalSwitch.visibility = if (camera) View.VISIBLE else View.GONE
@@ -390,7 +394,8 @@ class MainActivity : AppCompatActivity() {
             running -> "Sto mandando lo schermo al PC"
             else -> "Anteprima · ferma"
         }
-        switchButton.visibility = if (running && StreamState.mode == "camera") View.VISIBLE else View.GONE
+        switchButton.visibility = if (camera) View.VISIBLE else View.GONE
+        switchButton.text = if (running) "Cambia fotocamera" else if (frontSwitch.isChecked) "Fotocamera: frontale (tocca per la posteriore)" else "Fotocamera: posteriore (tocca per la frontale)"
         if (!running || StreamState.mode != "camera") frontSwitch.isChecked = prefs.getBoolean("front", false)
         if (running && StreamState.mode == "camera") attachPreview()
 
