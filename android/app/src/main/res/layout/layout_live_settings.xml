@@ -1,8 +1,49 @@
 <?xml version="1.0" encoding="utf-8"?>
-<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/liveSettingsRoot"
     android:layout_width="match_parent"
-    android:layout_height="wrap_content">
+    android:layout_height="match_parent"
+    android:background="@color/pb_bg"
+    android:orientation="vertical">
+
+    <!-- Barra in alto: Annulla / Salva -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@color/pb_card"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:padding="8dp">
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/liveCancel"
+            style="@style/Widget.Material3.Button.TextButton"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Annulla" />
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:gravity="center"
+            android:text="Impostazioni della diretta"
+            android:textColor="@color/pb_text"
+            android:textSize="17sp"
+            android:textStyle="bold" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/liveSave"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Salva" />
+    </LinearLayout>
+
+<ScrollView
+    android:layout_width="match_parent"
+    android:layout_height="0dp"
+    android:layout_weight="1">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -114,6 +155,49 @@
         </LinearLayout>
 
         <LinearLayout style="@style/PB.Card">
+
+            <TextView
+                style="@style/PB.Title"
+                android:text="Overlay del PC (StreamElements e altri)" />
+
+            <TextView
+                android:id="@+id/liveWebList"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="6dp"
+                android:textColor="@color/pb_text"
+                android:textSize="14sp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/liveWebPick"
+                style="@style/Widget.Material3.Button.TonalButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Scegli dalle tue scene di OBS" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/liveWebReload"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Ricarica gli overlay" />
+
+            <com.google.android.material.materialswitch.MaterialSwitch
+                android:id="@+id/liveWebSound"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Suoni degli overlay in diretta"
+                android:textColor="@color/pb_text" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Sono le fonti «Browser» delle tue scene caricate nel cloud dal plugin (per esempio l'AlertBox di StreamElements): alert, donazioni, GIF, immagini, suoni e scritte restano quelli che hai impostato sul sito di StreamElements, uguali al PC. Per provarli usa «Emula» su StreamElements. Con i suoni accesi Android chiede ogni volta il permesso di registrare l'audio dell'app."
+                android:textColor="@color/pb_text_dim"
+                android:textSize="13sp" />
+        </LinearLayout>
+
+        <LinearLayout style="@style/PB.Card">
             <TextView
                 style="@style/PB.Title"
                 android:text="Alert e chat a schermo" />
@@ -121,13 +205,13 @@
                 android:id="@+id/liveShowAlerts"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="Alert (follow, sub, bit, raid)"
+                android:text="Alert dell'app (follow, sub, bit, raid, senza StreamElements)"
                 android:textColor="@color/pb_text" />
             <com.google.android.material.materialswitch.MaterialSwitch
                 android:id="@+id/liveChime"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="Suono degli alert"
+                android:text="Suono degli alert dell'app"
                 android:textColor="@color/pb_text" />
             <com.google.android.material.materialswitch.MaterialSwitch
                 android:id="@+id/liveShowChat"
@@ -191,7 +275,7 @@
                 style="@style/Widget.Material3.Button.TonalButton"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="Alert di prova" />
+                android:text="Alert dell'app di prova" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/liveResetPos"
@@ -211,3 +295,4 @@
         </LinearLayout>
     </LinearLayout>
 </ScrollView>
+</LinearLayout>

@@ -23,8 +23,14 @@ class LiveService : Service() {
         private const val NOTIFICATION_ID = 2
         private const val ACTION_STOP = "stop"
 
-        fun start(context: Context) {
-            ContextCompat.startForegroundService(context, Intent(context, LiveService::class.java))
+        private const val EXTRA_CODE = "code"
+        private const val EXTRA_DATA = "data"
+
+        // projection: permesso di Android per prendere i suoni degli overlay (facoltativo)
+        fun start(context: Context, code: Int = 0, projection: Intent? = null) {
+            val i = Intent(context, LiveService::class.java)
+            if (projection != null) i.putExtra(EXTRA_CODE, code).putExtra(EXTRA_DATA, projection)
+            ContextCompat.startForegroundService(context, i)
         }
 
         fun stop(context: Context) {
@@ -49,7 +55,10 @@ class LiveService : Service() {
             nm.createNotificationChannel(NotificationChannel(CHANNEL, "Diretta dal telefono", NotificationManager.IMPORTANCE_LOW))
         }
         val mic = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-        val type = ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA or (if (mic) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0)
+        @Suppress("DEPRECATION")
+        val data: Intent? = intent?.getParcelableExtra(EXTRA_DATA)
+        val type = ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA or (if (mic) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0) or
+            (if (data != null) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION else 0)
         try {
             startForeground(NOTIFICATION_ID, notification(), type)
         } catch (e: Exception) {
@@ -57,6 +66,18 @@ class LiveService : Service() {
             Live.stopLive()
             stopSelf()
             return START_NOT_STICKY
+        }
+        if (data != null) {
+            try {
+                val mp = getSystemService(android.media.projection.MediaProjectionManager::class.java)
+                    .getMediaProjection(intent.getIntExtra(EXTRA_CODE, 0), data)
+                if (mp != null) {
+                    mp.registerCallback(object : android.media.projection.MediaProjection.Callback() {}, null)
+                    Live.setProjection(mp)
+                }
+            } catch (e: Exception) {
+                android.util.Log.w("PB-LiveService", "suoni degli overlay: ${e.message}")
+            }
         }
         if (wifiLock == null) {
             wifiLock = (applicationContext.getSystemService(WIFI_SERVICE) as WifiManager)

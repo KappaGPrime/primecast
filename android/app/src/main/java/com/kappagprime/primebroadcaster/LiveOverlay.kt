@@ -10,6 +10,7 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.BitmapDrawable
+import android.opengl.GLES11Ext
 import android.opengl.GLES20
 import android.opengl.GLUtils
 import android.os.Handler
@@ -64,6 +65,26 @@ class LiveOverlay(private val context: android.content.Context) : GlOverlay {
             uniform float uAlpha;
             void main() {
                 gl_FragColor = texture2D(sTexture, vTex) * uAlpha;
+            }
+        """
+
+        private const val FRAGMENT_OES = """
+            #extension GL_OES_EGL_image_external : require
+            precision mediump float;
+            varying vec2 vTex;
+            uniform samplerExternalOES sTexture;
+            void main() {
+                gl_FragColor = texture2D(sTexture, vTex);
+            }
+        """
+        private const val VERTEX_OES = """
+            attribute vec4 aPosition;
+            attribute vec4 aTexCoord;
+            uniform mat4 uTexMatrix;
+            varying vec2 vTex;
+            void main() {
+                gl_Position = aPosition;
+                vTex = (uTexMatrix * aTexCoord).xy;
             }
         """
 
@@ -134,6 +155,7 @@ class LiveOverlay(private val context: android.content.Context) : GlOverlay {
         outH = height
         landscape = width >= height
         for (i in layers.indices) layers[i].rect = loadRect(i)
+        for (w in webLayers) w.rect = loadWebRect(w.source)
         redrawChat()
     }
 
@@ -161,8 +183,77 @@ class LiveOverlay(private val context: android.content.Context) : GlOverlay {
             prefs.edit().remove(key(i)).apply()
             layers[i].rect = defaultRect(i, landscape)
         }
+        for (w in webLayers) {
+            prefs.edit().remove(webKey(w.source)).apply()
+            w.rect = defaultWebRect(w.source)
+        }
         redrawChat()
         redrawAlert()
+    }
+
+    // ---------------------------------------------------------------- overlay del PC (pagine web)
+
+    @Volatile var webLayers: List<WebLayer> = emptyList()
+        private set
+    private val retired = java.util.concurrent.ConcurrentLinkedQueue<WebLayer>()
+
+    fun setWebSources(list: List<PcSource>) {
+        val old = webLayers
+        val keep = old.filter { l -> list.any { it.url == l.source.url } }
+        old.filter { it !in keep }.forEach { retired += it }
+        webLayers = list.map { src ->
+            keep.firstOrNull { it.source.url == src.url } ?: WebLayer(context, src).also { it.rect = loadWebRect(src) }
+        }
+    }
+
+    fun reloadWeb() = webLayers.forEach { it.reload() }
+
+    private fun webKey(src: PcSource) = src.key + if (landscape) "_l" else "_p"
+
+    // Di partenza la pagina copre tutta l'immagine (come una scena di OBS), con le sue proporzioni.
+    private fun defaultWebRect(src: PcSource): RectF {
+        val aspect = src.width.toFloat() / src.height
+        var w = 1f
+        var h = w * outW / aspect / outH
+        if (h > 1f) {
+            h = 1f
+            w = h * outH * aspect / outW
+        }
+        return RectF((1f - w) / 2f, (1f - h) / 2f, (1f + w) / 2f, (1f + h) / 2f)
+    }
+
+    private fun loadWebRect(src: PcSource): RectF {
+        val p = prefs.getString(webKey(src), null)?.split(',')?.mapNotNull { it.toFloatOrNull() }
+        return if (p != null && p.size == 4) RectF(p[0], p[1], p[2], p[3]) else defaultWebRect(src)
+    }
+
+    // Riquadri da spostare nella schermata «Posizioni». aspect = proporzioni da mantenere (pagine web).
+    class Box(val key: String, val label: String, val aspect: Float?)
+
+    fun boxes(): List<Box> {
+        val out = mutableListOf<Box>()
+        for (w in webLayers) out += Box(w.source.key, w.source.name, w.source.width.toFloat() / w.source.height)
+        if (showChat) out += Box("chat", "Chat", null)
+        if (showAlerts) out += Box("alert", "Alert dell'app", null)
+        return out
+    }
+
+    fun rectOf(key: String): RectF? = when (key) {
+        "chat" -> rect(CHAT)
+        "alert" -> rect(ALERT)
+        else -> webLayers.firstOrNull { it.source.key == key }?.rect?.let { RectF(it) }
+    }
+
+    fun setRectOf(key: String, r: RectF, persist: Boolean) {
+        when (key) {
+            "chat" -> setRect(CHAT, r, persist)
+            "alert" -> setRect(ALERT, r, persist)
+            else -> {
+                val l = webLayers.firstOrNull { it.source.key == key } ?: return
+                l.rect = RectF(r)
+                if (persist) prefs.edit().putString(webKey(l.source), "${r.left},${r.top},${r.right},${r.bottom}").apply()
+            }
+        }
     }
 
     // ---------------------------------------------------------------- chat
@@ -426,10 +517,43 @@ class LiveOverlay(private val context: android.content.Context) : GlOverlay {
     private val quad: FloatBuffer = floatBuffer(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f)
     private val uv: FloatBuffer = floatBuffer(0f, 1f, 1f, 1f, 0f, 0f, 1f, 0f) // bitmap: prima riga in alto
 
+    private var programOes = 0
+    private val uvOes: FloatBuffer = floatBuffer(0f, 0f, 1f, 0f, 0f, 1f, 1f, 1f)
+
+    private fun drawWeb(x: Int, y: Int, w: Int, h: Int) {
+        while (true) retired.poll()?.glRelease() ?: break
+        val list = webLayers
+        if (list.isEmpty()) return
+        if (programOes == 0) programOes = buildProgram(VERTEX_OES, FRAGMENT_OES)
+        GLES20.glUseProgram(programOes)
+        for (l in list) {
+            l.glUpdate()
+            if (!l.hasFrame) continue
+            val r = l.rect
+            GLES20.glViewport(
+                (x + r.left * w).toInt(), (y + h - r.bottom * h).toInt(),
+                (r.width() * w).toInt().coerceAtLeast(1), (r.height() * h).toInt().coerceAtLeast(1)
+            )
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+            GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, l.textureId)
+            GLES20.glUniformMatrix4fv(GLES20.glGetUniformLocation(programOes, "uTexMatrix"), 1, false, l.matrix, 0)
+            val pos = GLES20.glGetAttribLocation(programOes, "aPosition")
+            val tc = GLES20.glGetAttribLocation(programOes, "aTexCoord")
+            GLES20.glEnableVertexAttribArray(pos)
+            GLES20.glVertexAttribPointer(pos, 2, GLES20.GL_FLOAT, false, 0, quad)
+            GLES20.glEnableVertexAttribArray(tc)
+            GLES20.glVertexAttribPointer(tc, 2, GLES20.GL_FLOAT, false, 0, uvOes)
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+            GLES20.glDisableVertexAttribArray(pos)
+            GLES20.glDisableVertexAttribArray(tc)
+        }
+    }
+
     override fun glDraw(x: Int, y: Int, w: Int, h: Int) {
-        if (program == 0) program = buildProgram()
+        if (program == 0) program = buildProgram(VERTEX, FRAGMENT)
         GLES20.glEnable(GLES20.GL_BLEND)
         GLES20.glBlendFunc(GLES20.GL_ONE, GLES20.GL_ONE_MINUS_SRC_ALPHA) // bitmap già premoltiplicate
+        drawWeb(x, y, w, h) // le pagine stanno sotto alla chat e agli alert dell'app
         GLES20.glUseProgram(program)
         val now = System.nanoTime()
         for ((i, layer) in layers.withIndex()) {
@@ -508,12 +632,16 @@ class LiveOverlay(private val context: android.content.Context) : GlOverlay {
         }
         if (program != 0) GLES20.glDeleteProgram(program)
         program = 0
+        if (programOes != 0) GLES20.glDeleteProgram(programOes)
+        programOes = 0
+        while (true) retired.poll()?.glRelease() ?: break
+        webLayers.forEach { it.glRelease() }
         // Al prossimo collegamento le immagini vanno ricaricate
         redrawChat()
         redrawAlert()
     }
 
-    private fun buildProgram(): Int {
+    private fun buildProgram(vs: String, fs: String): Int {
         fun shader(type: Int, src: String): Int {
             val s = GLES20.glCreateShader(type)
             GLES20.glShaderSource(s, src)
@@ -521,8 +649,8 @@ class LiveOverlay(private val context: android.content.Context) : GlOverlay {
             return s
         }
         val p = GLES20.glCreateProgram()
-        GLES20.glAttachShader(p, shader(GLES20.GL_VERTEX_SHADER, VERTEX))
-        GLES20.glAttachShader(p, shader(GLES20.GL_FRAGMENT_SHADER, FRAGMENT))
+        GLES20.glAttachShader(p, shader(GLES20.GL_VERTEX_SHADER, vs))
+        GLES20.glAttachShader(p, shader(GLES20.GL_FRAGMENT_SHADER, fs))
         GLES20.glLinkProgram(p)
         return p
     }

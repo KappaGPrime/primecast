@@ -27,9 +27,30 @@ object TwitchApi {
     val userId: String get() = prefs.getString("tw_uid", "").orEmpty()
     val login: String get() = prefs.getString("tw_login", "").orEmpty()
 
+    // Bloccante (dal thread dell'accesso). Il permesso appartiene all'app Twitch dell'accesso (quella
+    // di Supabase): le richieste a Twitch vanno fatte con il suo codice, che si legge da Twitch stesso.
     fun saveLoginTokens(access: String, refresh: String) {
-        prefs.edit().putString("access", access).putString("refresh", refresh).remove("tw_uid").remove("tw_login").apply()
+        prefs.edit().putString("access", access).putString("refresh", refresh)
+            .remove("tw_uid").remove("tw_login").remove("login_client_id").apply()
+        validate(access)
     }
+
+    private fun validate(access: String): Boolean {
+        return try {
+            val r = Http.request("GET", "https://id.twitch.tv/oauth2/validate", mapOf("Authorization" to "OAuth $access"))
+            if (!r.ok) return false
+            val o = JSONObject(r.body)
+            prefs.edit().putString("login_client_id", o.optString("client_id"))
+                .putString("tw_uid", o.optString("user_id")).putString("tw_login", o.optString("login")).apply()
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    // Ultimo errore di Twitch (da mostrare quando qualcosa non va)
+    @Volatile var lastError = ""
+        private set
 
     fun clear() {
         prefs.edit().clear().apply()
@@ -47,6 +68,8 @@ object TwitchApi {
     }
 
     fun clientId(): String {
+        prefs.getString("login_client_id", "")?.let { if (it.isNotEmpty()) return it }
+        accessToken()?.let { if (validate(it)) prefs.getString("login_client_id", "")?.let { id -> if (id.isNotEmpty()) return id } }
         prefs.getString("client_id", "")?.let { if (it.isNotEmpty()) return it }
         val res = Http.request("GET", Config.FILES_URL + "/v1/config", emptyMap())
         val id = if (res.ok) JSONObject(res.body).optString("twitch_client_id") else ""
@@ -73,6 +96,14 @@ object TwitchApi {
             "Content-Type" to "application/json",
         )
         val res = Http.request(method, "https://api.twitch.tv/helix/$path", h, body?.toString())
+        if (!res.ok) {
+            val msg = try {
+                JSONObject(res.body).optString("message")
+            } catch (_: Exception) {
+                ""
+            }
+            lastError = "Twitch ha risposto ${res.status}" + if (msg.isNotEmpty()) ": $msg" else ""
+        }
         return Result(res.status, res.body)
     }
 
@@ -147,7 +178,7 @@ object TwitchApi {
     fun searchCategories(query: String): List<Category> {
         val q = java.net.URLEncoder.encode(query, "UTF-8")
         val r = helix("GET", "search/categories?first=20&query=$q")
-        if (!r.ok) return emptyList()
+        if (!r.ok) throw java.io.IOException(lastError)
         val arr = r.json().optJSONArray("data") ?: return emptyList()
         return (0 until arr.length()).mapNotNull { i ->
             val o = arr.optJSONObject(i) ?: return@mapNotNull null

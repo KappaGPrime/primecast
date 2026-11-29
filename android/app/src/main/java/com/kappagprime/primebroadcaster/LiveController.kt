@@ -28,7 +28,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
-import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.button.MaterialButtonToggleGroup
 import com.google.android.material.materialswitch.MaterialSwitch
@@ -73,26 +72,28 @@ class LayoutEditView(context: Context, attrs: AttributeSet?) : View(context, att
     }
     private val handle = 26 * density
 
-    private var drag = -1
+    private var drag: LiveOverlay.Box? = null
     private var resizing = false
     private var lastX = 0f
     private var lastY = 0f
 
-    private fun rectFor(layer: Int): RectF? = Live.overlay?.rect(layer)
+    private fun colorFor(key: String) = when (key) {
+        "chat" -> 0xFF00E5FF.toInt()
+        "alert" -> 0xFFFFC400.toInt()
+        else -> 0xFFFF4FD8.toInt()
+    }
 
     override fun onDraw(canvas: Canvas) {
         val ov = Live.overlay ?: return
-        for (layer in listOf(LiveOverlay.CHAT, LiveOverlay.ALERT)) {
-            val visible = if (layer == LiveOverlay.CHAT) ov.showChat else ov.showAlerts
-            if (!visible) continue
-            val r = ov.rect(layer)
+        for (box in ov.boxes()) {
+            val r = ov.rectOf(box.key) ?: continue
             val px = RectF(r.left * width, r.top * height, r.right * width, r.bottom * height)
-            val color = if (layer == LiveOverlay.CHAT) 0xFF00E5FF.toInt() else 0xFFFFC400.toInt()
+            val color = colorFor(box.key)
             stroke.color = color
             fill.color = (color and 0x00FFFFFF) or 0x22000000
             canvas.drawRect(px, fill)
             canvas.drawRect(px, stroke)
-            canvas.drawText(if (layer == LiveOverlay.CHAT) "Chat" else "Alert", px.left + 8 * density, px.top + 20 * density, label)
+            canvas.drawText(box.label, px.left + 8 * density, px.top + 20 * density, label)
             fill.color = color
             canvas.drawCircle(px.right, px.bottom, handle / 2.2f, fill)
         }
@@ -102,53 +103,58 @@ class LayoutEditView(context: Context, attrs: AttributeSet?) : View(context, att
         val ov = Live.overlay ?: return false
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                drag = -1
-                // prima gli angoli (per ridimensionare), poi l'interno
-                for (layer in listOf(LiveOverlay.ALERT, LiveOverlay.CHAT)) {
-                    val r = rectFor(layer) ?: continue
-                    if (!(if (layer == LiveOverlay.CHAT) ov.showChat else ov.showAlerts)) continue
+                drag = null
+                // in cima quelli disegnati per ultimi; prima gli angoli (ridimensionare), poi l'interno
+                val boxes = ov.boxes().asReversed()
+                for (box in boxes) {
+                    val r = ov.rectOf(box.key) ?: continue
                     if (kotlin.math.hypot(e.x - r.right * width, e.y - r.bottom * height) < handle) {
-                        drag = layer
+                        drag = box
                         resizing = true
                         break
                     }
                 }
-                if (drag < 0) for (layer in listOf(LiveOverlay.ALERT, LiveOverlay.CHAT)) {
-                    val r = rectFor(layer) ?: continue
-                    if (!(if (layer == LiveOverlay.CHAT) ov.showChat else ov.showAlerts)) continue
+                if (drag == null) for (box in boxes) {
+                    val r = ov.rectOf(box.key) ?: continue
                     if (r.contains(e.x / width, e.y / height)) {
-                        drag = layer
+                        drag = box
                         resizing = false
                         break
                     }
                 }
                 lastX = e.x
                 lastY = e.y
-                if (drag >= 0) parent?.requestDisallowInterceptTouchEvent(true)
-                return drag >= 0
+                if (drag != null) parent?.requestDisallowInterceptTouchEvent(true)
+                return drag != null
             }
             MotionEvent.ACTION_MOVE -> {
-                if (drag < 0) return false
+                val box = drag ?: return false
                 val dx = (e.x - lastX) / width
                 val dy = (e.y - lastY) / height
                 lastX = e.x
                 lastY = e.y
-                val r = ov.rect(drag)
+                val r = ov.rectOf(box.key) ?: return false
                 if (resizing) {
-                    r.right = (r.right + dx).coerceIn(r.left + 0.12f, 1f)
-                    r.bottom = (r.bottom + dy).coerceIn(r.top + 0.06f, 1f)
+                    r.right = (r.right + dx).coerceIn(r.left + 0.08f, 1.5f)
+                    val aspect = box.aspect
+                    if (aspect != null) {
+                        // le pagine web mantengono le loro proporzioni
+                        r.bottom = r.top + r.width() * Live.outW / aspect / Live.outH
+                    } else {
+                        r.bottom = (r.bottom + dy).coerceIn(r.top + 0.06f, 1f)
+                    }
                 } else {
-                    val nx = (r.left + dx).coerceIn(0f, 1f - r.width())
-                    val ny = (r.top + dy).coerceIn(0f, 1f - r.height())
+                    val nx = (r.left + dx).coerceIn(-r.width() + 0.05f, 0.95f)
+                    val ny = (r.top + dy).coerceIn(-r.height() + 0.05f, 0.95f)
                     r.offsetTo(nx, ny)
                 }
-                ov.setRect(drag, r, persist = false)
+                ov.setRectOf(box.key, r, persist = false)
                 invalidate()
                 return true
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                if (drag >= 0) ov.setRect(drag, ov.rect(drag), persist = true)
-                drag = -1
+                drag?.let { b -> ov.rectOf(b.key)?.let { ov.setRectOf(b.key, it, persist = true) } }
+                drag = null
                 invalidate()
                 return true
             }
@@ -336,17 +342,51 @@ class LiveController(
             return
         }
         setEditing(false)
+        val web = Live.overlay?.webLayers.orEmpty()
+        if (web.isNotEmpty() && prefs.getBoolean("web_sound", true)) {
+            // Android chiede il permesso per prendere i suoni degli overlay
+            val mpm = activity.getSystemService(android.media.projection.MediaProjectionManager::class.java)
+            // Schermo intero: serve solo per i suoni dell'app (Android non registra lo schermo per la diretta)
+            val intent = if (Build.VERSION.SDK_INT >= 34)
+                mpm.createScreenCaptureIntent(android.media.projection.MediaProjectionConfig.createConfigForDefaultDisplay())
+            else mpm.createScreenCaptureIntent()
+            projectionLauncher.launch(intent)
+            return
+        }
+        startLive(0, null)
+    }
+
+    private val projectionLauncher = activity.registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        if (r.resultCode == android.app.Activity.RESULT_OK && r.data != null) startLive(r.resultCode, r.data)
+        else {
+            toast("Diretta senza i suoni degli overlay.")
+            startLive(0, null)
+        }
+    }
+
+    private fun startLive(code: Int, projection: android.content.Intent?) {
+        if (Live.phase != Live.Phase.PREVIEW) return
+        LiveService.start(activity, code, projection)
+        Live.goLive()
+        if (title != null || gameId != null) saveChannel()
+    }
+
+    private fun saveChannel() {
         val t = title
         val g = gameId
-        LiveService.start(activity)
-        Live.goLive()
-        if (t != null || g != null) Thread {
+        Thread {
             val ok = try {
                 TwitchApi.updateChannel(t, g)
             } catch (_: Exception) {
                 false
             }
-            main.post { if (!ok) toast("Non sono riuscito a cambiare titolo o categoria su Twitch.") }
+            main.post {
+                if (!ok) toast("Non sono riuscito a cambiare titolo o categoria su Twitch: ${TwitchApi.lastError}")
+                else {
+                    if (t != null) currentTitle = t
+                    gameName?.let { currentGame = it }
+                }
+            }
         }.start()
     }
 
@@ -384,15 +424,37 @@ class LiveController(
 
     private fun openSettings() {
         val v = LayoutInflater.from(activity).inflate(R.layout.layout_live_settings, null)
-        val dialog = BottomSheetDialog(activity)
+        // A tutto schermo, sopra all'anteprima, con Annulla e Salva
+        val dialog = androidx.appcompat.app.AppCompatDialog(activity, R.style.PB_FullDialog)
         dialog.setContentView(v)
+        dialog.window?.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT)
+        dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(v) { view, insets ->
+            val bars = insets.getInsets(
+                androidx.core.view.WindowInsetsCompat.Type.systemBars() or androidx.core.view.WindowInsetsCompat.Type.displayCutout() or
+                    androidx.core.view.WindowInsetsCompat.Type.ime()
+            )
+            view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            insets
+        }
         val live = isLive()
+
+        // Scelte in sospeso: valgono solo premendo «Salva»
+        var pendingGameId = gameId
+        var pendingGameName = gameName
+        var pendingWeb = PcSource.listFromJson(prefs.getString("web_sources", null))
 
         val titleEdit = v.findViewById<EditText>(R.id.liveTitle)
         titleEdit.setText(title ?: currentTitle)
         val category = v.findViewById<MaterialButton>(R.id.liveCategory)
         category.text = "Categoria: " + (gameName ?: currentGame.ifEmpty { "—" })
-        category.setOnClickListener { pickCategory { c -> gameId = c.id; gameName = c.name; category.text = "Categoria: ${c.name}" } }
+        category.setOnClickListener {
+            pickCategory { c ->
+                pendingGameId = c.id
+                pendingGameName = c.name
+                category.text = "Categoria: ${c.name}"
+            }
+        }
         if (!TwitchApi.hasTokens) {
             v.findViewById<TextView>(R.id.liveChannelHint).text =
                 "Per titolo, categoria, alert e diretta serve il permesso di Twitch: esci e rientra con Twitch dalla pagina «Invia al PC»."
@@ -413,6 +475,15 @@ class LiveController(
         natural.isChecked = prefs.getBoolean("natural", true)
         natural.isEnabled = !live
 
+        // Overlay del PC
+        val webList = v.findViewById<TextView>(R.id.liveWebList)
+        val webSound = v.findViewById<MaterialSwitch>(R.id.liveWebSound)
+        webSound.isChecked = prefs.getBoolean("web_sound", true)
+        fun showWeb() {
+            webList.text = if (pendingWeb.isEmpty()) "Nessun overlay scelto." else pendingWeb.joinToString("\n") { "• " + it.name }
+        }
+        showWeb()
+
         val ov = Live.overlay
         val showAlerts = v.findViewById<MaterialSwitch>(R.id.liveShowAlerts)
         val chime = v.findViewById<MaterialSwitch>(R.id.liveChime)
@@ -424,34 +495,50 @@ class LiveController(
         showChat.isChecked = ov?.showChat ?: true
         chatBg.isChecked = ov?.chatBackground ?: true
         chatFade.isChecked = ov?.chatFade ?: false
-        showAlerts.setOnCheckedChangeListener { _, c -> Live.overlay?.showAlerts = c; edit.invalidate() }
-        chime.setOnCheckedChangeListener { _, c -> prefs.edit().putBoolean("chime", c).apply(); Live.chimeOn = c }
-        showChat.setOnCheckedChangeListener { _, c -> Live.overlay?.showChat = c; edit.invalidate() }
-        chatBg.setOnCheckedChangeListener { _, c -> Live.overlay?.chatBackground = c }
-        chatFade.setOnCheckedChangeListener { _, c -> Live.overlay?.chatFade = c }
+
+        v.findViewById<View>(R.id.liveWebPick).setOnClickListener {
+            pickWebSources(pendingWeb) { chosen ->
+                // Con gli alert di StreamElements quelli dell'app si spengono (niente doppioni)
+                if (pendingWeb.isEmpty() && chosen.isNotEmpty()) showAlerts.isChecked = false
+                pendingWeb = chosen
+                showWeb()
+            }
+        }
+        v.findViewById<View>(R.id.liveWebReload).setOnClickListener {
+            Live.overlay?.reloadWeb()
+            toast("Overlay ricaricati.")
+        }
 
         val size = v.findViewById<MaterialButtonToggleGroup>(R.id.liveTextSize)
         val scale = ov?.textScale ?: 1f
         size.check(if (scale < 0.9f) R.id.liveTextS else if (scale > 1.15f) R.id.liveTextL else R.id.liveTextM)
-        size.addOnButtonCheckedListener { _, id, checked ->
-            if (!checked) return@addOnButtonCheckedListener
-            Live.overlay?.textScale = when (id) {
-                R.id.liveTextS -> 0.8f
-                R.id.liveTextL -> 1.3f
-                else -> 1f
-            }
-        }
         v.findViewById<View>(R.id.liveTestAlert).setOnClickListener { Live.testAlert() }
         v.findViewById<View>(R.id.liveResetPos).setOnClickListener { Live.overlay?.resetPositions(); edit.invalidate() }
         v.findViewById<TextView>(R.id.liveEventsHint).text = when {
-            !TwitchApi.hasTokens -> "Alert: arrivano dalla chat (sub, bit, raid). Per i follow serve rifare l'accesso con Twitch."
-            Live.eventsConnected -> "Alert collegati a Twitch: follow, sub, sub regalate, bit e raid."
-            else -> "Alert: collegamento a Twitch in corso…"
+            !TwitchApi.hasTokens -> "Alert dell'app: arrivano dalla chat (sub, bit, raid). Per i follow serve rifare l'accesso con Twitch."
+            Live.eventsConnected -> "Alert dell'app collegati a Twitch: follow, sub, sub regalate, bit e raid."
+            else -> "Alert dell'app: collegamento a Twitch in corso…"
         }
 
-        dialog.setOnDismissListener {
+        v.findViewById<View>(R.id.liveCancel).setOnClickListener { dialog.dismiss() }
+        v.findViewById<View>(R.id.liveSave).setOnClickListener {
             val t = titleEdit.text.toString().trim()
             if (t.isNotEmpty() && t != currentTitle) title = t
+            gameId = pendingGameId
+            gameName = pendingGameName
+            Live.overlay?.let { o ->
+                o.showAlerts = showAlerts.isChecked
+                o.showChat = showChat.isChecked
+                o.chatBackground = chatBg.isChecked
+                o.chatFade = chatFade.isChecked
+                o.textScale = when (size.checkedButtonId) {
+                    R.id.liveTextS -> 0.8f
+                    R.id.liveTextL -> 1.3f
+                    else -> 1f
+                }
+                o.setWebSources(pendingWeb)
+            }
+            Live.chimeOn = chime.isChecked
             val wantL = orient.checkedButtonId == R.id.liveLandscape
             val q = when (quality.checkedButtonId) {
                 R.id.liveQHigh -> "high"
@@ -460,10 +547,56 @@ class LiveController(
             }
             val changed = wantL != wantLandscape() || q != prefs.getString("quality", "medium") ||
                 natural.isChecked != prefs.getBoolean("natural", true)
-            prefs.edit().putBoolean("landscape", wantL).putString("quality", q).putBoolean("natural", natural.isChecked).apply()
+            prefs.edit().putBoolean("landscape", wantL).putString("quality", q).putBoolean("natural", natural.isChecked)
+                .putBoolean("chime", chime.isChecked).putBoolean("web_sound", webSound.isChecked)
+                .putString("web_sources", PcSource.listToJson(pendingWeb)).apply()
+            edit.invalidate()
+            dialog.dismiss()
             if (changed && !isLive()) restartPreview()
+            // Titolo e categoria si salvano subito su Twitch anche durante la diretta
+            if (live && (title != null || gameId != null)) saveChannel()
         }
         dialog.show()
+    }
+
+    private fun pickWebSources(current: List<PcSource>, onPick: (List<PcSource>) -> Unit) {
+        toast("Cerco gli overlay nelle tue scene…")
+        Thread {
+            val result = try {
+                Result.success(PcSource.fetchFromCloud())
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+            main.post {
+                val list = result.getOrNull()
+                if (list == null) {
+                    toast("Non riesco a leggere le scene dal cloud: ${result.exceptionOrNull()?.message}")
+                    return@post
+                }
+                if (list.isEmpty()) {
+                    AlertDialog.Builder(activity)
+                        .setMessage("Nelle scene caricate nel cloud non ci sono fonti «Browser» con un indirizzo internet. In OBS, dal pannello Prime Broadcaster, carica di nuovo la raccolta di scene con gli overlay di StreamElements.")
+                        .setPositiveButton("OK", null)
+                        .show()
+                    return@post
+                }
+                val checked = BooleanArray(list.size) { i -> current.any { it.url == list[i].url } }
+                val labels = list.map { s ->
+                    val host = try {
+                        android.net.Uri.parse(s.url).host.orEmpty().removePrefix("www.")
+                    } catch (_: Exception) {
+                        ""
+                    }
+                    "${s.name}  ($host)"
+                }.toTypedArray()
+                AlertDialog.Builder(activity)
+                    .setTitle("Overlay da mostrare")
+                    .setMultiChoiceItems(labels, checked) { _, i, on -> checked[i] = on }
+                    .setPositiveButton("OK") { _, _ -> onPick(list.filterIndexed { i, _ -> checked[i] }) }
+                    .setNegativeButton("Annulla", null)
+                    .show()
+            }
+        }.start()
     }
 
     private fun pickCategory(onPick: (TwitchApi.Category) -> Unit) {
@@ -482,12 +615,18 @@ class LiveController(
                 val q = input.text.toString().trim()
                 if (q.isEmpty()) return@setPositiveButton
                 Thread {
+                    var err: String? = null
                     val list = try {
                         TwitchApi.searchCategories(q)
-                    } catch (_: Exception) {
+                    } catch (e: Exception) {
+                        err = e.message
                         emptyList()
                     }
                     main.post {
+                        if (err != null) {
+                            toast("Ricerca non riuscita ($err). Se continua, esci e rientra con Twitch.")
+                            return@post
+                        }
                         if (list.isEmpty()) {
                             toast("Nessuna categoria trovata.")
                             return@post

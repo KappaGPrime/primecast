@@ -82,6 +82,8 @@ object Live {
     private val effects = mutableListOf<AudioEffect>()
     private var rtmp: RtmpClient? = null
     private var chat: TwitchChat? = null
+    private var projection: android.media.projection.MediaProjection? = null
+    @Volatile private var overlayAudio: OverlayAudio? = null
     private var events: TwitchEvents? = null
 
     @Volatile private var publishing = false
@@ -111,6 +113,7 @@ object Live {
         outH = h
 
         val ov = LiveOverlay(app).also { it.configure(w, h) }
+        ov.setWebSources(PcSource.listFromJson(app.getSharedPreferences("live", Context.MODE_PRIVATE).getString("web_sources", null)))
         ov.onAlertShown = { if (chimeOn) chime.play() }
         overlay = ov
         val cam = CameraCapture(app, front, fps) { msg -> main.post { fail(msg) } }
@@ -266,6 +269,7 @@ object Live {
             client.setAudioInfo(rec.sampleRate, rec.channelCount == 2)
             val cap = AudioCapture(rec) { pcm, ptsNs, channels ->
                 if (micMuted) pcm.fill(0)
+                overlayAudio?.mixInto(pcm, channels)
                 chime.mix(pcm, channels)
                 a.feed(pcm, ptsNs / 1000)
             }
@@ -274,6 +278,18 @@ object Live {
         } catch (e: Exception) {
             Log.w(TAG, "microfono: ${e.message}")
             client.setOnlyVideo(true)
+        }
+    }
+
+    // Suoni degli overlay (StreamElements...) presi direttamente dall'app e mescolati al microfono.
+    fun setProjection(mp: android.media.projection.MediaProjection) {
+        projection?.stop()
+        projection = mp
+        try {
+            overlayAudio?.stop()
+            overlayAudio = OverlayAudio(mp).also { it.start() }
+        } catch (e: Exception) {
+            Log.w(TAG, "suoni degli overlay: ${e.message}")
         }
     }
 
@@ -441,6 +457,10 @@ object Live {
         val v = video
         val a = aac
         val m = mic
+        val oa = overlayAudio
+        val pr = projection
+        overlayAudio = null
+        projection = null
         val fx = effects.toList()
         effects.clear()
         rtmp = null
@@ -454,6 +474,11 @@ object Live {
             } catch (_: Exception) {
             }
             m?.stop()
+            oa?.stop()
+            try {
+                pr?.stop()
+            } catch (_: Exception) {
+            }
             for (e in fx) try {
                 e.release()
             } catch (_: Exception) {
@@ -605,5 +630,95 @@ object Live {
             }
             pos = if (p >= samples.size) -1 else p
         }
+    }
+}
+
+// Audio riprodotto dall'app stessa (le pagine degli overlay): letto a parte e mescolato al microfono.
+class OverlayAudio(projection: android.media.projection.MediaProjection) {
+    private val record: AudioRecord
+    private val ring = ShortArray(48_000 * 2) // un secondo, stereo
+    private var write = 0
+    private var available = 0
+    private val lock = Any()
+    @Volatile private var running = false
+    private var thread: Thread? = null
+
+    init {
+        val config = android.media.AudioPlaybackCaptureConfiguration.Builder(projection)
+            .addMatchingUid(android.os.Process.myUid())
+            .build()
+        val format = AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(48_000)
+            .setChannelMask(AudioFormat.CHANNEL_IN_STEREO).build()
+        @SuppressLint("MissingPermission")
+        val r = AudioRecord.Builder().setAudioFormat(format).setAudioPlaybackCaptureConfig(config)
+            .setBufferSizeInBytes(48_000 / 5 * 4).build()
+        check(r.state == AudioRecord.STATE_INITIALIZED) { "cattura dei suoni non pronta" }
+        record = r
+    }
+
+    fun start() {
+        record.startRecording()
+        running = true
+        thread = Thread({
+            val buf = ShortArray(960)
+            while (running) {
+                val n = record.read(buf, 0, buf.size)
+                if (n <= 0) {
+                    Thread.sleep(5)
+                    continue
+                }
+                synchronized(lock) {
+                    for (i in 0 until n) {
+                        ring[write] = buf[i]
+                        write = (write + 1) % ring.size
+                    }
+                    available = minOf(ring.size, available + n)
+                }
+            }
+        }, "pb-overlay-audio").apply { start() }
+    }
+
+    // pcm: microfono 16 bit (mono o stereo), modificato sul posto.
+    fun mixInto(pcm: ByteArray, channels: Int) {
+        synchronized(lock) {
+            if (available < 2) return
+            var read = (write - available + ring.size) % ring.size
+            var i = 0
+            while (i + 1 < pcm.size && available >= 2) {
+                val l = ring[read].toInt()
+                val r = ring[(read + 1) % ring.size].toInt()
+                read = (read + 2) % ring.size
+                available -= 2
+                if (channels == 1) {
+                    i = add(pcm, i, (l + r) / 2)
+                } else {
+                    i = add(pcm, i, l)
+                    if (i + 1 < pcm.size) i = add(pcm, i, r)
+                }
+            }
+            // se il microfono resta indietro non si accumula ritardo
+            if (available > 48_000 / 5 * 2) available = 48_000 / 10 * 2
+        }
+    }
+
+    private fun add(pcm: ByteArray, i: Int, v: Int): Int {
+        val cur = ((pcm[i + 1].toInt() shl 8) or (pcm[i].toInt() and 0xFF)).toShort().toInt()
+        val m = (cur + v).coerceIn(-32768, 32767)
+        pcm[i] = m.toByte()
+        pcm[i + 1] = (m shr 8).toByte()
+        return i + 2
+    }
+
+    fun stop() {
+        running = false
+        try {
+            record.stop()
+        } catch (_: Exception) {
+        }
+        try {
+            thread?.join(1000)
+        } catch (_: Exception) {
+        }
+        record.release()
     }
 }
