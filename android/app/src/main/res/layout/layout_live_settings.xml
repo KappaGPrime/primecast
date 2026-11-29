@@ -157,8 +157,9 @@
         <LinearLayout style="@style/PB.Card">
 
             <TextView
+                android:id="@+id/liveWebTitle"
                 style="@style/PB.Title"
-                android:text="Overlay del PC (scene, StreamElements, immagini, video)" />
+                android:text="Fonti della scena" />
 
             <TextView
                 android:id="@+id/liveWebList"
@@ -173,7 +174,7 @@
                 style="@style/Widget.Material3.Button.TonalButton"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="Scegli dalle tue scene di OBS" />
+                android:text="Scegli le fonti da OBS" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/liveWebReload"
@@ -192,7 +193,7 @@
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="Puoi scegliere una scena intera (per esempio la cornice con i Pokémon) o una sola fonte: browser (AlertBox di StreamElements, chat, timer), immagini, GIF, video (outro) e testi. Arrivano dalle scene caricate nel cloud dal plugin e compaiono nella stessa posizione che hanno in OBS. Alert e donazioni di StreamElements restano quelli impostati sul loro sito (per provarli usa «Emula» su StreamElements). Col pulsante «Overlay» in alto li accendi e spegni al volo. Con i suoni accesi Android chiede ogni volta il permesso di registrare l'audio dell'app."
+                android:text="Le fonti arrivano dalle scene caricate nel cloud dal plugin (browser come StreamElements e i goal, immagini, GIF, video, testi) e compaiono dove stanno in OBS. Le scene del telefono le gestisci dalla riga in basso: tocca + per crearne una vuota o copiarla da una scena di OBS, tieni premuto per rinominarla o eliminarla. Con il pulsante «Overlay» in alto accendi e spegni le fonti al volo. Con i suoni accesi Android chiede ogni volta il permesso di registrare l'audio dell'app."
                 android:textColor="@color/pb_text_dim"
                 android:textSize="13sp" />
         </LinearLayout>

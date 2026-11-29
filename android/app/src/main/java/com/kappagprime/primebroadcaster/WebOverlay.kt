@@ -35,11 +35,15 @@ class PcSource(
     val url: String = "",
     private val w: Int = 1920,
     private val h: Int = 1080,
+    // scena del telefono a cui appartiene (posizioni e ritagli separati per ogni scena)
+    val scope: String = "",
 ) {
     val width get() = spec?.optInt("w", 1920) ?: w
     val height get() = spec?.optInt("h", 1080) ?: h
     val id get() = if (spec != null) "$collection/$kind/$name" else url
-    val key get() = "web:" + id.hashCode().toUInt().toString(16)
+    val key get() = "web:" + (if (scope.isEmpty()) id else "$scope|$id").hashCode().toUInt().toString(16)
+
+    fun scoped(s: String) = PcSource(name, kind, spec, collection, url, w, h, s)
 
     val label: String
         get() = when (kind) {
@@ -53,12 +57,12 @@ class PcSource(
         } + " · " + name
 
     fun toJson(): JSONObject = JSONObject().put("name", name).put("kind", kind).put("collection", collection)
-        .put("url", url).put("w", w).put("h", h).apply { if (spec != null) put("spec", spec) }
+        .put("url", url).put("w", w).put("h", h).put("scope", scope).apply { if (spec != null) put("spec", spec) }
 
     companion object {
         fun fromJson(o: JSONObject) = PcSource(
             o.optString("name"), o.optString("kind", "browser"), o.optJSONObject("spec"), o.optString("collection"),
-            o.optString("url"), o.optInt("w", 1920), o.optInt("h", 1080)
+            o.optString("url"), o.optInt("w", 1920), o.optInt("h", 1080), o.optString("scope")
         )
 
         fun listFromJson(s: String?): List<PcSource> = try {
@@ -77,7 +81,10 @@ class PcSource(
 object OverlayCatalog {
     private const val PREFIX = "primebroadcaster://"
 
-    fun fetch(): List<PcSource> {
+    class ObsScene(val name: String, val collection: String, val items: List<PcSource>)
+    class Catalog(val sources: List<PcSource>, val scenes: List<ObsScene>)
+
+    fun fetch(): Catalog {
         val token = Auth.accessToken() ?: throw java.io.IOException("accesso scaduto")
         val res = Http.request(
             "GET",
@@ -87,6 +94,7 @@ object OverlayCatalog {
         if (!res.ok) throw java.io.IOException("errore ${res.status}")
         val rows = JSONArray(res.body)
         val out = mutableListOf<PcSource>()
+        val scenes = mutableListOf<ObsScene>()
         for (i in 0 until rows.length()) {
             val row = rows.optJSONObject(i) ?: continue
             val coll = row.optJSONObject("collection") ?: continue
@@ -94,20 +102,30 @@ object OverlayCatalog {
             val canvas = row.optJSONObject("canvas")
             val cw = canvas?.optInt("w", 1920) ?: 1920
             val ch = canvas?.optInt("h", 1080) ?: 1080
-            out += fromCollection(row.optString("name"), coll, files, cw, ch)
+            out += fromCollection(row.optString("name"), coll, files, cw, ch, scenes)
         }
-        return out
+        return Catalog(out, scenes)
     }
 
-    private fun fromCollection(collName: String, coll: JSONObject, files: JSONObject, cw: Int, ch: Int): List<PcSource> {
+    private fun fromCollection(
+        collName: String, coll: JSONObject, files: JSONObject, cw: Int, ch: Int, sceneOut: MutableList<ObsScene>
+    ): List<PcSource> {
         val sources = coll.optJSONArray("sources") ?: return emptyList()
         val all = (0 until sources.length()).mapNotNull { sources.optJSONObject(it) }
         val b = Builder(all, files, cw, ch)
         val result = mutableListOf<PcSource>()
         val scenes = all.filter { it.optString("id") == "scene" }
+        // Scene di OBS: ogni elemento diventa una fonte a sé (da copiare in una scena del telefono)
         for (sc in scenes) {
-            val items = b.itemsOf(sc, 0)
-            if (items.length() > 0) result += PcSource(sc.optString("name"), "scene", b.spec(items), collName)
+            val list = mutableListOf<PcSource>()
+            val items = sc.optJSONObject("settings")?.optJSONArray("items") ?: continue
+            for (i in 0 until items.length()) {
+                val it = items.optJSONObject(i) ?: continue
+                val src = b.lookup(it) ?: continue
+                val c = b.content(src, 0) ?: continue
+                list += PcSource(src.optString("name"), c.optString("t"), b.spec(JSONArray().put(b.place(it, c))), collName)
+            }
+            if (list.isNotEmpty()) sceneOut += ObsScene(sc.optString("name"), collName, list)
         }
         // Le singole fonti, nella posizione in cui stanno nella prima scena che le usa
         for (src in all) {
@@ -115,6 +133,7 @@ object OverlayCatalog {
             if (id == "scene" || id == "group") continue
             val c = b.content(src, 0) ?: continue
             val kind = c.optString("t")
+            if (kind == "group") continue
             var placed: JSONObject? = null
             loop@ for (sc in scenes) {
                 val items = sc.optJSONObject("settings")?.optJSONArray("items") ?: continue
@@ -538,4 +557,47 @@ class WebLayer(private val context: Context, val source: PcSource) {
     fun reload() {
         main.post { if (visible) pageUrl?.let { web?.loadUrl(it) } }
     }
+}
+
+// Scene del telefono: ognuna ha le sue fonti (prese da OBS) con posizioni e ritagli suoi.
+class PhoneScene(val id: String, var name: String, var sources: List<PcSource>)
+
+object PhoneScenes {
+    fun load(prefs: android.content.SharedPreferences): MutableList<PhoneScene> {
+        val raw = prefs.getString("phone_scenes", null)
+        if (raw == null) {
+            // dalla versione di prima: le fonti scelte diventano la prima scena
+            val old = PcSource.listFromJson(prefs.getString("web_sources", null))
+            val first = PhoneScene("s1", "Scena 1", old)
+            save(prefs, listOf(first))
+            prefs.edit().putString("scene_current", first.id).apply()
+            return mutableListOf(first)
+        }
+        return try {
+            val a = JSONArray(raw)
+            (0 until a.length()).mapNotNull { i ->
+                val o = a.optJSONObject(i) ?: return@mapNotNull null
+                PhoneScene(o.optString("id"), o.optString("name"), PcSource.listFromJson(o.optJSONArray("sources")?.toString()))
+            }.toMutableList()
+        } catch (_: Exception) {
+            mutableListOf()
+        }
+    }
+
+    fun save(prefs: android.content.SharedPreferences, list: List<PhoneScene>) {
+        val a = JSONArray()
+        for (s in list) a.put(JSONObject().put("id", s.id).put("name", s.name).put("sources", JSONArray(PcSource.listToJson(s.sources))))
+        prefs.edit().putString("phone_scenes", a.toString()).apply()
+    }
+
+    fun current(prefs: android.content.SharedPreferences): PhoneScene? {
+        val list = load(prefs)
+        val id = prefs.getString("scene_current", null)
+        return list.firstOrNull { it.id == id } ?: list.firstOrNull()
+    }
+
+    fun currentSources(prefs: android.content.SharedPreferences): List<PcSource> =
+        current(prefs)?.let { sc -> sc.sources.map { it.scoped(sc.id) } }.orEmpty()
+
+    fun newId() = "s" + System.currentTimeMillis().toString(36)
 }

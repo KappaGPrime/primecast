@@ -113,7 +113,7 @@ object Live {
         outH = h
 
         val ov = LiveOverlay(app).also { it.configure(w, h) }
-        ov.setWebSources(PcSource.listFromJson(app.getSharedPreferences("live", Context.MODE_PRIVATE).getString("web_sources", null)))
+        ov.setWebSources(PhoneScenes.currentSources(app.getSharedPreferences("live", Context.MODE_PRIVATE)))
         ov.onAlertShown = { if (chimeOn) chime.play() }
         overlay = ov
         val cam = CameraCapture(app, front, fps) { msg -> main.post { fail(msg) } }

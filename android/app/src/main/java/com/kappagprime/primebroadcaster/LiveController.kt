@@ -538,7 +538,9 @@ class LiveController(
         // Scelte in sospeso: valgono solo premendo «Salva»
         var pendingGameId = gameId
         var pendingGameName = gameName
-        var pendingWeb = PcSource.listFromJson(prefs.getString("web_sources", null))
+        val scene = PhoneScenes.current(prefs)
+        var pendingWeb = scene?.sources.orEmpty()
+        v.findViewById<TextView>(R.id.liveWebTitle).text = "Fonti della scena «${scene?.name ?: "—"}»"
 
         val titleEdit = v.findViewById<EditText>(R.id.liveTitle)
         titleEdit.setText(title ?: currentTitle)
@@ -632,7 +634,6 @@ class LiveController(
                     R.id.liveTextL -> 1.3f
                     else -> 1f
                 }
-                o.setWebSources(pendingWeb)
             }
             Live.chimeOn = chime.isChecked
             val wantL = orient.checkedButtonId == R.id.liveLandscape
@@ -645,7 +646,13 @@ class LiveController(
                 natural.isChecked != prefs.getBoolean("natural", true)
             prefs.edit().putBoolean("landscape", wantL).putString("quality", q).putBoolean("natural", natural.isChecked)
                 .putBoolean("chime", chime.isChecked).putBoolean("web_sound", webSound.isChecked)
-                .putString("web_sources", PcSource.listToJson(pendingWeb)).apply()
+                .apply()
+            if (scene != null) {
+                val all = PhoneScenes.load(prefs)
+                all.firstOrNull { it.id == scene.id }?.sources = pendingWeb
+                PhoneScenes.save(prefs, all)
+                applyScene()
+            }
             edit.invalidate()
             scenesKey = ""
             renderScenes()
@@ -681,7 +688,7 @@ class LiveController(
         toast("Cerco gli overlay nelle tue scene…")
         Thread {
             val result = try {
-                Result.success(OverlayCatalog.fetch())
+                Result.success(OverlayCatalog.fetch().sources)
             } catch (e: Exception) {
                 Result.failure(e)
             }
@@ -702,7 +709,7 @@ class LiveController(
                 val many = list.map { it.collection }.distinct().size > 1
                 val labels = list.map { s -> s.label + if (many) "  (${s.collection})" else "" }.toTypedArray()
                 AlertDialog.Builder(activity)
-                    .setTitle("Overlay da mostrare")
+                    .setTitle("Fonti da mettere nella scena")
                     .setMultiChoiceItems(labels, checked) { _, i, on -> checked[i] = on }
                     .setPositiveButton("OK") { _, _ -> onPick(list.filterIndexed { i, _ -> checked[i] }) }
                     .setNegativeButton("Annulla", null)
@@ -815,40 +822,142 @@ class LiveController(
         renderScenes()
     }
 
-    // Riga delle scene: tocchi una scena e si vede solo quella (le altre fonti restano come sono).
+    // Riga delle scene del telefono: tocchi una scena e compaiono le sue fonti.
+    // Tieni premuto per rinominarla o eliminarla; «+» per crearne una (vuota o copiata da OBS).
     private fun renderScenes() {
-        val layers = Live.overlay?.webLayers.orEmpty()
-        val key = layers.joinToString("|") { it.source.key + it.visible }
+        if (Live.phase == Live.Phase.OFF) {
+            scenesScroll.visibility = View.GONE
+            return
+        }
+        val scenes = PhoneScenes.load(prefs)
+        val cur = PhoneScenes.current(prefs)?.id
+        val key = scenes.joinToString("|") { it.id + it.name } + cur
         if (key == scenesKey) return
         scenesKey = key
         scenesRow.removeAllViews()
-        scenesScroll.visibility = if (layers.isEmpty()) View.GONE else View.VISIBLE
-        if (layers.isEmpty()) return
-        val size = ((root.width.takeIf { it > 0 } ?: activity.resources.displayMetrics.widthPixels) - dp(20)) / 4
-        for (l in layers) {
+        scenesScroll.visibility = View.VISIBLE
+        val w = ((root.width.takeIf { it > 0 } ?: activity.resources.displayMetrics.widthPixels) - dp(20)) / 4 - dp(6)
+        fun button(text: String, active: Boolean): MaterialButton {
             val b = MaterialButton(activity, null, com.google.android.material.R.attr.materialButtonOutlinedStyle)
-            b.text = (if (l.source.kind == "scene") "" else "◉ ") + l.source.name
-            b.maxLines = 2
+            b.text = text
+            b.maxLines = 1
+            b.ellipsize = android.text.TextUtils.TruncateAt.END
             b.textSize = 12f
             b.insetTop = 0
             b.insetBottom = 0
-            b.cornerRadius = dp(10)
-            b.setPadding(dp(4), dp(4), dp(4), dp(4))
-            if (l.visible) {
-                b.setBackgroundColor(ContextCompat.getColor(activity, R.color.pb_purple))
-                b.setTextColor(0xFFFFFFFF.toInt())
-            } else b.setBackgroundColor(0xB3000000.toInt())
-            b.setOnClickListener {
-                val ov = Live.overlay ?: return@setOnClickListener
-                // le scene si escludono a vicenda; le altre fonti si accendono e spengono
-                if (l.source.kind == "scene") {
-                    for (o in layers) if (o.source.kind == "scene") ov.setWebVisible(o.source.key, o === l)
-                } else ov.setWebVisible(l.source.key, !l.visible)
-                edit.invalidate()
-                renderScenes()
-            }
-            scenesRow.addView(b, LinearLayout.LayoutParams(size - dp(6), (size * 0.7f).toInt()).apply { marginEnd = dp(6) })
+            b.minHeight = 0
+            b.cornerRadius = dp(8)
+            b.setPadding(dp(4), 0, dp(4), 0)
+            b.setTextColor(0xFFFFFFFF.toInt())
+            b.setBackgroundColor(if (active) ContextCompat.getColor(activity, R.color.pb_purple) else 0xB3000000.toInt())
+            scenesRow.addView(b, LinearLayout.LayoutParams(w, dp(40)).apply { marginEnd = dp(6) })
+            return b
         }
+        for (sc in scenes) {
+            val b = button(sc.name, sc.id == cur)
+            b.setOnClickListener {
+                prefs.edit().putString("scene_current", sc.id).apply()
+                applyScene()
+            }
+            b.setOnLongClickListener {
+                sceneMenu(sc)
+                true
+            }
+        }
+        button("+", false).setOnClickListener { newScene() }
+    }
+
+    private fun applyScene() {
+        Live.overlay?.setWebSources(PhoneScenes.currentSources(prefs))
+        scenesKey = ""
+        renderScenes()
+        edit.invalidate()
+    }
+
+    private fun sceneMenu(sc: PhoneScene) {
+        AlertDialog.Builder(activity)
+            .setTitle(sc.name)
+            .setItems(arrayOf("Rinomina", "Elimina")) { _, i ->
+                val all = PhoneScenes.load(prefs)
+                if (i == 0) askName(sc.name) { n ->
+                    all.firstOrNull { it.id == sc.id }?.name = n
+                    PhoneScenes.save(prefs, all)
+                    applyScene()
+                } else confirmDelete(sc, all)
+            }
+            .show()
+    }
+
+    private fun confirmDelete(sc: PhoneScene, all: MutableList<PhoneScene>) {
+        if (all.size <= 1) {
+            toast("Deve restare almeno una scena.")
+            return
+        }
+        AlertDialog.Builder(activity)
+            .setMessage("Eliminare la scena «${sc.name}»?")
+            .setPositiveButton("Elimina") { _, _ ->
+                all.removeAll { it.id == sc.id }
+                PhoneScenes.save(prefs, all)
+                applyScene()
+            }
+            .setNegativeButton("Annulla", null)
+            .show()
+    }
+
+    private fun askName(current: String, done: (String) -> Unit) {
+        val input = EditText(activity).apply { setText(current); setSingleLine(); selectAll() }
+        val box = LinearLayout(activity).apply { setPadding(dp(20), dp(8), dp(20), 0); addView(input) }
+        AlertDialog.Builder(activity)
+            .setTitle("Nome della scena")
+            .setView(box)
+            .setPositiveButton("OK") { _, _ -> input.text.toString().trim().takeIf { it.isNotEmpty() }?.let(done) }
+            .setNegativeButton("Annulla", null)
+            .show()
+    }
+
+    private fun addScene(name: String, sources: List<PcSource>) {
+        val all = PhoneScenes.load(prefs)
+        val sc = PhoneScene(PhoneScenes.newId(), name, sources)
+        all += sc
+        PhoneScenes.save(prefs, all)
+        prefs.edit().putString("scene_current", sc.id).apply()
+        applyScene()
+    }
+
+    private fun newScene() {
+        AlertDialog.Builder(activity)
+            .setTitle("Nuova scena")
+            .setItems(arrayOf("Vuota (poi scegli le fonti)", "Copia una scena di OBS")) { _, i ->
+                if (i == 0) askName("Scena ${PhoneScenes.load(prefs).size + 1}") { addScene(it, emptyList()) }
+                else copyObsScene()
+            }
+            .show()
+    }
+
+    private fun copyObsScene() {
+        toast("Leggo le scene dal cloud…")
+        Thread {
+            val cat = try {
+                OverlayCatalog.fetch()
+            } catch (e: Exception) {
+                main.post { toast("Non riesco a leggere le scene dal cloud: ${e.message}") }
+                return@Thread
+            }
+            main.post {
+                if (cat.scenes.isEmpty()) {
+                    toast("Nel cloud non ci sono scene: caricale da OBS (pannello Prime Broadcaster).")
+                    return@post
+                }
+                AlertDialog.Builder(activity)
+                    .setTitle("Copia da OBS")
+                    .setItems(cat.scenes.map { it.name }.toTypedArray()) { _, i ->
+                        val sc = cat.scenes[i]
+                        addScene(sc.name, sc.items)
+                    }
+                    .setNegativeButton("Annulla", null)
+                    .show()
+            }
+        }.start()
     }
 
     private fun clockText(secs: Long): String {
