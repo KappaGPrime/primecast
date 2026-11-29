@@ -1,5 +1,6 @@
 package com.kappagprime.primebroadcaster
 
+import org.json.JSONObject
 import android.annotation.SuppressLint
 import android.content.Context
 import android.media.AudioFormat
@@ -448,6 +449,70 @@ object Live {
             }.start()
             notifyChanged()
             main.postDelayed(this, 2_000)
+        }
+    }
+
+    // ---------------------------------------------------------------- passaggio telefono ↔ PC
+
+    // La maschera (immagine scelta nelle impostazioni) a tutto schermo, ritagliata sulla diretta.
+    fun showMask(ctx: android.content.Context, on: Boolean): Boolean {
+        val ov = overlay ?: return false
+        if (!on) {
+            ov.setMask(null)
+            return true
+        }
+        val f = java.io.File(ctx.filesDir, "handoff_mask.img")
+        if (!f.isFile) return false
+        val src = android.graphics.BitmapFactory.decodeFile(f.path) ?: return false
+        val tw = if (landscape) 1280 else 720
+        val th = if (landscape) 720 else 1280
+        val out = android.graphics.Bitmap.createBitmap(tw, th, android.graphics.Bitmap.Config.ARGB_8888)
+        val sc = maxOf(tw / src.width.toFloat(), th / src.height.toFloat())
+        val dw = src.width * sc
+        val dh = src.height * sc
+        android.graphics.Canvas(out).drawBitmap(
+            src, null,
+            android.graphics.RectF((tw - dw) / 2f, (th - dh) / 2f, (tw + dw) / 2f, (th + dh) / 2f),
+            android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG)
+        )
+        src.recycle()
+        ov.setMask(out)
+        return true
+    }
+
+    // Dal telefono al PC: maschera, si chiude la diretta del telefono e OBS parte sulla sua maschera.
+    fun handoffToPc(ctx: android.content.Context, done: (String?) -> Unit) {
+        if (phase != Phase.LIVE) return done("Il telefono non è in diretta.")
+        ObsLink.request(null) { _, st, err ->
+            if (st == null) return@request done(err ?: "OBS non è collegato.")
+            if (st.streaming) return@request done("OBS è già in diretta.")
+            val masked = showMask(ctx, true)
+            main.postDelayed({
+                stopLive()
+                status = "Diretta passata al PC."
+                notifyChanged()
+                // un attimo per far chiudere a Twitch la connessione del telefono
+                main.postDelayed({
+                    ObsLink.request(JSONObject().put("cmd", "handoff_to_pc"), 8000) { ok, _, e ->
+                        showMask(ctx, false)
+                        done(if (ok) null else (e ?: "OBS non è partito: avvia la diretta da OBS."))
+                    }
+                }, 1500)
+            }, if (masked) 2000 else 0)
+        }
+    }
+
+    // Dal PC al telefono: OBS mette la maschera e si stacca, poi parte il telefono (con la sua maschera).
+    fun handoffFromPc(ctx: android.content.Context, startLive: () -> Unit, done: (String?) -> Unit) {
+        ObsLink.request(JSONObject().put("cmd", "handoff_to_phone"), 8000) { ok, _, err ->
+            if (!ok) return@request done(err ?: "OBS non ha risposto.")
+            val masked = showMask(ctx, true)
+            // OBS si stacca dopo la sua maschera (2 secondi): si parte subito dopo
+            main.postDelayed({
+                startLive()
+                if (masked) main.postDelayed({ showMask(ctx, false) }, 5000)
+                done(null)
+            }, 3000)
         }
     }
 

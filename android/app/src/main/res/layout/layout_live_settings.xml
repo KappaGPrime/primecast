@@ -183,6 +183,13 @@
                 android:layout_height="wrap_content"
                 android:text="Ricarica gli overlay" />
 
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/liveMaskPick"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Immagine del passaggio telefono ↔ PC" />
+
             <com.google.android.material.materialswitch.MaterialSwitch
                 android:id="@+id/liveWebSound"
                 android:layout_width="match_parent"

@@ -1575,3 +1575,14 @@ void Voice::stopWhisperServer()
 		server->waitForFinished(2000);
 	}
 }
+
+// Per il pannello di Claude: trascrive un messaggio registrato col tasto del microfono (16 kHz mono).
+QString voice_transcribe(const std::vector<short> &pcm)
+{
+	if (pcm.size() < 16000 / 2)
+		return QString();
+	QString dir = media::toolsDirPath() + "/whisper";
+	if (!QFileInfo(dir + "/model.bin").isFile())
+		return QString();
+	return whisper(dir, pcm.data(), pcm.size(), QString());
+}

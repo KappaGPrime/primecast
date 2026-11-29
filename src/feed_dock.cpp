@@ -385,7 +385,7 @@ void FeedDock::rebuild()
 		auto *time = new QLabel(ago(e.time), card);
 		time->setStyleSheet("color: #8b8d99; font-size: 11px;");
 		right->addWidget(time, 0, Qt::AlignRight);
-		if (!e.seId.isEmpty()) {
+		if (!e.seId.isEmpty() || e.type == "follow") {
 			auto *replay = new QToolButton(card);
 			replay->setText(QString::fromUtf8("⟳"));
 			replay->setToolTip(L("Feed.Replay"));

@@ -27,6 +27,8 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include "dock.hpp"
 #include "phone_source.hpp"
 #include "regia.hpp"
+#include "handoff.hpp"
+#include "claude_dock.hpp"
 #include "assistant.hpp"
 #include "voice.hpp"
 #include "twitch_web.hpp"
@@ -130,6 +132,10 @@ bool obs_module_load(void)
 				dock->showDock();
 		},
 		nullptr);
+	obs_frontend_add_tools_menu_item(
+		"Prime Broadcaster: passaggio telefono / PC",
+		[](void *) { handoff::settings(static_cast<QWidget *>(obs_frontend_get_main_window())); }, nullptr);
+	obs_frontend_add_dock_by_id("prime-broadcaster-claude", "Claude (Prime Broadcaster)", new ClaudeDock(main));
 	obs_frontend_add_tools_menu_item(
 		"Prime Broadcaster: impostazioni consigliate",
 		[](void *) { setupwizard::run(static_cast<QWidget *>(obs_frontend_get_main_window())); }, nullptr);

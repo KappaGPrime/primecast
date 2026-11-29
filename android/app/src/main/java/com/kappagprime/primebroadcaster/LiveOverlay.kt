@@ -641,6 +641,16 @@ class LiveOverlay(private val context: android.content.Context) : GlOverlay {
         }
     }
 
+    // Maschera del passaggio telefono ↔ PC: un'immagine a tutto schermo sopra a tutto
+    @Volatile private var maskPending: Bitmap? = null
+    @Volatile var maskOn = false
+    private var maskTex = 0
+
+    fun setMask(bmp: Bitmap?) {
+        if (bmp != null) maskPending = bmp
+        maskOn = bmp != null
+    }
+
     override fun glDraw(x: Int, y: Int, w: Int, h: Int) {
         if (program == 0) program = buildProgram(VERTEX, FRAGMENT)
         GLES20.glEnable(GLES20.GL_BLEND)
@@ -712,6 +722,38 @@ class LiveOverlay(private val context: android.content.Context) : GlOverlay {
             GLES20.glDisableVertexAttribArray(pos)
             GLES20.glDisableVertexAttribArray(tc)
         }
+        maskPending?.let { bmp ->
+            maskPending = null
+            if (maskTex == 0) {
+                val t = IntArray(1)
+                GLES20.glGenTextures(1, t, 0)
+                maskTex = t[0]
+                GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, maskTex)
+                GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
+                GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+                GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
+                GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+            }
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, maskTex)
+            GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, bmp, 0)
+            bmp.recycle()
+        }
+        if (maskOn && maskTex != 0) {
+            GLES20.glViewport(x, y, w, h)
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, maskTex)
+            GLES20.glUniform1f(GLES20.glGetUniformLocation(program, "uAlpha"), 1f)
+            GLES20.glUniform1i(GLES20.glGetUniformLocation(program, "sTexture"), 0)
+            val pos = GLES20.glGetAttribLocation(program, "aPosition")
+            val tc = GLES20.glGetAttribLocation(program, "aTexCoord")
+            GLES20.glEnableVertexAttribArray(pos)
+            GLES20.glVertexAttribPointer(pos, 2, GLES20.GL_FLOAT, false, 0, quad)
+            GLES20.glEnableVertexAttribArray(tc)
+            GLES20.glVertexAttribPointer(tc, 2, GLES20.GL_FLOAT, false, 0, uv)
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+            GLES20.glDisableVertexAttribArray(pos)
+            GLES20.glDisableVertexAttribArray(tc)
+        }
         GLES20.glDisable(GLES20.GL_BLEND)
         GLES20.glViewport(x, y, w, h)
     }
@@ -722,6 +764,8 @@ class LiveOverlay(private val context: android.content.Context) : GlOverlay {
             l.tex = 0
             l.hasImage = false
         }
+        if (maskTex != 0) GLES20.glDeleteTextures(1, intArrayOf(maskTex), 0)
+        maskTex = 0
         if (program != 0) GLES20.glDeleteProgram(program)
         program = 0
         if (programOes != 0) GLES20.glDeleteProgram(programOes)

@@ -475,8 +475,19 @@ class LiveController(
     private fun onGo() {
         if (isLive()) {
             AlertDialog.Builder(activity)
-                .setMessage("Vuoi terminare la diretta?")
-                .setPositiveButton("Termina") { _, _ -> Live.stopLive() }
+                .setTitle("Diretta in corso")
+                .setItems(arrayOf("Termina la diretta", "Passa la diretta al PC (OBS)")) { _, which ->
+                    if (which == 0) {
+                        AlertDialog.Builder(activity)
+                            .setMessage("Vuoi terminare la diretta?")
+                            .setPositiveButton("Termina") { _, _ -> Live.stopLive() }
+                            .setNegativeButton("Annulla", null)
+                            .show()
+                    } else {
+                        toast("Passo la diretta al PC…")
+                        Live.handoffToPc(activity) { err -> toast(err ?: "Diretta passata a OBS.") }
+                    }
+                }
                 .setNegativeButton("Annulla", null)
                 .show()
             return
@@ -486,6 +497,25 @@ class LiveController(
             return
         }
         setEditing(false)
+        // Se OBS è già in diretta si può prendere la diretta dal PC (senza fare due dirette insieme)
+        go.isEnabled = false
+        ObsLink.request(null, 2500) { _, st, _ ->
+            go.isEnabled = true
+            if (st?.streaming == true) {
+                AlertDialog.Builder(activity)
+                    .setMessage("OBS sul PC è in diretta. Vuoi prendere la diretta dal PC e continuarla col telefono?")
+                    .setPositiveButton("Prendi dal PC") { _, _ ->
+                        toast("Prendo la diretta dal PC…")
+                        Live.handoffFromPc(activity, { proceedGo() }) { err -> if (err != null) toast(err) }
+                    }
+                    .setNegativeButton("Annulla", null)
+                    .show()
+            } else proceedGo()
+        }
+    }
+
+    private fun proceedGo() {
+        if (Live.phase != Live.Phase.PREVIEW) return
         val web = Live.overlay?.webLayers.orEmpty()
         if (web.isNotEmpty() && prefs.getBoolean("web_sound", true) && !Live.hasProjection) {
             // Android chiede il permesso per prendere i suoni degli overlay
@@ -498,6 +528,19 @@ class LiveController(
             return
         }
         startLive(0, null)
+    }
+
+    // Immagine mostrata mentre la diretta passa dal telefono al PC o al contrario
+    private val maskLauncher = activity.registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri == null) return@registerForActivityResult
+        try {
+            activity.contentResolver.openInputStream(uri)?.use { input ->
+                java.io.File(activity.filesDir, "handoff_mask.img").outputStream().use { input.copyTo(it) }
+            }
+            toast("Immagine del passaggio salvata.")
+        } catch (e: Exception) {
+            toast("Non riesco a leggere l'immagine.")
+        }
     }
 
     private val projectionLauncher = activity.registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
@@ -645,6 +688,10 @@ class LiveController(
         chatBg.isChecked = ov?.chatBackground ?: true
         chatFade.isChecked = ov?.chatFade ?: false
 
+        v.findViewById<MaterialButton>(R.id.liveMaskPick).apply {
+            if (java.io.File(activity.filesDir, "handoff_mask.img").isFile) text = "Immagine del passaggio telefono ↔ PC: scelta (cambia)"
+            setOnClickListener { maskLauncher.launch("image/*") }
+        }
         v.findViewById<View>(R.id.liveWebPick).setOnClickListener {
             pickWebSources(pendingWeb) { chosen ->
                 // Con gli alert di StreamElements quelli dell'app si spengono (niente doppioni)

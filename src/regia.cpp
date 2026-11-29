@@ -20,6 +20,7 @@
 #include <QStringList>
 #include <QMetaObject>
 #include <QTimer>
+#include "handoff.hpp"
 #include <map>
 #include <mutex>
 #include <string>
@@ -657,6 +658,10 @@ void Regia::runCommand(const QString &json)
 			obs_frontend_streaming_start();
 		else if (!on && obs_frontend_streaming_active())
 			obs_frontend_streaming_stop();
+	} else if (cmd == "handoff_to_pc") {
+		ok = handoff::toPc(&error);
+	} else if (cmd == "handoff_to_phone") {
+		ok = handoff::toPhone(&error);
 	} else if (cmd == "record") {
 		bool on = m.value("on").toBool();
 		if (on && !obs_frontend_recording_active())

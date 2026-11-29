@@ -761,12 +761,13 @@ static void streamElementsLoop()
 
 void Feed::replay(const FeedEvent &e)
 {
-	if (e.seId.isEmpty() || cfg.seToken.isEmpty())
+	if ((e.seId.isEmpty() && e.type != "follow") || cfg.seToken.isEmpty())
 		return;
 	QString token = cfg.seToken;
 	QString id = e.seId;
 	QString raw = e.seRaw;
-	std::thread([token, id, raw]() {
+	QString who = e.login.isEmpty() ? e.name : e.login;
+	std::thread([token, id, raw, who]() {
 		HttpHeaders h{{"Authorization", "Bearer " + token.toStdString()}, {"Content-Type", "application/json"}};
 		HttpResponse me = http_request("GET", "https://api.streamelements.com/kappa/v2/channels/me", h);
 		QString channel =
@@ -787,7 +788,9 @@ void Feed::replay(const FeedEvent &e)
 					"&types=follower&types=subscriber&types=tip&types=cheer&types=raid",
 				h);
 			for (const QJsonValue &v : QJsonDocument::fromJson(QByteArray::fromStdString(g.body)).array())
-				if (v.toObject().value("_id").toString() == id) {
+				if (id.isEmpty() ? (v.toObject().value("type").toString() == "follower" &&
+						    v.toObject().value("data").toObject().value("username").toString().compare(who, Qt::CaseInsensitive) == 0)
+						 : v.toObject().value("_id").toString() == id) {
 					act = v.toObject();
 					break;
 				}

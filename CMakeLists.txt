@@ -56,6 +56,10 @@ target_sources(
     src/media_tools.cpp
     src/media_tools.hpp
     src/regia.cpp
+    src/handoff.cpp
+    src/handoff.hpp
+    src/claude_dock.cpp
+    src/claude_dock.hpp
     src/regia.hpp
     src/assistant.cpp
     src/assistant.hpp
