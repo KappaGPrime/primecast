@@ -45,6 +45,8 @@ object ObsLink {
                 .build()
             socket = client.newWebSocket(req, object : WebSocketListener() {
                 override fun onOpen(webSocket: WebSocket, response: Response) {
+                    // il comando parte subito: se OBS non c'è, risponde il server
+                    if (cmd != null) webSocket.send(JSONObject(cmd.toString()).put("t", "cmd").put("id", 1).toString())
                     webSocket.send(JSONObject().put("t", "need_state").toString())
                 }
 
@@ -54,12 +56,6 @@ object ObsLink {
                         "state" -> {
                             lastState = State(true, m.optBoolean("streaming"))
                             if (cmd == null) finish(true, null)
-                            else if (!m.has("sent")) {
-                                // prima lo stato, poi il comando (una volta sola)
-                                if (cmd.optBoolean("_sent")) return
-                                cmd.put("_sent", true)
-                                webSocket.send(JSONObject(cmd.toString()).put("t", "cmd").put("id", 1).toString())
-                            }
                         }
                         "result" -> finish(m.optBoolean("ok"), m.optString("error").ifEmpty { null })
                     }

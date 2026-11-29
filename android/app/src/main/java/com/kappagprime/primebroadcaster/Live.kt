@@ -483,20 +483,19 @@ object Live {
     // Dal telefono al PC: maschera, si chiude la diretta del telefono e OBS parte sulla sua maschera.
     fun handoffToPc(ctx: android.content.Context, done: (String?) -> Unit) {
         if (phase != Phase.LIVE) return done("Il telefono non è in diretta.")
-        ObsLink.request(null) { _, st, err ->
-            if (st == null) return@request done(err ?: "OBS non è collegato.")
-            if (st.streaming) return@request done("OBS è già in diretta.")
+        run {
             val masked = showMask(ctx, true)
             main.postDelayed({
                 // OBS parte subito; il telefono si stacca «a strappo» (come una rete persa), senza dire
                 // a Twitch che la diretta è finita: così Twitch aspetta il nuovo arrivato sulla stessa diretta.
                 ObsLink.request(JSONObject().put("cmd", "handoff_to_pc"), 8000) { ok, _, e ->
                     showMask(ctx, false)
-                    done(if (ok) null else (e ?: "OBS non è partito: avvia la diretta da OBS."))
+                    if (!ok) return@request done(e ?: "OBS non ha risposto: la diretta resta sul telefono.")
+                    dropLive()
+                    status = "Diretta passata al PC."
+                    notifyChanged()
+                    done(null)
                 }
-                dropLive()
-                status = "Diretta passata al PC."
-                notifyChanged()
             }, if (masked) 2000 else 0)
         }
     }
