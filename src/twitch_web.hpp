@@ -4,6 +4,7 @@
 #include <QObject>
 #include <QPointer>
 #include <QString>
+#include <QStringList>
 
 #include <functional>
 
@@ -24,6 +25,9 @@ QDialog *openWithScript(const QString &url, const QString &title, const QString 
 
 // Chiude la finestra (se è aperta).
 void close();
+
+// Cancella i cookie dei siti indicati (es. per uscire da StreamElements/Twitch e cambiare account).
+void clearCookies(const QStringList &urls);
 
 // Browser incorporato in un pannello (es. la chat). nullptr se il browser di OBS non c'è.
 QWidget *createBrowser(QWidget *parent, const QString &url);

@@ -489,16 +489,35 @@ void FeedDock::openSettings()
 	seRow->addWidget(seButton);
 	form->addRow("StreamElements", seRow);
 	QString token = s.seToken;
+	// Dopo «Scollega» si esce davvero da StreamElements (e da Twitch nella finestra di OBS), così
+	// «Collega» fa scegliere l'account invece di riprendere da solo quello di prima.
+	bool fresh = token.isEmpty();
 	connect(seButton, &QPushButton::clicked, &dlg, [&]() {
 		if (!token.isEmpty()) {
 			token.clear();
+			fresh = true;
 			seState->setText(L("Feed.SeOff"));
 			seButton->setText(L("Feed.SeConnect"));
 			return;
 		}
+		if (fresh)
+			twitchweb::clearCookies({"https://streamelements.com", "https://www.streamelements.com",
+						 "https://api.streamelements.com", "https://www.twitch.tv",
+						 "https://twitch.tv", "https://id.twitch.tv",
+						 "https://passport.twitch.tv", "https://accounts.google.com",
+						 "https://www.youtube.com"});
 		// Si entra in StreamElements come si vuole (Twitch, Google, ...) nella finestra di OBS; poi il
 		// plugin prende da solo il codice di accesso dell'account e lo prova. Niente da copiare.
-		static const char *SCRIPT = R"JS((function(){try{
+		// Uscita da StreamElements nella pagina (il codice di accesso sta nella memoria del sito)
+		static const char *LOGOUT = R"JS((function(){try{
+if(location.hostname.indexOf('streamelements.com')>=0&&!sessionStorage.getItem('pbOut')){
+ sessionStorage.setItem('pbOut','1');try{localStorage.clear();}catch(e){}
+ document.cookie.split(';').forEach(function(c){var n=c.split('=')[0].trim();
+  document.cookie=n+'=;expires=Thu, 01 Jan 1970 00:00:00 GMT;path=/';
+  document.cookie=n+'=;expires=Thu, 01 Jan 1970 00:00:00 GMT;path=/;domain=.streamelements.com';});
+ location.replace('https://streamelements.com/dashboard');window.__pbStop=1;}
+}catch(e){}})();)JS";
+		static const char *SCRIPT = R"JS((function(){try{if(window.__pbStop)return;
 var re=/eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g, found={};
 function scan(s){if(typeof s!=='string')return;var m=s.match(re);if(m)m.forEach(function(x){found[x]=1;});}
 [localStorage,sessionStorage].forEach(function(st){try{for(var i=0;i<st.length;i++)scan(st.getItem(st.key(i)));}catch(e){}});
@@ -511,10 +530,14 @@ if(location.hostname.indexOf('streamelements.com')>=0&&location.pathname.indexOf
 var k=Object.keys(found);if(k.length)document.title='PBTOKEN:'+k.join('|');
 }catch(e){}})();)JS";
 		QString got;
+		QString gotName;
 		QEventLoop loop;
+		QString script = QString::fromUtf8(SCRIPT);
+		if (fresh)
+			script = QString::fromUtf8(LOGOUT) + script;
 		QDialog *web = twitchweb::openWithScript(
-			"https://streamelements.com/dashboard", "StreamElements", QString::fromUtf8(SCRIPT),
-			[&got](const QString &title) {
+			"https://streamelements.com/dashboard", "StreamElements", script,
+			[&got, &gotName](const QString &title) {
 				if (!title.startsWith("PBTOKEN:"))
 					return false;
 				for (const QString &cand : title.mid(8).split('|', Qt::SkipEmptyParts)) {
@@ -523,6 +546,12 @@ var k=Object.keys(found);if(k.length)document.title='PBTOKEN:'+k.join('|');
 						{{"Authorization", "Bearer " + cand.toStdString()}});
 					if (r.ok()) {
 						got = cand;
+						QJsonObject me =
+							QJsonDocument::fromJson(QByteArray::fromStdString(r.body))
+								.object();
+						gotName = me.value("displayName").toString();
+						if (gotName.isEmpty())
+							gotName = me.value("username").toString();
 						return true;
 					}
 				}
@@ -550,7 +579,22 @@ var k=Object.keys(found);if(k.length)document.title='PBTOKEN:'+k.join('|');
 			else if (ok)
 				QMessageBox::warning(&dlg, "StreamElements", L("Feed.SeBadToken"));
 		}
+		if (!got.isEmpty() && !gotName.isEmpty()) {
+			// Si mostra l'account trovato: se non è quello giusto si ricomincia scegliendone un altro
+			QMessageBox box(&dlg);
+			box.setWindowTitle("StreamElements");
+			box.setText(L("Feed.SeConfirm").arg(gotName));
+			QPushButton *yes = box.addButton(L("Feed.SeUseThis"), QMessageBox::AcceptRole);
+			box.addButton(L("Feed.SeOther"), QMessageBox::RejectRole);
+			box.exec();
+			if (box.clickedButton() != yes) {
+				fresh = true;
+				QTimer::singleShot(0, seButton, &QPushButton::click);
+				return;
+			}
+		}
 		if (!got.isEmpty()) {
+			fresh = false;
 			token = got;
 			seState->setText(L("Feed.SeOn"));
 			seButton->setText(L("Feed.SeDisconnect"));

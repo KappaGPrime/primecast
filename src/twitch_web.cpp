@@ -161,6 +161,15 @@ QDialog *twitchweb::openWithScript(const QString &url, const QString &title, con
 	return dialog;
 }
 
+void twitchweb::clearCookies(const QStringList &urls)
+{
+	if (!ensureCef())
+		return;
+	for (const QString &u : urls)
+		cookies->DeleteCookies(u.toStdString(), std::string());
+	cookies->FlushStore();
+}
+
 void twitchweb::close()
 {
 	if (win.dialog)
