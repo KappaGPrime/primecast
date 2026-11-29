@@ -425,6 +425,17 @@ class LiveController(
         Live.overlay?.placeholder = v && !isLive()
         edit.invalidate()
         layoutButton.text = if (v) "Fatto" else "Posizioni"
+        // Mentre sistemi le posizioni i tasti spariscono: tutta l'immagine resta libera da toccare
+        for (id in listOf(R.id.liveFlip, R.id.liveMic, R.id.liveGo, R.id.liveSettings, R.id.liveOverlays))
+            root.findViewById<View>(id).visibility = if (v) View.GONE else View.VISIBLE
+        if (v) {
+            scenesScroll.visibility = View.GONE
+            chatRow.visibility = View.GONE
+            statusText.visibility = View.GONE
+        } else {
+            scenesKey = ""
+            render()
+        }
     }
 
     private fun onGo() {
@@ -824,7 +835,11 @@ class LiveController(
         go.text = if (live) "Termina" else "Vai in diretta"
         go.setBackgroundColor(ContextCompat.getColor(activity, if (live) R.color.pb_live else R.color.pb_purple))
         go.isEnabled = phase != Live.Phase.STARTING
-        if (editing) edit.invalidate()
+        if (editing) {
+            edit.invalidate()
+            chatRow.visibility = View.GONE
+            return
+        }
         renderScenes()
     }
 

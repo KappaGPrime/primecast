@@ -206,7 +206,7 @@
                 android:id="@+id/liveShowAlerts"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="Alert dell'app (follow, sub, bit, raid, senza StreamElements)"
+                android:text="Mostra gli alert dell\'app (follow, sub, bit, raid): spegnili se usi quelli di StreamElements"
                 android:textColor="@color/pb_text" />
             <com.google.android.material.materialswitch.MaterialSwitch
                 android:id="@+id/liveChime"
