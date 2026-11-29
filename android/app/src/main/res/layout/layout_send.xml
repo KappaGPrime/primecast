@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/scroll"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
@@ -56,21 +57,36 @@
             <RadioGroup
                 android:id="@+id/modeGroup"
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content">
-
-                <RadioButton
-                    android:id="@+id/modeScreen"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="Schermo e audio del gioco"
-                    android:textColor="@color/pb_text" />
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
 
                 <RadioButton
                     android:id="@+id/modeCamera"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="Fotocamera e microfono"
-                    android:textColor="@color/pb_text" />
+                    android:layout_width="0dp"
+                    android:layout_height="72dp"
+                    android:layout_weight="1"
+                    android:layout_margin="4dp"
+                    android:background="@drawable/tile"
+                    android:button="@null"
+                    android:gravity="center"
+                    android:text="Fotocamera"
+                    android:textColor="@color/pb_text"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+
+                <RadioButton
+                    android:id="@+id/modeScreen"
+                    android:layout_width="0dp"
+                    android:layout_height="72dp"
+                    android:layout_weight="1"
+                    android:layout_margin="4dp"
+                    android:background="@drawable/tile"
+                    android:button="@null"
+                    android:gravity="center"
+                    android:text="Schermo / gioco"
+                    android:textColor="@color/pb_text"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
             </RadioGroup>
 
             <com.google.android.material.materialswitch.MaterialSwitch
@@ -114,31 +130,61 @@
                 style="@style/PB.Title"
                 android:text="Qualità" />
 
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="4dp"
+                android:text="720p 30 se il Wi-Fi è debole"
+                android:textColor="@color/pb_text_dim"
+                android:textSize="12sp" />
+
             <RadioGroup
                 android:id="@+id/qualityGroup"
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content">
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
 
                 <RadioButton
                     android:id="@+id/qualityHigh"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="Alta — 1080p a 60 fps"
-                    android:textColor="@color/pb_text" />
+                    android:layout_width="0dp"
+                    android:layout_height="72dp"
+                    android:layout_weight="1"
+                    android:layout_margin="4dp"
+                    android:background="@drawable/tile"
+                    android:button="@null"
+                    android:gravity="center"
+                    android:text="1080p 60"
+                    android:textColor="@color/pb_text"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
 
                 <RadioButton
                     android:id="@+id/qualityMedium"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="Media — 1080p a 30 fps"
-                    android:textColor="@color/pb_text" />
+                    android:layout_width="0dp"
+                    android:layout_height="72dp"
+                    android:layout_weight="1"
+                    android:layout_margin="4dp"
+                    android:background="@drawable/tile"
+                    android:button="@null"
+                    android:gravity="center"
+                    android:text="1080p 30"
+                    android:textColor="@color/pb_text"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
 
                 <RadioButton
                     android:id="@+id/qualityLow"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="Leggera — 720p a 30 fps (Wi-Fi debole)"
-                    android:textColor="@color/pb_text" />
+                    android:layout_width="0dp"
+                    android:layout_height="72dp"
+                    android:layout_weight="1"
+                    android:layout_margin="4dp"
+                    android:background="@drawable/tile"
+                    android:button="@null"
+                    android:gravity="center"
+                    android:text="720p 30"
+                    android:textColor="@color/pb_text"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
             </RadioGroup>
 
             <com.google.android.material.materialswitch.MaterialSwitch
@@ -176,8 +222,12 @@
         <com.google.android.material.button.MaterialButton
             android:id="@+id/startButton"
             android:layout_width="match_parent"
-            android:layout_height="64dp"
+            android:layout_height="56dp"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
             android:text="Invia al PC"
+            android:textStyle="bold"
+            app:cornerRadius="14dp"
             android:textSize="18sp" />
 
         <TextView
