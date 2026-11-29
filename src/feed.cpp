@@ -697,13 +697,20 @@ static void streamElementsLoop()
 							std::vector<FeedEvent> past;
 							for (const QJsonValue &v : list) {
 								FeedEvent e = fromStreamElements(v.toObject());
-								if (!e.type.isEmpty() && e.type != "giftsub")
+								// i follow arrivano già dallo storico di Twitch (niente doppioni)
+								if (!e.type.isEmpty() && e.type != "giftsub" &&
+								    !(e.type == "follow" && Twitch::instance().linked()))
 									past.push_back(e);
 							}
 							Feed &f = Feed::instance();
-							QMetaObject::invokeMethod(&f, [&f, past]() {
+							int code = r.status;
+							QMetaObject::invokeMethod(&f, [&f, past, code]() {
 								for (const FeedEvent &e : past)
 									f.add(e);
+								if (past.empty())
+									f.setStatus(QString::fromUtf8(
+										"Storico di StreamElements: nessuna attività negli ultimi 7 giorni (risposta %1).")
+											    .arg(code));
 							});
 						}).detach();
 					} else if (name == "unauthorized") {
@@ -816,8 +823,42 @@ QJsonArray Feed::recentJson(int n) const
 	return arr;
 }
 
+// Storico dei follow da Twitch (ultimi 100, con la data): il feed non parte vuoto anche senza StreamElements
+static void followHistory()
+{
+	std::this_thread::sleep_for(std::chrono::seconds(5)); // l'accesso a Twitch si carica all'avvio
+	if (!Twitch::instance().linked())
+		return;
+	QString me = Twitch::instance().broadcasterId();
+	QJsonObject out;
+	if (me.isEmpty() || !Twitch::instance().helix("GET", "channels/followers?first=100&broadcaster_id=" + me, {}, &out)) {
+		obs_log(LOG_WARNING, "feed: storico dei follow non disponibile");
+		return;
+	}
+	std::vector<FeedEvent> past;
+	for (const QJsonValue &v : out.value("data").toArray()) {
+		QJsonObject o = v.toObject();
+		FeedEvent e;
+		e.type = "follow";
+		e.userId = o.value("user_id").toString();
+		e.login = o.value("user_login").toString();
+		e.name = o.value("user_name").toString();
+		e.time = parseTime(o.value("followed_at").toString());
+		e.id = "tw-follow-" + e.userId + "-" + QString::number(e.time);
+		e.what = L("Feed.Follow");
+		past.push_back(e);
+	}
+	obs_log(LOG_INFO, "feed: storico follow da Twitch %d", (int)past.size());
+	Feed &f = Feed::instance();
+	QMetaObject::invokeMethod(&f, [&f, past]() {
+		for (const FeedEvent &e : past)
+			f.add(e);
+	});
+}
+
 void Feed::start()
 {
+	std::thread(followHistory).detach();
 	if (w)
 		return;
 	load();
