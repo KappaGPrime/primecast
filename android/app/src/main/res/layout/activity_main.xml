@@ -17,6 +17,11 @@
             layout="@layout/layout_send" />
 
         <include
+            android:id="@+id/pageLive"
+            layout="@layout/layout_live"
+            android:visibility="gone" />
+
+        <include
             android:id="@+id/pageRegia"
             layout="@layout/layout_regia"
             android:visibility="gone" />

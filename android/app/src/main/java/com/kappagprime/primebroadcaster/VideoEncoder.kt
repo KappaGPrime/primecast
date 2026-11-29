@@ -18,6 +18,9 @@ class VideoEncoder(
     private val repeatFrames: Boolean,
     private val onConfig: (ByteArray) -> Unit,
     private val onFrame: (data: ByteArray, ptsUs: Long, keyFrame: Boolean) -> Unit,
+    // Diretta su Twitch: un fotogramma chiave ogni 2 secondi e bitrate costante (come chiede Twitch).
+    private val keyFrameSec: Float = 1f,
+    private val constantBitrate: Boolean = false,
 ) {
     companion object {
         private const val TAG = "PB-Video"
@@ -55,11 +58,15 @@ class VideoEncoder(
         val format = MediaFormat.createVideoFormat(mime(hevc), width, height).apply {
             setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
             setInteger(MediaFormat.KEY_BIT_RATE, bitrate)
-            setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR)
+            setInteger(
+                MediaFormat.KEY_BITRATE_MODE,
+                if (constantBitrate) MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR
+                else MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR
+            )
             setInteger(MediaFormat.KEY_FRAME_RATE, fps)
             setInteger(MediaFormat.KEY_OPERATING_RATE, fps)
             setInteger(MediaFormat.KEY_PRIORITY, 0) // tempo reale
-            setFloat(MediaFormat.KEY_I_FRAME_INTERVAL, 1f) // OBS si aggancia entro un secondo
+            setFloat(MediaFormat.KEY_I_FRAME_INTERVAL, keyFrameSec) // OBS si aggancia entro un secondo
             setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0)
             if (android.os.Build.VERSION.SDK_INT >= 30) setInteger(MediaFormat.KEY_LATENCY, 1)
             if (repeatFrames) {
@@ -86,6 +93,7 @@ class VideoEncoder(
             codec.reset()
             format.removeKey(MediaFormat.KEY_PROFILE)
             format.removeKey(MediaFormat.KEY_LATENCY)
+            if (constantBitrate) format.setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR)
             format.removeKey(MediaFormat.KEY_COLOR_STANDARD)
             format.removeKey(MediaFormat.KEY_COLOR_RANGE)
             format.removeKey(MediaFormat.KEY_COLOR_TRANSFER)
@@ -111,6 +119,15 @@ class VideoEncoder(
         if (!running) return
         try {
             codec.setParameters(Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0) })
+        } catch (_: Exception) {
+        }
+    }
+
+    // Cambia il bitrate al volo (rete che peggiora o migliora durante la diretta).
+    fun setBitrate(bps: Int) {
+        if (!running) return
+        try {
+            codec.setParameters(Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_VIDEO_BITRATE, bps) })
         } catch (_: Exception) {
         }
     }

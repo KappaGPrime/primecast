@@ -1,0 +1,609 @@
+package com.kappagprime.primebroadcaster
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.media.AudioFormat
+import android.media.AudioManager
+import android.media.AudioRecord
+import android.media.MediaCodec
+import android.media.MediaRecorder
+import android.media.audiofx.AcousticEchoCanceler
+import android.media.audiofx.AudioEffect
+import android.media.audiofx.AutomaticGainControl
+import android.media.audiofx.NoiseSuppressor
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
+import android.view.OrientationEventListener
+import android.view.Surface
+import com.pedro.common.ConnectChecker
+import com.pedro.common.StreamingStatsReport
+import com.pedro.rtmp.rtmp.RtmpClient
+import java.nio.ByteBuffer
+import kotlin.math.PI
+import kotlin.math.exp
+import kotlin.math.sin
+
+// Diretta dal telefono su Twitch: fotocamera + microfono, con alert e chat disegnati sopra.
+// Vive finché l'app la usa (anteprima) o finché è in diretta (tenuta viva da LiveService).
+object Live {
+    private const val TAG = "PB-Live"
+
+    enum class Phase { OFF, PREVIEW, STARTING, LIVE, RECONNECTING }
+
+    // Stato per l'interfaccia (sempre dal thread principale)
+    var phase = Phase.OFF
+        private set
+    var status = ""
+        private set
+    var error: String? = null
+    var liveSinceMs = 0L
+        private set
+    var kbps = 0
+        private set
+    var viewers: Int? = null
+        private set
+    var eventsConnected = false
+        private set
+    var micMuted = false
+        set(v) { field = v; notifyChanged() }
+
+    private val listeners = mutableSetOf<() -> Unit>()
+    fun listen(l: () -> Unit) = listeners.add(l)
+    fun unlisten(l: () -> Unit) = listeners.remove(l)
+    private fun notifyChanged() = main.post { listeners.toList().forEach { it() } }
+
+    private val main = Handler(Looper.getMainLooper())
+    private lateinit var app: Context
+
+    var camera: CameraCapture? = null
+        private set
+    var overlay: LiveOverlay? = null
+        private set
+    private var orientationListener: OrientationEventListener? = null
+    private var rotation = 0
+
+    // Uscita scelta per questa sessione
+    var landscape = true
+        private set
+    var outW = 1920
+        private set
+    var outH = 1080
+        private set
+    private var fps = 30
+    private var targetBitrate = 6_000_000
+    private var minBitrate = 1_000_000
+    private var currentBitrate = 6_000_000
+    var chimeOn = true
+
+    private var video: VideoEncoder? = null
+    private var aac: AacEncoder? = null
+    private var mic: AudioCapture? = null
+    private val effects = mutableListOf<AudioEffect>()
+    private var rtmp: RtmpClient? = null
+    private var chat: TwitchChat? = null
+    private var events: TwitchEvents? = null
+
+    @Volatile private var publishing = false
+    @Volatile private var waitKey = true
+    @Volatile private var baseUs = -1L
+    @Volatile private var sps: ByteBuffer? = null
+    private var url = ""
+    private var userStopped = false
+
+    // ---------------------------------------------------------------- anteprima
+
+    // quality: "high" 1080p 6 Mbit, "medium" 720p 3,5 Mbit, "low" 480p 1,5 Mbit (rete del telefono debole)
+    fun startPreview(context: Context, landscape: Boolean, front: Boolean, quality: String) {
+        app = context.applicationContext
+        if (phase != Phase.OFF) return
+        this.landscape = landscape
+        val short = when (quality) {
+            "high" -> { targetBitrate = 6_000_000; minBitrate = 1_500_000; 1080 }
+            "low" -> { targetBitrate = 1_500_000; minBitrate = 500_000; 480 }
+            else -> { targetBitrate = 3_500_000; minBitrate = 1_000_000; 720 }
+        }
+        currentBitrate = targetBitrate
+        fps = 30
+        val long = (short * 16 / 9 + 7) / 8 * 8
+        val (w, h) = VideoEncoder.fitSize(if (landscape) long else short, if (landscape) short else long, fps, false)
+        outW = w
+        outH = h
+
+        val ov = LiveOverlay(app).also { it.configure(w, h) }
+        ov.onAlertShown = { if (chimeOn) chime.play() }
+        overlay = ov
+        val cam = CameraCapture(app, front, fps) { msg -> main.post { fail(msg) } }
+        camera = cam
+        cam.setPlannedOutput(w, h)
+        cam.overlay = ov
+        phase = Phase.PREVIEW
+        status = ""
+        cam.open(long) {
+            main.post {
+                rotation = if (landscape) landscapeRotation() else 0
+                cam.setRotation(rotation)
+                notifyChanged()
+            }
+        }
+        orientationListener = object : OrientationEventListener(app) {
+            override fun onOrientationChanged(orientation: Int) {
+                if (orientation == ORIENTATION_UNKNOWN || !this@Live.landscape) return
+                // In orizzontale si segue solo il verso (girato a sinistra o a destra)
+                val r = when (orientation) {
+                    in 45..135 -> 270
+                    in 225..315 -> 90
+                    else -> return
+                }
+                if (r != rotation) {
+                    rotation = r
+                    camera?.setRotation(r)
+                }
+            }
+        }.also { if (it.canDetectOrientation()) it.enable() }
+        startChatAndEvents()
+        notifyChanged()
+    }
+
+    private fun landscapeRotation(): Int {
+        val d = app.getSystemService(android.hardware.display.DisplayManager::class.java)
+            .getDisplay(android.view.Display.DEFAULT_DISPLAY)
+        val r = (d?.rotation ?: 1) * 90
+        return if (r == 270) 270 else 90
+    }
+
+    fun setPreviewSurface(surface: Surface?, w: Int, h: Int) {
+        camera?.setPreviewSurface(surface, w, h)
+    }
+
+    fun switchCamera() {
+        val cam = camera ?: return
+        cam.switchCamera {
+            main.post {
+                app.getSharedPreferences("live", Context.MODE_PRIVATE).edit().putBoolean("front", cam.front).apply()
+                video?.requestKeyFrame()
+                notifyChanged()
+            }
+        }
+    }
+
+    // Uscita dalla pagina (o app in secondo piano) senza diretta: si spegne tutto.
+    fun closePreview() {
+        if (phase != Phase.PREVIEW) return
+        shutdown()
+    }
+
+    private fun startChatAndEvents() {
+        val login = TwitchApi.login.ifEmpty { Auth.login }
+        val ov = overlay ?: return
+        chat = TwitchChat({ line ->
+            ov.addChat(line)
+            // Senza EventSub (permesso mancante) gli eventi arrivano dalla chat
+            if (!eventsConnected && line.event != null) chatEventToAlert(line)?.let { ov.pushAlert(it) }
+        }, { }).also {
+            if (login.isNotEmpty()) it.start(login)
+            else Thread { if (TwitchApi.ensureUser()) main.post { chat?.start(TwitchApi.login) } }.start()
+        }
+        events = TwitchEvents({ ov.pushAlert(it) }, { ok -> eventsConnected = ok; notifyChanged() }).also {
+            if (TwitchApi.hasTokens) it.start()
+        }
+    }
+
+    private fun chatEventToAlert(l: ChatLine): LiveAlert? = when (val ev = l.event) {
+        "sub", "resub" -> LiveAlert(ev ?: "sub", l.name, "Nuovo abbonato", l.text)
+        "subgift" -> LiveAlert("subgift", l.name, l.system ?: "Sub regalata")
+        "raid" -> LiveAlert("raid", l.name, l.system ?: "Raid")
+        "bits" -> LiveAlert("bits", l.name, l.system ?: "Bit", l.text)
+        else -> null
+    }
+
+    fun testAlert() {
+        overlay?.pushAlert(LiveAlert("follow", Auth.displayName.ifEmpty { "Spettatore" }, "Alert di prova"))
+    }
+
+    // ---------------------------------------------------------------- diretta
+
+    // Da chiamare dopo aver avviato LiveService (serve l'app in primo piano).
+    fun goLive() {
+        if (phase != Phase.PREVIEW) return
+        phase = Phase.STARTING
+        error = null
+        userStopped = false
+        status = "Chiedo la chiave della diretta a Twitch…"
+        notifyChanged()
+        Thread {
+            val key = try {
+                TwitchApi.streamKey()
+            } catch (e: Exception) {
+                null
+            }
+            main.post {
+                if (phase != Phase.STARTING) return@post
+                if (key == null) {
+                    fail(
+                        if (!TwitchApi.hasTokens) "Manca il permesso di Twitch per la diretta: esci e rientra con Twitch (dalla pagina «Invia al PC»)."
+                        else "Twitch non mi ha dato la chiave della diretta. Controlla la connessione e riprova."
+                    )
+                    return@post
+                }
+                url = Config.TWITCH_INGEST + key
+                startEncoders()
+            }
+        }.start()
+    }
+
+    private fun startEncoders() {
+        val cam = camera ?: return fail("Fotocamera non pronta.")
+        status = "Collegamento a Twitch…"
+        notifyChanged()
+        sps = null
+        publishing = false
+        val client = RtmpClient(checker)
+        client.setReTries(60)
+        client.setVideoResolution(outW, outH)
+        client.setFps(fps)
+        rtmp = client
+
+        val enc = VideoEncoder(
+            outW, outH, fps, currentBitrate, hevc = false, repeatFrames = false,
+            onConfig = { cfg -> onVideoConfig(cfg) },
+            onFrame = { data, ptsUs, key -> onVideo(data, ptsUs, key) },
+            keyFrameSec = 2f, constantBitrate = true,
+        )
+        try {
+            enc.start()
+        } catch (e: Exception) {
+            return fail("Il codificatore video non parte: ${e.message}")
+        }
+        video = enc
+        cam.setEncoderSurface(enc.inputSurface, enc.width, enc.height)
+
+        try {
+            val rec = buildMic()
+            val a = AacEncoder(rec.sampleRate, rec.channelCount, 160_000) { data, pts -> onAudio(data, pts) }
+            a.start()
+            aac = a
+            client.setAudioInfo(rec.sampleRate, rec.channelCount == 2)
+            val cap = AudioCapture(rec) { pcm, ptsNs, channels ->
+                if (micMuted) pcm.fill(0)
+                chime.mix(pcm, channels)
+                a.feed(pcm, ptsNs / 1000)
+            }
+            cap.start()
+            mic = cap
+        } catch (e: Exception) {
+            Log.w(TAG, "microfono: ${e.message}")
+            client.setOnlyVideo(true)
+        }
+    }
+
+    // Intestazioni H.264 (SPS e PPS): appena arrivano ci si collega a Twitch.
+    private fun onVideoConfig(cfg: ByteArray) {
+        val nals = splitNals(cfg)
+        val s = nals.firstOrNull { (it[startLen(it)].toInt() and 0x1F) == 7 } ?: return
+        val p = nals.firstOrNull { (it[startLen(it)].toInt() and 0x1F) == 8 } ?: return
+        val client = rtmp ?: return
+        client.setVideoInfo(ByteBuffer.wrap(s), ByteBuffer.wrap(p), null)
+        if (sps == null) {
+            sps = ByteBuffer.wrap(s)
+            main.post { if (rtmp === client) client.connect(url) }
+        }
+    }
+
+    private fun startLen(b: ByteArray) = if (b.size > 3 && b[2].toInt() == 1) 3 else 4
+
+    private fun splitNals(data: ByteArray): List<ByteArray> {
+        val starts = mutableListOf<Int>()
+        var i = 0
+        while (i + 3 < data.size) {
+            if (data[i].toInt() == 0 && data[i + 1].toInt() == 0 &&
+                (data[i + 2].toInt() == 1 || (data[i + 2].toInt() == 0 && data[i + 3].toInt() == 1))
+            ) {
+                starts += i
+                i += 3
+            } else i++
+        }
+        return starts.mapIndexed { n, s -> data.copyOfRange(s, if (n + 1 < starts.size) starts[n + 1] else data.size) }
+            .filter { it.size > 4 }
+    }
+
+    private fun onVideo(data: ByteArray, ptsUs: Long, key: Boolean) {
+        val client = rtmp ?: return
+        if (!publishing) return
+        if (waitKey) {
+            if (!key) return
+            waitKey = false
+            baseUs = ptsUs
+        }
+        val ts = ptsUs - baseUs
+        if (ts < 0) return
+        val info = MediaCodec.BufferInfo().apply {
+            set(0, data.size, ts, if (key) MediaCodec.BUFFER_FLAG_KEY_FRAME else 0)
+        }
+        client.sendVideo(ByteBuffer.wrap(data), info)
+    }
+
+    private fun onAudio(data: ByteArray, ptsUs: Long) {
+        val client = rtmp ?: return
+        val base = baseUs
+        if (!publishing || waitKey || base < 0) return
+        val ts = ptsUs - base
+        if (ts < 0) return
+        val info = MediaCodec.BufferInfo().apply { set(0, data.size, ts, 0) }
+        client.sendAudio(ByteBuffer.wrap(data), info)
+    }
+
+    private val checker = object : ConnectChecker {
+        override fun onConnectionStarted(url: String) {}
+
+        override fun onConnectionSuccess() {
+            waitKey = true
+            baseUs = -1L
+            publishing = true
+            rtmp?.setReTries(60)
+            video?.requestKeyFrame()
+            main.post {
+                if (liveSinceMs == 0L) liveSinceMs = System.currentTimeMillis()
+                phase = Phase.LIVE
+                status = ""
+                notifyChanged()
+                main.removeCallbacks(tick)
+                main.postDelayed(tick, 2_000)
+            }
+        }
+
+        override fun onConnectionFailed(reason: String) {
+            publishing = false
+            main.post {
+                val client = rtmp ?: return@post
+                if (userStopped) return@post
+                if (client.shouldRetry(reason)) {
+                    phase = Phase.RECONNECTING
+                    status = "Rete persa, mi ricollego a Twitch…"
+                    notifyChanged()
+                    client.reConnect(3_000)
+                } else {
+                    fail("Collegamento a Twitch perso: $reason")
+                }
+            }
+        }
+
+        override fun onDisconnect() {
+            publishing = false
+        }
+
+        override fun onAuthError() {
+            main.post { fail("Twitch ha rifiutato la chiave della diretta.") }
+        }
+
+        override fun onAuthSuccess() {}
+
+        override fun onNewBitrate(bitrate: Long) {
+            kbps = (bitrate / 1000).toInt()
+        }
+
+        override fun onStreamingStats(report: StreamingStatsReport) {
+            kbps = (report.bitrate / 1000).toInt()
+        }
+    }
+
+    // Ogni 2 secondi: bitrate che si adatta alla rete, spettatori ogni 30 secondi.
+    private var ticks = 0
+    private var calm = 0
+    private val tick = object : Runnable {
+        override fun run() {
+            if (phase != Phase.LIVE && phase != Phase.RECONNECTING) return
+            val client = rtmp
+            val congested = try {
+                client?.hasCongestion() == true
+            } catch (_: Exception) {
+                false
+            }
+            if (congested) {
+                calm = 0
+                val nb = maxOf(minBitrate, currentBitrate * 3 / 4)
+                if (nb != currentBitrate) {
+                    currentBitrate = nb
+                    video?.setBitrate(nb)
+                    Log.i(TAG, "rete lenta: bitrate ${nb / 1000} kbps")
+                }
+            } else if (++calm >= 5 && currentBitrate < targetBitrate) {
+                calm = 0
+                currentBitrate = minOf(targetBitrate, currentBitrate * 11 / 10)
+                video?.setBitrate(currentBitrate)
+            }
+            if (ticks++ % 15 == 0) Thread {
+                val v = try {
+                    TwitchApi.viewers()
+                } catch (_: Exception) {
+                    null
+                }
+                main.post { viewers = v; notifyChanged() }
+            }.start()
+            notifyChanged()
+            main.postDelayed(this, 2_000)
+        }
+    }
+
+    fun stopLive() {
+        if (phase != Phase.LIVE && phase != Phase.STARTING && phase != Phase.RECONNECTING) return
+        userStopped = true
+        endLive()
+        phase = if (camera != null) Phase.PREVIEW else Phase.OFF
+        status = "Diretta terminata."
+        notifyChanged()
+    }
+
+    private fun endLive() {
+        main.removeCallbacks(tick)
+        publishing = false
+        val client = rtmp
+        val v = video
+        val a = aac
+        val m = mic
+        val fx = effects.toList()
+        effects.clear()
+        rtmp = null
+        video = null
+        aac = null
+        mic = null
+        camera?.setEncoderSurface(null, 0, 0)
+        Thread {
+            try {
+                client?.disconnect()
+            } catch (_: Exception) {
+            }
+            m?.stop()
+            for (e in fx) try {
+                e.release()
+            } catch (_: Exception) {
+            }
+            a?.stop()
+            // il disegno sul codificatore è già staccato (setEncoderSurface è in coda prima)
+            Thread.sleep(150)
+            v?.stop()
+        }.start()
+        liveSinceMs = 0L
+        viewers = null
+        kbps = 0
+        currentBitrate = targetBitrate
+        LiveService.stop(app)
+    }
+
+    private fun fail(message: String) {
+        Log.w(TAG, message)
+        val wasLive = phase != Phase.PREVIEW && phase != Phase.OFF
+        if (wasLive) {
+            userStopped = true
+            endLive()
+        }
+        error = message
+        status = ""
+        phase = if (camera != null) Phase.PREVIEW else Phase.OFF
+        notifyChanged()
+    }
+
+    private fun shutdown() {
+        if (phase == Phase.LIVE || phase == Phase.STARTING || phase == Phase.RECONNECTING) {
+            userStopped = true
+            endLive()
+        }
+        orientationListener?.disable()
+        orientationListener = null
+        chat?.stop()
+        chat = null
+        events?.stop()
+        events = null
+        val cam = camera
+        val ov = overlay
+        camera = null
+        overlay = null
+        Thread {
+            cam?.close()
+            ov?.release()
+        }.start()
+        phase = Phase.OFF
+        notifyChanged()
+    }
+
+    // Spegnimento completo (dalla notifica o quando l'app viene chiusa).
+    fun stopAll() {
+        shutdown()
+    }
+
+    fun sendChat(text: String, done: (Boolean) -> Unit) {
+        Thread {
+            val ok = try {
+                TwitchApi.sendChat(text)
+            } catch (_: Exception) {
+                false
+            }
+            main.post { done(ok) }
+        }.start()
+    }
+
+    // ---------------------------------------------------------------- microfono
+
+    @SuppressLint("MissingPermission")
+    private fun buildMic(): AudioRecord {
+        val natural = app.getSharedPreferences("live", Context.MODE_PRIVATE).getBoolean("natural", true)
+        val am = app.getSystemService(AudioManager::class.java)
+        val source = if (!natural) MediaRecorder.AudioSource.CAMCORDER
+        else if (am?.getProperty(AudioManager.PROPERTY_SUPPORT_AUDIO_SOURCE_UNPROCESSED) == "true") MediaRecorder.AudioSource.UNPROCESSED
+        else MediaRecorder.AudioSource.VOICE_RECOGNITION
+        val rate = 48_000
+        fun make(mask: Int): AudioRecord {
+            val min = AudioRecord.getMinBufferSize(rate, mask, AudioFormat.ENCODING_PCM_16BIT)
+            val format = AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(rate).setChannelMask(mask).build()
+            return AudioRecord.Builder().setAudioSource(source).setAudioFormat(format)
+                .setBufferSizeInBytes(maxOf(min * 2, rate / 5 * 4)).build()
+        }
+        var rec = make(AudioFormat.CHANNEL_IN_STEREO)
+        if (rec.state != AudioRecord.STATE_INITIALIZED) {
+            rec.release()
+            rec = make(AudioFormat.CHANNEL_IN_MONO)
+        }
+        check(rec.state == AudioRecord.STATE_INITIALIZED) { "microfono non pronto" }
+        val id = rec.audioSessionId
+        val on = !natural
+        try {
+            if (NoiseSuppressor.isAvailable()) NoiseSuppressor.create(id)?.let { it.enabled = on; effects += it }
+        } catch (_: Exception) {
+        }
+        try {
+            if (AutomaticGainControl.isAvailable()) AutomaticGainControl.create(id)?.let { it.enabled = on; effects += it }
+        } catch (_: Exception) {
+        }
+        try {
+            if (AcousticEchoCanceler.isAvailable()) AcousticEchoCanceler.create(id)?.let { it.enabled = false; effects += it }
+        } catch (_: Exception) {
+        }
+        return rec
+    }
+
+    // ---------------------------------------------------------------- suono degli alert
+
+    // Due note brevi mescolate al microfono (si sentono in diretta quando compare un alert).
+    private val chime = object {
+        private val samples: ShortArray = run {
+            val rate = 48_000
+            val notes = listOf(1046.5 to 0.0, 1568.0 to 0.14) // do e sol
+            val len = (rate * 0.75).toInt()
+            ShortArray(len) { i ->
+                val t = i / rate.toDouble()
+                var v = 0.0
+                for ((f, start) in notes) {
+                    val tt = t - start
+                    if (tt < 0) continue
+                    val env = (1 - exp(-tt * 400)) * exp(-tt * 6.0)
+                    v += env * (sin(2 * PI * f * tt) + 0.3 * sin(4 * PI * f * tt))
+                }
+                (v * 0.22 * Short.MAX_VALUE).toInt().coerceIn(-32767, 32767).toShort()
+            }
+        }
+        @Volatile private var pos = -1
+
+        fun play() {
+            pos = 0
+        }
+
+        fun mix(pcm: ByteArray, channels: Int) {
+            var p = pos
+            if (p < 0) return
+            var i = 0
+            while (i + 1 < pcm.size && p < samples.size) {
+                val s = samples[p]
+                for (c in 0 until channels) {
+                    if (i + 1 >= pcm.size) break
+                    val cur = ((pcm[i + 1].toInt() shl 8) or (pcm[i].toInt() and 0xFF)).toShort()
+                    val mixed = (cur + s).coerceIn(-32768, 32767)
+                    pcm[i] = mixed.toByte()
+                    pcm[i + 1] = (mixed shr 8).toByte()
+                    i += 2
+                }
+                p++
+            }
+            pos = if (p >= samples.size) -1 else p
+        }
+    }
+}

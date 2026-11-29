@@ -50,6 +50,9 @@ class MainActivity : AppCompatActivity() {
     private var wasRunning = false
     private val stateListener: () -> Unit = { refresh() }
     private lateinit var regia: RegiaController
+    private lateinit var live: LiveController
+    private var onAir = false
+    private var navInset = 0
 
     private val permissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
@@ -102,24 +105,42 @@ class MainActivity : AppCompatActivity() {
         val pages = findViewById<View>(R.id.pages)
         ViewCompat.setOnApplyWindowInsetsListener(pages) { v, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
-            v.setPadding(bars.left, bars.top, bars.right, 0)
+            navInset = bars.bottom
+            v.setPadding(bars.left, bars.top, bars.right, if (onAir) navInset else 0)
             insets
         }
 
-        // Sezioni: "Invia al PC" e "Regia"
+        // Sezioni: "Invia al PC", "Diretta" e "Regia"
         regia = RegiaController(this, findViewById(R.id.pageRegia))
         val pageSend = findViewById<View>(R.id.pageSend)
+        val pageLive = findViewById<View>(R.id.pageLive)
         val pageRegia = findViewById<View>(R.id.pageRegia)
         val nav = findViewById<BottomNavigationView>(R.id.bottomNav)
+        // In diretta la barra in basso sparisce (niente cambi di pagina per sbaglio)
+        live = LiveController(this, pageLive) { air ->
+            onAir = air
+            nav.visibility = if (air) View.GONE else View.VISIBLE
+            pages.setPadding(pages.paddingLeft, pages.paddingTop, pages.paddingRight, if (air) navInset else 0)
+        }
         nav.setOnItemSelectedListener { item ->
-            val onRegia = item.itemId == R.id.navRegia
-            pageSend.visibility = if (onRegia) View.GONE else View.VISIBLE
-            pageRegia.visibility = if (onRegia) View.VISIBLE else View.GONE
-            prefs.edit().putBoolean("onRegia", onRegia).apply()
-            regia.setVisible(onRegia)
+            val page = when (item.itemId) {
+                R.id.navRegia -> "regia"
+                R.id.navLive -> "live"
+                else -> "send"
+            }
+            pageSend.visibility = if (page == "send") View.VISIBLE else View.GONE
+            pageLive.visibility = if (page == "live") View.VISIBLE else View.GONE
+            pageRegia.visibility = if (page == "regia") View.VISIBLE else View.GONE
+            prefs.edit().putString("page", page).apply()
+            regia.setVisible(page == "regia")
+            live.setVisible(page == "live")
             true
         }
-        if (prefs.getBoolean("onRegia", false)) nav.selectedItemId = R.id.navRegia
+        val savedPage = prefs.getString("page", null) ?: if (prefs.getBoolean("onRegia", false)) "regia" else "send"
+        when (savedPage) {
+            "regia" -> nav.selectedItemId = R.id.navRegia
+            "live" -> nav.selectedItemId = R.id.navLive
+        }
 
         modeGroup.check(if (prefs.getString("mode", "screen") == "camera") R.id.modeCamera else R.id.modeScreen)
         qualityGroup.check(
@@ -145,6 +166,7 @@ class MainActivity : AppCompatActivity() {
                     .setMessage("Vuoi uscire dall'account?")
                     .setPositiveButton("Esci") { _, _ ->
                         if (StreamState.running) StreamService.stop(this)
+                        Live.stopAll()
                         Auth.logout()
                         refresh()
                         regia.accountChanged()
@@ -199,9 +221,11 @@ class MainActivity : AppCompatActivity() {
         StreamState.listen(stateListener)
         refresh()
         regia.onStart()
+        live.onStart()
     }
 
     override fun onStop() {
+        live.onStop()
         regia.onStop()
         StreamState.unlisten(stateListener)
         super.onStop()
@@ -247,6 +271,10 @@ class MainActivity : AppCompatActivity() {
     private fun begin() {
         if (!Auth.loggedIn) {
             showError("Prima accedi con Twitch: serve per far trovare il telefono a OBS.")
+            return
+        }
+        if (Live.phase != Live.Phase.OFF && Live.phase != Live.Phase.PREVIEW) {
+            showError("Sei in diretta dal telefono: termina prima la diretta.")
             return
         }
         saveSettings()

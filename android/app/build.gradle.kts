@@ -67,4 +67,6 @@ dependencies {
     implementation("com.google.android.material:material:1.12.0")
     // WebSocket per la regia e per la chat di Twitch
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    // Diretta dal telefono: invio RTMPS a Twitch (con riconnessione automatica)
+    implementation("com.github.pedroSG94.RootEncoder:rtmp:2.8.2")
 }

@@ -17,6 +17,7 @@ object Auth {
         if (!::prefs.isInitialized) {
             prefs = context.applicationContext.getSharedPreferences("session", Context.MODE_PRIVATE)
         }
+        TwitchApi.init(context)
     }
 
     val loggedIn: Boolean
@@ -54,6 +55,8 @@ object Auth {
             .appendQueryParameter("redirect_to", Config.LOGIN_REDIRECT)
             .appendQueryParameter("code_challenge", challenge)
             .appendQueryParameter("code_challenge_method", "s256")
+            // Insieme all'accesso, il permesso di Twitch per la diretta dal telefono (chiave, titolo, alert)
+            .appendQueryParameter("scopes", TwitchApi.SCOPES)
             // Pagina di conferma di Twitch sempre visibile: si può scegliere un altro account
             .appendQueryParameter("force_verify", "true")
             .build()
@@ -125,6 +128,7 @@ object Auth {
 
     private fun clear() {
         prefs.edit().remove("access").remove("refresh").remove("expires_at").remove("uid").remove("name").remove("login").apply()
+        TwitchApi.clear()
     }
 
     private fun applyTokenResponse(body: String): Boolean {
@@ -146,6 +150,9 @@ object Auth {
             edit.putString("login", pickLogin(user))
         }
         edit.commit()
+        val pAccess = o.optString("provider_token")
+        val pRefresh = o.optString("provider_refresh_token")
+        if (pAccess.isNotEmpty() && pRefresh.isNotEmpty()) TwitchApi.saveLoginTokens(pAccess, pRefresh)
         return true
     }
 

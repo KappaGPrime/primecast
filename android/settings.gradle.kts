@@ -10,6 +10,8 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        // RootEncoder (invio RTMP a Twitch per la diretta dal telefono)
+        maven("https://jitpack.io")
     }
 }
 rootProject.name = "PrimeBroadcaster"

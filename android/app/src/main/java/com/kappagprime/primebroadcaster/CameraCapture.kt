@@ -31,6 +31,13 @@ import java.nio.FloatBuffer
 import java.util.concurrent.Executor
 import kotlin.math.abs
 
+// Disegno sopra l'immagine della fotocamera (alert e chat della diretta), nello stesso OpenGL.
+interface GlOverlay {
+    // x, y, w, h: il riquadro dell'immagine nella superficie attuale (viewport di OpenGL).
+    fun glDraw(x: Int, y: Int, w: Int, h: Int)
+    fun glRelease()
+}
+
 // Fotocamera: Camera2 -> texture OpenGL -> codificatore (+ anteprima nell'app).
 // Passando da OpenGL l'immagine esce sempre dritta, anche girando il telefono.
 class CameraCapture(
@@ -82,6 +89,19 @@ class CameraCapture(
     private var previewSurface: EGLSurface = EGL14.EGL_NO_SURFACE
     private var previewW = 0
     private var previewH = 0
+
+    // Alert e chat disegnati sopra (solo nella diretta dal telefono).
+    @Volatile var overlay: GlOverlay? = null
+    private var activeOverlay: GlOverlay? = null
+
+    // Dimensioni dell'uscita da mostrare nell'anteprima quando il codificatore non c'è ancora.
+    @Volatile private var plannedW = 0
+    @Volatile private var plannedH = 0
+
+    fun setPlannedOutput(width: Int, height: Int) {
+        plannedW = width
+        plannedH = height
+    }
 
     private var program = 0
     private var texId = 0
@@ -335,11 +355,17 @@ class CameraCapture(
         st.updateTexImage()
         st.getTransformMatrix(stMatrix)
         val now = System.nanoTime()
+        val ov = overlay
+        if (ov !== activeOverlay) {
+            activeOverlay?.glRelease()
+            activeOverlay = ov
+        }
 
         if (encoderSurface != EGL14.EGL_NO_SURFACE) {
             EGL14.eglMakeCurrent(eglDisplay, encoderSurface, encoderSurface, eglContext)
             // Verso OBS la frontale non è specchiata (le scritte si leggono dritte).
             draw(0, 0, encoderW, encoderH, rotMatrix(rotation, unmirror = front))
+            ov?.glDraw(0, 0, encoderW, encoderH)
             EGLExt.eglPresentationTimeANDROID(eglDisplay, encoderSurface, now)
             EGL14.eglSwapBuffers(eglDisplay, encoderSurface)
         }
@@ -349,12 +375,13 @@ class CameraCapture(
             GLES20.glClearColor(0f, 0f, 0f, 1f)
             GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
             // L'anteprima mostra la stessa inquadratura che arriva a OBS, adattata al riquadro.
-            val outW = if (encoderW > 0) encoderW else naturalSize().width
-            val outH = if (encoderH > 0) encoderH else naturalSize().height
+            val outW = if (encoderW > 0) encoderW else if (plannedW > 0) plannedW else naturalSize().width
+            val outH = if (encoderH > 0) encoderH else if (plannedH > 0) plannedH else naturalSize().height
             val scale = minOf(previewW.toFloat() / outW, previewH.toFloat() / outH)
             val w = (outW * scale).toInt()
             val h = (outH * scale).toInt()
             draw((previewW - w) / 2, (previewH - h) / 2, w, h, rotMatrix(rotation, unmirror = false))
+            ov?.glDraw((previewW - w) / 2, (previewH - h) / 2, w, h)
             EGL14.eglSwapBuffers(eglDisplay, previewSurface)
         }
     }
@@ -414,6 +441,12 @@ class CameraCapture(
             camera = null
             surfaceTexture?.setOnFrameAvailableListener(null)
             if (eglDisplay != EGL14.EGL_NO_DISPLAY) {
+                try {
+                    EGL14.eglMakeCurrent(eglDisplay, pbuffer, pbuffer, eglContext)
+                    activeOverlay?.glRelease()
+                } catch (_: Exception) {
+                }
+                activeOverlay = null
                 EGL14.eglMakeCurrent(eglDisplay, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)
                 if (encoderSurface != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(eglDisplay, encoderSurface)
                 if (previewSurface != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(eglDisplay, previewSurface)

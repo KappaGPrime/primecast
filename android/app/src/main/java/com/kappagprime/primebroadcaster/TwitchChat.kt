@@ -18,6 +18,8 @@ class ChatLine(
     // null = messaggio normale; altrimenti il tipo di evento (sub, resub, subgift, raid, bits, ...)
     val event: String? = null,
     val system: String? = null,
+    // Emote di Twitch nel testo: (inizio, fine compresa, id), in caratteri Unicode come le manda Twitch
+    val emotes: List<Triple<Int, Int, String>> = emptyList(),
 )
 
 // Chat di Twitch in sola lettura (accesso anonimo, come fa la chat incorporata nei siti).
@@ -106,7 +108,7 @@ class TwitchChat(private val onLine: (ChatLine) -> Unit, private val onState: (S
                     onLine(ChatLine(name, m.tags["color"], text, "bits", "$name ha mandato $bits bit"))
                 } else {
                     val event = if (m.tags["msg-id"] == "highlighted-message") "highlight" else null
-                    onLine(ChatLine(name, m.tags["color"], text, event))
+                    onLine(ChatLine(name, m.tags["color"], text, event, emotes = parseEmotes(m.tags["emotes"])))
                 }
             }
             "USERNOTICE" -> {
@@ -156,6 +158,25 @@ class TwitchChat(private val onLine: (ChatLine) -> Unit, private val onState: (S
         val parts = rest.split(' ').filter { it.isNotEmpty() }
         if (parts.isEmpty()) return null
         return Irc(tags, parts[0], parts.drop(1), trailing)
+    }
+
+    // "25:0-4,12-16/1902:6-10" -> [(0,4,25), (12,16,25), (6,10,1902)]
+    private fun parseEmotes(tag: String?): List<Triple<Int, Int, String>> {
+        if (tag.isNullOrEmpty()) return emptyList()
+        val out = mutableListOf<Triple<Int, Int, String>>()
+        for (group in tag.split('/')) {
+            val colon = group.indexOf(':')
+            if (colon <= 0) continue
+            val id = group.substring(0, colon)
+            for (range in group.substring(colon + 1).split(',')) {
+                val dash = range.indexOf('-')
+                if (dash <= 0) continue
+                val a = range.substring(0, dash).toIntOrNull() ?: continue
+                val b = range.substring(dash + 1).toIntOrNull() ?: continue
+                out += Triple(a, b, id)
+            }
+        }
+        return out.sortedBy { it.first }
     }
 
     private fun unescape(v: String): String {

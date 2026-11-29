@@ -28,9 +28,18 @@ Chi preferisce può ancora usare lo [zip](https://github.com/KappaGPrime/primeca
 
 Telefono e PC devono essere sulla stessa rete (stesso Wi-Fi o stesso router). Il video viaggia cifrato direttamente dal telefono al PC, senza passare da internet e senza buffer (ritardo minimo, come scrcpy).
 
+## Diretta dal telefono
+
+Nella pagina **Diretta** dell'app vai live su Twitch direttamente dal telefono (fotocamera e microfono), anche con il PC spento:
+
+- alert (follow, sub, sub regalate, bit, raid) e chat disegnati sopra l'immagine, da spostare e ridimensionare col dito (**Posizioni**);
+- titolo e categoria dal telefono, chat da scrivere in diretta, spettatori e tempo in alto;
+- orizzontale o verticale, 1080p / 720p / 480p, con la qualità che scende da sola se la rete peggiora e si ricollega da sola se cade.
+
 ## In arrivo
 
-- App Android: live dal telefono con le stesse scene, alert compresi.
+- Passaggio telefono ↔ PC durante la diretta, con una schermata di attesa.
+- Comandi vocali con Claude.
 - iPhone.
 
 ## Sviluppo

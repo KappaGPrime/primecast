@@ -1,0 +1,213 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="16dp">
+
+        <LinearLayout style="@style/PB.Card">
+            <TextView
+                style="@style/PB.Title"
+                android:text="Canale" />
+
+            <EditText
+                android:id="@+id/liveTitle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:hint="Titolo della diretta"
+                android:inputType="textCapSentences"
+                android:maxLength="140"
+                android:textColor="@color/pb_text"
+                android:textColorHint="@color/pb_text_dim" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/liveCategory"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Categoria" />
+
+            <TextView
+                android:id="@+id/liveChannelHint"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="6dp"
+                android:text="Titolo e categoria vengono salvati su Twitch quando premi «Vai in diretta»."
+                android:textColor="@color/pb_text_dim"
+                android:textSize="13sp" />
+        </LinearLayout>
+
+        <LinearLayout style="@style/PB.Card">
+            <TextView
+                style="@style/PB.Title"
+                android:text="Immagine" />
+            <com.google.android.material.button.MaterialButtonToggleGroup
+                android:id="@+id/liveOrient"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="8dp"
+                app:selectionRequired="true"
+                app:singleSelection="true">
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/liveLandscape"
+                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="Orizzontale" />
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/livePortrait"
+                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="Verticale" />
+            </com.google.android.material.button.MaterialButtonToggleGroup>
+            <com.google.android.material.button.MaterialButtonToggleGroup
+                android:id="@+id/liveQuality"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="8dp"
+                app:selectionRequired="true"
+                app:singleSelection="true">
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/liveQHigh"
+                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="1080p" />
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/liveQMedium"
+                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="720p" />
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/liveQLow"
+                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="480p" />
+            </com.google.android.material.button.MaterialButtonToggleGroup>
+            <TextView
+                android:id="@+id/liveQualityHint"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="6dp"
+                android:text="1080p per un buon Wi-Fi o il 5G, 720p va bene quasi ovunque, 480p quando la rete è debole. Se la rete peggiora la qualità scende da sola e poi risale."
+                android:textColor="@color/pb_text_dim"
+                android:textSize="13sp" />
+            <com.google.android.material.materialswitch.MaterialSwitch
+                android:id="@+id/liveNatural"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Audio naturale (locali e posti rumorosi)"
+                android:textColor="@color/pb_text" />
+        </LinearLayout>
+
+        <LinearLayout style="@style/PB.Card">
+            <TextView
+                style="@style/PB.Title"
+                android:text="Alert e chat a schermo" />
+            <com.google.android.material.materialswitch.MaterialSwitch
+                android:id="@+id/liveShowAlerts"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Alert (follow, sub, bit, raid)"
+                android:textColor="@color/pb_text" />
+            <com.google.android.material.materialswitch.MaterialSwitch
+                android:id="@+id/liveChime"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Suono degli alert"
+                android:textColor="@color/pb_text" />
+            <com.google.android.material.materialswitch.MaterialSwitch
+                android:id="@+id/liveShowChat"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Chat"
+                android:textColor="@color/pb_text" />
+            <com.google.android.material.materialswitch.MaterialSwitch
+                android:id="@+id/liveChatBg"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Sfondo scuro dietro la chat"
+                android:textColor="@color/pb_text" />
+            <com.google.android.material.materialswitch.MaterialSwitch
+                android:id="@+id/liveChatFade"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="I messaggi spariscono dopo 30 secondi"
+                android:textColor="@color/pb_text" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:layout_marginBottom="4dp"
+                android:text="Grandezza del testo"
+                android:textColor="@color/pb_text" />
+
+            <com.google.android.material.button.MaterialButtonToggleGroup
+                android:id="@+id/liveTextSize"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="8dp"
+                app:selectionRequired="true"
+                app:singleSelection="true">
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/liveTextS"
+                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="Piccolo" />
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/liveTextM"
+                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="Medio" />
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/liveTextL"
+                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="Grande" />
+            </com.google.android.material.button.MaterialButtonToggleGroup>
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/liveTestAlert"
+                style="@style/Widget.Material3.Button.TonalButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Alert di prova" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/liveResetPos"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Rimetti alert e chat al posto iniziale" />
+
+            <TextView
+                android:id="@+id/liveEventsHint"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="6dp"
+                android:text=""
+                android:textColor="@color/pb_text_dim"
+                android:textSize="13sp" />
+        </LinearLayout>
+    </LinearLayout>
+</ScrollView>

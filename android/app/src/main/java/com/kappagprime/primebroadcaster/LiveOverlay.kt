@@ -1,0 +1,570 @@
+package com.kappagprime.primebroadcaster
+
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.Shader
+import android.graphics.Typeface
+import android.graphics.drawable.BitmapDrawable
+import android.opengl.GLES20
+import android.opengl.GLUtils
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.Looper
+import android.text.Layout
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.StaticLayout
+import android.text.TextPaint
+import android.text.TextUtils
+import android.text.style.ForegroundColorSpan
+import android.text.style.ImageSpan
+import android.text.style.StyleSpan
+import android.util.LruCache
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.nio.FloatBuffer
+import java.util.concurrent.ConcurrentHashMap
+
+// Un evento da mostrare a schermo (follow, sub, bit, raid...).
+class LiveAlert(val kind: String, val name: String, val title: String, val message: String = "")
+
+// Un messaggio della chat a schermo.
+class LiveChatEntry(val line: ChatLine, val timeMs: Long = System.currentTimeMillis())
+
+// Alert e chat disegnati sopra la fotocamera: arrivano uguali in diretta e nell'anteprima.
+// Le posizioni sono in frazioni dell'immagine (0..1), separate per orizzontale e verticale.
+class LiveOverlay(private val context: android.content.Context) : GlOverlay {
+    companion object {
+        const val CHAT = 0
+        const val ALERT = 1
+        private const val ALERT_MS = 6_000L
+        private const val FADE_IN_MS = 350L
+        private const val FADE_OUT_MS = 450L
+
+        private const val VERTEX = """
+            attribute vec4 aPosition;
+            attribute vec2 aTexCoord;
+            varying vec2 vTex;
+            void main() {
+                gl_Position = aPosition;
+                vTex = aTexCoord;
+            }
+        """
+        private const val FRAGMENT = """
+            precision mediump float;
+            varying vec2 vTex;
+            uniform sampler2D sTexture;
+            uniform float uAlpha;
+            void main() {
+                gl_FragColor = texture2D(sTexture, vTex) * uAlpha;
+            }
+        """
+
+        fun defaultRect(layer: Int, landscape: Boolean): RectF = when {
+            layer == CHAT && landscape -> RectF(0.02f, 0.40f, 0.32f, 0.97f)
+            layer == CHAT -> RectF(0.03f, 0.56f, 0.75f, 0.92f)
+            landscape -> RectF(0.30f, 0.05f, 0.70f, 0.23f)
+            else -> RectF(0.08f, 0.08f, 0.92f, 0.19f)
+        }
+    }
+
+    private class Layer {
+        @Volatile var rect = RectF()
+        @Volatile var pending: Bitmap? = null
+        var tex = 0
+        var hasImage = false
+        @Volatile var visible = true
+        @Volatile var startNs = 0L // solo alert: quando è comparso (0 = niente da mostrare)
+    }
+
+    private val layers = arrayOf(Layer(), Layer())
+    private val renderThread = HandlerThread("pb-overlay").apply { start() }
+    private val render = Handler(renderThread.looper)
+    private val main = Handler(Looper.getMainLooper())
+    private val prefs = context.getSharedPreferences("live", android.content.Context.MODE_PRIVATE)
+
+    // Dimensioni dell'immagine in uscita (per disegnare testi nitidi alla grandezza giusta).
+    @Volatile var outW = 1920
+        private set
+    @Volatile var outH = 1080
+        private set
+    var landscape = true
+        private set
+
+    // Impostazioni
+    var showChat = true
+        set(v) { field = v; layers[CHAT].visible = v; save() }
+    var showAlerts = true
+        set(v) { field = v; layers[ALERT].visible = v; save() }
+    var textScale = 1f // 0.8 piccolo, 1 medio, 1.3 grande
+        set(v) { field = v; save(); redrawChat() }
+    var chatBackground = true
+        set(v) { field = v; save(); redrawChat() }
+    var chatFade = false // i messaggi spariscono dopo 30 secondi
+        set(v) { field = v; save(); redrawChat() }
+    var placeholder = false // esempi visibili mentre si sistemano le posizioni (solo prima della diretta)
+        set(v) { field = v; redrawChat() }
+
+    private val chat = ArrayList<LiveChatEntry>()
+    private val alerts = ArrayDeque<LiveAlert>()
+    var onAlertShown: ((LiveAlert) -> Unit)? = null
+
+    init {
+        showChat = prefs.getBoolean("showChat", true)
+        showAlerts = prefs.getBoolean("showAlerts", true)
+        textScale = prefs.getFloat("textScale", 1f)
+        chatBackground = prefs.getBoolean("chatBg", true)
+        chatFade = prefs.getBoolean("chatFade", false)
+    }
+
+    private fun save() {
+        prefs.edit().putBoolean("showChat", showChat).putBoolean("showAlerts", showAlerts)
+            .putFloat("textScale", textScale).putBoolean("chatBg", chatBackground).putBoolean("chatFade", chatFade).apply()
+    }
+
+    fun configure(width: Int, height: Int) {
+        outW = width
+        outH = height
+        landscape = width >= height
+        for (i in layers.indices) layers[i].rect = loadRect(i)
+        redrawChat()
+    }
+
+    private fun key(layer: Int) = (if (layer == CHAT) "chat" else "alert") + if (landscape) "_l" else "_p"
+
+    private fun loadRect(layer: Int): RectF {
+        val s = prefs.getString(key(layer), null) ?: return defaultRect(layer, landscape)
+        val p = s.split(',').mapNotNull { it.toFloatOrNull() }
+        return if (p.size == 4) RectF(p[0], p[1], p[2], p[3]) else defaultRect(layer, landscape)
+    }
+
+    fun rect(layer: Int): RectF = RectF(layers[layer].rect)
+
+    fun setRect(layer: Int, r: RectF, persist: Boolean) {
+        val old = layers[layer].rect
+        layers[layer].rect = RectF(r)
+        if (persist) prefs.edit().putString(key(layer), "${r.left},${r.top},${r.right},${r.bottom}").apply()
+        // Spostare non richiede di ridisegnare: solo cambiando grandezza
+        val resized = kotlin.math.abs(old.width() - r.width()) > 0.001f || kotlin.math.abs(old.height() - r.height()) > 0.001f
+        if (resized || persist) if (layer == CHAT) redrawChat() else redrawAlert()
+    }
+
+    fun resetPositions() {
+        for (i in layers.indices) {
+            prefs.edit().remove(key(i)).apply()
+            layers[i].rect = defaultRect(i, landscape)
+        }
+        redrawChat()
+        redrawAlert()
+    }
+
+    // ---------------------------------------------------------------- chat
+
+    fun addChat(line: ChatLine) {
+        main.post {
+            chat += LiveChatEntry(line)
+            while (chat.size > 60) chat.removeAt(0)
+            redrawChat()
+        }
+    }
+
+    fun clearChat() {
+        main.post {
+            chat.clear()
+            redrawChat()
+        }
+    }
+
+    private val fadeTick = object : Runnable {
+        override fun run() {
+            if (chatFade && chat.isNotEmpty()) redrawChat()
+            main.postDelayed(this, 5_000)
+        }
+    }
+
+    init {
+        main.postDelayed(fadeTick, 5_000)
+    }
+
+    private fun redrawChat() {
+        main.post {
+            val now = System.currentTimeMillis()
+            val entries = if (placeholder && chat.isEmpty()) samples()
+            else chat.filter { !chatFade || now - it.timeMs < 30_000 }
+            val r = layers[CHAT].rect
+            val w = (r.width() * outW).toInt().coerceAtLeast(32)
+            val h = (r.height() * outH).toInt().coerceAtLeast(32)
+            val list = entries.toList()
+            render.removeCallbacksAndMessages(CHAT)
+            render.postAtTime({ layers[CHAT].pending = drawChat(list, w, h) }, CHAT, android.os.SystemClock.uptimeMillis())
+        }
+    }
+
+    private fun samples() = listOf(
+        LiveChatEntry(ChatLine("Spettatore", "#1E90FF", "Ciao a tutti! Qui si vede la chat")),
+        LiveChatEntry(ChatLine("Moderatore", "#00C853", "Trascina il riquadro dove vuoi")),
+        LiveChatEntry(ChatLine("Amico", "#FF7F50", "e allarga l'angolo per ingrandirlo")),
+    )
+
+    private fun baseText() = minOf(outW, outH) * 0.036f * textScale
+
+    private fun drawChat(entries: List<LiveChatEntry>, w: Int, h: Int): Bitmap {
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        if (entries.isEmpty()) return bmp
+        val canvas = Canvas(bmp)
+        val size = baseText()
+        val pad = size * 0.5f
+        val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            textSize = size
+            color = Color.WHITE
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
+            setShadowLayer(size * 0.12f, 0f, size * 0.06f, 0xCC000000.toInt())
+        }
+        val textW = (w - pad * 2).toInt().coerceAtLeast(16)
+        val layouts = ArrayList<StaticLayout>()
+        var used = pad
+        for (e in entries.asReversed()) {
+            val text = buildLine(e.line, size)
+            val l = StaticLayout.Builder.obtain(text, 0, text.length, paint, textW)
+                .setAlignment(Layout.Alignment.ALIGN_NORMAL)
+                .setLineSpacing(0f, 1.05f)
+                .setIncludePad(false)
+                .build()
+            if (used + l.height + pad > h && layouts.isNotEmpty()) break
+            layouts += l
+            used += l.height + size * 0.3f
+        }
+        if (chatBackground) {
+            val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x66000000 }
+            val top = (h - used - pad * 0.4f).coerceAtLeast(0f)
+            canvas.drawRoundRect(RectF(0f, top, w.toFloat(), h.toFloat()), size * 0.6f, size * 0.6f, bg)
+        }
+        var y = h - pad
+        for (l in layouts) {
+            y -= l.height
+            canvas.save() // il messaggio più vecchio, se non ci sta tutto, esce tagliato dall'alto
+            canvas.translate(pad, y)
+            l.draw(canvas)
+            canvas.restore()
+            y -= size * 0.3f
+        }
+        return bmp
+    }
+
+    private fun buildLine(line: ChatLine, size: Float): CharSequence {
+        val sb = SpannableStringBuilder()
+        if (line.event != null && line.event != "highlight" && line.system != null) {
+            val start = sb.length
+            sb.append(line.system)
+            sb.setSpan(StyleSpan(Typeface.BOLD), start, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            sb.setSpan(ForegroundColorSpan(0xFFCBB2FF.toInt()), start, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            if (line.text.isNotEmpty()) sb.append("  ")
+        } else if (line.name.isNotEmpty()) {
+            val start = sb.length
+            sb.append(line.name)
+            sb.setSpan(StyleSpan(Typeface.BOLD), start, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            sb.setSpan(ForegroundColorSpan(nameColor(line.color)), start, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            sb.append(": ")
+        }
+        val textStart = sb.length
+        sb.append(line.text)
+        // Emote al posto delle parole (posizioni di Twitch in caratteri Unicode)
+        for ((a, b, id) in line.emotes) {
+            val s0 = codeIndex(line.text, a) ?: continue
+            val s1 = codeIndex(line.text, b + 1) ?: continue
+            if (s1 <= s0) continue
+            val bmp = Emotes.get(id) { redrawChat() } ?: continue
+            val d = BitmapDrawable(context.resources, bmp)
+            val eh = (size * 1.25f).toInt()
+            d.setBounds(0, 0, eh * bmp.width / bmp.height.coerceAtLeast(1), eh)
+            sb.setSpan(ImageSpan(d, ImageSpan.ALIGN_BOTTOM), textStart + s0, textStart + s1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        return sb
+    }
+
+    private fun codeIndex(text: String, cp: Int): Int? = try {
+        text.offsetByCodePoints(0, cp)
+    } catch (_: Exception) {
+        null
+    }
+
+    private fun nameColor(c: String?): Int {
+        val parsed = try {
+            if (c.isNullOrEmpty()) null else Color.parseColor(c)
+        } catch (_: Exception) {
+            null
+        } ?: return 0xFFBF94FF.toInt()
+        // Nomi troppo scuri si schiariscono, così si leggono sopra la fotocamera
+        val hsv = FloatArray(3)
+        Color.colorToHSV(parsed, hsv)
+        if (hsv[2] < 0.65f) hsv[2] = 0.75f
+        return Color.HSVToColor(hsv)
+    }
+
+    // ---------------------------------------------------------------- alert
+
+    fun pushAlert(a: LiveAlert) {
+        main.post {
+            alerts.addLast(a)
+            if (layers[ALERT].startNs == 0L && !alertBusy) nextAlert()
+        }
+    }
+
+    private var alertBusy = false
+    private var currentAlert: LiveAlert? = null
+
+    private fun nextAlert() {
+        val a = alerts.removeFirstOrNull()
+        if (a == null) {
+            alertBusy = false
+            currentAlert = null
+            return
+        }
+        alertBusy = true
+        currentAlert = a
+        val r = layers[ALERT].rect
+        val w = (r.width() * outW).toInt().coerceAtLeast(32)
+        val h = (r.height() * outH).toInt().coerceAtLeast(32)
+        render.post {
+            layers[ALERT].pending = drawAlert(a, w, h)
+            layers[ALERT].startNs = System.nanoTime()
+            main.post { onAlertShown?.invoke(a) }
+            main.postDelayed({
+                layers[ALERT].startNs = 0L
+                main.postDelayed({ nextAlert() }, 500)
+            }, ALERT_MS)
+        }
+    }
+
+    private fun redrawAlert() {
+        val a = currentAlert ?: return
+        val r = layers[ALERT].rect
+        val w = (r.width() * outW).toInt().coerceAtLeast(32)
+        val h = (r.height() * outH).toInt().coerceAtLeast(32)
+        render.post { layers[ALERT].pending = drawAlert(a, w, h) }
+    }
+
+    private fun alertColors(kind: String): Pair<Int, Int> = when (kind) {
+        "follow" -> 0xFF2F6BFF.toInt() to 0xFF5AA0FF.toInt()
+        "sub", "resub" -> 0xFF772CE8.toInt() to 0xFFB05CFF.toInt()
+        "subgift" -> 0xFFC2185B.toInt() to 0xFFFF5C9A.toInt()
+        "bits" -> 0xFFE65100.toInt() to 0xFFFFB300.toInt()
+        "raid" -> 0xFF00897B.toInt() to 0xFF26D7AE.toInt()
+        else -> 0xFF5C5C66.toInt() to 0xFF8C8C99.toInt()
+    }
+
+    private fun drawAlert(a: LiveAlert, w: Int, h: Int): Bitmap {
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+        val radius = h * 0.22f
+        val (c1, c2) = alertColors(a.kind)
+        val card = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(0f, 0f, w.toFloat(), h.toFloat(), c1, c2, Shader.TileMode.CLAMP)
+        }
+        val inset = h * 0.04f
+        canvas.drawRoundRect(RectF(inset, inset, w - inset, h - inset), radius, radius, card)
+        val border = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = h * 0.03f
+            color = 0x55FFFFFF
+        }
+        canvas.drawRoundRect(RectF(inset, inset, w - inset, h - inset), radius, radius, border)
+
+        val hasMsg = a.message.isNotEmpty()
+        val titleSize = h * (if (hasMsg) 0.20f else 0.24f)
+        val nameSize = h * (if (hasMsg) 0.30f else 0.38f)
+        val msgSize = h * 0.17f
+        val maxW = w - h * 0.5f
+        val title = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            textSize = titleSize
+            color = 0xE6FFFFFF.toInt()
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
+            letterSpacing = 0.08f
+        }
+        val name = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            textSize = nameSize
+            color = Color.WHITE
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
+            setShadowLayer(nameSize * 0.1f, 0f, nameSize * 0.05f, 0x88000000.toInt())
+        }
+        val msg = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            textSize = msgSize
+            color = 0xF0FFFFFF.toInt()
+            textAlign = Paint.Align.CENTER
+        }
+        fun fit(p: TextPaint, s: String): String {
+            while (p.measureText(s) > maxW && p.textSize > 8f) p.textSize *= 0.92f
+            return TextUtils.ellipsize(s, p, maxW, TextUtils.TruncateAt.END).toString()
+        }
+        val cx = w / 2f
+        val t = fit(title, a.title.uppercase())
+        val n = fit(name, a.name)
+        val block = title.textSize + name.textSize * 1.1f + (if (hasMsg) msg.textSize * 1.3f else 0f)
+        var y = (h - block) / 2f + title.textSize * 0.85f
+        canvas.drawText(t, cx, y, title)
+        y += name.textSize * 1.1f
+        canvas.drawText(n, cx, y, name)
+        if (hasMsg) {
+            y += msg.textSize * 1.3f
+            canvas.drawText(fit(msg, a.message), cx, y, msg)
+        }
+        return bmp
+    }
+
+    // ---------------------------------------------------------------- OpenGL (thread della fotocamera)
+
+    private var program = 0
+    private val quad: FloatBuffer = floatBuffer(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f)
+    private val uv: FloatBuffer = floatBuffer(0f, 1f, 1f, 1f, 0f, 0f, 1f, 0f) // bitmap: prima riga in alto
+
+    override fun glDraw(x: Int, y: Int, w: Int, h: Int) {
+        if (program == 0) program = buildProgram()
+        GLES20.glEnable(GLES20.GL_BLEND)
+        GLES20.glBlendFunc(GLES20.GL_ONE, GLES20.GL_ONE_MINUS_SRC_ALPHA) // bitmap già premoltiplicate
+        GLES20.glUseProgram(program)
+        val now = System.nanoTime()
+        for ((i, layer) in layers.withIndex()) {
+            layer.pending?.let { bmp ->
+                layer.pending = null
+                if (layer.tex == 0) {
+                    val t = IntArray(1)
+                    GLES20.glGenTextures(1, t, 0)
+                    layer.tex = t[0]
+                    GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, layer.tex)
+                    GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
+                    GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+                    GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
+                    GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+                }
+                GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, layer.tex)
+                GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, bmp, 0)
+                layer.hasImage = true
+                // l'anteprima e la diretta usano la stessa texture: la bitmap non serve più
+                bmp.recycle()
+            }
+            if (!layer.visible || !layer.hasImage) continue
+            var alpha = 1f
+            var scale = 1f
+            var slide = 0f
+            if (i == ALERT) {
+                val start = layer.startNs
+                if (start == 0L) continue
+                val ms = (now - start) / 1_000_000L
+                when {
+                    ms < FADE_IN_MS -> {
+                        val p = ms / FADE_IN_MS.toFloat()
+                        val e = 1f - (1f - p) * (1f - p) * (1f - p)
+                        alpha = p
+                        scale = 0.7f + 0.3f * e + kotlin.math.sin(p * Math.PI).toFloat() * 0.06f
+                    }
+                    ms > ALERT_MS - FADE_OUT_MS -> {
+                        val p = ((ALERT_MS - ms) / FADE_OUT_MS.toFloat()).coerceIn(0f, 1f)
+                        alpha = p
+                        slide = (1f - p) * 0.25f
+                    }
+                }
+                if (ms > ALERT_MS) continue
+            }
+            val r = layer.rect
+            val lw = r.width() * w * scale
+            val lh = r.height() * h * scale
+            val cx = x + (r.left + r.width() / 2f) * w
+            val cyTop = (r.top + r.height() / 2f - slide * r.height()) * h
+            val vx = (cx - lw / 2f).toInt()
+            val vy = (y + h - cyTop - lh / 2f).toInt() // OpenGL conta dal basso
+            GLES20.glViewport(vx, vy, lw.toInt().coerceAtLeast(1), lh.toInt().coerceAtLeast(1))
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, layer.tex)
+            GLES20.glUniform1f(GLES20.glGetUniformLocation(program, "uAlpha"), alpha)
+            GLES20.glUniform1i(GLES20.glGetUniformLocation(program, "sTexture"), 0)
+            val pos = GLES20.glGetAttribLocation(program, "aPosition")
+            val tc = GLES20.glGetAttribLocation(program, "aTexCoord")
+            GLES20.glEnableVertexAttribArray(pos)
+            GLES20.glVertexAttribPointer(pos, 2, GLES20.GL_FLOAT, false, 0, quad)
+            GLES20.glEnableVertexAttribArray(tc)
+            GLES20.glVertexAttribPointer(tc, 2, GLES20.GL_FLOAT, false, 0, uv)
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+            GLES20.glDisableVertexAttribArray(pos)
+            GLES20.glDisableVertexAttribArray(tc)
+        }
+        GLES20.glDisable(GLES20.GL_BLEND)
+        GLES20.glViewport(x, y, w, h)
+    }
+
+    override fun glRelease() {
+        for (l in layers) {
+            if (l.tex != 0) GLES20.glDeleteTextures(1, intArrayOf(l.tex), 0)
+            l.tex = 0
+            l.hasImage = false
+        }
+        if (program != 0) GLES20.glDeleteProgram(program)
+        program = 0
+        // Al prossimo collegamento le immagini vanno ricaricate
+        redrawChat()
+        redrawAlert()
+    }
+
+    private fun buildProgram(): Int {
+        fun shader(type: Int, src: String): Int {
+            val s = GLES20.glCreateShader(type)
+            GLES20.glShaderSource(s, src)
+            GLES20.glCompileShader(s)
+            return s
+        }
+        val p = GLES20.glCreateProgram()
+        GLES20.glAttachShader(p, shader(GLES20.GL_VERTEX_SHADER, VERTEX))
+        GLES20.glAttachShader(p, shader(GLES20.GL_FRAGMENT_SHADER, FRAGMENT))
+        GLES20.glLinkProgram(p)
+        return p
+    }
+
+    private fun floatBuffer(vararg v: Float): FloatBuffer =
+        ByteBuffer.allocateDirect(v.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer().apply {
+            put(v)
+            position(0)
+        }
+
+    fun release() {
+        main.removeCallbacks(fadeTick)
+        renderThread.quitSafely()
+    }
+}
+
+// Immagini delle emote di Twitch (scaricate una volta e tenute in memoria).
+object Emotes {
+    private val cache = LruCache<String, Bitmap>(300)
+    private val loading = ConcurrentHashMap.newKeySet<String>()
+    private val client = OkHttpClient()
+
+    // Null se non è ancora pronta: quando arriva viene chiamato onReady.
+    fun get(id: String, onReady: () -> Unit): Bitmap? {
+        cache.get(id)?.let { return it }
+        if (!loading.add(id)) return null
+        Thread {
+            try {
+                val url = "https://static-cdn.jtvnw.net/emoticons/v2/$id/static/dark/3.0"
+                client.newCall(Request.Builder().url(url).build()).execute().use { res ->
+                    val bytes = res.body?.bytes()
+                    val bmp = if (res.isSuccessful && bytes != null) BitmapFactory.decodeByteArray(bytes, 0, bytes.size) else null
+                    if (bmp != null) {
+                        cache.put(id, bmp)
+                        onReady()
+                    }
+                }
+            } catch (_: Exception) {
+            } finally {
+                loading.remove(id)
+            }
+        }.start()
+        return null
+    }
+}
