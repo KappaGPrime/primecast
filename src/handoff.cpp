@@ -19,6 +19,7 @@
 #include <QSpinBox>
 #include <QTimer>
 #include <QVBoxLayout>
+#include <util/config-file.h>
 #include <util/platform.h>
 
 #include <cstring>
@@ -201,6 +202,13 @@ bool toPc(QString *error)
 			lastScene = curName;
 		obs_frontend_set_current_scene(mask);
 		obs_source_release(mask);
+	}
+	// Con Enhanced Broadcasting la velocità variabile fa uscire una finestra che blocca la partenza
+	if (config_t *pc = obs_frontend_get_profile_config()) {
+		if (config_get_bool(pc, "Stream1", "EnableMultitrackVideo") && config_get_bool(pc, "Output", "DynamicBitrate")) {
+			config_set_bool(pc, "Output", "DynamicBitrate", false);
+			config_save_safe(pc, "tmp", nullptr);
+		}
 	}
 	obs_frontend_streaming_start();
 	obs_log(LOG_INFO, "passaggio: dal telefono al PC%s", mask ? " (con la maschera)" : "");

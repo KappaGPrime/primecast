@@ -257,7 +257,8 @@ bool apply(const Analysis &a, const Plan &p, QString &error)
 	config_set_bool(c, "Output", "Reconnect", true);
 	config_set_uint(c, "Output", "RetryDelay", 2);
 	config_set_uint(c, "Output", "MaxRetries", 25);
-	config_set_bool(c, "Output", "DynamicBitrate", true); // abbassa da solo se la rete cala
+	// Abbassa da solo se la rete cala; con Enhanced Broadcasting di Twitch non si può (OBS blocca la diretta)
+	config_set_bool(c, "Output", "DynamicBitrate", !config_get_bool(c, "Stream1", "EnableMultitrackVideo"));
 	config_set_string(c, "AdvOut", "Encoder", a.encoder.toUtf8().constData());
 	config_set_bool(c, "AdvOut", "ApplyServiceSettings", true);
 	config_set_bool(c, "AdvOut", "Rescale", false);
