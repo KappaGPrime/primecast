@@ -3,10 +3,10 @@
 #include "twitch.hpp"
 #include "config.hpp"
 #include "http.hpp"
-#include "plugin-support.h"
 
 #include <obs-module.h>
 #include <util/platform.h>
+#include <plugin-support.h>
 
 #include <QByteArray>
 #include <QCryptographicHash>
