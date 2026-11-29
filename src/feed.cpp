@@ -590,7 +590,13 @@ static FeedEvent fromStreamElements(const QJsonObject &a)
 		e.what = L("Feed.Follow");
 	} else if (type == "subscriber") {
 		if (d.value("gifted").toBool() && !d.value("sender").toString().isEmpty() && amount <= 1) {
-			e.type = "giftsub";
+			// sub regalata a una persona: «Sender ha regalato una sub a Nome»
+			e.type = "gift";
+			e.value = 1;
+			QString to = e.name;
+			e.name = d.value("sender").toString();
+			e.login = e.name.toLower();
+			e.what = L("Feed.Gift").arg(1) + QString::fromUtf8(" → ") + to;
 		} else if (d.value("bulkGifted").toBool() || (d.value("gifted").toBool() && amount > 1)) {
 			e.type = "gift";
 			e.name = d.value("sender").toString(e.name);
@@ -823,6 +829,46 @@ QJsonArray Feed::recentJson(int n) const
 	return arr;
 }
 
+// Storico di StreamElements (REST, senza aspettare il collegamento live): sub, Prime, regali, bit, raid, donazioni
+static void seHistory(const QString &token)
+{
+	if (token.isEmpty())
+		return;
+	HttpHeaders h{{"Authorization", "Bearer " + token.toStdString()}};
+	HttpResponse me = http_request("GET", "https://api.streamelements.com/kappa/v2/channels/me", h);
+	QString channel = QJsonDocument::fromJson(QByteArray::fromStdString(me.body)).object().value("_id").toString();
+	if (channel.isEmpty()) {
+		obs_log(LOG_WARNING, "feed: StreamElements non risponde (%d)", me.status);
+		return;
+	}
+	QString after = QDateTime::currentDateTimeUtc().addDays(-7).toString(Qt::ISODateWithMs);
+	QString before = QDateTime::currentDateTimeUtc().addSecs(60).toString(Qt::ISODateWithMs);
+	QString seName = QJsonDocument::fromJson(QByteArray::fromStdString(me.body)).object().value("username").toString();
+	obs_log(LOG_INFO, "feed: StreamElements account %s", seName.toUtf8().constData());
+	std::string url = "https://api.streamelements.com/kappa/v2/activities/" + channel.toStdString() +
+			  "?limit=100&after=" + after.toStdString() + "&before=" + before.toStdString() +
+			  "&mincheer=0&minhost=0&minsub=0&mintip=0&origin=feed"
+			  "&types=follower&types=subscriber&types=tip&types=cheer&types=raid";
+	HttpResponse r = http_request("GET", url, h);
+	QJsonArray list = QJsonDocument::fromJson(QByteArray::fromStdString(r.body)).array();
+	obs_log(LOG_INFO, "feed: storico StreamElements %d attività (%d)", (int)list.size(), r.status);
+	std::vector<FeedEvent> past;
+	for (const QJsonValue &v : list) {
+		FeedEvent e = fromStreamElements(v.toObject());
+		if (!e.type.isEmpty() && !(e.type == "follow" && Twitch::instance().linked()))
+			past.push_back(e);
+	}
+	Feed &f = Feed::instance();
+	int code = r.status;
+	QMetaObject::invokeMethod(&f, [&f, past, code, seName]() {
+		for (const FeedEvent &e : past)
+			f.add(e);
+		if (past.empty())
+			f.setStatus(QString::fromUtf8("Storico di StreamElements vuoto (account StreamElements: %1, risposta %2).")
+					    .arg(seName, QString::number(code)));
+	});
+}
+
 // Storico dei follow da Twitch (ultimi 100, con la data): il feed non parte vuoto anche senza StreamElements
 static void followHistory()
 {
@@ -858,10 +904,14 @@ static void followHistory()
 
 void Feed::start()
 {
-	std::thread(followHistory).detach();
 	if (w)
 		return;
 	load();
+	std::thread(followHistory).detach();
+	{
+		QString t = cfg.seToken;
+		std::thread([t]() { seHistory(t); }).detach();
+	}
 	w = new Worker();
 	w->seToken = cfg.seToken;
 	w->seWanted = !cfg.seToken.isEmpty();
