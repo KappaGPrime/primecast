@@ -33,8 +33,15 @@ class WebSocket {
 public:
 	~WebSocket() { close(); }
 
-	bool open(const std::string &url, const std::string &authorization, std::string &error)
+	bool open(const std::string &urlIn, const std::string &authorization, std::string &error)
 	{
+		// WinHTTP non conosce wss:// e ws:// (dava «indirizzo non valido»: feed di Twitch e di
+		// StreamElements non si collegavano mai). Stesso indirizzo con https:// e http://.
+		std::string url = urlIn;
+		if (url.rfind("wss://", 0) == 0)
+			url = "https://" + url.substr(6);
+		else if (url.rfind("ws://", 0) == 0)
+			url = "http://" + url.substr(5);
 		std::wstring wurl = widen(url);
 		URL_COMPONENTS uc{};
 		uc.dwStructSize = sizeof(uc);
