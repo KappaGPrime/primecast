@@ -414,6 +414,7 @@ class LiveController(
         if (Live.phase == Live.Phase.OFF) {
             Live.chimeOn = prefs.getBoolean("chime", true)
             Live.startPreview(activity, wantLandscape(), prefs.getBoolean("front", false), prefs.getString("quality", "medium") ?: "medium")
+            if (PhoneScenes.current(prefs)?.sources?.any { it.kind == "screen" } == true && !Live.hasProjection) askScreen()
         }
         frame.aspect = Live.outW.toFloat() / Live.outH
         if (surfaceReady && preview.holder.surface.isValid) {
@@ -464,7 +465,7 @@ class LiveController(
         }
         setEditing(false)
         val web = Live.overlay?.webLayers.orEmpty()
-        if (web.isNotEmpty() && prefs.getBoolean("web_sound", true)) {
+        if (web.isNotEmpty() && prefs.getBoolean("web_sound", true) && !Live.hasProjection) {
             // Android chiede il permesso per prendere i suoni degli overlay
             val mpm = activity.getSystemService(android.media.projection.MediaProjectionManager::class.java)
             // Schermo intero: serve solo per i suoni dell'app (Android non registra lo schermo per la diretta)
