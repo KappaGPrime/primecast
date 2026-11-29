@@ -131,6 +131,7 @@ struct Worker {
 	pbws::WebSocket *subWs = nullptr;
 	pbws::WebSocket *seWs = nullptr;
 	std::atomic<bool> seWanted{false};
+	std::atomic<bool> esActive{false}; // EventSub di Twitch attivo: follow/sub/bit/raid arrivano da lì
 	QString seToken;
 };
 
@@ -474,7 +475,10 @@ static void eventSubLoop()
 	QString url = "wss://eventsub.wss.twitch.tv/ws";
 	int backoff = 3;
 	while (!w->stop) {
-		if (w->seWanted || !Twitch::instance().linked() || !Twitch::instance().hasFeedScopes()) {
+		// Gli eventi di Twitch arrivano sempre da Twitch (dal canale collegato); StreamElements serve
+		// per le donazioni, e per tutto il resto solo se Twitch non è collegato.
+		w->esActive = false;
+		if (!Twitch::instance().linked() || !Twitch::instance().hasFeedScopes()) {
 			if (!w->seWanted)
 				QMetaObject::invokeMethod(&feed, [&feed]() {
 					if (!Twitch::instance().linked() || !Twitch::instance().hasFeedScopes())
@@ -518,6 +522,10 @@ static void eventSubLoop()
 					ok = subscribe(session, "channel.subscription.gift", "1", cond) && ok;
 					ok = subscribe(session, "channel.cheer", "1", cond) && ok;
 					ok = subscribe(session, "channel.raid", "1", raidCond) && ok;
+					w->esActive = true;
+					obs_log(LOG_INFO, "feed: eventi Twitch del canale %s %s",
+						Twitch::instance().login().toUtf8().constData(),
+						ok ? "attivi" : "attivi in parte (mancano permessi)");
 					QMetaObject::invokeMethod(&feed, [&feed, ok]() {
 						feed.setStatus(ok ? QString() : L("Feed.PartialTwitch"));
 					});
@@ -529,8 +537,11 @@ static void eventSubLoop()
 					QString type = meta.value("subscription_type").toString();
 					FeedEvent e = fromEventSub(type, payload.value("event").toObject(),
 								   meta.value("message_id").toString());
-					if (!e.type.isEmpty() && e.type != "giftsub")
+					if (!e.type.isEmpty() && e.type != "giftsub") {
+						obs_log(LOG_INFO, "feed: %s da %s (Twitch)",
+							e.type.toUtf8().constData(), e.name.toUtf8().constData());
 						QMetaObject::invokeMethod(&feed, [&feed, e]() { feed.add(e); });
+					}
 				} else if (kind == "revocation") {
 					obs_log(LOG_WARNING, "feed: iscrizione revocata (%s)",
 						payload.value("subscription")
@@ -549,6 +560,7 @@ static void eventSubLoop()
 			w->subWs = nullptr;
 		}
 		ws.close();
+		w->esActive = false;
 		if (!reconnecting) {
 			url = "wss://eventsub.wss.twitch.tv/ws";
 			if (waitStop(backoff))
@@ -658,6 +670,13 @@ static void streamElementsLoop()
 					QString name = arr.at(0).toString();
 					if (name == "authenticated") {
 						backoff = 3;
+						obs_log(LOG_INFO, "feed: StreamElements collegato (canale %s)",
+							arr.at(1)
+								.toObject()
+								.value("channelId")
+								.toString()
+								.toUtf8()
+								.constData());
 						QMetaObject::invokeMethod(&feed, [&feed]() {
 							feed.seOnline = true;
 							feed.setStatus(QString());
@@ -670,8 +689,16 @@ static void streamElementsLoop()
 						break;
 					} else if (name == "event") {
 						FeedEvent e = fromStreamElements(arr.at(1).toObject());
-						if (!e.type.isEmpty() && e.type != "giftsub")
+						// Con Twitch collegato, da StreamElements si prendono solo le donazioni
+						// (il resto arriva già da Twitch: niente doppioni né canali sbagliati)
+						bool take = !e.type.isEmpty() && e.type != "giftsub" &&
+							    (e.type == "tip" || !w->esActive);
+						if (take) {
+							obs_log(LOG_INFO, "feed: %s da %s (StreamElements)",
+								e.type.toUtf8().constData(),
+								e.name.toUtf8().constData());
 							QMetaObject::invokeMethod(&feed, [&feed, e]() { feed.add(e); });
+						}
 					}
 				}
 			}
