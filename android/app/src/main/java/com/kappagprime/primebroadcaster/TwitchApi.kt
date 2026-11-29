@@ -14,7 +14,7 @@ object TwitchApi {
         "moderator:read:chatters moderator:manage:chat_settings moderator:manage:shield_mode " +
         "channel:read:stream_key " +
         // comandi della chat (/mod, /vip, /ban, /timeout, /raid, /shoutout, ...)
-        "channel:manage:moderators channel:manage:vips moderator:manage:banned_users moderator:manage:chat_messages moderator:manage:announcements channel:manage:raids moderator:manage:shoutouts channel:edit:commercial user:manage:chat_color user:manage:whispers"
+        "channel:manage:moderators channel:manage:vips moderator:manage:banned_users moderator:manage:chat_messages moderator:manage:announcements channel:manage:raids moderator:manage:shoutouts channel:edit:commercial user:manage:chat_color user:manage:whispers channel:read:goals"
 
     private lateinit var prefs: SharedPreferences
     private val lock = Any()

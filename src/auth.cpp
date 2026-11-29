@@ -417,7 +417,7 @@ void Auth::startLogin(std::function<void(bool, QString)> done)
 				 "channel:read:subscriptions bits:read user:write:chat user:read:emotes "
 				 "moderator:read:chatters moderator:manage:chat_settings moderator:manage:shield_mode "
 				 // comandi della chat (/mod, /vip, /ban, /timeout, /raid, /shoutout, ...)
-				 "channel:manage:moderators channel:manage:vips moderator:manage:banned_users moderator:manage:chat_messages moderator:manage:announcements channel:manage:raids moderator:manage:shoutouts channel:edit:commercial user:manage:chat_color user:manage:whispers");
+				 "channel:manage:moderators channel:manage:vips moderator:manage:banned_users moderator:manage:chat_messages moderator:manage:announcements channel:manage:raids moderator:manage:shoutouts channel:edit:commercial user:manage:chat_color user:manage:whispers channel:read:goals");
 	// Twitch mostra sempre la pagina di conferma con «Non sei tu?»: così si può cambiare account.
 	q.addQueryItem("force_verify", "true");
 	url.setQuery(q);

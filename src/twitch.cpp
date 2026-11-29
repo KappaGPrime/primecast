@@ -488,6 +488,23 @@ bool Twitch::hasFeedScopes()
 	return !refreshToken.isEmpty();
 }
 
+// Per capire cosa manca: account collegato e permessi assenti
+QString Twitch::feedScopesInfo()
+{
+	std::lock_guard<std::mutex> lock(mutex);
+	QStringList missing;
+	for (const char *sc : {"moderator:read:followers", "channel:read:subscriptions", "bits:read"})
+		if (!grantedScopes.contains(QString::fromLatin1(sc)))
+			missing << QString::fromLatin1(sc);
+	QString who = userLogin.isEmpty() ? QString::fromUtf8("nessun account") : userLogin;
+	QString s = QString::fromUtf8("(Twitch: %1, modalità %2").arg(who, mode.isEmpty() ? QString("-") : mode);
+	if (refreshToken.isEmpty())
+		s += QString::fromUtf8(", senza rinnovo");
+	if (!missing.isEmpty())
+		s += QString::fromUtf8(", mancano: ") + missing.join(", ");
+	return s + ")";
+}
+
 QString Twitch::broadcasterId()
 {
 	std::lock_guard<std::mutex> lock(mutex);

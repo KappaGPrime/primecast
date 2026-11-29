@@ -482,7 +482,7 @@ static void eventSubLoop()
 			if (!w->seWanted)
 				QMetaObject::invokeMethod(&feed, [&feed]() {
 					if (!Twitch::instance().linked() || !Twitch::instance().hasFeedScopes())
-						feed.setStatus(L("Feed.NeedTwitch"));
+						feed.setStatus(L("Feed.NeedTwitch") + "\n" + Twitch::instance().feedScopesInfo());
 				});
 			if (waitStop(10))
 				break;
@@ -681,6 +681,31 @@ static void streamElementsLoop()
 							feed.seOnline = true;
 							feed.setStatus(QString());
 						});
+						// Storico: le attività degli ultimi 7 giorni (così il feed non parte vuoto)
+						QString channel = arr.at(1).toObject().value("channelId").toString();
+						std::thread([token, channel]() {
+							QString after = QDateTime::currentDateTimeUtc().addDays(-7).toString(Qt::ISODate);
+							std::string url = "https://api.streamelements.com/kappa/v2/activities/" +
+									  channel.toStdString() + "?limit=100&after=" +
+									  after.toStdString() +
+									  "&types=follower&types=subscriber&types=tip&types=cheer&types=raid";
+							HttpResponse r = http_request(
+								"GET", url, {{"Authorization", "Bearer " + token.toStdString()}});
+							QJsonArray list = QJsonDocument::fromJson(QByteArray::fromStdString(r.body)).array();
+							obs_log(LOG_INFO, "feed: storico StreamElements %d attività (%d)", (int)list.size(),
+								r.status);
+							std::vector<FeedEvent> past;
+							for (const QJsonValue &v : list) {
+								FeedEvent e = fromStreamElements(v.toObject());
+								if (!e.type.isEmpty() && e.type != "giftsub")
+									past.push_back(e);
+							}
+							Feed &f = Feed::instance();
+							QMetaObject::invokeMethod(&f, [&f, past]() {
+								for (const FeedEvent &e : past)
+									f.add(e);
+							});
+						}).detach();
 					} else if (name == "unauthorized") {
 						QMetaObject::invokeMethod(&feed, [&feed]() {
 							feed.seOnline = false;

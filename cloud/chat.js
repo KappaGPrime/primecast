@@ -142,7 +142,9 @@ const CMD={
  commercial:async a=>{if(await helix('POST','channels/commercial',{broadcaster_id:A.broadcasterId,length:parseInt(a[0])||30}))ok('Pubblicità partita')},
  color:async a=>{if(await helix('PUT','chat/color?user_id='+A.userId+'&color='+encodeURIComponent(a[0]||'')))ok('Colore cambiato')},
  w:async a=>{const u=await userId(a[0]);if(u&&await helix('POST','whispers?from_user_id='+A.userId+'&to_user_id='+u.id,{message:a.slice(1).join(' ')}))ok('Sussurro a '+u.display_name)},
- help:async()=>add('Comandi: /mod /unmod /vip /unvip /ban /unban /timeout nome 10m /untimeout /clear /slow 30 /slowoff /followers 10m /followersoff /subscribers /subscribersoff /emoteonly /emoteonlyoff /uniquechat /uniquechatoff /announce testo /raid nome /unraid /shoutout nome /marker /commercial 30 /color red /w nome testo','sys'),
+ goal:async()=>{const j=await helix('GET','goals?'+B());const g=j&&j.data||[];if(!g.length){add('Nessun obiettivo attivo. Gli obiettivi si creano dal pannello di Twitch: Dashboard → Obiettivi (Twitch non permette di crearli da altre app).','sys');return}
+  for(const x of g)add('🎯 '+esc(x.description||x.type)+': '+x.current_amount+' / '+x.target_amount,'sys')},
+ help:async()=>add('Comandi: /mod /unmod /vip /unvip /ban /unban /timeout nome 10m /untimeout /clear /slow 30 /slowoff /followers 10m /followersoff /subscribers /subscribersoff /emoteonly /emoteonlyoff /uniquechat /uniquechatoff /announce testo /raid nome /unraid /shoutout nome /marker /commercial 30 /color red /w nome testo /goal','sys'),
 };
 CMD.so=CMD.shoutout;CMD.untimeout=CMD.unban;CMD.whisper=CMD.w;CMD.comandi=CMD.help;
 // Cronologia: freccia su = messaggi vecchi, freccia giù = più recenti (come su Twitch)

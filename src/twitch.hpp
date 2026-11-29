@@ -48,6 +48,7 @@ public:
 
 	// Feed attività: servono i permessi in più (follow, sub, bit). Da un thread di lavoro.
 	bool hasFeedScopes();
+	QString feedScopesInfo();
 	QString broadcasterId();
 	QString wsToken();
 	QString publicClientId();
