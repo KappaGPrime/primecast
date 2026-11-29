@@ -580,7 +580,7 @@ object Live {
             } catch (_: Exception) {
             }
         }.start()
-        LiveService.stop(app)
+        if (::app.isInitialized) LiveService.stop(app)
     }
 
     // ---------------------------------------------------------------- cattura dello schermo
