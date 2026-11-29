@@ -783,6 +783,12 @@ void Feed::replay(const FeedEvent &e)
 			act = QJsonDocument::fromJson(QByteArray::fromStdString(g.body)).object();
 		}
 		act["isMock"] = true;
+		if (act.value("provider").toString().isEmpty())
+			act["provider"] = "twitch";
+		act["channel"] = channel;
+		if (act.value("type").toString().isEmpty())
+			obs_log(LOG_WARNING, "feed: attivita %s senza dati: %s", id.toUtf8().constData(),
+				QJsonDocument(act).toJson(QJsonDocument::Compact).left(300).constData());
 		HttpResponse r = http_request("POST",
 					      "https://api.streamelements.com/kappa/v2/activities/" + channel.toStdString() +
 						      "/mock",
