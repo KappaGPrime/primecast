@@ -350,7 +350,6 @@ class LiveController(
             statusText.visibility = View.GONE
         }
         layoutButton.setOnClickListener { setEditing(!editing) }
-        root.findViewById<View>(R.id.liveOverlays).setOnClickListener { toggleOverlays() }
         root.findViewById<View>(R.id.liveSources).setOnClickListener { addSourceMenu() }
         edit.onDelete = { box -> deleteBox(box) }
         root.findViewById<View>(R.id.liveSettings).setOnClickListener { openSettings() }
@@ -455,7 +454,7 @@ class LiveController(
         edit.invalidate()
         layoutButton.text = if (v) "Fatto" else "Posizioni"
         // Mentre sistemi le posizioni i tasti spariscono: tutta l'immagine resta libera da toccare
-        for (id in listOf(R.id.liveFlip, R.id.liveMic, R.id.liveGo, R.id.liveSettings, R.id.liveOverlays, R.id.liveSources))
+        for (id in listOf(R.id.liveFlip, R.id.liveMic, R.id.liveGo, R.id.liveSettings, R.id.liveSources))
             root.findViewById<View>(id).visibility = if (v) View.GONE else View.VISIBLE
         if (v) {
             scenesScroll.visibility = View.GONE
@@ -715,7 +714,7 @@ class LiveController(
         val ov = Live.overlay
         val layers = ov?.webLayers.orEmpty()
         if (ov == null || layers.isEmpty()) {
-            toast("Nessun overlay: sceglili in Impostazioni → Overlay del PC.")
+            toast("Nessuna fonte in questa scena: aggiungile da «Fonti».")
             return
         }
         val names = layers.map { it.source.label }.toTypedArray()
@@ -928,6 +927,7 @@ class LiveController(
             "Immagine o GIF dal telefono",
             "Testo",
             "Fonti da OBS",
+            "Accendi o spegni le fonti della scena",
         )
         AlertDialog.Builder(activity)
             .setTitle("Aggiungi alla scena «${PhoneScenes.current(prefs)?.name ?: ""}»")
@@ -943,6 +943,7 @@ class LiveController(
                         val phone = sc.sources.filter { it.collection == "telefono" }
                         saveSceneSources(phone + chosen)
                     }
+                    6 -> toggleOverlays()
                 }
             }
             .show()
