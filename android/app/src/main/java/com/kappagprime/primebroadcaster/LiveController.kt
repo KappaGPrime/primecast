@@ -102,6 +102,14 @@ class LayoutEditView(context: Context, attrs: AttributeSet?) : View(context, att
             canvas.drawCircle(px.left + handle * 0.6f, px.top + handle * 0.6f, handle / 2f, fill)
             canvas.drawText("🗑", px.left + handle * 0.6f - label.textSize * 0.55f, px.top + handle * 0.6f + label.textSize * 0.38f, label)
             canvas.drawText(box.label, px.left + handle * 1.3f, px.top + 20 * density, label)
+            if (ov.web(box.key)?.hasMedia == true) {
+                // ⏯ pausa/play e ⟲ ricomincia, in basso a sinistra
+                fill.color = 0xCC000000.toInt()
+                canvas.drawCircle(px.left + handle * 0.6f, px.bottom - handle * 0.6f, handle / 2f, fill)
+                canvas.drawCircle(px.left + handle * 1.8f, px.bottom - handle * 0.6f, handle / 2f, fill)
+                canvas.drawText("⏯", px.left + handle * 0.6f - label.textSize * 0.55f, px.bottom - handle * 0.6f + label.textSize * 0.38f, label)
+                canvas.drawText("⟲", px.left + handle * 1.8f - label.textSize * 0.4f, px.bottom - handle * 0.6f + label.textSize * 0.38f, label)
+            }
             val locked = ov.isLocked(box.key)
             fill.color = if (locked) 0xFFEB0400.toInt() else 0xCC000000.toInt()
             canvas.drawCircle(px.right - handle * 0.6f, px.top + handle * 0.6f, handle / 2f, fill)
@@ -137,6 +145,15 @@ class LayoutEditView(context: Context, attrs: AttributeSet?) : View(context, att
                     if (near(e.x, e.y, r.left * width + handle * 0.6f, r.top * height + handle * 0.6f, handle * 0.7f)) {
                         onDelete?.invoke(box)
                         return true
+                    }
+                    val wl = ov.web(box.key)
+                    if (wl?.hasMedia == true) {
+                        if (near(e.x, e.y, r.left * width + handle * 0.6f, r.bottom * height - handle * 0.6f, handle * 0.6f)) {
+                            wl.togglePlay(); return true
+                        }
+                        if (near(e.x, e.y, r.left * width + handle * 1.8f, r.bottom * height - handle * 0.6f, handle * 0.6f)) {
+                            wl.restart(); return true
+                        }
                     }
                     if (near(e.x, e.y, r.right * width - handle * 0.6f, r.top * height + handle * 0.6f, handle * 0.7f)) {
                         ov.setLocked(box.key, !ov.isLocked(box.key))

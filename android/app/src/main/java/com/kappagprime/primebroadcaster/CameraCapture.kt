@@ -106,8 +106,10 @@ class CameraCapture(
     @Volatile private var newFrame = false
     private val tick = object : Runnable {
         override fun run() {
-            if (!ticking || eglDisplay == EGL14.EGL_NO_DISPLAY) return
+            if (!ticking) return
             handler.postDelayed(this, (1000L / fps).coerceAtLeast(10))
+            // OpenGL non ancora pronto: si riprova al giro dopo (prima il disegno si fermava per sempre)
+            if (eglDisplay == EGL14.EGL_NO_DISPLAY) return
             try {
                 drawFrame()
             } catch (e: Exception) {

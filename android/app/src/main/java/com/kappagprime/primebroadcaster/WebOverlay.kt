@@ -588,6 +588,24 @@ class WebLayer(private val context: Context, val source: PcSource) {
         display = null
     }
 
+    val hasMedia get() = source.kind == "video" || source.spec?.toString()?.contains("\"t\":\"video\"") == true
+
+    // Pausa / play dei video della fonte (per provarli senza aspettare)
+    fun togglePlay() {
+        main.post {
+            web?.evaluateJavascript(
+                "(function(){var v=[].slice.call(document.querySelectorAll('video'));var p=v.some(function(x){return !x.paused});" +
+                    "v.forEach(function(x){if(p)x.pause();else{if(x.ended)x.currentTime=0;x.play()}})})()", null
+            )
+        }
+    }
+
+    fun restart() {
+        main.post {
+            web?.evaluateJavascript("document.querySelectorAll('video').forEach(function(x){x.currentTime=0;x.play()})", null)
+        }
+    }
+
     fun reload() {
         main.post { if (visible) pageUrl?.let { web?.loadUrl(it) } }
     }
