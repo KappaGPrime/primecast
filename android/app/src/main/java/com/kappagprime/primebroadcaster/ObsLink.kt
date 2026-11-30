@@ -30,6 +30,7 @@ object ObsLink {
             var finished = false
             var lastState: State? = null
             var socket: WebSocket? = null
+            var opened = false
             fun finish(ok: Boolean, err: String?) {
                 synchronized(this) {
                     if (finished) return
@@ -45,6 +46,7 @@ object ObsLink {
                 .build()
             socket = client.newWebSocket(req, object : WebSocketListener() {
                 override fun onOpen(webSocket: WebSocket, response: Response) {
+                    opened = true
                     // il comando parte subito: se OBS non c'è, risponde il server
                     if (cmd != null) webSocket.send(JSONObject(cmd.toString()).put("t", "cmd").put("id", 1).toString())
                     webSocket.send(JSONObject().put("t", "need_state").toString())
@@ -57,16 +59,22 @@ object ObsLink {
                             lastState = State(true, m.optBoolean("streaming"))
                             if (cmd == null) finish(true, null)
                         }
-                        "result" -> finish(m.optBoolean("ok"), m.optString("error").ifEmpty { null })
+                        "result" -> finish(
+                            m.optBoolean("ok"),
+                            m.optString("error").ifEmpty { null }?.let { if (it == "OBS non è collegato") "Il server non vede OBS collegato alla regia." else it }
+                        )
                     }
                 }
 
                 override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                    finish(false, "OBS non raggiungibile.")
+                    finish(false, "Server della regia non raggiungibile (${response?.code ?: t.javaClass.simpleName}).")
                 }
             })
             main.postDelayed({
-                Thread { finish(cmd == null && lastState != null, if (lastState == null) "OBS non è collegato." else "OBS non ha risposto.") }.start()
+                Thread { finish(
+                    cmd == null && lastState != null,
+                    if (!opened) "Collegamento con la regia non riuscito." else if (lastState == null) "OBS non ha mandato il suo stato." else "OBS non ha risposto al comando."
+                ) }.start()
             }, timeoutMs)
         }.start()
     }
