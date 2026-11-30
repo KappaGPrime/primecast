@@ -488,14 +488,14 @@ object Live {
             main.postDelayed({
                 // OBS parte subito; il telefono si stacca «a strappo» (come una rete persa), senza dire
                 // a Twitch che la diretta è finita: così Twitch aspetta il nuovo arrivato sulla stessa diretta.
-                fun ask(retry: Boolean): Unit = ObsLink.request(JSONObject().put("cmd", "handoff_to_pc"), 8000) { ok, _, e ->
+                fun ask(retry: Boolean): Unit = ObsLink.command("handoff_to_pc") { ok, e ->
                     // se OBS si stava ricollegando alla regia, si riprova una volta
                     if (!ok && retry) {
                         main.postDelayed({ ask(false) }, 2000)
-                        return@request
+                        return@command
                     }
                     showMask(ctx, false)
-                    if (!ok) return@request done((e ?: "OBS non ha risposto.") + " La diretta resta sul telefono.")
+                    if (!ok) return@command done((e ?: "OBS non ha risposto.") + " La diretta resta sul telefono.")
                     dropLive()
                     status = "Diretta passata al PC."
                     notifyChanged()
@@ -513,7 +513,7 @@ object Live {
         startLive()
         if (masked) main.postDelayed({ showMask(ctx, false) }, 7000)
         main.postDelayed({
-            ObsLink.request(JSONObject().put("cmd", "handoff_to_phone"), 8000) { ok, _, err ->
+            ObsLink.command("handoff_to_phone") { ok, err ->
                 done(if (ok) null else (err ?: "OBS non ha risposto: chiudi la diretta da OBS."))
             }
         }, 3000)

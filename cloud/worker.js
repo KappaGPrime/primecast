@@ -84,6 +84,7 @@ export default {
 		const url = new URL(request.url);
 		const parts = url.pathname.split('/').filter(Boolean); // v1, files|uploads|usage|regia, ...
 		if (parts[0] !== 'v1') return error(404, 'non trovato');
+		if (parts[1] === 'regia' && parts[2] === 'cmd') return regiaCmd(request, env, url);
 		if (parts[1] === 'regia') return regiaConnect(request, env, url);
 		// Impostazioni pubbliche per il plugin e l'app (cambiano senza aggiornarli)
 		// Pagina della chat con tutte le emote (pannello «Chat Prime Broadcaster»)
@@ -245,6 +246,19 @@ const CMD_PERM = {
 	record: 'record',
 };
 
+// Comando a OBS con una semplice richiesta (per il passaggio telefono ↔ PC): risponde quando OBS ha eseguito.
+async function regiaCmd(request, env, url) {
+	if (request.method !== 'POST') return error(405, 'serve POST');
+	const owner = url.searchParams.get('owner') || '';
+	if (!/^[0-9a-f-]{36}$/.test(owner)) return error(400, 'proprietario non valido');
+	const uid = await userId(request, env);
+	if (!uid) return error(401, 'accesso non valido');
+	if (uid !== owner) return error(403, 'solo il proprietario');
+	const body = await request.text();
+	const id = env.REGIA.idFromName(owner);
+	return env.REGIA.get(id).fetch(new Request(request.url, { method: 'POST', headers: { 'x-pb-http': '1', 'x-pb-user': uid }, body }));
+}
+
 async function regiaConnect(request, env, url) {
 	if (request.headers.get('upgrade') !== 'websocket') return error(426, 'serve WebSocket');
 	const owner = url.searchParams.get('owner') || '';
@@ -286,6 +300,7 @@ export class RegiaRoom {
 	}
 
 	async fetch(request) {
+		if (request.headers.get('x-pb-http') === '1') return this.httpCmd(request);
 		const role = request.headers.get('x-pb-role');
 		const perms = JSON.parse(request.headers.get('x-pb-perms') || '{}');
 		const user = request.headers.get('x-pb-user') || '';
@@ -306,6 +321,26 @@ export class RegiaRoom {
 			this.toObs({ t: 'need_state' });
 		}
 		return new Response(null, { status: 101, webSocket: client });
+	}
+
+	async httpCmd(request) {
+		let msg;
+		try {
+			msg = JSON.parse(await request.text());
+		} catch (e) {
+			return json({ ok: false, error: 'richiesta non valida' }, 400);
+		}
+		if (this.ctx.getWebSockets('obs').length === 0) return json({ ok: false, error: 'OBS non è collegato' });
+		const id = 'http-' + crypto.randomUUID();
+		this.pending = this.pending || new Map();
+		const result = new Promise((resolve) => {
+			this.pending.set(id, resolve);
+			setTimeout(() => {
+				if (this.pending.delete(id)) resolve({ ok: false, error: 'OBS non ha risposto' });
+			}, 10000);
+		});
+		this.toObs({ t: 'cmd', cmd: String(msg.cmd || ''), id, by: request.headers.get('x-pb-user') || '' });
+		return json(await result);
 	}
 
 	broadcast(obj) {
@@ -337,6 +372,11 @@ export class RegiaRoom {
 		}
 		if (info.role === 'obs') {
 			if (msg.t === 'state') this.state = message;
+			if (msg.t === 'result' && this.pending && this.pending.has(msg.id)) {
+				const done = this.pending.get(msg.id);
+				this.pending.delete(msg.id);
+				done({ ok: !!msg.ok, error: msg.error || null });
+			}
 			if (msg.t === 'state' || msg.t === 'event' || msg.t === 'result' || msg.t === 'props') this.broadcast(message);
 			return;
 		}

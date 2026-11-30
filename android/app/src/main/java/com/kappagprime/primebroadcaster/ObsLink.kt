@@ -19,6 +19,33 @@ object ObsLink {
     private val client = OkHttpClient.Builder().pingInterval(15, TimeUnit.SECONDS).build()
     private val main = Handler(Looper.getMainLooper())
 
+    // Comando a OBS con una richiesta normale (più affidabile del collegamento continuo mentre si è in
+    // diretta): il server risponde quando OBS l'ha eseguito. done arriva sul thread principale.
+    fun command(cmd: String, done: (ok: Boolean, error: String?) -> Unit) {
+        Thread {
+            var ok = false
+            var err: String? = null
+            try {
+                val token = Auth.accessToken() ?: throw Exception("Accesso scaduto: rientra con Twitch.")
+                val url = Config.REGIA_URL.replace("wss://", "https://").replace("/connect", "/cmd") +
+                    "?owner=" + URLEncoder.encode(Auth.userId, "UTF-8")
+                val req = Request.Builder().url(url)
+                    .header("Authorization", "Bearer $token")
+                    .post(okhttp3.RequestBody.create(null, JSONObject().put("cmd", cmd).toString()))
+                    .build()
+                client.newBuilder().callTimeout(20, TimeUnit.SECONDS).build().newCall(req).execute().use { r ->
+                    val body = try { JSONObject(r.body?.string().orEmpty()) } catch (_: Exception) { JSONObject() }
+                    ok = r.isSuccessful && body.optBoolean("ok")
+                    if (!ok) err = body.optString("error").ifEmpty { "errore del server (${r.code})" }
+                        .let { if (it == "OBS non è collegato") "Il server non vede OBS collegato alla regia." else it }
+                }
+            } catch (e: Exception) {
+                err = e.message ?: "Server della regia non raggiungibile."
+            }
+            main.post { done(ok, err) }
+        }.start()
+    }
+
     // cmd = null: solo lo stato. done arriva sul thread principale.
     fun request(cmd: JSONObject?, timeoutMs: Long = 6000, done: (ok: Boolean, state: State?, error: String?) -> Unit) {
         Thread {
