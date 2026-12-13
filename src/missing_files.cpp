@@ -120,14 +120,28 @@ public:
 									    "Non si può annullare.")
 								  .arg(name)) != QMessageBox::Yes)
 					return;
-				if (obs_source_t *s = obs_get_source_by_name(name.toUtf8().constData())) {
-					obs_source_remove(s);
-					obs_source_release(s);
-				}
+				// La fonte si elimina solo DOPO che OBS ha chiuso la finestra: se la togliamo subito, premendo
+				// Applica OBS lavora ancora su quella fonte e si chiude (crash). La riga torna «mancante» così
+				// OBS la salta.
+				model->setData(model->index(r, NewPath), QString(), Qt::EditRole);
 				view->setRowHidden(r, true);
+				QStringList pending = dlg->property("pbDelete").toStringList();
+				pending << name;
+				dlg->setProperty("pbDelete", pending);
 			});
 		}
 		view->setColumnWidth(State, 120);
+		QObject::connect(dlg, &QDialog::finished, qApp, [dlg]() {
+			const QStringList names = dlg->property("pbDelete").toStringList();
+			// un attimo dopo la chiusura, quando OBS ha finito con i suoi file mancanti
+			QTimer::singleShot(500, qApp, [names]() {
+				for (const QString &n : names)
+					if (obs_source_t *s = obs_get_source_by_name(n.toUtf8().constData())) {
+						obs_source_remove(s);
+						obs_source_release(s);
+					}
+			});
+		});
 		QObject::connect(model, &QAbstractItemModel::dataChanged, dlg, refreshStates);
 
 		// --- Tasto «Cerca nel PC» ---
@@ -176,6 +190,8 @@ public:
 					search->setEnabled(true);
 					int ok = 0;
 					for (const auto &[row, name] : rowName) {
+						if (view->isRowHidden(row))
+							continue;
 						auto it = found.find(name);
 						if (it == found.end() || it->second.isEmpty())
 							continue;
