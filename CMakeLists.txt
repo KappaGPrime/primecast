@@ -58,6 +58,8 @@ target_sources(
     src/regia.cpp
     src/handoff.cpp
     src/registi.cpp
+    src/help.cpp
+    src/help.hpp
     src/registi.hpp
     src/handoff.hpp
     src/claude_dock.cpp

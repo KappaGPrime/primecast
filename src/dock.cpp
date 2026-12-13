@@ -15,6 +15,7 @@
 #include <QDialog>
 #include <QGridLayout>
 #include "registi.hpp"
+#include "help.hpp"
 #include "handoff.hpp"
 #include <QFile>
 #include <QFileDialog>
@@ -232,6 +233,9 @@ PrimeCastDock::PrimeCastDock(QWidget *parent) : QWidget(parent)
 		grid->setSpacing(6);
 		grid->setContentsMargins(0, 4, 0, 0);
 		const char *names[] = {"Registi", "Passaggio", "Cloud", "Impostazioni"};
+		auto *howButton = new QPushButton(QString::fromUtf8("Come funziona"), content);
+		howButton->setMinimumHeight(30);
+		connect(howButton, &QPushButton::clicked, this, [this]() { pbhelp::open(this); });
 		for (int i = 0; i < 4; ++i) {
 			auto *b = new QPushButton(QString::fromUtf8(names[i]), content);
 			b->setMinimumHeight(30);
@@ -249,6 +253,7 @@ PrimeCastDock::PrimeCastDock(QWidget *parent) : QWidget(parent)
 				}
 			});
 		}
+		grid->addWidget(howButton, 2, 0, 1, 2);
 		root->addLayout(grid);
 		root->addStretch(1);
 		root->setSpacing(8);

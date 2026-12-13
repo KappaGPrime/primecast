@@ -1,0 +1,82 @@
+#include "help.hpp"
+
+#include <QDesktopServices>
+#include <QDialog>
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QPushButton>
+#include <QScrollArea>
+#include <QUrl>
+#include <QVBoxLayout>
+
+namespace pbhelp {
+
+void open(QWidget *parent)
+{
+	QDialog dlg(parent);
+	dlg.setWindowTitle(QString::fromUtf8("Come funziona · Prime Broadcaster"));
+	dlg.setStyleSheet("QDialog { background: #1E2028; color: #E6E7EE; }"
+			  "QPushButton { background: #272A34; border: 1px solid #3A3D4A; border-radius: 6px; padding: 6px 14px; color: #E6E7EE; }"
+			  "QPushButton#main { background: #9146FF; border: 0; color: white; font-weight: 600; }");
+	dlg.resize(520, 640);
+	auto *lay = new QVBoxLayout(&dlg);
+	auto *sa = new QScrollArea(&dlg);
+	sa->setWidgetResizable(true);
+	sa->setFrameShape(QFrame::NoFrame);
+	auto *text = new QLabel();
+	text->setWordWrap(true);
+	text->setTextFormat(Qt::RichText);
+	text->setContentsMargins(6, 6, 6, 6);
+	const char *sec = "<p style='margin-top:14px'><b style='color:#C9A8FF'>%1</b><br>%2</p>";
+	auto s = [&](const char *t, const char *b) {
+		return QString::fromUtf8(sec).arg(QString::fromUtf8(t), QString::fromUtf8(b));
+	};
+	QString html = QString::fromUtf8("<p style='font-size:15px'><b>Prime Broadcaster</b> rende la diretta più semplice: "
+					 "ti avvisa quando qualcosa non va, ti dà chat e attività dentro OBS e collega il "
+					 "telefono al PC.</p>");
+	html += s("Pannello Stato",
+		  "Avvisi in rosso quando c'è un problema (microfono muto mentre parli, audio del gioco spento, immagine "
+		  "ferma…), lo stato di account, regia e cloud, e i tasti per Registi, Passaggio, Cloud e Impostazioni.");
+	html += s("Attività",
+		  "Follow, sub, gift, bit, raid, donazioni, punti canale e il resto, degli ultimi 30 giorni. Filtri a colori, "
+		  "pausa e muto degli avvisi di StreamElements, e il tasto ⟳ per ripetere un avviso in diretta.");
+	html += s("Chat",
+		  "La chat del canale dentro OBS, con le emote (anche 7TV, BTTV, FFZ), la lista degli utenti e i comandi "
+		  "come /mod, /ban, /annuncio che si eseguono senza finire in chat.");
+	html += s("Cloud",
+		  "Salva le tue scene nel cloud e le ritrovi su un altro PC. Se OBS non trova un file (immagine, video), "
+		  "il plugin lo riprende dal cloud da solo.");
+	html += s("Regia dal telefono",
+		  "Dall'app cambi scena, alzi o abbassi l'audio, accendi e spegni fonti, avvii e fermi diretta e "
+		  "registrazione. Puoi dare la regia anche ad altre persone (Registi), ognuna con i suoi permessi.");
+	html += s("Telefono come fonte",
+		  "La fonte «Telefono (Prime Broadcaster)» mostra in OBS la fotocamera o lo schermo del telefono "
+		  "(anche un gioco), senza indirizzi IP da scrivere: si trovano da soli con il tuo account.");
+	html += s("Passaggio telefono ↔ PC",
+		  "Passi la diretta dal telefono al PC e al contrario. Mentre uno si stacca e l'altro parte, il pubblico vede "
+		  "l'immagine o il video che scegli tu, così non sembra una disconnessione.");
+	html += s("Impostazioni consigliate",
+		  "Controlla il tuo PC e la connessione e imposta OBS da solo (encoder, bitrate, risoluzione, FPS).");
+	html += s("Consiglio",
+		  "Scarica l'app <b>Prime Broadcaster</b> sul telefono: con lo stesso account Twitch hai regia, diretta "
+		  "dal telefono e invio al PC.");
+	text->setText(html);
+	sa->setWidget(text);
+	lay->addWidget(sa, 1);
+	auto *foot = new QHBoxLayout();
+	auto *app = new QPushButton(QString::fromUtf8("Scarica l'app per Android"));
+	app->setObjectName("main");
+	QObject::connect(app, &QPushButton::clicked, &dlg, []() {
+		QDesktopServices::openUrl(
+			QUrl("https://github.com/KappaGPrime/primecast/releases/download/ultima/PrimeBroadcaster-Android.apk"));
+	});
+	auto *close = new QPushButton(QString::fromUtf8("Chiudi"));
+	QObject::connect(close, &QPushButton::clicked, &dlg, &QDialog::accept);
+	foot->addWidget(app);
+	foot->addStretch(1);
+	foot->addWidget(close);
+	lay->addLayout(foot);
+	dlg.exec();
+}
+
+} // namespace pbhelp

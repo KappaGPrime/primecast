@@ -22,6 +22,8 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 
 #include <QMainWindow>
 #include <QMenu>
+#include <QAction>
+#include "help.hpp"
 #include <QMenuBar>
 #include <QDockWidget>
 #include <QTimer>
@@ -180,20 +182,24 @@ bool obs_module_load(void)
 	// Pannelli in più (Pannelli → Feed / Chat Prime Broadcaster)
 	obs_frontend_add_dock_by_id("prime-broadcaster-feed", "Attivit\xC3\xA0 \xC2\xB7 Prime Broadcaster", new FeedDock(main));
 	obs_frontend_add_dock_by_id("prime-broadcaster-chat", "Chat \xC2\xB7 Prime Broadcaster", new ChatDock(main));
-	obs_frontend_add_tools_menu_item(
-		obs_module_text("Dock.Title"),
-		[](void *) {
+	obs_frontend_add_dock_by_id("prime-broadcaster-claude", "Claude (Prime Broadcaster)", new ClaudeDock(main));
+	// Strumenti → Prime Broadcaster ▸ (una voce sola con il sottomenu)
+	{
+		auto *action = static_cast<QAction *>(obs_frontend_add_tools_menu_qaction("Prime Broadcaster"));
+		auto *menu = new QMenu(main);
+		QObject::connect(menu->addAction(QString::fromUtf8("Apri Prime Broadcaster")), &QAction::triggered, []() {
 			if (dock)
 				dock->showDock();
-		},
-		nullptr);
-	obs_frontend_add_tools_menu_item(
-		"Prime Broadcaster: passaggio telefono / PC",
-		[](void *) { handoff::settings(static_cast<QWidget *>(obs_frontend_get_main_window())); }, nullptr);
-	obs_frontend_add_dock_by_id("prime-broadcaster-claude", "Claude (Prime Broadcaster)", new ClaudeDock(main));
-	obs_frontend_add_tools_menu_item(
-		"Prime Broadcaster: impostazioni consigliate",
-		[](void *) { setupwizard::run(static_cast<QWidget *>(obs_frontend_get_main_window())); }, nullptr);
+		});
+		QObject::connect(menu->addAction(QString::fromUtf8("Passaggio telefono / PC")), &QAction::triggered,
+				 [main]() { handoff::settings(main); });
+		QObject::connect(menu->addAction(QString::fromUtf8("Impostazioni consigliate")), &QAction::triggered,
+				 [main]() { setupwizard::run(main); });
+		menu->addSeparator();
+		QObject::connect(menu->addAction(QString::fromUtf8("Come funziona")), &QAction::triggered,
+				 [main]() { pbhelp::open(main); });
+		action->setMenu(menu);
+	}
 	obs_log(LOG_INFO, "plugin caricato (versione %s)", PLUGIN_VERSION);
 	return true;
 }
