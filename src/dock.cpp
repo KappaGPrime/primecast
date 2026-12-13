@@ -12,6 +12,7 @@
 #include <QTimer>
 #include <QDirIterator>
 #include <QDockWidget>
+#include <QDialog>
 #include <QGridLayout>
 #include "registi.hpp"
 #include "handoff.hpp"
@@ -168,25 +169,98 @@ PrimeCastDock::PrimeCastDock(QWidget *parent) : QWidget(parent)
 	auto *setupButton = new QPushButton(QString::fromUtf8("Impostazioni consigliate"), helpBox);
 	setupButton->setToolTip(QString::fromUtf8("Controlla PC e connessione e prepara OBS per la diretta"));
 	connect(setupButton, &QPushButton::clicked, this, [this]() { setupwizard::run(this); });
-	// Riga di tasti come nella bozza: registi, passaggio, impostazioni consigliate
-	{
-		auto *grid = new QGridLayout();
-		grid->setSpacing(6);
-		auto *regButton = new QPushButton(QString::fromUtf8("Registi"), helpBox);
-		regButton->setToolTip(QString::fromUtf8("Chi può comandare il tuo OBS dalla Regia dell'app"));
-		auto *passButton = new QPushButton(QString::fromUtf8("Passaggio"), helpBox);
-		passButton->setToolTip(QString::fromUtf8("Immagine o video mostrati mentre la diretta passa tra telefono e PC"));
-		connect(regButton, &QPushButton::clicked, this, [this]() { registi::open(this); });
-		connect(passButton, &QPushButton::clicked, this, [this]() { handoff::settings(this); });
-		grid->addWidget(regButton, 0, 0);
-		grid->addWidget(passButton, 0, 1);
-		grid->addWidget(setupButton, 1, 0, 1, 2);
-		helpLayout->addLayout(grid);
-	}
+	helpLayout->addWidget(setupButton);
 	helpLayout->addWidget(twitchButton);
 	helpLayout->addWidget(voiceCheck);
 	helpLayout->addWidget(voiceLabel);
 	root->addWidget(helpBox);
+
+	// --- Come nella bozza: il pannello mostra solo lo Stato; Cloud e Impostazioni sono finestre a parte ---
+	auto makeDialog = [this](const QString &title, std::initializer_list<QWidget *> boxes) {
+		auto *dlg = new QDialog(this);
+		dlg->setWindowTitle(title + QString::fromUtf8(" · Prime Broadcaster"));
+		dlg->resize(460, 560);
+		auto *dl = new QVBoxLayout(dlg);
+		dl->setContentsMargins(0, 0, 0, 0);
+		auto *sa = new QScrollArea(dlg);
+		sa->setWidgetResizable(true);
+		sa->setFrameShape(QFrame::NoFrame);
+		auto *inner = new QWidget(sa);
+		auto *il = new QVBoxLayout(inner);
+		for (QWidget *b : boxes) {
+			root->removeWidget(b);
+			b->setParent(inner);
+			il->addWidget(b);
+		}
+		il->addStretch(1);
+		sa->setWidget(inner);
+		dl->addWidget(sa);
+		return dlg;
+	};
+	cloudDialog = makeDialog(QString::fromUtf8("Cloud"), {localBox, cloudBox});
+	settingsDialog = makeDialog(QString::fromUtf8("Impostazioni"), {accountBox, regiaBox, helpBox});
+	closeButton->hide();
+
+	{
+		auto *alertsBox = new QWidget(content);
+		stateAlerts = new QVBoxLayout(alertsBox);
+		stateAlerts->setContentsMargins(0, 0, 0, 0);
+		stateAlerts->setSpacing(8);
+		root->addWidget(alertsBox);
+		auto row = [&](const QString &title, QLabel *&value, QWidget *&dot) {
+			auto *w = new QWidget(content);
+			w->setObjectName("pbRow");
+			w->setAttribute(Qt::WA_StyledBackground);
+			w->setStyleSheet("#pbRow { background: #272a34; border-radius: 6px; }");
+			auto *h = new QHBoxLayout(w);
+			h->setContentsMargins(10, 9, 10, 9);
+			h->setSpacing(8);
+			dot = new QWidget(w);
+			dot->setFixedSize(8, 8);
+			h->addWidget(dot);
+			h->addWidget(new QLabel(title, w));
+			h->addStretch(1);
+			value = new QLabel(w);
+			value->setStyleSheet("color: #8a8d9a;");
+			h->addWidget(value);
+			root->addWidget(w);
+		};
+		row(QString::fromUtf8("Account"), stateAccount, stateAccountDot);
+		row(QString::fromUtf8("Regia"), stateRegia, stateRegiaDot);
+		row(QString::fromUtf8("Cloud"), stateCloud, stateCloudDot);
+		auto *grid = new QGridLayout();
+		grid->setSpacing(6);
+		grid->setContentsMargins(0, 4, 0, 0);
+		const char *names[] = {"Registi", "Passaggio", "Cloud", "Impostazioni"};
+		for (int i = 0; i < 4; ++i) {
+			auto *b = new QPushButton(QString::fromUtf8(names[i]), content);
+			b->setMinimumHeight(30);
+			grid->addWidget(b, i / 2, i % 2);
+			connect(b, &QPushButton::clicked, this, [this, i]() {
+				if (i == 0)
+					registi::open(this);
+				else if (i == 1)
+					handoff::settings(this);
+				else {
+					QDialog *d = i == 2 ? cloudDialog : settingsDialog;
+					d->show();
+					d->raise();
+					d->activateWindow();
+				}
+			});
+		}
+		root->addLayout(grid);
+		root->addStretch(1);
+		root->setSpacing(8);
+		root->setContentsMargins(12, 12, 12, 12);
+		connect(&Assistant::instance(), &Assistant::alertsChanged, this, [this]() { refreshState(); });
+		connect(&Regia::instance(), &Regia::statusChanged, this, [this]() { refreshState(); });
+		connect(&Auth::instance(), &Auth::changed, this, [this]() { refreshState(); });
+		connect(&Twitch::instance(), &Twitch::changed, this, [this]() { refreshState(); });
+		auto *t = new QTimer(this);
+		connect(t, &QTimer::timeout, this, [this]() { refreshState(); });
+		t->start(5000);
+	}
 
 	status = new QLabel(this);
 	status->setWordWrap(true);
@@ -259,6 +333,7 @@ PrimeCastDock::PrimeCastDock(QWidget *parent) : QWidget(parent)
 	refreshRegia();
 
 	refreshAccount();
+	refreshState();
 	refreshLocal();
 	if (!configured())
 		setStatus(T("Error.NotConfigured"), true);
@@ -969,4 +1044,38 @@ void PrimeCastDock::updateStreamButton(int state)
 				      " font-weight: bold; border: none; border-radius: 4px; padding: 4px 8px; }"
 				      "QPushButton:hover, QPushButton:checked:hover { background-color: %2; }")
 				      .arg(color, hover));
+}
+
+// Pannello Stato: avvisi dell'assistente in rosso, poi le righe (pallino verde/giallo/grigio)
+void PrimeCastDock::refreshState()
+{
+	if (!stateAlerts)
+		return;
+	while (QLayoutItem *it = stateAlerts->takeAt(0)) {
+		delete it->widget();
+		delete it;
+	}
+	for (const QString &a : Assistant::instance().alerts()) {
+		auto *l = new QLabel(a);
+		l->setWordWrap(true);
+		l->setTextFormat(Qt::RichText);
+		l->setStyleSheet("background: #4a1820; color: #ffb3bf; border-radius: 6px; padding: 9px 10px;");
+		stateAlerts->addWidget(l);
+	}
+	auto dot = [](QWidget *d, const char *c) {
+		d->setStyleSheet(QString("background: %1; border-radius: 4px;").arg(c));
+	};
+	bool logged = Auth::instance().loggedIn();
+	stateAccount->setText(logged ? (Twitch::instance().login().isEmpty() ? Auth::instance().displayName()
+									    : Twitch::instance().login())
+				     : QString::fromUtf8("non collegato"));
+	dot(stateAccountDot, logged ? "#3cdc8c" : "#5c5f6b");
+	bool on = Regia::instance().enabled(), conn = Regia::instance().connected();
+	stateRegia->setText(!on ? QString::fromUtf8("spenta") : conn ? QString::fromUtf8("collegata") : QString::fromUtf8("mi collego…"));
+	dot(stateRegiaDot, !on ? "#5c5f6b" : conn ? "#3cdc8c" : "#ffc94a");
+	bool working = progressBar && progressBar->isVisible();
+	stateCloud->setText(working ? QString::fromUtf8("sto lavorando…")
+			    : !logged ? QString::fromUtf8("—")
+				      : QString::fromUtf8("%1 salvataggi").arg((int)cloudItems.size()));
+	dot(stateCloudDot, working ? "#ffc94a" : logged ? "#3cdc8c" : "#5c5f6b");
 }

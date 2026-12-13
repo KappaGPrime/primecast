@@ -4,13 +4,16 @@ export const CHAT_HTML = `<!doctype html>
 <html lang="it"><head><meta charset="utf-8"><title>Chat Prime Broadcaster</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
-html,body{margin:0;height:100%;background:#1f2129;color:#e6e7ee;font:14px/1.45 Inter,"Segoe UI",system-ui,sans-serif}
-#head{position:absolute;top:0;left:0;right:0;height:37px;border-bottom:1px solid #2e313c;box-sizing:border-box}
-#title{height:36px;display:flex;align-items:center;justify-content:center;font-weight:700;position:relative}
-#bUs{position:absolute;right:6px;top:4px;height:28px;min-width:28px;border-radius:6px;border:1px solid #3a3d4a;background:#272a34;color:#e6e7ee;cursor:pointer}
-#log{position:absolute;top:37px;left:0;right:0;bottom:44px;overflow-y:auto;padding:6px 10px;box-sizing:border-box}
-#bar{position:absolute;left:0;right:0;bottom:0;height:44px;display:flex;gap:6px;align-items:center;padding:6px 8px;box-sizing:border-box;border-top:1px solid #2e313c;background:#1f2129}
-#bar input{flex:1;min-width:0;height:30px;border-radius:6px;border:1px solid #3a3d4a;background:#272a34;color:#e6e7ee;padding:0 8px;font:inherit}
+html,body{margin:0;height:100%;background:#1e2028;color:#e6e7ee;font:12.5px/1.45 Inter,"Segoe UI",system-ui,sans-serif}
+#head{position:absolute;top:0;left:0;right:0;height:43px;border-bottom:1px solid #262833;box-sizing:border-box}
+#title{height:42px;display:flex;align-items:center;justify-content:center;font-weight:600;font-size:12px;position:relative}
+#bSet{position:absolute;left:12px;top:8px;height:26px;width:26px;border-radius:6px;border:1px solid #3a3d4a;background:#272a34;color:#e6e7ee;cursor:pointer}
+#bUs{position:absolute;right:12px;top:8px;height:26px;width:26px;border-radius:6px;border:1px solid #3a3d4a;background:#272a34;color:#e6e7ee;cursor:pointer}
+#log{position:absolute;top:43px;left:0;right:0;bottom:47px;overflow-y:auto;padding:8px 0;box-sizing:border-box}
+#bar{position:absolute;left:0;right:0;bottom:0;height:47px;display:flex;gap:6px;align-items:center;padding:8px 10px;box-sizing:border-box;border-top:1px solid #262833;background:#1e2028}
+#bar input{flex:1;min-width:0;height:30px;border-radius:6px;border:1px solid #3a3d4a;background:#16171d;color:#e6e7ee;padding:0 34px 0 10px;font:inherit;font-size:12px}
+#bEm{position:absolute;right:84px;bottom:9px;height:28px!important;min-width:28px!important;border:0!important;background:transparent!important;color:#8a8d9a!important}
+#bSend{background:#9146ff!important;border:0!important;color:#fff!important;font-weight:600!important;padding:0 12px;font-size:12px!important}
 #bar button,.pop button{height:30px;min-width:30px;border-radius:6px;border:1px solid #3a3d4a;background:#272a34;color:#e6e7ee;cursor:pointer;font:inherit}
 #bar button:hover,.pop button:hover{background:#323543}
 .pop{position:absolute;left:8px;right:8px;bottom:48px;top:auto;max-height:60%;overflow:auto;background:#262832;border:1px solid #3a3d4a;border-radius:10px;padding:8px;display:none;z-index:5}
@@ -20,21 +23,21 @@ html,body{margin:0;height:100%;background:#1f2129;color:#e6e7ee;font:14px/1.45 I
 #menu{position:fixed;display:none;background:#262832;border:1px solid #3a3d4a;border-radius:8px;padding:4px;z-index:9;min-width:170px}
 #menu div{padding:6px 10px;border-radius:6px;cursor:pointer}#menu div:hover{background:#323543}
 #msg{color:#ffc27a;font-size:12px;padding:0 10px}
-.m{padding:3px 4px;border-radius:6px;word-wrap:break-word}
-.m:hover{background:#262832}
+.m{padding:4px 12px;word-wrap:break-word}
+.m:hover{background:#252731}
 .n{font-weight:700}
 .b{height:18px;width:18px;vertical-align:-4px;margin-right:3px}
 .e{height:28px;vertical-align:middle;margin:-4px 1px}
 .st{display:inline-grid;vertical-align:middle;margin:-4px 1px}
 .st>img{grid-area:1/1;justify-self:center;align-self:center;margin:0}
-.ev{background:#2a2540;border:1px solid #6d5bd0;margin:4px 0;padding:6px 8px}
+.ev{background:#3b2b5c;color:#e3d2ff;margin:6px 12px;padding:7px 10px;border-radius:6px;font-size:12px}.ev:hover{background:#3b2b5c}
 .sys{color:#a9abb8;font-style:italic}
 .mention{background:#4a2a2a}
 #more{position:fixed;left:50%;bottom:52px;transform:translateX(-50%);display:none;background:#6d5bd0;color:#fff;border:0;border-radius:16px;padding:6px 14px;font-weight:700;cursor:pointer}
-</style></head><body><div id="head"><div id="title"><span id="chName">Chat</span><button id="bUs" title="Utenti in chat">👥</button></div></div><div id="log"></div><button id="more">Nuovi messaggi ↓</button>
+</style></head><body><div id="head"><div id="title"><span id="chName">Chat</span><button id="bSet" title="Impostazioni della chat">⚙</button><button id="bUs" title="Utenti in chat">≡</button></div></div><div id="log"></div><button id="more">Nuovi messaggi ↓</button>
 <div class="pop" id="emotesPop"></div><div class="pop" id="usersPop"></div><div class="pop" id="setPop"></div>
 <div id="bar"><input id="text" maxlength="500" placeholder="Accedi dal pannello Prime Broadcaster per scrivere" disabled>
-<button id="bSend" title="Invia">Invia</button><button id="bEm" title="Emote">☺</button><button id="bSet" title="Impostazioni della chat">⚙</button></div>
+<button id="bEm" title="Emote">☺</button><button id="bSend" title="Invia">Invia</button></div>
 <div id="menu"><div data-a="in">Zoom +</div><div data-a="out">Zoom −</div><div data-a="reset">Ripristina zoom</div><div data-a="reload">Aggiorna</div><div data-a="copy">Copia</div></div>
 <script>
 const P=new URLSearchParams(location.search);const CH=(P.get('channel')||'').toLowerCase();const RO=P.get('ro')==='1';
@@ -77,7 +80,7 @@ function add(html,cls){const d=document.createElement('div');d.className='m '+(c
 function line(t,user,text,action){
  const color=t.color||'#b57bff';let b='';for(const x of (t.badges||'').split(',').filter(Boolean)){const u=badges[x];if(u)b+='<img class="b" src="'+esc(u)+'" alt="">'}
  const body=render(text,t);const me=CH&&text.toLowerCase().includes('@'+CH);
- add(b+'<span class="n" style="color:'+esc(color)+'">'+esc(t['display-name']||user)+'</span>'+(action?' ':': ')+'<span'+(action?' style="color:'+esc(color)+'"':'')+'>'+body+'</span>',me?'mention':'');
+ add(b+'<span class="n" style="color:'+esc(color)+'">'+esc(t['display-name']||user)+'</span> <span style="color:'+(action?esc(color):'#dadce5')+'">'+body+'</span>',me?'mention':'');
 }
 let roomLoaded=false;
 function connect(){
@@ -90,8 +93,8 @@ function connect(){
   const user=prefix.split('!')[0];
   if(cmd==='ROOMSTATE'&&!roomLoaded&&t['room-id']){roomLoaded=true;loadEmotes(t['room-id'])}
   else if(cmd==='PRIVMSG'){let text=trailing,action=false;if(text.startsWith('\\u0001ACTION ')){text=text.slice(8,-1);action=true}
-   if(t.bits)add('💎 <b>'+esc(t['display-name']||user)+'</b> '+esc(t.bits)+' bit','ev');line(t,user,text,action)}
-  else if(cmd==='USERNOTICE'){add('⭐ '+esc(t['system-msg']||'')+(trailing?' — '+render(trailing,t):''),'ev')}
+   if(t.bits)add('◆ <b>'+esc(t['display-name']||user)+'</b> '+esc(t.bits)+' bit','ev');line(t,user,text,action)}
+  else if(cmd==='USERNOTICE'){add('★ '+esc(t['system-msg']||'')+(trailing?' — '+render(trailing,t):''),'ev')}
   else if(cmd==='CLEARCHAT'){if(trailing){for(const el of [...log.children])if(el.dataset.u===trailing)el.remove()}}
   else if(cmd==='RECONNECT')ws.close();
  }};
@@ -111,7 +114,7 @@ async function helix(method,path,body){if(!A)return null;const r=await fetch('ht
  if(r.status===204)return {};let j=null;try{j=await r.json()}catch(e){}if(!r.ok){const msg=(j&&j.message)||('Errore '+r.status);
  if(/scope/i.test(msg)){if(!window.__pbScope){window.__pbScope=1;add('⚠ Mancano dei permessi di Twitch: nel pannello Prime Broadcaster premi il tasto di Twitch in basso («Scollega») e poi «Collega», oppure esci e rientra.','sys')}}
  else add('⚠ '+esc(msg),'sys');return null}return j}
-window.pbAuth=d=>{const first=!A;A=d;input.disabled=false;input.placeholder='Scrivi in chat…';if(first)loadMyEmotes()};
+window.pbAuth=d=>{const first=!A;A=d;input.disabled=false;input.placeholder='Scrivi in chat… (/mod, /ban, /annuncio)';if(first)loadMyEmotes()};
 if(window.pbAuthData)window.pbAuth(window.pbAuthData);
 // Comandi come nella chat di Twitch: si eseguono e basta, non finiscono in chat.
 async function userId(login){login=(login||'').replace(/^@/,'').toLowerCase();if(!login)return null;const j=await helix('GET','users?login='+encodeURIComponent(login));const u=j&&j.data&&j.data[0];if(!u){add('⚠ Utente non trovato: '+esc(login),'sys');return null}return u}

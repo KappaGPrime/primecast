@@ -79,6 +79,14 @@ async function checkSpace(env, size) {
 }
 
 export default {
+	// Ogni giorno una piccola lettura su Supabase: il piano gratuito mette il progetto in pausa
+	// dopo 7 giorni senza richieste, e allora nessuno riesce più a entrare nell'app.
+	async scheduled(event, rawEnv, ctx) {
+		const env = { ...DEFAULTS, ...rawEnv };
+		ctx.waitUntil(fetch(`${env.SUPABASE_URL}/rest/v1/regia_access?select=owner_id&limit=1`, {
+			headers: { apikey: env.SUPABASE_KEY },
+		}).catch(() => {}));
+	},
 	async fetch(request, rawEnv) {
 		const env = { ...DEFAULTS, ...rawEnv };
 		const url = new URL(request.url);

@@ -319,6 +319,29 @@ void Feed::add(FeedEvent e)
 			return;
 	if (e.time == 0)
 		e.time = now();
+	// La stessa sub arriva spesso due volte (Twitch manda «sub» e «messaggio di sub», e anche StreamElements):
+	// se lo stesso utente ha già una sub a pochi minuti, si tiene una riga sola con le informazioni più complete.
+	if (e.type == "sub" && !e.login.isEmpty()) {
+		for (FeedEvent &x : list) {
+			if (x.type == "sub" && x.login.compare(e.login, Qt::CaseInsensitive) == 0 &&
+			    std::llabs(x.time - e.time) < 300) {
+				if (e.value > x.value || (x.msg.isEmpty() && !e.msg.isEmpty())) {
+					x.value = std::max(x.value, e.value);
+					if (e.value >= x.value)
+						x.what = e.what;
+					if (!e.msg.isEmpty())
+						x.msg = e.msg;
+				}
+				if (x.seId.isEmpty())
+					x.seId = e.seId;
+				if (x.seRaw.isEmpty())
+					x.seRaw = e.seRaw;
+				save();
+				emit changed();
+				return;
+			}
+		}
+	}
 	list.push_back(e);
 	std::sort(list.begin(), list.end(), [](const FeedEvent &a, const FeedEvent &b) { return a.time < b.time; });
 	qint64 limit = now() - 7 * 24 * 3600;

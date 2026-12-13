@@ -28,8 +28,8 @@ namespace registi {
 namespace {
 
 const std::pair<const char *, const char *> PERMS[] = {
-	{"scenes", "Scene"},     {"audio", "Audio"},     {"sources", "Fonti"},
-	{"stream", "Diretta"},   {"record", "Registra"}, {"chat", "Chat"},
+	{"scenes", "Scene"}, {"audio", "Audio"},     {"sources", "Fonti"},
+	{"chat", "Chat"},     {"stream", "Diretta"}, {"record", "Registra"},
 };
 
 const char *STYLE =
@@ -65,8 +65,7 @@ public:
 		resize(460, 520);
 		auto *lay = new QVBoxLayout(this);
 		auto *hint = new QLabel(QString::fromUtf8(
-			"Chi può comandare il tuo OBS dalla Regia dell'app. Gli basta entrare nell'app con il suo Twitch. "
-			"Gli stessi registi li vedi anche sul telefono."));
+			"Chi può comandare il tuo OBS dalla Regia dell'app. Gli stessi registi li vedi anche sul telefono."));
 		hint->setObjectName("hint");
 		hint->setWordWrap(true);
 		lay->addWidget(hint);
@@ -91,9 +90,14 @@ public:
 		status->setObjectName("hint");
 		lay->addWidget(status);
 		auto *close = new QPushButton(QString::fromUtf8("Chiudi"));
+		auto *saveBtn = new QPushButton(QString::fromUtf8("Salva"));
+		saveBtn->setObjectName("main");
+		saveBtn->setToolTip(QString::fromUtf8("Le modifiche si salvano già da sole a ogni casella"));
 		auto *foot = new QHBoxLayout();
 		foot->addStretch(1);
 		foot->addWidget(close);
+		foot->addWidget(saveBtn);
+		connect(saveBtn, &QPushButton::clicked, this, &QDialog::accept);
 		lay->addLayout(foot);
 		connect(close, &QPushButton::clicked, this, &QDialog::accept);
 		auto doAdd = [this]() {

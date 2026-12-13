@@ -65,6 +65,12 @@ private:
 	QCheckBox *regiaCheck;
 	QLabel *regiaLabel;
 	void refreshRegia();
+	// Pannello «Stato» (come la bozza): avvisi in rosso, righe di stato e quattro tasti
+	void refreshState();
+	class QVBoxLayout *stateAlerts = nullptr;
+	QLabel *stateAccount = nullptr, *stateRegia = nullptr, *stateCloud = nullptr;
+	QWidget *stateAccountDot = nullptr, *stateRegiaDot = nullptr, *stateCloudDot = nullptr;
+	class QDialog *cloudDialog = nullptr, *settingsDialog = nullptr;
 	QCheckBox *assistCheck;
 	QPushButton *twitchButton;
 	QCheckBox *voiceCheck;

@@ -16,3 +16,6 @@ class_name = "RegiaRoom"
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["RegiaRoom"]
+
+[triggers]
+crons = ["17 4 * * *"]

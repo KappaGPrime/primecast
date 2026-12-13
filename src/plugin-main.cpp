@@ -170,7 +170,7 @@ bool obs_module_load(void)
 
 	auto *main = static_cast<QMainWindow *>(obs_frontend_get_main_window());
 	dock = new PrimeCastDock(main);
-	if (!obs_frontend_add_dock_by_id("prime-broadcaster", obs_module_text("Dock.Title"), dock)) {
+	if (!obs_frontend_add_dock_by_id("prime-broadcaster", "Stato \xC2\xB7 Prime Broadcaster", dock)) {
 		obs_log(LOG_ERROR, "impossibile aggiungere il pannello");
 		delete dock;
 		dock = nullptr;
@@ -178,8 +178,8 @@ bool obs_module_load(void)
 	}
 	obs_frontend_add_event_callback(on_frontend_event, nullptr);
 	// Pannelli in più (Pannelli → Feed / Chat Prime Broadcaster)
-	obs_frontend_add_dock_by_id("prime-broadcaster-feed", obs_module_text("Feed.Title"), new FeedDock(main));
-	obs_frontend_add_dock_by_id("prime-broadcaster-chat", obs_module_text("Chat.Title"), new ChatDock(main));
+	obs_frontend_add_dock_by_id("prime-broadcaster-feed", "Attivit\xC3\xA0 \xC2\xB7 Prime Broadcaster", new FeedDock(main));
+	obs_frontend_add_dock_by_id("prime-broadcaster-chat", "Chat \xC2\xB7 Prime Broadcaster", new ChatDock(main));
 	obs_frontend_add_tools_menu_item(
 		obs_module_text("Dock.Title"),
 		[](void *) {

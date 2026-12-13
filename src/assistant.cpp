@@ -1088,17 +1088,23 @@ void Assistant::tick()
 		d->gameTitle.clear();
 		d->unhookedSince = t;
 	}
-	bool gameSilent = scan.gameHooked && t - d->hookedSince >= 10 && !anyGameLoud;
+	// Avviso solo quando l'audio del gioco è davvero spento: fonte mutata, che cattura il programma sbagliato
+	// o che non c'è proprio. Se la fonte c'è ed è accesa, un gioco in silenzio per un momento non è un problema.
+	bool settled = scan.gameHooked && t - d->hookedSince >= 10;
+	(void)anyGameLoud;
 	QString gameText;
-	if (!wrongCapture.isEmpty())
+	bool gameProblem = false;
+	if (!wrongCapture.isEmpty()) {
 		gameText = L("Assist.GameWrongCapture").arg(game, wrongCapture.join(", "));
-	else if (!mutedGame.isEmpty())
+		gameProblem = true;
+	} else if (!mutedGame.isEmpty()) {
 		gameText = L("Assist.GameAudioMuted").arg(game, mutedGame.join(", "));
-	else if (anyGameSource)
-		gameText = L("Assist.GameNoAudio").arg(game);
-	else
+		gameProblem = true;
+	} else if (!anyGameSource) {
 		gameText = L("Assist.GameNoSource").arg(game);
-	alertIf("game-audio", gameSilent, gameText);
+		gameProblem = true;
+	}
+	alertIf("game-audio", settled && gameProblem, gameText);
 
 	// Fonti con l'immagine ferma
 	updateFrozenList(scan.cameras);

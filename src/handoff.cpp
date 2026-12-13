@@ -9,6 +9,7 @@
 #include <QDialogButtonBox>
 #include <QFile>
 #include <QFileDialog>
+#include <QFrame>
 #include <QFileInfo>
 #include <QHBoxLayout>
 #include <QJsonDocument>
@@ -140,18 +141,28 @@ void settings(QWidget *parent)
 {
 	Cfg c = load();
 	QDialog dlg(parent);
-	dlg.setWindowTitle(QString::fromUtf8("Passaggio telefono ↔ PC"));
+	dlg.setWindowTitle(QString::fromUtf8("Passaggio della diretta · Prime Broadcaster"));
+	dlg.setStyleSheet(
+		"QDialog { background: #1E2028; color: #E6E7EE; }"
+		"QLabel#hint { color: #8A8D9A; font-size: 12px; }"
+		"QLabel#sec { color: #8A8D9A; font-size: 11px; font-weight: 600; margin-top: 6px; }"
+		"QFrame#card { background: #16171D; border: 1px solid #2E313C; border-radius: 6px; }"
+		"QFrame#cardOn { background: #221D33; border: 1px solid #9146FF; border-radius: 6px; }"
+		"QLineEdit, QSpinBox { background: #16171D; border: 1px solid #3A3D4A; border-radius: 6px; padding: 6px 10px; color: #E6E7EE; }"
+		"QPushButton { background: #272A34; border: 1px solid #3A3D4A; border-radius: 6px; padding: 6px 14px; color: #E6E7EE; }");
 	auto *lay = new QVBoxLayout(&dlg);
-	auto *info = new QLabel(QString::fromUtf8(
-		"Quando passi la diretta dal telefono al PC (o al contrario), OBS mostra questa immagine o "
-		"questo video mentre uno si stacca e l'altro parte, così in diretta non si vede il buco.\n"
-		"Il passaggio lo avvii dall'app, nella pagina Diretta."));
+	lay->setSpacing(8);
+	auto *info = new QLabel(QString::fromUtf8("Cosa vede il pubblico mentre la diretta passa da un dispositivo all'altro."));
+	info->setObjectName("hint");
 	info->setWordWrap(true);
 	lay->addWidget(info);
+	auto *s1 = new QLabel(QString::fromUtf8("Immagine o video della maschera"));
+	s1->setObjectName("sec");
+	lay->addWidget(s1);
 	auto *row = new QHBoxLayout();
 	auto *edit = new QLineEdit(c.file);
 	edit->setPlaceholderText(QString::fromUtf8("Nessuna immagine o video scelti"));
-	auto *pick = new QPushButton(QString::fromUtf8("Scegli…"));
+	auto *pick = new QPushButton(QString::fromUtf8("Scegli immagine o video…"));
 	row->addWidget(edit, 1);
 	row->addWidget(pick);
 	lay->addLayout(row);
@@ -163,21 +174,40 @@ void settings(QWidget *parent)
 			edit->setText(f);
 	});
 	auto *secRow = new QHBoxLayout();
-	secRow->addWidget(new QLabel(QString::fromUtf8("Resta a schermo quando il PC riparte:")));
+	secRow->addWidget(new QLabel(QString::fromUtf8("Resta a schermo")));
 	auto *sec = new QSpinBox();
 	sec->setRange(1, 60);
-	sec->setSuffix(QString::fromUtf8(" secondi"));
+	sec->setSuffix(QString::fromUtf8(" s"));
 	sec->setValue(c.seconds);
 	secRow->addWidget(sec);
 	secRow->addStretch(1);
 	lay->addLayout(secRow);
+	auto *s2 = new QLabel(QString::fromUtf8("Passa la diretta a"));
+	s2->setObjectName("sec");
+	lay->addWidget(s2);
+	auto card = [&](const char *title, const char *sub, bool on) {
+		auto *f = new QFrame();
+		f->setObjectName(on ? "cardOn" : "card");
+		auto *v = new QVBoxLayout(f);
+		v->setContentsMargins(12, 9, 12, 9);
+		v->setSpacing(1);
+		v->addWidget(new QLabel(QString::fromUtf8("<b>%1</b>").arg(QString::fromUtf8(title))));
+		auto *l = new QLabel(QString::fromUtf8(sub));
+		l->setObjectName("hint");
+		v->addWidget(l);
+		f->setEnabled(on);
+		lay->addWidget(f);
+	};
+	card("Telefono", "Il passaggio si avvia dall'app, nella pagina Diretta", true);
+	card("Un altro PC", "In arrivo: passare la diretta a un altro streamer del gruppo", false);
+	lay->addStretch(1);
 	auto *box = new QDialogButtonBox(QDialogButtonBox::Save | QDialogButtonBox::Cancel);
 	box->button(QDialogButtonBox::Save)->setText(QString::fromUtf8("Salva"));
 	box->button(QDialogButtonBox::Cancel)->setText(QString::fromUtf8("Annulla"));
 	lay->addWidget(box);
 	QObject::connect(box, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
 	QObject::connect(box, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
-	dlg.resize(560, 0);
+	dlg.resize(460, 0);
 	if (dlg.exec() != QDialog::Accepted)
 		return;
 	c.file = edit->text().trimmed();
