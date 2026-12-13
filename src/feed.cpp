@@ -800,7 +800,7 @@ static void streamElementsLoop()
 							std::string url = "https://api.streamelements.com/kappa/v2/activities/" +
 									  channel.toStdString() + "?limit=100&after=" +
 									  after.toStdString() +
-									  "";
+									  "&types=follower&types=subscriber&types=tip&types=cheer&types=raid";
 							HttpResponse r = http_request(
 								"GET", url, {{"Authorization", "Bearer " + token.toStdString()}});
 							QJsonArray list = QJsonDocument::fromJson(QByteArray::fromStdString(r.body)).array();
