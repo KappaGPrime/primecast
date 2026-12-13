@@ -24,6 +24,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include <QMenu>
 #include <QAction>
 #include "help.hpp"
+#include "missing_files.hpp"
 #include <QMenuBar>
 #include <QDockWidget>
 #include <QTimer>
@@ -162,6 +163,7 @@ static void on_frontend_event(enum obs_frontend_event event, void *)
 bool obs_module_load(void)
 {
 	register_phone_source();
+	missingfiles::install();
 	QObject::connect(&Auth::instance(), &Auth::changed, [] { phone_sources_poke(); });
 
 	// Prima i servizi (leggono le impostazioni salvate), poi il pannello che mostra le loro caselle

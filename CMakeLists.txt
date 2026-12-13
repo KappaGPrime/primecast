@@ -59,6 +59,8 @@ target_sources(
     src/handoff.cpp
     src/registi.cpp
     src/help.cpp
+    src/missing_files.cpp
+    src/missing_files.hpp
     src/help.hpp
     src/registi.hpp
     src/handoff.hpp
