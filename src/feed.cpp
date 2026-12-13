@@ -1078,6 +1078,13 @@ static void followHistory()
 	});
 }
 
+void Feed::reloadHistory()
+{
+	std::thread(followHistory).detach();
+	QString t = cfg.seToken;
+	std::thread([t]() { seHistory(t); }).detach();
+}
+
 void Feed::start()
 {
 	if (w)

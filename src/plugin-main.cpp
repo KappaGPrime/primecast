@@ -22,6 +22,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 
 #include <QMainWindow>
 #include <QMenu>
+#include <QIcon>
 #include <QAction>
 #include "help.hpp"
 #include "missing_files.hpp"
@@ -57,6 +58,20 @@ static PrimeCastDock *dock = nullptr;
 static const char *PB_DOCKS[] = {"prime-broadcaster", "prime-broadcaster-feed", "prime-broadcaster-chat",
 				 "prime-broadcaster-claude"};
 
+// Logo giallo di Prime Broadcaster (accanto alle voci nei menu di OBS)
+static QIcon pbLogoIcon()
+{
+	static QIcon icon;
+	if (icon.isNull()) {
+		char *path = obs_module_file("logo.png");
+		if (path) {
+			icon = QIcon(QString::fromUtf8(path));
+			bfree(path);
+		}
+	}
+	return icon;
+}
+
 static void groupDocksMenu()
 {
 	auto *main = static_cast<QMainWindow *>(obs_frontend_get_main_window());
@@ -84,6 +99,7 @@ static void groupDocksMenu()
 		if (!sub) {
 			sub = new QMenu(QString::fromUtf8("Prime Broadcaster"), docksMenu);
 			sub->setObjectName("pbDocksMenu");
+			sub->setIcon(pbLogoIcon());
 			QAction *first = docksMenu->actions().isEmpty() ? nullptr : docksMenu->actions().first();
 			docksMenu->insertMenu(first, sub);
 		}
@@ -201,6 +217,7 @@ bool obs_module_load(void)
 		QObject::connect(menu->addAction(QString::fromUtf8("Come funziona")), &QAction::triggered,
 				 [main]() { pbhelp::open(main); });
 		action->setMenu(menu);
+		action->setIcon(pbLogoIcon());
 	}
 	obs_log(LOG_INFO, "plugin caricato (versione %s)", PLUGIN_VERSION);
 	return true;

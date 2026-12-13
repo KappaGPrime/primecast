@@ -11,9 +11,8 @@ html,body{margin:0;height:100%;background:#1e2028;color:#e6e7ee;font:12.5px/1.45
 #bUs{position:absolute;right:12px;top:8px;height:26px;width:26px;border-radius:6px;border:1px solid #3a3d4a;background:#272a34;color:#e6e7ee;cursor:pointer}
 #log{position:absolute;top:43px;left:0;right:0;bottom:47px;overflow-y:auto;padding:8px 0;box-sizing:border-box}
 #bar{position:absolute;left:0;right:0;bottom:0;height:47px;display:flex;gap:6px;align-items:center;padding:8px 10px;box-sizing:border-box;border-top:1px solid #262833;background:#1e2028}
-#bar input{flex:1;min-width:0;height:30px;border-radius:6px;border:1px solid #3a3d4a;background:#16171d;color:#e6e7ee;padding:0 34px 0 10px;font:inherit;font-size:12px}
-#bEm{position:absolute;right:84px;bottom:9px;height:28px!important;min-width:28px!important;border:0!important;background:transparent!important;color:#8a8d9a!important}
-#bSend{background:#9146ff!important;border:0!important;color:#fff!important;font-weight:600!important;padding:0 12px;font-size:12px!important}
+#bar input{flex:1;min-width:0;height:30px;border-radius:6px;border:1px solid #3a3d4a;background:#16171d;color:#e6e7ee;padding:0 10px;font:inherit;font-size:12px}
+#bSend{background:#ffc83d!important;border:0!important;color:#14110a!important;font-weight:600!important;padding:0 12px;font-size:12px!important}
 #bar button,.pop button{height:30px;min-width:30px;border-radius:6px;border:1px solid #3a3d4a;background:#272a34;color:#e6e7ee;cursor:pointer;font:inherit}
 #bar button:hover,.pop button:hover{background:#323543}
 .pop{position:absolute;left:8px;right:8px;bottom:48px;top:auto;max-height:60%;overflow:auto;background:#262832;border:1px solid #3a3d4a;border-radius:10px;padding:8px;display:none;z-index:5}
@@ -80,7 +79,7 @@ function add(html,cls){const d=document.createElement('div');d.className='m '+(c
 function line(t,user,text,action){
  const color=t.color||'#b57bff';let b='';for(const x of (t.badges||'').split(',').filter(Boolean)){const u=badges[x];if(u)b+='<img class="b" src="'+esc(u)+'" alt="">'}
  const body=render(text,t);const me=CH&&text.toLowerCase().includes('@'+CH);
- add(b+'<span class="n" style="color:'+esc(color)+'">'+esc(t['display-name']||user)+'</span> <span style="color:'+(action?esc(color):'#dadce5')+'">'+body+'</span>',me?'mention':'');
+ add(b+'<span class="n" style="color:'+esc(color)+'">'+esc(t['display-name']||user)+'</span>'+(action?' ':': ')+'<span style="color:'+(action?esc(color):'#dadce5')+'">'+body+'</span>',me?'mention':'');
 }
 let roomLoaded=false;
 function connect(){

@@ -53,6 +53,7 @@ class Feed : public QObject {
 public:
 	static Feed &instance();
 	void start();
+	void reloadHistory(); // tasto Aggiorna: riprende lo storico da StreamElements e Twitch
 	void shutdown();
 
 	const std::vector<FeedEvent> &events() const { return list; }

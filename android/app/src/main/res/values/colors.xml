@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="pb_purple">#9146FF</color>
-    <color name="pb_purple_dark">#772CE8</color>
+    <color name="pb_purple">#FFC83D</color>
+    <color name="pb_purple_dark">#E6B02E</color>
     <color name="pb_bg">#0A0A0F</color>
     <color name="pb_card">#15161C</color>
     <color name="pb_stroke">#25262E</color>
@@ -10,4 +10,5 @@
     <color name="pb_text_dim">#A6A6B5</color>
     <color name="pb_live">#FF3B5C</color>
     <color name="pb_ok">#00C853</color>
+    <color name="pb_on_yellow">#14110A</color>
 </resources>

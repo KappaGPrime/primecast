@@ -1017,10 +1017,11 @@ void PrimeCastDock::installControlsButton()
 	button->setObjectName("primeBroadcasterButton");
 	button->setCursor(Qt::PointingHandCursor);
 	button->setMinimumHeight(settings->minimumHeight());
-	button->setStyleSheet("QPushButton { background-color: #7c3aed; color: white; font-weight: bold;"
+	// Giallo come il logo
+	button->setStyleSheet("QPushButton { background-color: #ffc83d; color: #14110a; font-weight: bold;"
 			      " border: none; border-radius: 4px; padding: 4px 8px; }"
-			      "QPushButton:hover { background-color: #8b5cf6; }"
-			      "QPushButton:pressed { background-color: #6d28d9; }");
+			      "QPushButton:hover { background-color: #ffd666; }"
+			      "QPushButton:pressed { background-color: #e6b02e; }");
 	box->insertWidget(box->indexOf(settings), button);
 	QPointer<PrimeCastDock> self(this);
 	connect(button, &QPushButton::clicked, this, [self]() {
@@ -1076,7 +1077,7 @@ void PrimeCastDock::refreshState()
 				     : QString::fromUtf8("non collegato"));
 	dot(stateAccountDot, logged ? "#3cdc8c" : "#5c5f6b");
 	bool on = Regia::instance().enabled(), conn = Regia::instance().connected();
-	stateRegia->setText(!on ? QString::fromUtf8("spenta") : conn ? QString::fromUtf8("collegata") : QString::fromUtf8("mi collego…"));
+	stateRegia->setText(!on ? QString::fromUtf8("spenta") : conn ? QString::fromUtf8("OBS pronto per i telefoni") : QString::fromUtf8("mi collego…"));
 	dot(stateRegiaDot, !on ? "#5c5f6b" : conn ? "#3cdc8c" : "#ffc94a");
 	bool working = progressBar && progressBar->isVisible();
 	stateCloud->setText(working ? QString::fromUtf8("sto lavorando…")

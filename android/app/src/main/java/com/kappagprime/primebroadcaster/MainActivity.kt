@@ -186,7 +186,7 @@ class MainActivity : AppCompatActivity() {
             }
         )
         frontSwitch.isChecked = prefs.getBoolean("front", false)
-        naturalSwitch.isChecked = prefs.getBoolean("natural", true)
+        naturalSwitch.isChecked = !prefs.getBoolean("natural", true) // acceso = Noise canceling
         hevcSwitch.isChecked = prefs.getBoolean("hevc", false)
 
         modeGroup.setOnCheckedChangeListener { _, _ -> saveSettings(); refresh() }
@@ -315,7 +315,7 @@ class MainActivity : AppCompatActivity() {
                 }
             )
             .putBoolean("front", frontSwitch.isChecked)
-            .putBoolean("natural", naturalSwitch.isChecked)
+            .putBoolean("natural", !naturalSwitch.isChecked)
             .putBoolean("hevc", hevcSwitch.isChecked)
             .apply()
     }
@@ -396,7 +396,7 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.landscapeSwitch).visibility = View.GONE // ora è il tasto accanto alla fotocamera
         val orient = findViewById<MaterialButton>(R.id.orientButton)
         orient.visibility = if (camera) View.VISIBLE else View.GONE
-        orient.text = if (prefs.getBoolean("send_landscape", true)) "Orizzontale ⇄ Verticale" else "Verticale ⇄ Orizzontale"
+        orient.text = if (prefs.getBoolean("send_landscape", true)) "Passa a verticale" else "Passa a orizzontale"
         naturalSwitch.visibility = if (camera) View.VISIBLE else View.GONE
         naturalHint.visibility = if (camera) View.VISIBLE else View.GONE
         naturalSwitch.isEnabled = !running
@@ -409,6 +409,7 @@ class MainActivity : AppCompatActivity() {
         startButton.setBackgroundColor(
             if (running) ContextCompat.getColor(this, R.color.pb_live) else ContextCompat.getColor(this, R.color.pb_purple)
         )
+        startButton.setTextColor(if (running) Color.WHITE else ContextCompat.getColor(this, R.color.pb_on_yellow))
         // L'anteprima c'è sempre, come nella bozza: dice cosa sta succedendo
         previewBox.visibility = View.VISIBLE
         findViewById<TextView>(R.id.previewLabel).text = when {
@@ -432,7 +433,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
         switchButton.visibility = if (camera) View.VISIBLE else View.GONE
-        switchButton.text = if ((if (running) StreamService.camera?.front else null) ?: frontSwitch.isChecked) "Frontale ⇄ Posteriore" else "Posteriore ⇄ Frontale"
+        switchButton.text = if ((if (running) StreamService.camera?.front else null) ?: frontSwitch.isChecked) "Passa a posteriore" else "Passa a frontale"
         if (!running || StreamState.mode != "camera") frontSwitch.isChecked = prefs.getBoolean("front", false)
         if (running && StreamState.mode == "camera") attachPreview()
 

@@ -147,7 +147,7 @@ public:
 		// --- Tasto «Cerca nel PC» ---
 		auto *search = new QPushButton(QString::fromUtf8("Cerca nel PC"));
 		search->setToolTip(QString::fromUtf8("Cerca i file mancanti per nome su tutti i dischi del computer"));
-		search->setStyleSheet("QPushButton { background: #9146FF; color: white; font-weight: 600; border: 0;"
+		search->setStyleSheet("QPushButton { background: #FFC83D; color: #14110A; font-weight: 600; border: 0;"
 				      " border-radius: 6px; padding: 6px 14px; }");
 		if (browse && browse->parentWidget() && browse->parentWidget()->layout()) {
 			auto *bl = qobject_cast<QBoxLayout *>(browse->parentWidget()->layout());

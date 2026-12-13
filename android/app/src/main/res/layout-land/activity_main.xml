@@ -7,21 +7,6 @@
     android:background="@color/pb_bg"
     android:orientation="horizontal">
 
-    <com.google.android.material.navigationrail.NavigationRailView
-        android:id="@+id/bottomNav"
-        android:layout_width="64dp"
-        android:layout_height="match_parent"
-        android:layout_marginStart="10dp"
-        android:layout_marginTop="10dp"
-        android:layout_marginBottom="10dp"
-        android:background="@drawable/nav_island"
-        app:itemActiveIndicatorStyle="@style/PB.NavIndicator"
-        app:itemIconTint="@color/nav_item"
-        app:itemTextColor="@color/nav_item"
-        app:labelVisibilityMode="labeled"
-        app:menuGravity="center"
-        app:menu="@menu/bottom_nav" />
-
     <FrameLayout
         android:id="@+id/pages"
         android:layout_width="0dp"
@@ -113,4 +98,19 @@
         </LinearLayout>
     </FrameLayout>
 
+
+    <com.google.android.material.navigationrail.NavigationRailView
+        android:id="@+id/bottomNav"
+        android:layout_width="64dp"
+        android:layout_height="match_parent"
+        android:layout_marginEnd="10dp"
+        android:layout_marginTop="10dp"
+        android:layout_marginBottom="10dp"
+        android:background="@drawable/nav_island"
+        app:itemActiveIndicatorStyle="@style/PB.NavIndicator"
+        app:itemIconTint="@color/nav_item"
+        app:itemTextColor="@color/nav_item"
+        app:labelVisibilityMode="labeled"
+        app:menuGravity="center"
+        app:menu="@menu/bottom_nav" />
 </LinearLayout>

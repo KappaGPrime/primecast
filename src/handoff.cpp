@@ -147,7 +147,7 @@ void settings(QWidget *parent)
 		"QLabel#hint { color: #8A8D9A; font-size: 12px; }"
 		"QLabel#sec { color: #8A8D9A; font-size: 11px; font-weight: 600; margin-top: 6px; }"
 		"QFrame#card { background: #16171D; border: 1px solid #2E313C; border-radius: 6px; }"
-		"QFrame#cardOn { background: #221D33; border: 1px solid #9146FF; border-radius: 6px; }"
+		"QFrame#cardOn { background: #221D33; border: 1px solid #FFC83D; border-radius: 6px; }"
 		"QLineEdit, QSpinBox { background: #16171D; border: 1px solid #3A3D4A; border-radius: 6px; padding: 6px 10px; color: #E6E7EE; }"
 		"QPushButton { background: #272A34; border: 1px solid #3A3D4A; border-radius: 6px; padding: 6px 14px; color: #E6E7EE; }");
 	auto *lay = new QVBoxLayout(&dlg);

@@ -66,7 +66,7 @@
                 android:layout_marginEnd="4dp"
                 android:insetTop="0dp"
                 android:insetBottom="0dp"
-                android:text="Posteriore ⇄ Frontale"
+                android:text="Passa a frontale"
                 android:textColor="@color/pb_text"
                 android:textSize="12.5sp"
                 android:textStyle="bold"
@@ -83,7 +83,7 @@
                 android:layout_marginStart="4dp"
                 android:insetTop="0dp"
                 android:insetBottom="0dp"
-                android:text="Orizzontale ⇄ Verticale"
+                android:text="Passa a verticale"
                 android:textColor="@color/pb_text"
                 android:textSize="12.5sp"
                 android:textStyle="bold"
@@ -217,7 +217,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="6dp"
-                    android:text="Audio naturale"
+                    android:text="Noise canceling"
                     android:textColor="@color/pb_text"
                     android:textSize="13sp" />
 

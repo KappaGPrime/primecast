@@ -676,7 +676,7 @@ class LiveController(
         )
         for (g in listOf(orient, quality)) for (i in 0 until g.childCount) g.getChildAt(i).isEnabled = !live
         val natural = v.findViewById<MaterialSwitch>(R.id.liveNatural)
-        natural.isChecked = prefs.getBoolean("natural", true)
+        natural.isChecked = !prefs.getBoolean("natural", true) // interruttore = Noise canceling (il contrario di «naturale»)
         natural.isEnabled = !live
 
         // Overlay del PC
@@ -754,8 +754,8 @@ class LiveController(
                 else -> "medium"
             }
             val changed = wantL != wantLandscape() || q != prefs.getString("quality", "medium") ||
-                natural.isChecked != prefs.getBoolean("natural", true)
-            prefs.edit().putBoolean("landscape", wantL).putString("quality", q).putBoolean("natural", natural.isChecked)
+                !natural.isChecked != prefs.getBoolean("natural", true)
+            prefs.edit().putBoolean("landscape", wantL).putString("quality", q).putBoolean("natural", !natural.isChecked)
                 .putBoolean("chime", chime.isChecked).putBoolean("web_sound", webSound.isChecked)
                 .apply()
             if (scene != null) {
@@ -943,6 +943,7 @@ class LiveController(
         go.text = if (live) "Termina diretta" else "Vai in diretta"
         go.setIconResource(0)
         go.backgroundTintList = android.content.res.ColorStateList.valueOf(ContextCompat.getColor(activity, if (live) R.color.pb_live else R.color.pb_purple))
+        go.setTextColor(if (live) 0xFFFFFFFF.toInt() else ContextCompat.getColor(activity, R.color.pb_on_yellow))
         go.isEnabled = phase != Live.Phase.STARTING
         if (editing) {
             edit.invalidate()

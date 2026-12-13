@@ -17,7 +17,7 @@ void open(QWidget *parent)
 	dlg.setWindowTitle(QString::fromUtf8("Come funziona · Prime Broadcaster"));
 	dlg.setStyleSheet("QDialog { background: #1E2028; color: #E6E7EE; }"
 			  "QPushButton { background: #272A34; border: 1px solid #3A3D4A; border-radius: 6px; padding: 6px 14px; color: #E6E7EE; }"
-			  "QPushButton#main { background: #9146FF; border: 0; color: white; font-weight: 600; }");
+			  "QPushButton#main { background: #FFC83D; border: 0; color: #14110A; font-weight: 600; }");
 	dlg.resize(520, 640);
 	auto *lay = new QVBoxLayout(&dlg);
 	auto *sa = new QScrollArea(&dlg);

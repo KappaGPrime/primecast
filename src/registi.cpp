@@ -38,7 +38,7 @@ const char *STYLE =
 	"QFrame#card { background: #16171D; border: 1px solid #2E313C; border-radius: 6px; }"
 	"QLineEdit { background: #16171D; border: 1px solid #3A3D4A; border-radius: 6px; padding: 6px 10px; color: #E6E7EE; }"
 	"QPushButton { background: #272A34; border: 1px solid #3A3D4A; border-radius: 6px; padding: 6px 14px; color: #E6E7EE; }"
-	"QPushButton#main { background: #9146FF; border: 0; color: white; font-weight: 600; }"
+	"QPushButton#main { background: #FFC83D; border: 0; color: #14110A; font-weight: 600; }"
 	"QPushButton#remove { background: transparent; border: 1px solid #5A2430; color: #FF8098; padding: 3px 8px; }"
 	"QCheckBox { spacing: 6px; padding: 3px 8px; border-radius: 6px; background: #272A34; }"
 	"QCheckBox:checked { background: #2A2140; color: #E3D2FF; }";

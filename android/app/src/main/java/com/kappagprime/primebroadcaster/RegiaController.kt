@@ -252,20 +252,21 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         }.start()
     }
 
+    // Tocco sul canale: scegli il canale da comandare, oppure esci per entrare con un altro account Twitch
     private fun pickChannel() {
+        val logout = { activity.findViewById<View>(R.id.loginButton)?.performClick(); Unit }
         if (!Auth.loggedIn) {
-            toast("Prima accedi con Twitch (sezione «Invia al PC»).")
+            logout() // da disconnessi lo stesso tasto fa entrare con Twitch
             return
         }
         loadChannels {
-            if (channels.size <= 1) {
-                toast("Per ora puoi comandare solo il tuo canale: chi ti aggiunge come regista compare qui.")
-                return@loadChannels
-            }
-            val names = channels.map { if (it.own) "${it.name} (il mio canale)" else it.name }.toTypedArray()
+            val names = channels.map { if (it.own) "${it.name} (il mio canale)" else it.name }.toMutableList()
+            names += "Esci e accedi con un altro account"
             AlertDialog.Builder(activity)
-                .setTitle("Quale canale vuoi comandare?")
-                .setItems(names) { _, which -> selectChannel(channels[which]) }
+                .setTitle("Account: ${Auth.displayName}")
+                .setItems(names.toTypedArray()) { _, which ->
+                    if (which == channels.size) logout() else selectChannel(channels[which])
+                }
                 .show()
         }
     }
@@ -556,6 +557,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
             val live = st.optBoolean("streaming")
             streamButton.text = if (live) "Ferma diretta" else "Avvia diretta"
             streamButton.setBackgroundColor(ContextCompat.getColor(activity, if (live) R.color.pb_live else R.color.pb_purple))
+            streamButton.setTextColor(if (live) Color.WHITE else ContextCompat.getColor(activity, R.color.pb_on_yellow))
             recordButton.text = if (st.optBoolean("recording")) "Ferma registrazione" else "Registra"
         }
 

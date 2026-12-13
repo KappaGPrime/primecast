@@ -112,7 +112,7 @@
                 android:layout_marginEnd="4dp"
                 android:insetTop="0dp"
                 android:insetBottom="0dp"
-                android:text="Posteriore ⇄ Frontale"
+                android:text="Passa a frontale"
                 android:textColor="@color/pb_text"
                 android:textSize="13sp"
                 android:textStyle="bold"
@@ -129,7 +129,7 @@
                 android:layout_marginStart="4dp"
                 android:insetTop="0dp"
                 android:insetBottom="0dp"
-                android:text="Orizzontale ⇄ Verticale"
+                android:text="Passa a verticale"
                 android:textColor="@color/pb_text"
                 android:textSize="13sp"
                 android:textStyle="bold"
@@ -227,7 +227,7 @@
                 android:paddingLeft="16dp"
                 android:paddingTop="13dp"
                 android:paddingRight="12dp"
-                android:text="Audio naturale"
+                android:text="Noise canceling"
                 android:textColor="@color/pb_text"
                 android:textSize="14sp" />
 
@@ -238,7 +238,7 @@
                 android:layout_marginTop="-10dp"
                 android:paddingLeft="16dp"
                 android:paddingBottom="13dp"
-                android:text="Niente riduzione del rumore"
+                android:text="Attiva o disattiva riduzione del rumore"
                 android:textColor="#9C9CAC"
                 android:textSize="12sp" />
 

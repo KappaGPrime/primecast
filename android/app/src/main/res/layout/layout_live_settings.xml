@@ -148,7 +148,7 @@
                 android:id="@+id/liveNatural"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="Audio naturale (locali e posti rumorosi)"
+                android:text="Noise canceling (riduzione del rumore)"
                 android:textColor="@color/pb_text" />
         </LinearLayout>
 

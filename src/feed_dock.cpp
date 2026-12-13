@@ -74,6 +74,13 @@ static QIcon drawIcon(const QString &kind)
 	if (kind == "pause") {
 		p.drawRoundedRect(QRectF(11, 9, 6, 22), 2, 2);
 		p.drawRoundedRect(QRectF(23, 9, 6, 22), 2, 2);
+	} else if (kind == "refresh") {
+		p.drawArc(QRectF(10, 10, 20, 20), 60 * 16, 290 * 16);
+		QPainterPath a;
+		a.moveTo(31, 9);
+		a.lineTo(31, 17);
+		a.lineTo(23, 17);
+		p.drawPath(a);
 	} else if (kind == "play") {
 		QPainterPath t;
 		t.moveTo(13, 9);
@@ -128,7 +135,7 @@ FeedDock::FeedDock(QWidget *parent) : QWidget(parent)
 	setStyleSheet("#pbFeed { background: #1f2129; }"
 		      "#pbFeed QLabel { color: #e6e7ee; }"
 		      "#pbCard { background: transparent; border: 0; border-bottom: 1px solid #262833; }"
-		      "#pbBig { background: #221d33; border: 0; border-bottom: 1px solid #262833; border-left: 3px solid #9146ff; }"
+		      "#pbBig { background: #221d33; border: 0; border-bottom: 1px solid #262833; border-left: 3px solid #ffc83d; }"
 		      "#pbStats { background: transparent; } #pbStat { background: transparent; } #pbSep { background: #3a3d4a; }");
 	auto *root = new QVBoxLayout(this);
 	root->setContentsMargins(0, 0, 0, 0);
@@ -173,7 +180,7 @@ FeedDock::FeedDock(QWidget *parent) : QWidget(parent)
 		const QString st = "QToolButton { border: 1px solid #2e313c; background: #1b1c22; color: #e6e7ee;"
 				   " border-radius: 8px; min-width: 52px; max-width: 52px; min-height: 30px; max-height: 30px; }"
 				   "QToolButton:hover { background: #323543; }"
-				   "QToolButton:checked { background: #2a2140; border-color: #9146ff; }";
+				   "QToolButton:checked { background: #4f1c22; border-color: #ff5a6e; }";
 		auto *pause = new QToolButton(header);
 		pause->setCheckable(true);
 		pause->setIcon(drawIcon("pause"));
@@ -200,7 +207,15 @@ FeedDock::FeedDock(QWidget *parent) : QWidget(parent)
 							      : "Togli l'audio agli avvisi"));
 			Feed::instance().seControl("overlay:mute", on);
 		});
+		auto *refresh = new QToolButton(header);
+		refresh->setIcon(drawIcon("refresh"));
+		refresh->setIconSize(QSize(18, 18));
+		refresh->setToolTip(QString::fromUtf8("Aggiorna il feed"));
+		refresh->setStyleSheet(st);
+		refresh->setCursor(Qt::PointingHandCursor);
+		connect(refresh, &QToolButton::clicked, this, []() { Feed::instance().reloadHistory(); });
 		top->addSpacing(8);
+		top->addWidget(refresh);
 		top->addWidget(pause);
 		top->addWidget(mute);
 	}

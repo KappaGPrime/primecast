@@ -2,7 +2,7 @@
 <resources>
     <style name="Theme.PrimeBroadcaster" parent="Theme.Material3.Dark.NoActionBar">
         <item name="colorPrimary">@color/pb_purple</item>
-        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorOnPrimary">@color/pb_on_yellow</item>
         <item name="colorSecondary">@color/pb_purple</item>
         <item name="android:colorBackground">@color/pb_bg</item>
         <item name="colorSurface">@color/pb_bg</item>
@@ -12,7 +12,7 @@
         <item name="materialSwitchStyle">@style/PB.Switch</item>
     </style>
 
-    <!-- Interruttori: viola quando accesi (come nelle bozze) -->
+    <!-- Interruttori: gialli quando accesi (come nelle bozze) -->
     <style name="PB.Switch" parent="Widget.Material3.CompoundButton.MaterialSwitch">
         <item name="trackTint">@color/switch_track</item>
         <item name="thumbTint">@color/switch_thumb</item>
