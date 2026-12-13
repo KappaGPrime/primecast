@@ -21,6 +21,9 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include <plugin-support.h>
 
 #include <QMainWindow>
+#include <QMenu>
+#include <QMenuBar>
+#include <QDockWidget>
 #include <QTimer>
 
 #include "auth.hpp"
@@ -47,6 +50,57 @@ MODULE_EXPORT const char *obs_module_description(void)
 
 static PrimeCastDock *dock = nullptr;
 
+// Nel menu Pannelli i nostri pannelli stanno tutti sotto «Prime Broadcaster ▸», con «Apri tutto» in cima.
+static const char *PB_DOCKS[] = {"prime-broadcaster", "prime-broadcaster-feed", "prime-broadcaster-chat",
+				 "prime-broadcaster-claude"};
+
+static void groupDocksMenu()
+{
+	auto *main = static_cast<QMainWindow *>(obs_frontend_get_main_window());
+	if (!main)
+		return;
+	QMenu *docksMenu = nullptr;
+	for (QMenu *m : main->menuBar()->findChildren<QMenu *>())
+		if (m->objectName() == "menuDocks" || m->objectName() == "viewMenuDocks") {
+			docksMenu = m;
+			break;
+		}
+	if (!docksMenu)
+		return;
+	auto regroup = [main, docksMenu]() {
+		QList<QDockWidget *> ours;
+		for (const char *id : PB_DOCKS)
+			if (auto *d = main->findChild<QDockWidget *>(QString::fromUtf8(id)))
+				ours << d;
+		if (ours.isEmpty())
+			return;
+		// via le voci sparse
+		for (QDockWidget *d : ours)
+			docksMenu->removeAction(d->toggleViewAction());
+		QMenu *sub = docksMenu->findChild<QMenu *>("pbDocksMenu", Qt::FindDirectChildrenOnly);
+		if (!sub) {
+			sub = new QMenu(QString::fromUtf8("Prime Broadcaster"), docksMenu);
+			sub->setObjectName("pbDocksMenu");
+			QAction *first = docksMenu->actions().isEmpty() ? nullptr : docksMenu->actions().first();
+			docksMenu->insertMenu(first, sub);
+		}
+		sub->clear();
+		QAction *all = sub->addAction(QString::fromUtf8("Apri tutto"));
+		QObject::connect(all, &QAction::triggered, [ours]() {
+			for (QDockWidget *d : ours) {
+				d->setVisible(true);
+				d->raise();
+			}
+		});
+		sub->addSeparator();
+		for (QDockWidget *d : ours)
+			sub->addAction(d->toggleViewAction());
+	};
+	regroup();
+	// OBS ricostruisce il menu: si rimette in ordine ogni volta che si apre
+	QObject::connect(docksMenu, &QMenu::aboutToShow, docksMenu, regroup);
+}
+
 static void on_frontend_event(enum obs_frontend_event event, void *)
 {
 	switch (event) {
@@ -68,6 +122,7 @@ static void on_frontend_event(enum obs_frontend_event event, void *)
 			dock->installControlsButton();
 			dock->updateStreamButton();
 		}
+		groupDocksMenu();
 		// Prima apertura col plugin: proposta delle impostazioni consigliate
 		QTimer::singleShot(2500, [] {
 			setupwizard::askOnFirstRun(static_cast<QWidget *>(obs_frontend_get_main_window()));
