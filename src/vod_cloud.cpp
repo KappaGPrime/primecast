@@ -1,0 +1,398 @@
+#include "vod_cloud.hpp"
+
+#include "auth.hpp"
+#include "config.hpp"
+#include "http.hpp"
+
+#include <obs-module.h>
+
+#include <QCryptographicHash>
+#include <QDesktopServices>
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QMutex>
+#include <QPointer>
+#include <QRandomGenerator>
+#include <QTcpServer>
+#include <QTcpSocket>
+#include <QTimer>
+#include <QUrl>
+#include <QUrlQuery>
+#include <QCoreApplication>
+#include <QDateTime>
+#include <QStringList>
+#include <thread>
+#include <memory>
+
+#ifdef _WIN32
+#include <windows.h>
+#include <wincrypt.h>
+#endif
+
+namespace vodcloud {
+namespace {
+
+const char *GOOGLE_ID = "652704520014-ol5ggmei64ovdtbrhn4obs4kgjfu9t4b.apps.googleusercontent.com";
+const char *DROPBOX_KEY = "e9g5yi03yyhduj3";
+const int PORT = 38457;
+const char *REDIRECT = "http://localhost:38457/callback";
+const qint64 CHUNK = 16LL * 1024 * 1024; // 16 MB (multiplo di 256 KB, come vuole Google)
+
+QString file()
+{
+	char *p = obs_module_config_path("vod_accounts.dat");
+	QString s = QString::fromUtf8(p ? p : "");
+	bfree(p);
+	return s;
+}
+
+QByteArray crypt(const QByteArray &d, bool enc)
+{
+#ifdef _WIN32
+	DATA_BLOB in{(DWORD)d.size(), (BYTE *)d.data()}, out{};
+	BOOL ok = enc ? CryptProtectData(&in, L"Prime Broadcaster", nullptr, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN, &out)
+		      : CryptUnprotectData(&in, nullptr, nullptr, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN, &out);
+	if (!ok)
+		return QByteArray();
+	QByteArray r((const char *)out.pbData, (int)out.cbData);
+	LocalFree(out.pbData);
+	return r;
+#else
+	(void)enc;
+	return d;
+#endif
+}
+
+QMutex mutex;
+QJsonObject loadAll()
+{
+	QFile f(file());
+	if (!f.open(QIODevice::ReadOnly))
+		return {};
+	return QJsonDocument::fromJson(crypt(f.readAll(), false)).object();
+}
+void saveAll(const QJsonObject &o)
+{
+	QFile f(file());
+	if (f.open(QIODevice::WriteOnly | QIODevice::Truncate))
+		f.write(crypt(QJsonDocument(o).toJson(QJsonDocument::Compact), true));
+}
+
+bool isGoogle(const QString &s)
+{
+	return s == "gdrive" || s == "youtube";
+}
+
+// Token d'accesso fresco (rinnova col refresh token quando serve)
+QString accessToken(const QString &service, QString &err)
+{
+	QMutexLocker lock(&mutex);
+	QJsonObject all = loadAll();
+	QJsonObject a = all.value(service).toObject();
+	if (a.isEmpty()) {
+		err = QString::fromUtf8("account non collegato");
+		return {};
+	}
+	if (a.value("expires").toDouble() - 120 > QDateTime::currentSecsSinceEpoch())
+		return a.value("access").toString();
+	HttpResponse r;
+	if (isGoogle(service)) {
+		// il segreto di Google sta sul nostro server, non nel plugin
+		QString pb = Auth::instance().accessToken(err);
+		if (pb.isEmpty())
+			return {};
+		QJsonObject req{{"refresh_token", a.value("refresh").toString()}};
+		r = http_request("POST", std::string(PRIMECAST_FILES_URL) + "/v1/oauth/google/token",
+				 {{"Authorization", "Bearer " + pb.toStdString()}, {"Content-Type", "application/json"}},
+				 QJsonDocument(req).toJson(QJsonDocument::Compact).toStdString());
+	} else {
+		std::string body = "grant_type=refresh_token&client_id=" + std::string(DROPBOX_KEY) +
+				   "&refresh_token=" + QUrl::toPercentEncoding(a.value("refresh").toString()).toStdString();
+		r = http_request("POST", "https://api.dropboxapi.com/oauth2/token",
+				 {{"Content-Type", "application/x-www-form-urlencoded"}}, body);
+	}
+	QJsonObject j = QJsonDocument::fromJson(QByteArray::fromStdString(r.body)).object();
+	if (!r.ok() || j.value("access_token").toString().isEmpty()) {
+		err = QString::fromUtf8("rinnovo dell'accesso non riuscito (%1)").arg(r.status);
+		return {};
+	}
+	a["access"] = j.value("access_token").toString();
+	a["expires"] = (double)(QDateTime::currentSecsSinceEpoch() + j.value("expires_in").toInt(3600));
+	all[service] = a;
+	saveAll(all);
+	return a.value("access").toString();
+}
+
+QPointer<QTcpServer> server;
+
+QByteArray page(bool ok)
+{
+	QByteArray body = QString::fromUtf8(ok ? "<h2 style='font-family:sans-serif'>Fatto! Puoi chiudere questa pagina e tornare su OBS.</h2>"
+					      : "<h2 style='font-family:sans-serif'>Collegamento non riuscito. Riprova da OBS.</h2>")
+				  .toUtf8();
+	return "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nConnection: close\r\nContent-Length: " +
+	       QByteArray::number(body.size()) + "\r\n\r\n" + body;
+}
+
+// Dropbox vuole l'intestazione solo in ASCII: le lettere accentate diventano \uXXXX
+std::string asciiJson(const QJsonObject &o)
+{
+	QString in = QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact));
+	std::string out;
+	for (QChar c : in) {
+		if (c.unicode() < 128)
+			out += (char)c.unicode();
+		else {
+			char b[8];
+			snprintf(b, sizeof b, "\\u%04x", c.unicode());
+			out += b;
+		}
+	}
+	return out;
+}
+
+} // namespace
+
+bool linked(const QString &service)
+{
+	QMutexLocker lock(&mutex);
+	return loadAll().contains(service);
+}
+
+QString accountName(const QString &service)
+{
+	QMutexLocker lock(&mutex);
+	return loadAll().value(service).toObject().value("name").toString();
+}
+
+void unlink(const QString &service)
+{
+	QMutexLocker lock(&mutex);
+	QJsonObject all = loadAll();
+	all.remove(service);
+	saveAll(all);
+}
+
+void link(const QString &service, std::function<void(bool, QString)> done)
+{
+	if (server)
+		server->deleteLater();
+	server = new QTcpServer(qApp);
+	if (!server->listen(QHostAddress::LocalHost, PORT)) {
+		done(false, QString::fromUtf8("la porta %1 è occupata").arg(PORT));
+		return;
+	}
+	// PKCE: il codice segreto lo inventa il plugin ogni volta
+	QByteArray verifier;
+	for (int i = 0; i < 64; ++i)
+		verifier.append("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~"[QRandomGenerator::global()->bounded(66)]);
+	QByteArray challenge = QCryptographicHash::hash(verifier, QCryptographicHash::Sha256)
+				       .toBase64(QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals);
+	QUrl url;
+	QUrlQuery q;
+	if (isGoogle(service)) {
+		url = QUrl("https://accounts.google.com/o/oauth2/v2/auth");
+		q.addQueryItem("client_id", GOOGLE_ID);
+		q.addQueryItem("scope", service == "youtube" ? "https://www.googleapis.com/auth/youtube.upload openid email"
+							     : "https://www.googleapis.com/auth/drive.file openid email");
+		q.addQueryItem("access_type", "offline");
+		q.addQueryItem("prompt", "consent");
+	} else {
+		url = QUrl("https://www.dropbox.com/oauth2/authorize");
+		q.addQueryItem("client_id", DROPBOX_KEY);
+		q.addQueryItem("token_access_type", "offline");
+	}
+	q.addQueryItem("response_type", "code");
+	q.addQueryItem("redirect_uri", REDIRECT);
+	q.addQueryItem("code_challenge", challenge);
+	q.addQueryItem("code_challenge_method", "S256");
+	url.setQuery(q);
+
+	QTcpServer *srv = server;
+	auto finished = std::make_shared<bool>(false);
+	QObject::connect(srv, &QTcpServer::newConnection, srv, [srv, service, verifier, done, finished]() {
+		while (QTcpSocket *s = srv->nextPendingConnection()) {
+			QObject::connect(s, &QTcpSocket::readyRead, s, [s, srv, service, verifier, done, finished]() {
+				QByteArray buf = s->readAll();
+				QByteArray line = buf.left(buf.indexOf("\r\n"));
+				QList<QByteArray> parts = line.split(' ');
+				QUrl u(QString::fromUtf8(parts.size() > 1 ? parts[1] : QByteArray("/")));
+				if (u.path() != "/callback") {
+					s->write("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+					s->disconnectFromHost();
+					return;
+				}
+				QString code = QUrlQuery(u).queryItemValue("code");
+				s->write(page(!code.isEmpty()));
+				s->disconnectFromHost();
+				if (*finished)
+					return;
+				*finished = true;
+				srv->deleteLater();
+				if (code.isEmpty()) {
+					done(false, QString::fromUtf8("collegamento annullato"));
+					return;
+				}
+				// scambio del codice in un thread (rete)
+				std::thread([service, code, verifier, done]() {
+					HttpResponse r;
+					QString err;
+					if (isGoogle(service)) {
+						QString pb = Auth::instance().accessToken(err);
+						QJsonObject req{{"code", code}, {"verifier", QString::fromLatin1(verifier)},
+								{"redirect_uri", REDIRECT}};
+						if (!pb.isEmpty())
+							r = http_request("POST",
+									 std::string(PRIMECAST_FILES_URL) + "/v1/oauth/google/token",
+									 {{"Authorization", "Bearer " + pb.toStdString()},
+									  {"Content-Type", "application/json"}},
+									 QJsonDocument(req).toJson(QJsonDocument::Compact).toStdString());
+					} else {
+						std::string body =
+							"grant_type=authorization_code&client_id=" + std::string(DROPBOX_KEY) +
+							"&code=" + QUrl::toPercentEncoding(code).toStdString() +
+							"&code_verifier=" + verifier.toStdString() + "&redirect_uri=" +
+							QUrl::toPercentEncoding(REDIRECT).toStdString();
+						r = http_request("POST", "https://api.dropboxapi.com/oauth2/token",
+								 {{"Content-Type", "application/x-www-form-urlencoded"}}, body);
+					}
+					QJsonObject j = QJsonDocument::fromJson(QByteArray::fromStdString(r.body)).object();
+					bool ok = r.ok() && !j.value("refresh_token").toString().isEmpty();
+					if (ok) {
+						QJsonObject a;
+						a["access"] = j.value("access_token").toString();
+						a["refresh"] = j.value("refresh_token").toString();
+						a["expires"] = (double)(QDateTime::currentSecsSinceEpoch() + j.value("expires_in").toInt(3600));
+						// nome dell'account da mostrare
+						QString name;
+						if (isGoogle(service)) {
+							QStringList parts = j.value("id_token").toString().split('.');
+							if (parts.size() > 1)
+								name = QJsonDocument::fromJson(QByteArray::fromBase64(parts[1].toLatin1(), QByteArray::Base64UrlEncoding))
+									       .object().value("email").toString();
+						} else {
+							HttpResponse me = http_request(
+								"POST", "https://api.dropboxapi.com/2/users/get_current_account",
+								{{"Authorization", "Bearer " + a["access"].toString().toStdString()}});
+							name = QJsonDocument::fromJson(QByteArray::fromStdString(me.body))
+								       .object().value("email").toString();
+						}
+						a["name"] = name;
+						QMutexLocker lock(&mutex);
+						QJsonObject all = loadAll();
+						all[service] = a;
+						saveAll(all);
+					}
+					QString msg = ok ? QString() : QString::fromUtf8("scambio del codice non riuscito (%1) %2")
+										    .arg(r.status)
+										    .arg(err.isEmpty() ? QString::fromStdString(r.body.substr(0, 120)) : err);
+					QMetaObject::invokeMethod(qApp, [done, ok, msg]() { done(ok, msg); });
+				}).detach();
+			});
+		}
+	});
+	// se non arriva niente entro 5 minuti si chiude
+	QTimer::singleShot(5 * 60 * 1000, srv, [srv, finished, done]() {
+		if (*finished)
+			return;
+		*finished = true;
+		srv->deleteLater();
+		done(false, QString::fromUtf8("tempo scaduto"));
+	});
+	QDesktopServices::openUrl(url);
+}
+
+QString upload(const QString &service, const QString &path, const std::function<void(qint64, qint64)> &progress)
+{
+	QFile f(path);
+	if (!f.open(QIODevice::ReadOnly))
+		return QString::fromUtf8("non riesco ad aprire il file");
+	const qint64 total = f.size();
+	const QString name = QFileInfo(path).fileName();
+	QString err;
+	QString token = accessToken(service, err);
+	if (token.isEmpty())
+		return err;
+	auto auth = [&]() { return "Bearer " + accessToken(service, err).toStdString(); };
+
+	if (isGoogle(service)) {
+		// caricamento «a riprese»: prima si apre la sessione, poi si mandano i pezzi
+		QJsonObject meta;
+		std::string startUrl;
+		if (service == "youtube") {
+			meta = QJsonObject{{"snippet", QJsonObject{{"title", QFileInfo(path).completeBaseName()},
+								   {"description", QString::fromUtf8("VOD caricato da Prime Broadcaster")}}},
+					   {"status", QJsonObject{{"privacyStatus", "private"}}}};
+			startUrl = "https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status";
+		} else {
+			meta = QJsonObject{{"name", name}};
+			startUrl = "https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable";
+		}
+		HttpResponse s = http_request("POST", startUrl,
+					      {{"Authorization", auth()},
+					       {"Content-Type", "application/json; charset=UTF-8"},
+					       {"X-Upload-Content-Length", std::to_string(total)}},
+					      QJsonDocument(meta).toJson(QJsonDocument::Compact).toStdString());
+		if (!s.ok() || s.location.empty())
+			return QString::fromUtf8("avvio del caricamento non riuscito (%1)").arg(s.status);
+		for (qint64 off = 0; off < total;) {
+			QByteArray chunk = f.read(CHUNK);
+			qint64 end = off + chunk.size() - 1;
+			HttpResponse r;
+			for (int tries = 0; tries < 3; ++tries) {
+				r = http_request("PUT", s.location,
+						 {{"Content-Range", "bytes " + std::to_string(off) + "-" + std::to_string(end) + "/" +
+									    std::to_string(total)}},
+						 chunk.toStdString());
+				if (r.error.empty() && (r.status == 308 || r.ok()))
+					break;
+			}
+			if (!(r.status == 308 || r.ok()))
+				return QString::fromUtf8("caricamento interrotto (%1)").arg(r.status);
+			off = end + 1;
+			progress(off, total);
+		}
+		return {};
+	}
+
+	// Dropbox: sessione di caricamento a pezzi, file nella cartella dell'app
+	HttpResponse st = http_request("POST", "https://content.dropboxapi.com/2/files/upload_session/start",
+				       {{"Authorization", auth()},
+					{"Content-Type", "application/octet-stream"},
+					{"Dropbox-API-Arg", "{\"close\":false}"}},
+				       std::string());
+	QString session = QJsonDocument::fromJson(QByteArray::fromStdString(st.body)).object().value("session_id").toString();
+	if (!st.ok() || session.isEmpty())
+		return QString::fromUtf8("avvio del caricamento non riuscito (%1)").arg(st.status);
+	qint64 off = 0;
+	while (off < total) {
+		QByteArray chunk = f.read(CHUNK);
+		QJsonObject arg{{"cursor", QJsonObject{{"session_id", session}, {"offset", (double)off}}}, {"close", false}};
+		HttpResponse r;
+		for (int tries = 0; tries < 3; ++tries) {
+			r = http_request("POST", "https://content.dropboxapi.com/2/files/upload_session/append_v2",
+					 {{"Authorization", auth()},
+					  {"Content-Type", "application/octet-stream"},
+					  {"Dropbox-API-Arg", asciiJson(arg)}},
+					 chunk.toStdString());
+			if (r.ok())
+				break;
+		}
+		if (!r.ok())
+			return QString::fromUtf8("caricamento interrotto (%1)").arg(r.status);
+		off += chunk.size();
+		progress(off, total);
+	}
+	QJsonObject fin{{"cursor", QJsonObject{{"session_id", session}, {"offset", (double)off}}},
+			{"commit", QJsonObject{{"path", "/" + name}, {"mode", "add"}, {"autorename", true}}}};
+	HttpResponse r = http_request("POST", "https://content.dropboxapi.com/2/files/upload_session/finish",
+				      {{"Authorization", auth()},
+				       {"Content-Type", "application/octet-stream"},
+				       {"Dropbox-API-Arg", asciiJson(fin)}},
+				      std::string());
+	return r.ok() ? QString() : QString::fromUtf8("chiusura del caricamento non riuscita (%1)").arg(r.status);
+}
+
+} // namespace vodcloud

@@ -11,6 +11,7 @@ import { CHAT_HTML } from './chat.js';
 // variabili del Worker con lo stesso nome.
 
 const DEFAULTS = {
+	GOOGLE_CLIENT_ID: '652704520014-ol5ggmei64ovdtbrhn4obs4kgjfu9t4b.apps.googleusercontent.com',
 	SUPABASE_URL: 'https://bvevbmhbezygpfvoldqp.supabase.co',
 	SUPABASE_KEY: 'sb_publishable_xiLPU6FCcOZJRvAVbFcYSg_kuIFgY0X',
 	TOTAL_LIMIT: 9500000000, // 9,5 GB: sotto i 10 GB gratuiti di R2
@@ -105,6 +106,25 @@ export default {
 		const uid = await userId(request, env);
 		if (!uid) return error(401, 'accesso non valido');
 
+		// Collegamento a Google (Drive e YouTube per i VOD): il segreto di Google resta qui sul server
+		//   POST /v1/oauth/google/token  { code, verifier, redirect_uri }  oppure  { refresh_token }
+		if (parts[1] === 'oauth' && parts[2] === 'google' && parts[3] === 'token' && request.method === 'POST') {
+			if (!env.GOOGLE_CLIENT_SECRET) return error(501, 'segreto di Google non configurato sul server');
+			const b = await request.json().catch(() => null);
+			if (!b) return error(400, 'richiesta non valida');
+			const form = new URLSearchParams({ client_id: env.GOOGLE_CLIENT_ID, client_secret: env.GOOGLE_CLIENT_SECRET });
+			if (typeof b.refresh_token === 'string') {
+				form.set('grant_type', 'refresh_token');
+				form.set('refresh_token', b.refresh_token);
+			} else {
+				form.set('grant_type', 'authorization_code');
+				form.set('code', String(b.code || ''));
+				form.set('code_verifier', String(b.verifier || ''));
+				form.set('redirect_uri', String(b.redirect_uri || ''));
+			}
+			const r = await fetch('https://oauth2.googleapis.com/token', { method: 'POST', body: form });
+			return new Response(await r.text(), { status: r.status, headers: { 'Content-Type': 'application/json' } });
+		}
 		// Impostazioni private dell'account, uguali su tutti i PC (per ora: il collegamento a StreamElements).
 		//   GET/PUT/DELETE /v1/secret/<se>   corpo: { value }
 		if (parts[1] === 'secret' && ['se'].includes(parts[2])) {

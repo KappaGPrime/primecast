@@ -7,6 +7,7 @@
 struct HttpResponse {
 	int status = 0;
 	std::string body;
+	std::string location; // intestazione Location (caricamenti a riprese di Google)
 	std::string error; // errore di rete (vuoto se la richiesta è arrivata al server)
 
 	bool ok() const { return error.empty() && status >= 200 && status < 300; }

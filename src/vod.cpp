@@ -1,4 +1,7 @@
 #include "vod.hpp"
+#include "vod_cloud.hpp"
+#include <thread>
+#include <QApplication>
 
 #include <obs-frontend-api.h>
 #include <obs-module.h>
@@ -75,10 +78,60 @@ const Service SERVICES[] = {{"gdrive", "googledrive", "Google Drive"},
 			    {"dropbox", "dropbox", "Dropbox"},
 			    {"youtube", "youtube", "YouTube"}};
 
-void notReady(QWidget *w)
+// Servizio dove vanno i VOD: quello scelto per ultimo, se è ancora collegato
+QString destination()
 {
-	QMessageBox::information(w, QString::fromUtf8("Cloud"),
-				 QString::fromUtf8("Il collegamento con questo servizio arriva a breve."));
+	QString s = load().value("service").toString();
+	if (!s.isEmpty() && vodcloud::linked(s))
+		return s;
+	for (const char *id : {"gdrive", "youtube", "dropbox"})
+		if (vodcloud::linked(id))
+			return id;
+	return {};
+}
+
+// Carica un file nel servizio scelto (in un thread), aggiornando il tasto con la percentuale
+void startUpload(const QString &path, QPointer<QPushButton> btn)
+{
+	QString dest = destination();
+	if (dest.isEmpty()) {
+		QMessageBox::information(btn ? btn->window() : nullptr, QString::fromUtf8("Cloud"),
+					 QString::fromUtf8("Collega prima un servizio (Google Drive, YouTube o Dropbox)."));
+		return;
+	}
+	if (btn)
+		btn->setEnabled(false);
+	std::thread([path, dest, btn]() {
+		QString err = vodcloud::upload(dest, path, [btn](qint64 done, qint64 total) {
+			int pct = total ? (int)(done * 100 / total) : 0;
+			QMetaObject::invokeMethod(qApp, [btn, pct]() {
+				if (btn)
+					btn->setText(QString::fromUtf8("Carico… %1%").arg(pct));
+			});
+		});
+		QMetaObject::invokeMethod(qApp, [path, dest, err, btn]() {
+			if (err.isEmpty()) {
+				QJsonObject st = load();
+				QJsonObject up = st.value("uploaded").toObject();
+				up[QFileInfo(path).fileName()] = QJsonObject{{"at", (double)QDateTime::currentSecsSinceEpoch()}, {"service", dest}};
+				st["uploaded"] = up;
+				QJsonObject q = st.value("queue").toObject();
+				q.remove(QFileInfo(path).fileName());
+				st["queue"] = q;
+				save(st);
+				if (btn) {
+					btn->setText(QString::fromUtf8("✓ Caricato"));
+					btn->setStyleSheet("color: #3cdc8c;");
+				}
+			} else if (btn) {
+				btn->setEnabled(true);
+				btn->setText(QString::fromUtf8("Riprova"));
+				btn->setToolTip(err);
+				QMessageBox::warning(btn->window(), QString::fromUtf8("Cloud"),
+						     QString::fromUtf8("Caricamento non riuscito: %1").arg(err));
+			}
+		});
+	}).detach();
 }
 
 } // namespace
@@ -105,13 +158,62 @@ QWidget *section(QWidget *parent)
 		auto *b = new QPushButton(serviceIcon(s.icon), QString::fromUtf8(s.label));
 		b->setIconSize(QSize(20, 20));
 		b->setStyleSheet("QPushButton { text-align: left; padding: 7px 10px; }");
-		auto *state = new QLabel(QString::fromUtf8("Non collegato"));
+		auto *state = new QLabel();
 		state->setStyleSheet("color: #8a8d9a;");
 		row->addWidget(b, 1);
 		row->addWidget(state);
 		lay->addLayout(row);
+		QString id = QString::fromUtf8(s.id);
+		QPointer<QLabel> stGuard(state);
+		auto refresh = [id, stGuard]() {
+			if (!stGuard)
+				return;
+			if (id == "onedrive") {
+				stGuard->setText(QString::fromUtf8("Arriverà in futuro"));
+				return;
+			}
+			bool on = vodcloud::linked(id);
+			bool dest = on && destination() == id;
+			stGuard->setText(on ? QString::fromUtf8(dest ? "★ Collegato: %1" : "Collegato: %1").arg(vodcloud::accountName(id))
+					    : QString::fromUtf8("Non collegato"));
+			stGuard->setStyleSheet(on ? "color: #3cdc8c;" : "color: #8a8d9a;");
+		};
+		refresh();
 		QPointer<QGroupBox> guard(box);
-		QObject::connect(b, &QPushButton::clicked, box, [guard]() { notReady(guard); });
+		QObject::connect(b, &QPushButton::clicked, box, [guard, id, refresh]() {
+			if (id == "onedrive") {
+				QMessageBox::information(guard, QString::fromUtf8("Cloud"),
+							 QString::fromUtf8("Il collegamento con OneDrive arriverà in futuro."));
+				return;
+			}
+			if (vodcloud::linked(id)) {
+				QMessageBox m(guard);
+				m.setWindowTitle(QString::fromUtf8("Cloud"));
+				m.setText(QString::fromUtf8("Cosa vuoi fare con questo account?"));
+				auto *use = m.addButton(QString::fromUtf8("Salva qui i VOD"), QMessageBox::AcceptRole);
+				auto *off = m.addButton(QString::fromUtf8("Scollega"), QMessageBox::DestructiveRole);
+				m.addButton(QString::fromUtf8("Annulla"), QMessageBox::RejectRole);
+				m.exec();
+				QJsonObject st = load();
+				if (m.clickedButton() == use)
+					st["service"] = id;
+				else if (m.clickedButton() == off)
+					vodcloud::unlink(id);
+				save(st);
+				refresh();
+				return;
+			}
+			vodcloud::link(id, [guard, id, refresh](bool ok, QString err) {
+				if (ok) {
+					QJsonObject st = load();
+					st["service"] = id; // l'ultimo collegato diventa quello dove vanno i VOD
+					save(st);
+				} else if (guard)
+					QMessageBox::warning(guard, QString::fromUtf8("Cloud"),
+							     QString::fromUtf8("Collegamento non riuscito: %1").arg(err));
+				refresh();
+			});
+		});
 	}
 
 	auto *ask = new QCheckBox(QString::fromUtf8("Quando avvio la registrazione, chiedimi se salvarla nel cloud"));
@@ -147,8 +249,9 @@ QWidget *section(QWidget *parent)
 		row->addWidget(name, 1);
 		if (!ok) {
 			auto *up = new QPushButton(QString::fromUtf8("Carica VOD"));
-			QPointer<QGroupBox> guard(box);
-			QObject::connect(up, &QPushButton::clicked, box, [guard]() { notReady(guard); });
+			QString path = fi.absoluteFilePath();
+			QPointer<QPushButton> ub(up);
+			QObject::connect(up, &QPushButton::clicked, box, [path, ub]() { startUpload(path, ub); });
 			row->addWidget(up);
 		}
 		lay->addLayout(row);
@@ -187,10 +290,20 @@ void onRecordingStopped()
 	st["queue"] = queue;
 	st["pending"] = false;
 	save(st);
+	if (!file.isEmpty() && !destination().isEmpty())
+		startUpload(file, QPointer<QPushButton>()); // si carica subito, in sottofondo
 }
 
 void cleanup()
 {
+	// i VOD rimasti in coda (es. OBS chiuso durante il caricamento) ripartono da soli
+	{
+		const QJsonObject q = load().value("queue").toObject();
+		if (!destination().isEmpty())
+			for (auto it = q.begin(); it != q.end(); ++it)
+				if (QFileInfo::exists(it.value().toString()))
+					startUpload(it.value().toString(), QPointer<QPushButton>());
+	}
 	QJsonObject st = load();
 	QJsonObject uploaded = st.value("uploaded").toObject();
 	qint64 now = QDateTime::currentSecsSinceEpoch();

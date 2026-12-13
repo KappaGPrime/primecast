@@ -118,6 +118,15 @@ HttpResponse http_request(const std::string &method, const std::string &url, con
 	WinHttpQueryHeaders(request, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
 			    WINHTTP_HEADER_NAME_BY_INDEX, &status, &size, WINHTTP_NO_HEADER_INDEX);
 	res.status = (int)status;
+	{
+		wchar_t loc[2048];
+		DWORD locSize = sizeof(loc);
+		if (WinHttpQueryHeaders(request, WINHTTP_QUERY_LOCATION, WINHTTP_HEADER_NAME_BY_INDEX, loc, &locSize,
+					WINHTTP_NO_HEADER_INDEX)) {
+			std::wstring w(loc, locSize / sizeof(wchar_t));
+			res.location.assign(w.begin(), w.end());
+		}
+	}
 
 	for (;;) {
 		DWORD available = 0;

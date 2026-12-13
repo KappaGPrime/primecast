@@ -1,0 +1,14 @@
+#pragma once
+#include <QString>
+#include <functional>
+
+// Collegamento ai servizi cloud per i VOD (Google Drive, YouTube, Dropbox) e caricamento dei file.
+namespace vodcloud {
+bool linked(const QString &service);
+QString accountName(const QString &service);
+// Apre il browser per collegare l'account; done(ok, errore) sul thread dell'interfaccia
+void link(const QString &service, std::function<void(bool, QString)> done);
+void unlink(const QString &service);
+// Carica un file (da un thread di lavoro). progress(byte inviati, totale). Ritorna "" se tutto ok, altrimenti l'errore.
+QString upload(const QString &service, const QString &path, const std::function<void(qint64, qint64)> &progress);
+}

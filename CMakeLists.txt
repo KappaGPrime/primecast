@@ -60,6 +60,8 @@ target_sources(
     src/registi.cpp
     src/help.cpp
     src/vod.cpp
+    src/vod_cloud.cpp
+    src/vod_cloud.hpp
     src/scroll_hint.cpp
     src/scroll_hint.hpp
     src/vod.hpp
