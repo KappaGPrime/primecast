@@ -319,6 +319,11 @@ void Feed::add(FeedEvent e)
 			return;
 	if (e.time == 0)
 		e.time = now();
+	// Un follow per persona: arriva sia da Twitch sia da StreamElements
+	if (e.type == "follow" && !e.login.isEmpty())
+		for (const FeedEvent &x : list)
+			if (x.type == "follow" && x.login.compare(e.login, Qt::CaseInsensitive) == 0)
+				return;
 	// La stessa sub arriva spesso due volte (Twitch manda «sub» e «messaggio di sub», e anche StreamElements):
 	// se lo stesso utente ha già una sub a pochi minuti, si tiene una riga sola con le informazioni più complete.
 	if (e.type == "sub" && !e.login.isEmpty()) {
@@ -731,7 +736,7 @@ static void streamElementsLoop()
 								FeedEvent e = fromStreamElements(v.toObject());
 								// i follow arrivano già dallo storico di Twitch (niente doppioni)
 								if (!e.type.isEmpty() && e.type != "giftsub" &&
-								    !(e.type == "follow" && Twitch::instance().linked()))
+								    true)
 									past.push_back(e);
 							}
 							Feed &f = Feed::instance();
@@ -938,7 +943,7 @@ static void seHistory(const QString &token)
 	std::vector<FeedEvent> past;
 	for (const QJsonValue &v : list) {
 		FeedEvent e = fromStreamElements(v.toObject());
-		if (!e.type.isEmpty() && !(e.type == "follow" && Twitch::instance().linked()))
+		if (!e.type.isEmpty() && true)
 			past.push_back(e);
 	}
 	Feed &f = Feed::instance();

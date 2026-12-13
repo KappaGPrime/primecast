@@ -125,7 +125,7 @@ FeedDock::FeedDock(QWidget *parent) : QWidget(parent)
 	top->addWidget(liveText);
 	top->addStretch(1);
 	viewers->hide(); // gli spettatori ora sono nella tabella dei numeri
-	top->addWidget(vlabel);
+	vlabel->hide(); // tolta: gli spettatori sono nella riga dei numeri
 	// Pausa/riprendi gli avvisi (non partono più a schermo) e muto (partono senza audio)
 	{
 		const QString st = "QToolButton { border: 1px solid #3a3d4a; background: #272a34; color: #e6e7ee;"
@@ -200,9 +200,9 @@ FeedDock::FeedDock(QWidget *parent) : QWidget(parent)
 	hl->addWidget(counters);
 
 	auto *chipRow = new QWidget(header);
-	chips = new QHBoxLayout(chipRow);
+	chips = new QGridLayout(chipRow);
 	chips->setContentsMargins(0, 0, 0, 0);
-	chips->setSpacing(5);
+	chips->setSpacing(6);
 	hl->addWidget(chipRow);
 	cl->addWidget(header);
 
@@ -312,19 +312,23 @@ void FeedDock::rebuild()
 		delete it->widget();
 		delete it;
 	}
+	int chipIndex = 0;
 	for (const Kind &k : KINDS) {
 		bool off = s.hidden.contains(k.id);
 		auto *b = new QPushButton(L(k.label));
+		b->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+		b->setMinimumWidth(0);
+		b->setFixedHeight(28);
 		b->setCursor(Qt::PointingHandCursor);
 		b->setStyleSheet(
-			QString("QPushButton { font-family: 'Segoe UI', Arial; font-size: 11px; font-weight: 600; padding: 3px 9px;"
-				" border-radius: 10px; border: 1px solid %1; background: %2; color: %3; }")
+			QString("QPushButton { font-family: 'Segoe UI', Arial; font-size: 11px; font-weight: 600; padding: 0 2px;"
+				" border-radius: 6px; border: 1px solid %1; background: %2; color: %3; }")
 				.arg(off ? "#3a3d4a" : k.fg, off ? "transparent" : k.bg, off ? "#8b8d99" : k.fg));
 		QString id = k.id;
 		connect(b, &QPushButton::clicked, this, [id]() { Feed::instance().toggleType(id); });
-		chips->addWidget(b);
+		chips->addWidget(b, chipIndex / 3, chipIndex % 3); // filtri tutti uguali, tre per riga
+		++chipIndex;
 	}
-	chips->addStretch(1);
 
 	status->setText(f.status());
 	status->setVisible(!f.status().isEmpty());

@@ -36,7 +36,7 @@ private:
 	QLabel *cSub = nullptr;
 	QLabel *cBits = nullptr;
 	QLabel *cPeak = nullptr;
-	QHBoxLayout *chips = nullptr;
+	class QGridLayout *chips = nullptr;
 	QVBoxLayout *rows = nullptr;
 	QLabel *footer = nullptr;
 	QLabel *status = nullptr;
