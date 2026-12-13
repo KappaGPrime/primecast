@@ -7,7 +7,7 @@ export const CHAT_HTML = `<!doctype html>
 html,body{margin:0;height:100%;background:#1e2028;color:#e6e7ee;font:12.5px/1.45 Inter,"Segoe UI",system-ui,sans-serif}
 #head{position:absolute;top:0;left:0;right:0;height:43px;border-bottom:1px solid #262833;box-sizing:border-box}
 #title{height:42px;display:flex;align-items:center;justify-content:center;font-weight:600;font-size:12px;position:relative}
-#log .mb{display:none;gap:3px;margin-right:6px;vertical-align:-3px}body.modb #log .mb{display:inline-flex}#log .mb button{height:18px;width:18px;padding:0;display:inline-flex;align-items:center;justify-content:center;border-radius:4px;border:1px solid #3a3d4a;background:#272a34;color:#b8bac6;cursor:pointer}#log .mb button:hover{background:#4f1c22;border-color:#ff5a6e;color:#fff}#log .n{cursor:pointer}#log .n:hover{text-decoration:underline}#card{position:absolute;left:10px;right:10px;top:50px;background:#262832;border:1px solid #3a3d4a;border-radius:10px;padding:12px;display:none;z-index:6;box-shadow:0 8px 24px #0008}#card h3{margin:0 0 6px;font-size:14px}#card .i{color:#a9abb8;font-size:12px;line-height:1.7}#card .bt{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}#card .bt button{flex:1;min-width:80px;height:28px;border-radius:6px;border:1px solid #3a3d4a;background:#272a34;color:#e6e7ee;cursor:pointer;font-size:12px}#card .bt button.r{border-color:#7a2633;color:#ff8098}#card .x{position:absolute;right:8px;top:6px;border:0;background:none;color:#a9abb8;font-size:16px;cursor:pointer}
+#log .mb{display:none;gap:3px;margin-right:6px;vertical-align:-3px}body.modb #log .mb{display:inline-flex}#log .mb button{height:18px;width:18px;padding:0;display:inline-flex;align-items:center;justify-content:center;border-radius:4px;border:1px solid #3a3d4a;background:#272a34;color:#b8bac6;cursor:pointer}#log .mb button:hover{background:#4f1c22;border-color:#ff5a6e;color:#fff}#log .n{cursor:pointer}#log .n:hover{text-decoration:underline}#card{position:absolute;left:10px;right:10px;top:50px;max-height:calc(100% - 110px);overflow:auto;background:#262832;border:1px solid #3a3d4a;border-radius:10px;padding:12px;display:none;z-index:6;box-shadow:0 8px 24px #0008}#card h3{margin:0 0 6px;font-size:14px}#card .i{color:#a9abb8;font-size:12px;line-height:1.7}#card .bt{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}#card .bt button{flex:1;min-width:80px;height:28px;border-radius:6px;border:1px solid #3a3d4a;background:#272a34;color:#e6e7ee;cursor:pointer;font-size:12px}#card .bt button.r{border-color:#7a2633;color:#ff8098}#card .x{position:absolute;right:8px;top:6px;border:0;background:none;color:#a9abb8;font-size:16px;cursor:pointer}
 #bSet{position:absolute;left:12px;top:8px;height:26px;width:26px;border-radius:6px;border:1px solid #3a3d4a;background:#272a34;color:#e6e7ee;cursor:pointer}
 #bUs{position:absolute;right:12px;top:8px;height:26px;width:26px;border-radius:6px;border:1px solid #3a3d4a;background:#272a34;color:#e6e7ee;cursor:pointer}
 #log{position:absolute;top:43px;left:0;right:0;bottom:47px;overflow-y:auto;padding:8px 0;box-sizing:border-box}
@@ -80,6 +80,7 @@ function add(html,cls){const d=document.createElement('div');d.className='m '+(c
 function line(t,user,text,action){
  const color=t.color||'#b57bff';let b='';for(const x of (t.badges||'').split(',').filter(Boolean)){const u=badges[x];if(u)b+='<img class="b" src="'+esc(u)+'" alt="">'}
  const body=render(text,t);const me=CH&&text.toLowerCase().includes('@'+CH);
+ remember(user,text);
  add((user?'<span class="mb" data-u="'+esc(user)+'"><button data-m="to" title="Sospendi 10 minuti"><svg viewBox="0 0 16 16" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="8" cy="8" r="6"/><path d="M8 4.5V8l2.5 1.5"/></svg></button><button data-m="ban" title="Banna"><svg viewBox="0 0 16 16" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="8" cy="8" r="6"/><path d="M3.8 3.8l8.4 8.4"/></svg></button></span>':'')+b+'<span class="n" data-u="'+esc(user||'')+'" style="color:'+esc(color)+'">'+esc(t['display-name']||user)+'</span>'+(action?' ':': ')+'<span style="color:'+(action?esc(color):'#dadce5')+'">'+body+'</span>',me?'mention':'');
 }
 let roomLoaded=false;
@@ -122,7 +123,13 @@ const B=()=>'broadcaster_id='+A.broadcasterId,BM=()=>B()+'&moderator_id='+A.user
 function dur(s){if(!s)return 600;const m=/^(\\d+)([smhdw]?)$/.exec(s);if(!m)return parseInt(s)||600;return (+m[1])*({'':1,s:1,m:60,h:3600,d:86400,w:604800}[m[2]])}
 const ok=t=>add('✔ '+esc(t),'sys');
 // Tasti da moderatore accanto ai nomi (si accendono dalle impostazioni ⚙)
-let MODB=localStorage.getItem('pbModButtons')==='1';document.body.classList.toggle('modb',MODB);
+let MODB=localStorage.getItem('pbModButtons')!=='0'; // accesi di basedocument.body.classList.toggle('modb',MODB);
+// Cronologia di chi scrive (per la scheda utente): ultimi messaggi di ogni persona, tenuti anche alla riapertura
+let HIST={};try{HIST=JSON.parse(localStorage.getItem('pbUserHist')||'{}')}catch(e){}
+let histSave=null;
+function remember(user,text){if(!user)return;const k=user.toLowerCase();const l=HIST[k]||(HIST[k]=[]);l.push([Date.now(),text]);if(l.length>50)l.shift();
+ const keys=Object.keys(HIST);if(keys.length>400)delete HIST[keys[0]];
+ clearTimeout(histSave);histSave=setTimeout(()=>{try{localStorage.setItem('pbUserHist',JSON.stringify(HIST))}catch(e){}},2000)}
 // Scheda utente (clic sul nome), come su Twitch
 const card=document.createElement('div');card.id='card';document.body.appendChild(card);
 document.addEventListener('click',e=>{if(card.style.display==='block'&&!card.contains(e.target)&&!(e.target.closest&&e.target.closest('.n')))card.style.display='none'});
@@ -138,7 +145,7 @@ async function showCard(login){if(!A){add('Accedi dal pannello Prime Broadcaster
   +'<div class="i">Account creato il '+d(u.created_at)+'<br>'+(fo?'Segue dal '+d(fo.followed_at):'Non segue il canale')+'<br>'+subTxt
   +(ba?'<br><span style="color:#ff8098">'+(ba.expires_at?'In timeout fino alle '+new Date(ba.expires_at).toLocaleTimeString('it-IT'):'Bannato')+'</span>':'')+'</div>'
   +'<div class="bt"><button data-c="to1">Sospendi 1 min</button><button data-c="to10">Sospendi 10 min</button><button class="r" data-c="ban">Banna</button>'
-  +(ba?'<button data-c="unban">Togli ban/timeout</button>':'')+'<button data-c="'+(isMod?'unmod':'mod')+'">'+(isMod?'Togli mod':'Fai mod')+'</button><button data-c="'+(isVip?'unvip':'vip')+'">'+(isVip?'Togli VIP':'Fai VIP')+'</button></div>';
+  +(ba?'<button data-c="unban">Togli ban/timeout</button>':'')+''+'<button data-c="'+(isMod?'unmod':'mod')+'">'+(isMod?'Togli mod':'Fai mod')+'</button><button data-c="'+(isVip?'unvip':'vip')+'">'+(isVip?'Togli VIP':'Fai VIP')+'</button></div>';
  card.querySelector('.x').onclick=()=>card.style.display='none';
  card.querySelector('.bt').onclick=async e=>{const c=e.target.dataset&&e.target.dataset.c;if(!c)return;
   if(c==='to1')await CMD.timeout([login,'1m']);else if(c==='to10')await CMD.timeout([login,'10m']);
