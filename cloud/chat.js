@@ -134,6 +134,8 @@ let histSave=null;
 function remember(user,text){if(!user)return;const k=user.toLowerCase();const l=HIST[k]||(HIST[k]=[]);l.push([Date.now(),text]);if(l.length>50)l.shift();
  const keys=Object.keys(HIST);if(keys.length>400)delete HIST[keys[0]];
  clearTimeout(histSave);histSave=setTimeout(()=>{try{localStorage.setItem('pbUserHist',JSON.stringify(HIST))}catch(e){}},2000)}
+// Apre una finestra di Twitch dentro OBS (passa dal plugin col titolo della pagina)
+function openTwitch(u){document.title='pbopen:'+u;setTimeout(()=>{document.title='Chat Prime Broadcaster'},300)}
 // Scheda utente (clic sul nome), come su Twitch
 const card=document.createElement('div');card.id='card';document.body.appendChild(card);
 document.addEventListener('click',e=>{if(card.style.display==='block'&&!card.contains(e.target)&&!(e.target.closest&&e.target.closest('.n')))card.style.display='none'});
@@ -152,6 +154,7 @@ async function showCard(login){if(!A){add('Accedi dal pannello Prime Broadcaster
   +(ba?'<button data-c="unban">Togli ban/timeout</button>':'')+''+'<button data-c="'+(isMod?'unmod':'mod')+'">'+(isMod?'Togli mod':'Fai mod')+'</button><button data-c="'+(isVip?'unvip':'vip')+'">'+(isVip?'Togli VIP':'Fai VIP')+'</button></div>';
  card.querySelector('.x').onclick=()=>card.style.display='none';
  card.querySelector('.bt').onclick=async e=>{const c=e.target.dataset&&e.target.dataset.c;if(!c)return;
+  if(c==='twcard'){openTwitch('https://www.twitch.tv/popout/'+encodeURIComponent(CH)+'/viewercard/'+encodeURIComponent(login));return}
   if(c==='to1')await CMD.timeout([login,'1m']);else if(c==='to10')await CMD.timeout([login,'10m']);
   else if(c==='ban'){if(!confirm('Bannare '+login+'?'))return;await CMD.ban([login])}else await CMD[c]([login]);
   card.style.display='none'}}
@@ -187,7 +190,7 @@ const CMD={
  w:async a=>{const u=await userId(a[0]);if(u&&await helix('POST','whispers?from_user_id='+A.userId+'&to_user_id='+u.id,{message:a.slice(1).join(' ')}))ok('Sussurro a '+u.display_name)},
  goal:async()=>{if(A.userId!==A.broadcasterId){add('⚠ /goal funziona solo se nel plugin è collegato l\\'account proprietario del canale (Twitch non lo mostra ai moderatori).','sys');return}const j=await helix('GET','goals?'+B());const g=j&&j.data||[];if(!g.length){add('Nessun obiettivo attivo. Gli obiettivi si creano dal pannello di Twitch: Dashboard → Obiettivi (Twitch non permette di crearli da altre app).','sys');return}
   for(const x of g)add('🎯 '+esc(x.description||x.type)+': '+x.current_amount+' / '+x.target_amount,'sys');
-  add('Per cambiare obiettivo, titolo o numero: <a href="https://dashboard.twitch.tv/u/'+esc(CH)+'/stream-manager" target="_blank" style="color:#ffc83d">apri il gestore della diretta di Twitch</a> (Twitch non lascia modificare gli obiettivi da altre app).','sys')},
+  add('Per cambiare obiettivo, titolo o numero: <a href="#" onclick="openTwitch(\\'https://dashboard.twitch.tv/u/'+esc(CH)+'/stream-manager\\');return false" style="color:#ffc83d">apri il gestore della diretta di Twitch</a> (Twitch non lascia modificare gli obiettivi da altre app).','sys')},
  help:async()=>add('Comandi: /user nome /mods /vips /warn nome motivo /block /unblock /shield /shieldoff /mod /unmod /vip /unvip /ban /unban /timeout nome 10m /untimeout /clear /slow 30 /slowoff /followers 10m /followersoff /subscribers /subscribersoff /emoteonly /emoteonlyoff /uniquechat /uniquechatoff /announce testo /raid nome /unraid /shoutout nome /marker /commercial 30 /color red /w nome testo /goal','sys'),
 };
 CMD.so=CMD.shoutout;CMD.untimeout=CMD.unban;CMD.whisper=CMD.w;CMD.comandi=CMD.help;

@@ -91,6 +91,17 @@ void ChatDock::load()
 			return;
 		}
 		layout()->addWidget(browser);
+		// La pagina della chat chiede di aprire una finestra di Twitch cambiando il titolo in «pbopen:<indirizzo>»
+		auto *watch = new TwitchUrlWatcher();
+		watch->setParent(this);
+		watch->onTitle = [](const QString &t) {
+			if (!t.startsWith("pbopen:"))
+				return;
+			QString u = t.mid(7);
+			if (u.startsWith("https://www.twitch.tv/") || u.startsWith("https://dashboard.twitch.tv/"))
+				twitchweb::open(u, QString::fromUtf8("Twitch"), QString(), nullptr);
+		};
+		QObject::connect(browser, SIGNAL(titleChanged(const QString &)), watch, SLOT(titleChanged(const QString &)));
 	} else {
 		twitchweb::setUrl(browser, url);
 	}
