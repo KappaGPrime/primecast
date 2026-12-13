@@ -931,14 +931,17 @@ class LiveController(
         }
 
         chatRow.visibility = if (chatOpen) View.VISIBLE else View.GONE
-        micButton.text = if (Live.micMuted) "Mic spento" else "Microfono"
+        micButton.text = if (Live.micMuted) "Muto" else "Microfono"
         micButton.setIconResource(if (Live.micMuted) R.drawable.ic_mic_off else R.drawable.ic_mic)
         val micColor = if (Live.micMuted) ContextCompat.getColor(activity, R.color.pb_live) else ContextCompat.getColor(activity, R.color.pb_text)
         micButton.setTextColor(micColor)
-        micButton.iconTint = android.content.res.ColorStateList.valueOf(micColor)
-        go.text = if (live) "Termina la diretta" else "Vai in diretta"
-        go.setIconResource(if (live) R.drawable.ic_stop else 0)
-        go.setBackgroundColor(ContextCompat.getColor(activity, if (live) R.color.pb_live else R.color.pb_purple))
+        micButton.iconTint = android.content.res.ColorStateList.valueOf(if (Live.micMuted) 0xFFFF8098.toInt() else micColor)
+        if (Live.micMuted) micButton.setTextColor(0xFFFF8098.toInt())
+        micButton.backgroundTintList = android.content.res.ColorStateList.valueOf(if (Live.micMuted) 0x1AFF3B5C else 0x0AFFFFFF)
+        micButton.strokeColor = android.content.res.ColorStateList.valueOf(if (Live.micMuted) 0x59FF3B5C else 0x14FFFFFF)
+        go.text = if (live) "Termina diretta" else "Vai in diretta"
+        go.setIconResource(0)
+        go.backgroundTintList = android.content.res.ColorStateList.valueOf(ContextCompat.getColor(activity, if (live) R.color.pb_live else R.color.pb_purple))
         go.isEnabled = phase != Live.Phase.STARTING
         if (editing) {
             edit.invalidate()
@@ -972,21 +975,21 @@ class LiveController(
             b.insetTop = 0
             b.insetBottom = 0
             b.minHeight = 0
-            b.cornerRadius = dp(14)
-            b.setPadding(dp(4), 0, dp(4), 0)
-            b.setTextColor(0xFFFFFFFF.toInt())
-            b.backgroundTintList = android.content.res.ColorStateList.valueOf(
-                ContextCompat.getColor(activity, if (active) R.color.pb_purple else R.color.pb_card)
-            )
-            b.strokeWidth = 0
+            // Pillole come la bozza: quella attiva bianca, le altre a vetro
+            b.cornerRadius = dp(20)
+            b.setPadding(dp(14), 0, dp(14), 0)
+            b.setTextColor(if (active) 0xFF0A0A0F.toInt() else 0xFFF4F4F7.toInt())
+            b.backgroundTintList = android.content.res.ColorStateList.valueOf(if (active) 0xFFF4F4F7.toInt() else 0x0AFFFFFF)
+            b.strokeColor = android.content.res.ColorStateList.valueOf(0x1AFFFFFF)
+            b.strokeWidth = if (active) 0 else dp(1)
             b.textSize = 13f
             b.letterSpacing = 0f
             b.isAllCaps = false
             val vertical = scenesRow.orientation == LinearLayout.VERTICAL
             scenesRow.addView(
                 b,
-                if (vertical) LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(52)).apply { bottomMargin = dp(8) }
-                else LinearLayout.LayoutParams(w, dp(52)).apply { marginEnd = dp(8) }
+                if (vertical) LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(44)).apply { bottomMargin = dp(8) }
+                else LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(40)).apply { marginEnd = dp(8) }
             )
             return b
         }

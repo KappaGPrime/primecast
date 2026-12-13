@@ -413,7 +413,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         channelButton.text = when {
             !Auth.loggedIn -> "Accedi con Twitch"
             c == null -> "Canale"
-            c.own -> "${c.name} (il mio canale) ▾"
+            c.own -> "${c.name} ▾"
             else -> "${c.name} ▾"
         }
         teamButton.visibility = if (c?.own == true) View.VISIBLE else View.GONE
@@ -612,9 +612,11 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
 
     // Scene in griglia da 3 (stile A): quella in onda bordata di rosso
     private fun styleScene(b: MaterialButton, onAir: Boolean) {
-        b.backgroundTintList = android.content.res.ColorStateList.valueOf(if (onAir) 0xFF3A1219.toInt() else ContextCompat.getColor(activity, R.color.pb_card))
-        b.strokeColor = android.content.res.ColorStateList.valueOf(ContextCompat.getColor(activity, R.color.pb_live))
-        b.strokeWidth = if (onAir) dp(2) else 0
+        // Come la bozza: scena in onda con bordo rosso e fondo rosato, le altre a vetro
+        b.backgroundTintList = android.content.res.ColorStateList.valueOf(if (onAir) 0x1FFF3B5C else 0x0AFFFFFF)
+        b.strokeColor = android.content.res.ColorStateList.valueOf(if (onAir) ContextCompat.getColor(activity, R.color.pb_live) else 0x14FFFFFF)
+        b.strokeWidth = if (onAir) dp(1) + dp(1) / 2 else dp(1)
+        b.cornerRadius = dp(if (onAir) 16 else 22)
     }
 
     private fun buildScenes(scenes: JSONArray) {
@@ -640,7 +642,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
                 android.widget.GridLayout.spec(android.widget.GridLayout.UNDEFINED, 1f)
             )
             lp.width = 0
-            lp.height = dp(56)
+            lp.height = dp(46)
             lp.setMargins(dp(4), dp(4), dp(4), dp(4))
             scenesBox.addView(b, lp)
         }

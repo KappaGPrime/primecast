@@ -38,7 +38,7 @@
 
     <!-- Tasti della Diretta (stile A «Studio scuro»): icona sopra, testo piccolo -->
     <style name="PB.LiveKey" parent="Widget.Material3.Button.UnelevatedButton">
-        <item name="android:layout_height">56dp</item>
+        <item name="android:layout_height">58dp</item>
         <item name="android:insetTop">0dp</item>
         <item name="android:insetBottom">0dp</item>
         <item name="android:paddingTop">8dp</item>
@@ -47,8 +47,10 @@
         <item name="android:paddingRight">2dp</item>
         <item name="android:textSize">11sp</item>
         <item name="android:textColor">@color/pb_text</item>
-        <item name="backgroundTint">@color/pb_card</item>
-        <item name="cornerRadius">14dp</item>
+        <item name="backgroundTint">#0AFFFFFF</item>
+        <item name="strokeColor">#14FFFFFF</item>
+        <item name="strokeWidth">1dp</item>
+        <item name="cornerRadius">18dp</item>
         <item name="iconGravity">top</item>
         <item name="iconPadding">4dp</item>
         <item name="iconSize">20dp</item>
@@ -76,14 +78,15 @@
         <item name="android:layout_marginBottom">8dp</item>
     </style>
     <style name="PB.RegiaTile" parent="Widget.Material3.Button">
-        <item name="android:layout_height">52dp</item>
+        <item name="android:layout_height">38dp</item>
         <item name="android:insetTop">0dp</item>
         <item name="android:insetBottom">0dp</item>
-        <item name="android:layout_marginStart">4dp</item>
-        <item name="android:layout_marginEnd">4dp</item>
+        <item name="android:layout_marginStart">2dp</item>
+        <item name="android:layout_marginEnd">2dp</item>
+        <item name="android:textSize">13sp</item>
         <item name="backgroundTint">@color/regia_tile</item>
-        <item name="android:textColor">@color/pb_text</item>
-        <item name="cornerRadius">14dp</item>
+        <item name="android:textColor">@color/regia_tile_text</item>
+        <item name="cornerRadius">12dp</item>
         <item name="strokeColor">@color/pb_purple</item>
         <item name="strokeWidth">0dp</item>
     </style>
@@ -96,5 +99,35 @@
     <style name="PB.NavShape" parent="">
         <item name="cornerFamily">rounded</item>
         <item name="cornerSize">14dp</item>
+    </style>
+    <style name="PB.Seg">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">38dp</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:layout_margin">2dp</item>
+        <item name="android:background">@drawable/seg_item</item>
+        <item name="android:button">@null</item>
+        <item name="android:gravity">center</item>
+        <item name="android:textColor">@color/seg_text</item>
+        <item name="android:textSize">13sp</item>
+    </style>
+    <style name="PB.SegGroup">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:background">@drawable/seg_bg</item>
+        <item name="android:orientation">horizontal</item>
+        <item name="android:padding">2dp</item>
+    </style>
+    <style name="PB.Upper">
+        <item name="android:textColor">#9C9CAC</item>
+        <item name="android:textSize">12sp</item>
+        <item name="android:letterSpacing">0.06</item>
+        <item name="android:textAllCaps">true</item>
+    </style>
+    <style name="PB.Title">
+        <item name="android:textColor">@color/pb_text</item>
+        <item name="android:textSize">26sp</item>
+        <item name="android:fontFamily">sans-serif-condensed</item>
+        <item name="android:textStyle">bold</item>
     </style>
 </resources>

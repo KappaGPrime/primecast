@@ -20,7 +20,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
-import com.google.android.material.bottomnavigation.BottomNavigationView
+import com.google.android.material.navigation.NavigationBarView
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.materialswitch.MaterialSwitch
 
@@ -150,7 +150,7 @@ class MainActivity : AppCompatActivity() {
         val pageSend = findViewById<View>(R.id.pageSend)
         val pageLive = findViewById<View>(R.id.pageLive)
         val pageRegia = findViewById<View>(R.id.pageRegia)
-        val nav = findViewById<BottomNavigationView>(R.id.bottomNav)
+        val nav = findViewById<NavigationBarView>(R.id.bottomNav)
         // In diretta la barra in basso sparisce (niente cambi di pagina per sbaglio)
         live = LiveController(this, pageLive) { air ->
             onAir = air
@@ -396,7 +396,7 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.landscapeSwitch).visibility = View.GONE // ora è il tasto accanto alla fotocamera
         val orient = findViewById<MaterialButton>(R.id.orientButton)
         orient.visibility = if (camera) View.VISIBLE else View.GONE
-        orient.text = if (prefs.getBoolean("send_landscape", true)) "Orizzontale" else "Verticale"
+        orient.text = if (prefs.getBoolean("send_landscape", true)) "Orizzontale ⇄ Verticale" else "Verticale ⇄ Orizzontale"
         naturalSwitch.visibility = if (camera) View.VISIBLE else View.GONE
         naturalHint.visibility = if (camera) View.VISIBLE else View.GONE
         naturalSwitch.isEnabled = !running
@@ -412,12 +412,27 @@ class MainActivity : AppCompatActivity() {
         // L'anteprima c'è sempre, come nella bozza: dice cosa sta succedendo
         previewBox.visibility = View.VISIBLE
         findViewById<TextView>(R.id.previewLabel).text = when {
-            running && StreamState.mode == "camera" -> "Anteprima · fotocamera"
+            running && StreamState.mode == "camera" -> "Anteprima · come arriva in OBS"
             running -> "Sto mandando lo schermo al PC"
             else -> "Anteprima · ferma"
         }
+        findViewById<TextView>(R.id.previewRes).text = when (qualityGroup.checkedRadioButtonId) {
+            R.id.qualityHigh -> "1080p · 60 fps"
+            R.id.qualityLow -> "720p · 30 fps"
+            else -> "1080p · 30 fps"
+        }
+        // Pillola in alto: stato del collegamento col PC, come nella bozza
+        findViewById<TextView>(R.id.sendPill).apply {
+            val pc = StreamState.pcAddress
+            if (running && pc != null) {
+                text = "PC collegato"; setTextColor(Color.parseColor("#9FE7C0")); setBackgroundResource(R.drawable.ok_pill)
+            } else {
+                text = if (running) "In attesa del PC…" else "Pronto"
+                setTextColor(Color.parseColor("#B4B4C2")); setBackgroundResource(R.drawable.dim_pill)
+            }
+        }
         switchButton.visibility = if (camera) View.VISIBLE else View.GONE
-        switchButton.text = if ((if (running) StreamService.camera?.front else null) ?: frontSwitch.isChecked) "Frontale" else "Posteriore"
+        switchButton.text = if ((if (running) StreamService.camera?.front else null) ?: frontSwitch.isChecked) "Frontale ⇄ Posteriore" else "Posteriore ⇄ Frontale"
         if (!running || StreamState.mode != "camera") frontSwitch.isChecked = prefs.getBoolean("front", false)
         if (running && StreamState.mode == "camera") attachPreview()
 
