@@ -22,6 +22,8 @@
 #include <QPointer>
 #include <QPushButton>
 #include <QProgressBar>
+#include <QMap>
+#include <QTimer>
 #include <QVBoxLayout>
 
 namespace vod {
@@ -91,15 +93,25 @@ QString destination()
 	return {};
 }
 
+// Caricamenti in corso (anche quelli partiti da soli): percorso -> {inviati, totale}. Solo thread dell'interfaccia.
+QMap<QString, QPair<qint64, qint64>> &active()
+{
+	static QMap<QString, QPair<qint64, qint64>> m;
+	return m;
+}
+
 // Carica un file nel servizio scelto (in un thread), aggiornando il tasto con la percentuale
 void startUpload(const QString &path, QPointer<QPushButton> btn)
 {
 	QString dest = destination();
+	if (active().contains(path))
+		return; // sta già caricando
 	if (dest.isEmpty()) {
 		QMessageBox::information(btn ? btn->window() : nullptr, QString::fromUtf8("Cloud"),
 					 QString::fromUtf8("Collega prima un servizio (Google Drive, YouTube o Dropbox)."));
 		return;
 	}
+	active()[path] = {0, QFileInfo(path).size()};
 	if (btn) {
 		btn->setEnabled(false);
 		btn->setText(QString::fromUtf8("Carico… 0%"));
@@ -111,7 +123,9 @@ void startUpload(const QString &path, QPointer<QPushButton> btn)
 	std::thread([path, dest, btn]() {
 		QString err = vodcloud::upload(dest, path, [btn](qint64 done, qint64 total) {
 			int per = total ? (int)(done * 1000 / total) : 0;
-			QMetaObject::invokeMethod(qApp, [btn, per, done, total]() {
+			QMetaObject::invokeMethod(qApp, [path, btn, per, done, total]() {
+				if (active().contains(path))
+					active()[path] = {done, total};
 				if (!btn)
 					return;
 				btn->setText(QString::fromUtf8("Carico… %1%").arg(per / 10));
@@ -122,6 +136,7 @@ void startUpload(const QString &path, QPointer<QPushButton> btn)
 			});
 		});
 		QMetaObject::invokeMethod(qApp, [path, dest, err, btn]() {
+			active().remove(path);
 			if (btn)
 				if (auto *bar = qobject_cast<QProgressBar *>(btn->property("bar").value<QObject *>()))
 					bar->setVisible(err.isEmpty() ? false : false);
@@ -279,6 +294,29 @@ QWidget *section(QWidget *parent)
 			QString path = fi.absoluteFilePath();
 			up->setProperty("bar", QVariant::fromValue<QObject *>(bar));
 			QPointer<QPushButton> ub(up);
+			// se sta già caricando (es. partito da solo a fine registrazione) si vede l'avanzamento
+			auto *tick = new QTimer(up);
+			QPointer<QProgressBar> pb(bar);
+			QObject::connect(tick, &QTimer::timeout, up, [path, ub, pb, tick]() {
+				if (!ub || !pb)
+					return;
+				if (!active().contains(path)) {
+					if (pb->isVisible() && ub->isEnabled() == false && load().value("uploaded").toObject().contains(QFileInfo(path).fileName())) {
+						pb->hide();
+						ub->setText(QString::fromUtf8("✓ Caricato"));
+						ub->setStyleSheet("color: #3cdc8c;");
+					}
+					return;
+				}
+				auto p = active().value(path);
+				int per = p.second ? (int)(p.first * 1000 / p.second) : 0;
+				pb->show();
+				pb->setValue(per);
+				pb->setToolTip(QString::fromUtf8("%1 / %2 MB").arg(p.first >> 20).arg(p.second >> 20));
+				ub->setEnabled(false);
+				ub->setText(QString::fromUtf8("Carico… %1%").arg(per / 10));
+			});
+			tick->start(500);
 			QObject::connect(up, &QPushButton::clicked, box, [path, ub]() { startUpload(path, ub); });
 			row->addWidget(up);
 		}
