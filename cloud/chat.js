@@ -8,6 +8,10 @@ html,body{margin:0;height:100%;background:#1e2028;color:#e6e7ee;font:12.5px/1.45
 #head{position:absolute;top:0;left:0;right:0;height:43px;border-bottom:1px solid #262833;box-sizing:border-box}
 #title{height:42px;display:flex;align-items:center;justify-content:center;font-weight:600;font-size:12px;position:relative}
 #log .mb{display:none;gap:3px;margin-right:6px;vertical-align:-3px}body.modb #log .mb{display:inline-flex}#log .mb button{height:18px;width:18px;padding:0;display:inline-flex;align-items:center;justify-content:center;border-radius:4px;border:1px solid #3a3d4a;background:#272a34;color:#b8bac6;cursor:pointer}#log .mb button:hover{background:#4f1c22;border-color:#ff5a6e;color:#fff}#log .n{cursor:pointer}#log .n:hover{text-decoration:underline}#card{position:absolute;left:10px;right:10px;top:50px;max-height:calc(100% - 110px);overflow:auto;background:#262832;border:1px solid #3a3d4a;border-radius:10px;padding:12px;display:none;z-index:6;box-shadow:0 8px 24px #0008}#card h3{margin:0 0 6px;font-size:14px}#card .i{color:#a9abb8;font-size:12px;line-height:1.7}#card .bt{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}#card .bt button{flex:1;min-width:80px;height:28px;border-radius:6px;border:1px solid #3a3d4a;background:#272a34;color:#e6e7ee;cursor:pointer;font-size:12px}#card .bt button.r{border-color:#7a2633;color:#ff8098}#card .x{position:absolute;right:8px;top:6px;border:0;background:none;color:#a9abb8;font-size:16px;cursor:pointer}
+/* interruttori: pallino che va a destra (giallo) quando è acceso */
+.sw{position:relative;width:38px;height:22px;border-radius:11px;border:1px solid #3a3d4a;background:#16171d;cursor:pointer;padding:0;flex:none}
+.sw::after{content:'';position:absolute;top:3px;left:3px;width:14px;height:14px;border-radius:50%;background:#6b6e7a;transition:left .15s,background .15s}
+.sw.on{background:#3a3220;border-color:#ffc83d}.sw.on::after{left:19px;background:#ffc83d}
 #bSet{position:absolute;left:12px;top:8px;height:26px;width:26px;border-radius:6px;border:1px solid #3a3d4a;background:#272a34;color:#e6e7ee;cursor:pointer}
 #bUs{position:absolute;right:12px;top:8px;height:26px;width:26px;border-radius:6px;border:1px solid #3a3d4a;background:#272a34;color:#e6e7ee;cursor:pointer}
 #log{position:absolute;top:43px;left:0;right:0;bottom:47px;overflow-y:auto;padding:8px 0;box-sizing:border-box}
@@ -229,10 +233,10 @@ document.getElementById('bSet').onclick=async()=>{const p=pops[2];if(!toggle(p))
  const c=(cs&&cs.data&&cs.data[0])||{};const shield=!!(sh&&sh.data&&sh.data[0]&&sh.data[0].is_active);
  const opts=[['emote_mode','Solo emote'],['follower_mode','Solo follower'],['subscriber_mode','Solo abbonati'],['slow_mode','Modalità lenta'],['unique_chat_mode','Chat unica']];
  p.innerHTML='<h4>Impostazioni della chat</h4>'+opts.map(([k,l])=>'<div class="row"><span>'+l+'</span><button data-k="'+k+'">'+(c[k]?'Attiva':'Spenta')+'</button></div>').join('')+'<div class="row"><span>🛡 Modalità scudo</span><button data-k="shield">'+(shield?'Attiva':'Spenta')+'</button></div>'+'<div class="row"><span>Tasti da moderatore (⏱ 10 min, ⛔ ban)</span><button data-k="modb">'+(MODB?'Attiva':'Spenta')+'</button></div>';
- p.onclick=async e=>{const k=e.target.dataset&&e.target.dataset.k;if(!k)return;const on=e.target.textContent!=='Attiva';
-  if(k==='modb'){MODB=on;document.body.classList.toggle('modb',on);localStorage.setItem('pbModButtons',on?'1':'0');e.target.textContent=on?'Attiva':'Spenta';return}
+ p.onclick=async e=>{const k=e.target.dataset&&e.target.dataset.k;if(!k)return;const on=!e.target.classList.contains('on');
+  if(k==='modb'){MODB=on;document.body.classList.toggle('modb',on);localStorage.setItem('pbModButtons',on?'1':'0');e.target.classList.toggle('on',on);return}
   const ok=k==='shield'?await helix('PUT','moderation/shield_mode?broadcaster_id='+A.broadcasterId+'&moderator_id='+A.userId,{is_active:on})
-   :await helix('PATCH','chat/settings?broadcaster_id='+A.broadcasterId+'&moderator_id='+A.userId,{[k]:on});if(ok)e.target.textContent=on?'Attiva':'Spenta'}};
+   :await helix('PATCH','chat/settings?broadcaster_id='+A.broadcasterId+'&moderator_id='+A.userId,{[k]:on});if(ok)e.target.classList.toggle('on',on)}};
 if(RO){document.getElementById('bar').style.display='none';log.style.bottom='0'}
 if(CH){document.getElementById('chName').textContent='Chat di '+CH;connect()}else add('Nessun canale','sys');
 </script></body></html>`;
