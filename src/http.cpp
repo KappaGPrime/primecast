@@ -99,6 +99,12 @@ HttpResponse http_request(const std::string &method, const std::string &url, con
 		return res;
 	}
 
+	// niente redirect automatici: Google risponde 308 per dire «pezzo ricevuto, manda il prossimo»
+	// e WinHTTP lo scambierebbe per un redirect, fallendo (codice 12156)
+	DWORD policy = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
+	if (method == "PUT")
+		WinHttpSetOption(request, WINHTTP_OPTION_REDIRECT_POLICY, &policy, sizeof(policy));
+
 	std::wstring header_block;
 	for (const auto &[name, value] : headers)
 		header_block += widen(name) + L": " + widen(value) + L"\r\n";
