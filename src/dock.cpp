@@ -17,6 +17,7 @@
 #include "registi.hpp"
 #include "help.hpp"
 #include "vod.hpp"
+#include "close_button.hpp"
 #include "scroll_hint.hpp"
 #include "handoff.hpp"
 #include <QFile>
@@ -276,6 +277,7 @@ PrimeCastDock::PrimeCastDock(QWidget *parent) : QWidget(parent)
 		grid->addWidget(howButton, 2, 0, 1, 2);
 		root->addLayout(grid);
 		root->addStretch(1);
+		root->addWidget(makeCloseButton(this));
 		root->setSpacing(8);
 		root->setContentsMargins(12, 12, 12, 12);
 		connect(&Assistant::instance(), &Assistant::alertsChanged, this, [this]() { refreshState(); });
