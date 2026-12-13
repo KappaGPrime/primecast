@@ -276,14 +276,17 @@ void Feed::syncSeToken()
 	std::thread([this]() {
 		QString err;
 		QString token = Auth::instance().accessToken(err);
-		if (token.isEmpty())
+		HttpResponse r;
+		if (!token.isEmpty())
+			r = http_request("GET", std::string(PRIMECAST_FILES_URL) + "/v1/secret/se",
+					 {{"Authorization", "Bearer " + token.toStdString()}});
+		if (token.isEmpty() || !r.ok()) {
+			QMetaObject::invokeMethod(this, [this]() { seSynced = true; });
 			return;
-		HttpResponse r = http_request("GET", std::string(PRIMECAST_FILES_URL) + "/v1/secret/se",
-					      {{"Authorization", "Bearer " + token.toStdString()}});
-		if (!r.ok())
-			return;
+		}
 		QString remote = QJsonDocument::fromJson(QByteArray::fromStdString(r.body)).object().value("value").toString();
 		QMetaObject::invokeMethod(this, [this, remote]() {
+			seSynced = true;
 			if (remote.isEmpty()) {
 				if (!cfg.seToken.isEmpty())
 					pushSeToken(cfg.seToken); // c'era solo su questo PC: lo salvo anche nell'account

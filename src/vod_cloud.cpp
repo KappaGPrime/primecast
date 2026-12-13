@@ -41,6 +41,8 @@ QString why(const HttpResponse &r)
 	QString m = e.isObject() ? e.toObject().value("message").toString() : j.value("error_summary").toString();
 	if (m.isEmpty())
 		m = QString::fromStdString(r.body.substr(0, 200));
+	if (m.contains("insufficient authentication scopes"))
+		return QString::fromUtf8("manca il permesso per caricare: premi il servizio, Scollega, poi ricollegalo e nella pagina di Google spunta la casella del permesso");
 	return QString::number(r.status) + " – " + m;
 }
 
@@ -270,6 +272,13 @@ void link(const QString &service, std::function<void(bool, QString)> done)
 					}
 					QJsonObject j = QJsonDocument::fromJson(QByteArray::fromStdString(r.body)).object();
 					bool ok = r.ok() && !j.value("refresh_token").toString().isEmpty();
+					// Google lascia togliere la spunta ai permessi: senza quella non si può caricare
+					bool noScope = false;
+					if (ok && isGoogle(service)) {
+						QString need = service == "youtube" ? "youtube.upload" : "drive.file";
+						noScope = !j.value("scope").toString().contains(need);
+						ok = !noScope;
+					}
 					if (ok) {
 						QJsonObject a;
 						a["access"] = j.value("access_token").toString();
@@ -295,7 +304,7 @@ void link(const QString &service, std::function<void(bool, QString)> done)
 						all[service] = a;
 						saveAll(all);
 					}
-					QString msg = ok ? QString() : QString::fromUtf8("scambio del codice non riuscito (%1) %2")
+					QString msg = ok ? QString() : noScope ? QString::fromUtf8("nella pagina di Google non è stata spuntata la casella del permesso per caricare i file. Ricollega e spunta la casella.") : QString::fromUtf8("scambio del codice non riuscito (%1) %2")
 										    .arg(r.status)
 										    .arg(err.isEmpty() ? QString::fromStdString(r.body.substr(0, 120)) : err);
 					QMetaObject::invokeMethod(qApp, [done, ok, msg]() { done(ok, msg); });

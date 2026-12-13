@@ -51,6 +51,7 @@ class Feed : public QObject {
 	Q_OBJECT
 
 public:
+	bool seSynced = false; // true quando il controllo dell'account StreamElements è finito
 	static Feed &instance();
 	void start();
 	void reloadHistory();

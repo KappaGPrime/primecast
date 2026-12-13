@@ -342,14 +342,24 @@ void FeedDock::showEvent(QShowEvent *event)
 {
 	QWidget::showEvent(event);
 	// La prima volta: donazioni in euro di StreamElements? (si può rifiutare)
-	if (!Feed::instance().settings().seAsked)
-		QTimer::singleShot(400, this, [this]() { askStreamElements(); });
+	// si chiede solo dopo aver caricato le impostazioni e controllato l'account,
+	// e solo se StreamElements non è collegato da nessuna parte
+	if (Feed::instance().settings().seAsked)
+		return;
+	auto *t = new QTimer(this);
+	connect(t, &QTimer::timeout, this, [this, t]() {
+		if (!Feed::instance().seSynced)
+			return;
+		t->deleteLater();
+		askStreamElements();
+	});
+	t->start(1000);
 }
 
 void FeedDock::askStreamElements()
 {
 	FeedSettings s = Feed::instance().settings();
-	if (s.seAsked)
+	if (s.seAsked || !s.seToken.isEmpty())
 		return;
 	s.seAsked = true;
 	Feed::instance().setSettings(s);
