@@ -33,6 +33,16 @@
 
 namespace vodcloud {
 namespace {
+// motivo leggibile dalla risposta di errore del servizio
+QString why(const HttpResponse &r)
+{
+	QJsonObject j = QJsonDocument::fromJson(QByteArray::fromStdString(r.body)).object();
+	QJsonValue e = j.value("error");
+	QString m = e.isObject() ? e.toObject().value("message").toString() : j.value("error_summary").toString();
+	if (m.isEmpty())
+		m = QString::fromStdString(r.body.substr(0, 200));
+	return QString::number(r.status) + " – " + m;
+}
 
 const char *GOOGLE_ID = "652704520014-ol5ggmei64ovdtbrhn4obs4kgjfu9t4b.apps.googleusercontent.com";
 const char *DROPBOX_KEY = "e9g5yi03yyhduj3";
@@ -336,7 +346,7 @@ QString upload(const QString &service, const QString &path, const std::function<
 					       {"X-Upload-Content-Length", std::to_string(total)}},
 					      QJsonDocument(meta).toJson(QJsonDocument::Compact).toStdString());
 		if (!s.ok() || s.location.empty())
-			return QString::fromUtf8("avvio del caricamento non riuscito (%1)").arg(s.status);
+			return QString::fromUtf8("avvio del caricamento non riuscito (%1)").arg(why(s));
 		for (qint64 off = 0; off < total;) {
 			QByteArray chunk = f.read(CHUNK);
 			qint64 end = off + chunk.size() - 1;
@@ -350,7 +360,7 @@ QString upload(const QString &service, const QString &path, const std::function<
 					break;
 			}
 			if (!(r.status == 308 || r.ok()))
-				return QString::fromUtf8("caricamento interrotto (%1)").arg(r.status);
+				return QString::fromUtf8("caricamento interrotto (%1)").arg(why(r));
 			off = end + 1;
 			progress(off, total);
 		}
@@ -365,7 +375,7 @@ QString upload(const QString &service, const QString &path, const std::function<
 				       std::string());
 	QString session = QJsonDocument::fromJson(QByteArray::fromStdString(st.body)).object().value("session_id").toString();
 	if (!st.ok() || session.isEmpty())
-		return QString::fromUtf8("avvio del caricamento non riuscito (%1)").arg(st.status);
+		return QString::fromUtf8("avvio del caricamento non riuscito (%1)").arg(why(st));
 	qint64 off = 0;
 	while (off < total) {
 		QByteArray chunk = f.read(CHUNK);
@@ -381,7 +391,7 @@ QString upload(const QString &service, const QString &path, const std::function<
 				break;
 		}
 		if (!r.ok())
-			return QString::fromUtf8("caricamento interrotto (%1)").arg(r.status);
+			return QString::fromUtf8("caricamento interrotto (%1)").arg(why(r));
 		off += chunk.size();
 		progress(off, total);
 	}
@@ -392,7 +402,7 @@ QString upload(const QString &service, const QString &path, const std::function<
 				       {"Content-Type", "application/octet-stream"},
 				       {"Dropbox-API-Arg", asciiJson(fin)}},
 				      std::string());
-	return r.ok() ? QString() : QString::fromUtf8("chiusura del caricamento non riuscita (%1)").arg(r.status);
+	return r.ok() ? QString() : QString::fromUtf8("chiusura del caricamento non riuscita (%1)").arg(why(r));
 }
 
 } // namespace vodcloud
