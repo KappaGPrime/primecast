@@ -124,7 +124,7 @@
         <item name="android:letterSpacing">0.06</item>
         <item name="android:textAllCaps">true</item>
     </style>
-    <style name="PB.Title">
+    <style name="PB.H1">
         <item name="android:textColor">@color/pb_text</item>
         <item name="android:textSize">26sp</item>
         <item name="android:fontFamily">sans-serif-condensed</item>

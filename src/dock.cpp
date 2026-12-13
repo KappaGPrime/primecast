@@ -176,7 +176,7 @@ PrimeCastDock::PrimeCastDock(QWidget *parent) : QWidget(parent)
 	root->addWidget(helpBox);
 
 	// --- Come nella bozza: il pannello mostra solo lo Stato; Cloud e Impostazioni sono finestre a parte ---
-	auto makeDialog = [this](const QString &title, std::initializer_list<QWidget *> boxes) {
+	auto makeDialog = [this, root](const QString &title, std::initializer_list<QWidget *> boxes) {
 		auto *dlg = new QDialog(this);
 		dlg->setWindowTitle(title + QString::fromUtf8(" · Prime Broadcaster"));
 		dlg->resize(460, 560);
