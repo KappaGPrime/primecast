@@ -54,7 +54,8 @@ struct Kind {
 const Kind KINDS[] = {
 	{"follow", "Feed.Kind.Follow", "#1e3157", "#7fb0ff"}, {"sub", "Feed.Kind.Sub", "#4f2e14", "#ffa057"},
 	{"gift", "Feed.Kind.Gift", "#4f1c22", "#ff7a85"},     {"bits", "Feed.Kind.Bits", "#3b2b5c", "#cbb2ff"},
-	{"raid", "Feed.Kind.Raid", "#4a421a", "#ffe066"},     {"tip", "Feed.Kind.Tip", "#1f4f30", "#8ff0b0"}};
+	{"raid", "Feed.Kind.Raid", "#4a421a", "#ffe066"},     {"tip", "Feed.Kind.Tip", "#1f4f30", "#8ff0b0"},
+	{"points", "Feed.Kind.Points", "#123f48", "#5ee0f0"}, {"other", "Feed.Kind.Other", "#2e313c", "#b8bac6"}};
 
 const Kind *kindOf(const QString &id)
 {
@@ -326,7 +327,7 @@ void FeedDock::rebuild()
 				.arg(off ? "#3a3d4a" : k.fg, off ? "transparent" : k.bg, off ? "#8b8d99" : k.fg));
 		QString id = k.id;
 		connect(b, &QPushButton::clicked, this, [id]() { Feed::instance().toggleType(id); });
-		chips->addWidget(b, chipIndex / 3, chipIndex % 3); // filtri tutti uguali, tre per riga
+		chips->addWidget(b, chipIndex / 4, chipIndex % 4); // filtri tutti uguali, quattro per riga
 		++chipIndex;
 	}
 

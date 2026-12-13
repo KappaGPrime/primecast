@@ -1,3 +1,4 @@
+#include <QMap>
 #include <QRegularExpression>
 #include "feed.hpp"
 #include "config.hpp"
@@ -703,6 +704,30 @@ static FeedEvent fromStreamElements(const QJsonObject &a)
 		e.type = "raid";
 		e.value = amount;
 		e.what = L("Feed.Raid").arg((int)amount);
+	} else if (type.contains("point", Qt::CaseInsensitive)) {
+		// Punti canale riscattati
+		e.type = "points";
+		QString reward;
+		for (const char *k : {"redemption", "rewardTitle", "title", "item", "reward"}) {
+			QJsonValue v = d.value(k);
+			reward = v.isObject() ? v.toObject().value("title").toString() : v.toString();
+			if (!reward.isEmpty())
+				break;
+		}
+		e.value = amount;
+		e.what = reward.isEmpty() ? QString::fromUtf8("ha riscattato un premio")
+					  : QString::fromUtf8("ha riscattato «%1»").arg(reward);
+	} else if (!type.isEmpty() && !type.contains("gift", Qt::CaseInsensitive)) {
+		// Tutto il resto (sponsorizzazioni, giveaway, merch, acquisti, beneficenza...) va in «Altro»
+		static const QMap<QString, QString> names = {
+			{"redemption", "riscatto nel negozio"}, {"merch", "merch"},       {"purchase", "acquisto"},
+			{"charity", "beneficenza"},             {"giveaway", "giveaway"}, {"sponsorship", "sponsorizzazione"},
+			{"perk", "premio"},                     {"grabtap", "GrabTap"}};
+		e.type = "other";
+		e.value = amount;
+		QString what = names.value(type.toLower(), type);
+		QString item = d.value("item").toString(d.value("title").toString());
+		e.what = item.isEmpty() ? what : what + QString::fromUtf8(" · ") + item;
 	}
 	return e;
 }
@@ -775,7 +800,7 @@ static void streamElementsLoop()
 							std::string url = "https://api.streamelements.com/kappa/v2/activities/" +
 									  channel.toStdString() + "?limit=500&after=" +
 									  after.toStdString() +
-									  "&types=follower&types=subscriber&types=tip&types=cheer&types=raid";
+									  "";
 							HttpResponse r = http_request(
 								"GET", url, {{"Authorization", "Bearer " + token.toStdString()}});
 							QJsonArray list = QJsonDocument::fromJson(QByteArray::fromStdString(r.body)).array();
@@ -863,7 +888,7 @@ void Feed::replay(const FeedEvent &e)
 				"https://api.streamelements.com/kappa/v2/activities/" + channel.toStdString() +
 					"?limit=500&after=" + after.toStdString() + "&before=" + before.toStdString() +
 					"&mincheer=0&minhost=0&minsub=0&mintip=0&origin=feed"
-					"&types=follower&types=subscriber&types=tip&types=cheer&types=raid",
+					"",
 				h);
 			for (const QJsonValue &v : QJsonDocument::fromJson(QByteArray::fromStdString(g.body)).array())
 				if (id.isEmpty() ? (v.toObject().value("type").toString() == "follower" &&
@@ -986,7 +1011,7 @@ static void seHistory(const QString &token)
 	std::string url = "https://api.streamelements.com/kappa/v2/activities/" + channel.toStdString() +
 			  "?limit=500&after=" + after.toStdString() + "&before=" + before.toStdString() +
 			  "&mincheer=0&minhost=0&minsub=0&mintip=0&origin=feed"
-			  "&types=follower&types=subscriber&types=tip&types=cheer&types=raid";
+			  "";
 	HttpResponse r = http_request("GET", url, h);
 	QJsonArray list = QJsonDocument::fromJson(QByteArray::fromStdString(r.body)).array();
 	obs_log(LOG_INFO, "feed: storico StreamElements %d attività (%d)", (int)list.size(), r.status);
