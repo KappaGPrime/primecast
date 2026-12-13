@@ -798,7 +798,7 @@ static void streamElementsLoop()
 						std::thread([token, channel]() {
 							QString after = QDateTime::currentDateTimeUtc().addDays(-30).toString(Qt::ISODate);
 							std::string url = "https://api.streamelements.com/kappa/v2/activities/" +
-									  channel.toStdString() + "?limit=500&after=" +
+									  channel.toStdString() + "?limit=100&after=" +
 									  after.toStdString() +
 									  "";
 							HttpResponse r = http_request(
@@ -886,9 +886,9 @@ void Feed::replay(const FeedEvent &e)
 			HttpResponse g = http_request(
 				"GET",
 				"https://api.streamelements.com/kappa/v2/activities/" + channel.toStdString() +
-					"?limit=500&after=" + after.toStdString() + "&before=" + before.toStdString() +
+					"?limit=100&after=" + after.toStdString() + "&before=" + before.toStdString() +
 					"&mincheer=0&minhost=0&minsub=0&mintip=0&origin=feed"
-					"",
+					"&types=follower&types=subscriber&types=tip&types=cheer&types=raid",
 				h);
 			for (const QJsonValue &v : QJsonDocument::fromJson(QByteArray::fromStdString(g.body)).array())
 				if (id.isEmpty() ? (v.toObject().value("type").toString() == "follower" &&
@@ -1009,12 +1009,25 @@ static void seHistory(const QString &token)
 	QString seName = QJsonDocument::fromJson(QByteArray::fromStdString(me.body)).object().value("username").toString();
 	obs_log(LOG_INFO, "feed: StreamElements account %s", seName.toUtf8().constData());
 	std::string url = "https://api.streamelements.com/kappa/v2/activities/" + channel.toStdString() +
-			  "?limit=500&after=" + after.toStdString() + "&before=" + before.toStdString() +
+			  "?limit=100&after=" + after.toStdString() + "&before=" + before.toStdString() +
 			  "&mincheer=0&minhost=0&minsub=0&mintip=0&origin=feed"
-			  "";
+			  "&types=follower&types=subscriber&types=tip&types=cheer&types=raid";
 	HttpResponse r = http_request("GET", url, h);
 	QJsonArray list = QJsonDocument::fromJson(QByteArray::fromStdString(r.body)).array();
 	obs_log(LOG_INFO, "feed: storico StreamElements %d attività (%d)", (int)list.size(), r.status);
+	// Seconda richiesta a parte per punti canale e «Altro»: se StreamElements la rifiuta, il resto resta
+	{
+		std::string url2 = "https://api.streamelements.com/kappa/v2/activities/" + channel.toStdString() +
+				   "?limit=100&after=" + after.toStdString() + "&before=" + before.toStdString() +
+				   "&origin=feed&types=redemption&types=merch&types=purchase&types=charity&types=sponsorship"
+				   "&types=giveaway&types=perk&types=channelPointsRedemption";
+		HttpResponse r2 = http_request("GET", url2, h);
+		QJsonArray extra = QJsonDocument::fromJson(QByteArray::fromStdString(r2.body)).array();
+		obs_log(LOG_INFO, "feed: altre attività StreamElements %d (%d)", (int)extra.size(), r2.status);
+		if (r2.ok())
+			for (const QJsonValue &v : extra)
+				list.append(v);
+	}
 	std::vector<FeedEvent> past;
 	for (const QJsonValue &v : list) {
 		FeedEvent e = fromStreamElements(v.toObject());
