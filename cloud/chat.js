@@ -152,9 +152,9 @@ const CMD={
  commercial:async a=>{if(await helix('POST','channels/commercial',{broadcaster_id:A.broadcasterId,length:parseInt(a[0])||30}))ok('Pubblicità partita')},
  color:async a=>{if(await helix('PUT','chat/color?user_id='+A.userId+'&color='+encodeURIComponent(a[0]||'')))ok('Colore cambiato')},
  w:async a=>{const u=await userId(a[0]);if(u&&await helix('POST','whispers?from_user_id='+A.userId+'&to_user_id='+u.id,{message:a.slice(1).join(' ')}))ok('Sussurro a '+u.display_name)},
- goal:async()=>{const j=await helix('GET','goals?'+B());const g=j&&j.data||[];if(!g.length){add('Nessun obiettivo attivo. Gli obiettivi si creano dal pannello di Twitch: Dashboard → Obiettivi (Twitch non permette di crearli da altre app).','sys');return}
+ goal:async()=>{if(A.userId!==A.broadcasterId){add('⚠ /goal funziona solo se nel plugin è collegato l\\'account proprietario del canale (Twitch non lo mostra ai moderatori).','sys');return}const j=await helix('GET','goals?'+B());const g=j&&j.data||[];if(!g.length){add('Nessun obiettivo attivo. Gli obiettivi si creano dal pannello di Twitch: Dashboard → Obiettivi (Twitch non permette di crearli da altre app).','sys');return}
   for(const x of g)add('🎯 '+esc(x.description||x.type)+': '+x.current_amount+' / '+x.target_amount,'sys')},
- help:async()=>add('Comandi: /mod /unmod /vip /unvip /ban /unban /timeout nome 10m /untimeout /clear /slow 30 /slowoff /followers 10m /followersoff /subscribers /subscribersoff /emoteonly /emoteonlyoff /uniquechat /uniquechatoff /announce testo /raid nome /unraid /shoutout nome /marker /commercial 30 /color red /w nome testo /goal','sys'),
+ help:async()=>add('Comandi: /user nome /mods /vips /warn nome motivo /block /unblock /shield /shieldoff /mod /unmod /vip /unvip /ban /unban /timeout nome 10m /untimeout /clear /slow 30 /slowoff /followers 10m /followersoff /subscribers /subscribersoff /emoteonly /emoteonlyoff /uniquechat /uniquechatoff /announce testo /raid nome /unraid /shoutout nome /marker /commercial 30 /color red /w nome testo /goal','sys'),
 };
 CMD.so=CMD.shoutout;CMD.untimeout=CMD.unban;CMD.whisper=CMD.w;CMD.comandi=CMD.help;
 // nomi in italiano e quelli di uso comune
@@ -162,7 +162,18 @@ Object.assign(CMD,{annuncio:CMD.announce,annuncia:CMD.announce,sospendi:CMD.time
  vipremove:CMD.unvip,modremove:CMD.unmod,
  delete:async a=>{if(await helix('DELETE','moderation/chat?'+BM()+'&message_id='+encodeURIComponent(a[0]||'')))ok('Messaggio cancellato')},
  shield:async()=>{if(await helix('PUT','moderation/shield_mode?'+BM(),{is_active:true}))ok('Modalità scudo attiva')},
- shieldoff:async()=>{if(await helix('PUT','moderation/shield_mode?'+BM(),{is_active:false}))ok('Modalità scudo spenta')}});
+ shieldoff:async()=>{if(await helix('PUT','moderation/shield_mode?'+BM(),{is_active:false}))ok('Modalità scudo spenta')},
+ // Scheda utente come su Twitch: quando si è iscritto, da quando segue, se è bannato/in timeout
+ user:async a=>{const u=await userId(a[0]);if(!u)return;const d=x=>new Date(x).toLocaleDateString('it-IT',{day:'numeric',month:'long',year:'numeric'});
+  const [f,b]=await Promise.all([helix('GET','channels/followers?'+B()+'&user_id='+u.id),helix('GET','moderation/banned?'+B()+'&user_id='+u.id)]);
+  const fo=f&&f.data&&f.data[0],ba=b&&b.data&&b.data[0];
+  add('👤 <b>'+esc(u.display_name)+'</b> · account dal '+d(u.created_at)+' · '+(fo?'segue dal '+d(fo.followed_at):'non segue il canale')+(ba?' · '+(ba.expires_at?'in timeout fino alle '+new Date(ba.expires_at).toLocaleTimeString('it-IT'):'<span style="color:#ff5a6e">bannato</span>'):''),'sys')},
+ mods:async()=>{const j=await helix('GET','moderation/moderators?'+B()+'&first=100');const l=(j&&j.data||[]).map(x=>x.user_name);add('Moderatori ('+l.length+'): '+esc(l.join(', ')||'nessuno'),'sys')},
+ vips:async()=>{const j=await helix('GET','channels/vips?'+B()+'&first=100');const l=(j&&j.data||[]).map(x=>x.user_name);add('VIP ('+l.length+'): '+esc(l.join(', ')||'nessuno'),'sys')},
+ warn:async a=>{const u=await userId(a[0]);if(u&&await helix('POST','moderation/warnings?'+BM(),{data:{user_id:u.id,reason:a.slice(1).join(' ')||'Avvertimento'}}))ok('Avvertimento a '+u.display_name)},
+ block:async a=>{const u=await userId(a[0]);if(u&&await helix('PUT','users/blocks?target_user_id='+u.id))ok(u.display_name+' bloccato')},
+ unblock:async a=>{const u=await userId(a[0]);if(u&&await helix('DELETE','users/blocks?target_user_id='+u.id))ok(u.display_name+' sbloccato')}});
+CMD.utente=CMD.user;CMD.avverti=CMD.warn;
 // Cronologia: freccia su = messaggi vecchi, freccia giù = più recenti (come su Twitch)
 const hist=JSON.parse(localStorage.getItem('pbHist')||'[]');let hi=-1,draft='';
 input.addEventListener('keydown',e=>{if(e.key==='ArrowUp'&&hist.length){if(hi===-1)draft=input.value;hi=Math.min(hist.length-1,hi+1);input.value=hist[hist.length-1-hi];e.preventDefault()}
