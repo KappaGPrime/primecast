@@ -26,6 +26,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include <QAction>
 #include "help.hpp"
 #include "missing_files.hpp"
+#include "vod.hpp"
 #include <QMenuBar>
 #include <QDockWidget>
 #include <QTimer>
@@ -136,7 +137,14 @@ static void on_frontend_event(enum obs_frontend_event event, void *)
 		if (dock)
 			dock->updateStreamButton(0);
 		break;
+	case OBS_FRONTEND_EVENT_RECORDING_STARTED:
+		QTimer::singleShot(0, [] { vod::onRecordingStarted(); });
+		break;
+	case OBS_FRONTEND_EVENT_RECORDING_STOPPED:
+		QTimer::singleShot(0, [] { vod::onRecordingStopped(); });
+		break;
 	case OBS_FRONTEND_EVENT_FINISHED_LOADING:
+		vod::cleanup();
 		if (dock) {
 			dock->installControlsButton();
 			dock->updateStreamButton();

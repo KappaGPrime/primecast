@@ -16,6 +16,7 @@
 #include <QGridLayout>
 #include "registi.hpp"
 #include "help.hpp"
+#include "vod.hpp"
 #include "handoff.hpp"
 #include <QFile>
 #include <QFileDialog>
@@ -198,7 +199,11 @@ PrimeCastDock::PrimeCastDock(QWidget *parent) : QWidget(parent)
 		dl->addWidget(sa);
 		return dlg;
 	};
-	cloudDialog = makeDialog(QString::fromUtf8("Cloud"), {localBox, cloudBox});
+	localBox->setTitle(QString::fromUtf8("Scene · su questo PC"));
+	cloudBox->setTitle(QString::fromUtf8("Scene · nel cloud"));
+	QWidget *vodBox = vod::section(content);
+	root->addWidget(vodBox);
+	cloudDialog = makeDialog(QString::fromUtf8("Cloud"), {localBox, cloudBox, vodBox});
 	settingsDialog = makeDialog(QString::fromUtf8("Impostazioni"), {accountBox, regiaBox, helpBox});
 	closeButton->hide();
 
