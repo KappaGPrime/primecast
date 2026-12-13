@@ -57,6 +57,8 @@ target_sources(
     src/media_tools.hpp
     src/regia.cpp
     src/handoff.cpp
+    src/registi.cpp
+    src/registi.hpp
     src/handoff.hpp
     src/claude_dock.cpp
     src/claude_dock.hpp

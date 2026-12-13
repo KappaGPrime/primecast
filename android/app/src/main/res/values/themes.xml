@@ -87,4 +87,14 @@
         <item name="strokeColor">@color/pb_purple</item>
         <item name="strokeWidth">0dp</item>
     </style>
+    <style name="PB.NavIndicator" parent="Widget.Material3.BottomNavigationView.ActiveIndicator">
+        <item name="android:color">@color/pb_purple</item>
+        <item name="android:width">72dp</item>
+        <item name="android:height">34dp</item>
+        <item name="shapeAppearance">@style/PB.NavShape</item>
+    </style>
+    <style name="PB.NavShape" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">14dp</item>
+    </style>
 </resources>

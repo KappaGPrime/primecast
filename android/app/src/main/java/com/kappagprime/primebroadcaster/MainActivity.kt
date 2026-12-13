@@ -191,6 +191,7 @@ class MainActivity : AppCompatActivity() {
         naturalSwitch.setOnCheckedChangeListener { _, _ -> saveSettings() }
         hevcSwitch.setOnCheckedChangeListener { _, _ -> saveSettings() }
 
+        findViewById<View>(R.id.welcomeLogin).setOnClickListener { loginButton.performClick() }
         loginButton.setOnClickListener {
             if (Auth.loggedIn) {
                 AlertDialog.Builder(this)
@@ -377,6 +378,9 @@ class MainActivity : AppCompatActivity() {
         findViewById<TextView>(R.id.accountName).text = if (logged) Auth.displayName else "Prime Broadcaster"
         findViewById<TextView>(R.id.accountAvatar).text = if (logged) Auth.displayName.take(1).uppercase() else "?"
         loginButton.text = if (logged) "Esci" else "Accedi con Twitch"
+        // Schermata di benvenuto col logo finché non si entra; niente barra in basso
+        findViewById<View>(R.id.welcome).visibility = if (logged) View.GONE else View.VISIBLE
+        findViewById<View>(R.id.bottomNav).visibility = if (logged) View.VISIBLE else View.GONE
 
         val running = StreamState.running
         val camera = isCamera()

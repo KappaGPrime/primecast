@@ -362,7 +362,7 @@ void FeedDock::rebuild()
 		auto *name = new QLabel(e.name, card);
 		name->setStyleSheet("font-weight: bold; font-size: 13px;");
 		auto *tag = new QLabel(L(k->label), card);
-		tag->setStyleSheet(QString("font-family: 'Segoe UI', Arial; font-size: 11px; font-weight: 600; padding: 1px 6px; border-radius: 4px;"
+		tag->setStyleSheet(QString("font-family: 'Segoe UI', Arial; font-size: 11px; font-weight: 600; padding: 1px 8px; border-radius: 9px;"
 					   " background: %1; color: %2;")
 					   .arg(k->bg, k->fg));
 		nameRow->addWidget(name);

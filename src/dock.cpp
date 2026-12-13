@@ -12,6 +12,9 @@
 #include <QTimer>
 #include <QDirIterator>
 #include <QDockWidget>
+#include <QGridLayout>
+#include "registi.hpp"
+#include "handoff.hpp"
 #include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -164,8 +167,22 @@ PrimeCastDock::PrimeCastDock(QWidget *parent) : QWidget(parent)
 	helpLayout->addWidget(checkButton);
 	auto *setupButton = new QPushButton(QString::fromUtf8("Impostazioni consigliate"), helpBox);
 	setupButton->setToolTip(QString::fromUtf8("Controlla PC e connessione e prepara OBS per la diretta"));
-	helpLayout->addWidget(setupButton);
 	connect(setupButton, &QPushButton::clicked, this, [this]() { setupwizard::run(this); });
+	// Riga di tasti come nella bozza: registi, passaggio, impostazioni consigliate
+	{
+		auto *grid = new QGridLayout();
+		grid->setSpacing(6);
+		auto *regButton = new QPushButton(QString::fromUtf8("Registi"), helpBox);
+		regButton->setToolTip(QString::fromUtf8("Chi può comandare il tuo OBS dalla Regia dell'app"));
+		auto *passButton = new QPushButton(QString::fromUtf8("Passaggio"), helpBox);
+		passButton->setToolTip(QString::fromUtf8("Immagine o video mostrati mentre la diretta passa tra telefono e PC"));
+		connect(regButton, &QPushButton::clicked, this, [this]() { registi::open(this); });
+		connect(passButton, &QPushButton::clicked, this, [this]() { handoff::settings(this); });
+		grid->addWidget(regButton, 0, 0);
+		grid->addWidget(passButton, 0, 1);
+		grid->addWidget(setupButton, 1, 0, 1, 2);
+		helpLayout->addLayout(grid);
+	}
 	helpLayout->addWidget(twitchButton);
 	helpLayout->addWidget(voiceCheck);
 	helpLayout->addWidget(voiceLabel);

@@ -25,13 +25,90 @@
             android:id="@+id/pageRegia"
             layout="@layout/layout_regia"
             android:visibility="gone" />
+
+        <!-- Benvenuto: si vede finché non si entra con Twitch -->
+        <LinearLayout
+            android:id="@+id/welcome"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@drawable/welcome_bg"
+            android:clickable="true"
+            android:orientation="vertical"
+            android:paddingLeft="28dp"
+            android:paddingRight="28dp"
+            android:paddingBottom="28dp"
+            android:visibility="gone">
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1" />
+
+            <ImageView
+                android:layout_width="104dp"
+                android:layout_height="104dp"
+                android:contentDescription="Prime Broadcaster"
+                android:src="@drawable/pb_logo" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="28dp"
+                android:fontFamily="sans-serif-black"
+                android:lineSpacingMultiplier="0.95"
+                android:text="Prime\nBroadcaster"
+                android:textColor="@color/pb_text"
+                android:textSize="40sp" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:lineSpacingMultiplier="1.2"
+                android:text="La tua regia in tasca. Vai in diretta dal telefono, comanda OBS da ovunque, passa la diretta tra telefono e PC."
+                android:textColor="@color/pb_text_dim"
+                android:textSize="16sp" />
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/welcomeLogin"
+                android:layout_width="match_parent"
+                android:layout_height="56dp"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:text="Accedi con Twitch"
+                android:textSize="16sp"
+                android:textStyle="bold"
+                app:backgroundTint="@color/pb_purple"
+                app:cornerRadius="20dp" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:gravity="center"
+                android:text="Usiamo il tuo account Twitch solo per la tua diretta."
+                android:textColor="@color/pb_text_dim"
+                android:textSize="12sp" />
+        </LinearLayout>
     </FrameLayout>
 
     <com.google.android.material.bottomnavigation.BottomNavigationView
         android:id="@+id/bottomNav"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="@color/pb_card"
+        android:layout_marginStart="14dp"
+        android:layout_marginEnd="14dp"
+        android:layout_marginBottom="12dp"
+        android:background="@drawable/nav_island"
+        android:elevation="0dp"
+        app:itemActiveIndicatorStyle="@style/PB.NavIndicator"
+        app:itemIconTint="@color/nav_item"
+        app:itemTextColor="@color/nav_item"
         app:labelVisibilityMode="labeled"
         app:menu="@menu/bottom_nav" />
 </LinearLayout>
