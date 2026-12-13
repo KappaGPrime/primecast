@@ -60,6 +60,8 @@ target_sources(
     src/registi.cpp
     src/help.cpp
     src/vod.cpp
+    src/scroll_hint.cpp
+    src/scroll_hint.hpp
     src/vod.hpp
     src/missing_files.cpp
     src/missing_files.hpp

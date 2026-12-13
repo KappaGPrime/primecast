@@ -17,6 +17,7 @@
 #include "registi.hpp"
 #include "help.hpp"
 #include "vod.hpp"
+#include "scroll_hint.hpp"
 #include "handoff.hpp"
 #include <QFile>
 #include <QFileDialog>
@@ -81,6 +82,7 @@ PrimeCastDock::PrimeCastDock(QWidget *parent) : QWidget(parent)
 	auto *content = new QWidget(scrollArea);
 	auto *root = new QVBoxLayout(content);
 	scrollArea->setWidget(content);
+	scrollhint::attach(scrollArea);
 	outer->addWidget(scrollArea);
 	setMinimumSize(120, 60);
 
@@ -197,6 +199,7 @@ PrimeCastDock::PrimeCastDock(QWidget *parent) : QWidget(parent)
 		il->addStretch(1);
 		sa->setWidget(inner);
 		dl->addWidget(sa);
+		scrollhint::attach(sa); // freccia che lampeggia se sotto c'è altro
 		return dlg;
 	};
 	localBox->setTitle(QString::fromUtf8("Scene · su questo PC"));

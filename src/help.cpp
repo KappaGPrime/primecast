@@ -1,4 +1,5 @@
 #include "help.hpp"
+#include "scroll_hint.hpp"
 
 #include <QDesktopServices>
 #include <QDialog>
@@ -63,6 +64,7 @@ void open(QWidget *parent)
 	text->setText(html);
 	sa->setWidget(text);
 	lay->addWidget(sa, 1);
+	scrollhint::attach(sa);
 	auto *foot = new QHBoxLayout();
 	auto *app = new QPushButton(QString::fromUtf8("Scarica l'app per Android"));
 	app->setObjectName("main");
