@@ -111,6 +111,19 @@
         android:textStyle="bold"
         android:visibility="gone" />
 
+    <TextView
+        android:id="@+id/regiaScenesTitle"
+        style="@style/PB.Section"
+        android:layout_marginTop="6dp"
+        android:text="Scene" />
+
+    <GridLayout
+        android:id="@+id/regiaScenes"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="10dp"
+        android:columnCount="3" />
+
     <com.google.android.material.button.MaterialButtonToggleGroup
         android:id="@+id/regiaView"
         android:layout_width="match_parent"
@@ -123,6 +136,14 @@
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/viewControls"
+            style="@style/PB.RegiaTile"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="Audio" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/viewBoth"
             style="@style/PB.RegiaTile"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
@@ -144,14 +165,6 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:text="Attività" />
-
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/viewBoth"
-            style="@style/PB.RegiaTile"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:text="Tutto" />
     </com.google.android.material.button.MaterialButtonToggleGroup>
 
     <ScrollView
@@ -169,18 +182,6 @@
 
 
 
-            <TextView
-                android:id="@+id/regiaScenesTitle"
-                style="@style/PB.Section"
-                android:layout_marginTop="8dp"
-                android:text="Scene" />
-
-            <GridLayout
-                android:id="@+id/regiaScenes"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginBottom="8dp"
-                android:columnCount="3" />
 
             <TextView
                 android:id="@+id/regiaAudioTitle"
@@ -192,8 +193,8 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="8dp"
-                android:background="@drawable/card"
-                android:paddingLeft="14dp"
+                android:background="@drawable/card22"
+                android:paddingLeft="16dp"
                 android:paddingRight="8dp"
                 android:orientation="vertical" />
 
@@ -206,8 +207,8 @@
                 android:id="@+id/regiaItems"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:background="@drawable/card"
-                android:paddingLeft="14dp"
+                android:background="@drawable/card22"
+                android:paddingLeft="16dp"
                 android:paddingRight="8dp"
                 android:orientation="vertical" />
         </LinearLayout>

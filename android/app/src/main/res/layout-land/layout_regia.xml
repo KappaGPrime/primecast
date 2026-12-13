@@ -1,0 +1,291 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Regia col telefono girato (bozza 2027): programma e scene a sinistra, comandi a destra -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="horizontal"
+    android:padding="10dp">
+
+    <LinearLayout
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_weight="1"
+        android:orientation="vertical">
+
+        <FrameLayout
+            android:id="@+id/regiaProgramBox"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:layout_marginBottom="8dp"
+            android:background="@drawable/program24"
+            android:clipToOutline="true">
+
+            <TextView
+                android:id="@+id/regiaStatus"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_margin="12dp"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textColor="@color/pb_text"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/regiaProgram"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="bottom|start"
+                android:layout_margin="12dp"
+                android:background="@drawable/glass_pill"
+                android:paddingLeft="10dp"
+                android:paddingTop="5dp"
+                android:paddingRight="10dp"
+                android:paddingBottom="5dp"
+                android:text="Programma"
+                android:textColor="@color/pb_text"
+                android:textSize="11sp" />
+        </FrameLayout>
+
+        <TextView
+            android:id="@+id/regiaScenesTitle"
+            style="@style/PB.Section"
+            android:layout_marginTop="6dp"
+            android:text="Scene" />
+
+        <GridLayout
+            android:id="@+id/regiaScenes"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="10dp"
+            android:columnCount="3" />
+
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="300dp"
+        android:layout_height="match_parent"
+        android:layout_marginStart="10dp"
+        android:orientation="vertical">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingLeft="4dp"
+            android:paddingTop="0dp"
+            android:paddingRight="2dp"
+            android:paddingBottom="8dp">
+
+            <TextView
+                style="@style/PB.H1"
+                android:textSize="18sp"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Regia" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/regiaTeam"
+                android:layout_width="wrap_content"
+                android:layout_height="34dp"
+                android:layout_marginEnd="6dp"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:minWidth="0dp"
+                android:paddingLeft="12dp"
+                android:paddingRight="12dp"
+                android:text="Registi"
+                android:textColor="@color/pb_text"
+                android:textSize="12sp"
+                app:backgroundTint="#0AFFFFFF"
+                app:cornerRadius="17dp"
+                app:strokeColor="#1AFFFFFF"
+                app:strokeWidth="1dp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/regiaChannel"
+                android:layout_width="wrap_content"
+                android:layout_height="34dp"
+                android:maxWidth="150dp"
+                android:ellipsize="end"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:maxLines="1"
+                android:minWidth="0dp"
+                android:paddingLeft="12dp"
+                android:paddingRight="12dp"
+                android:text="Canale ▾"
+                android:textColor="@color/pb_text"
+                android:textSize="12sp"
+                app:backgroundTint="#0AFFFFFF"
+                app:cornerRadius="17dp"
+                app:strokeColor="#1AFFFFFF"
+                app:strokeWidth="1dp" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/regiaAlerts"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="6dp"
+            android:background="@drawable/alert_bg"
+            android:padding="8dp"
+            android:textColor="#FFFFFF"
+            android:textSize="14sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
+
+
+        <com.google.android.material.button.MaterialButtonToggleGroup
+            android:id="@+id/regiaView"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="@drawable/seg_bg"
+            android:padding="2dp"
+            android:layout_marginBottom="6dp"
+            android:gravity="center"
+            android:orientation="horizontal">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/viewControls"
+                style="@style/PB.RegiaTile"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Audio" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/viewBoth"
+                style="@style/PB.RegiaTile"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Fonti" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/viewChat"
+                style="@style/PB.RegiaTile"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Chat" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/viewFeed"
+                style="@style/PB.RegiaTile"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Attività" />
+        </com.google.android.material.button.MaterialButtonToggleGroup>
+
+        <ScrollView
+            android:id="@+id/regiaControlsScroll"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="3">
+
+            <LinearLayout
+                android:id="@+id/regiaControls"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:paddingBottom="8dp">
+
+
+
+
+                <TextView
+                    android:id="@+id/regiaAudioTitle"
+                    style="@style/PB.Section"
+                    android:text="Audio" />
+
+                <LinearLayout
+                    android:id="@+id/regiaAudio"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="8dp"
+                    android:background="@drawable/card22"
+                    android:paddingLeft="16dp"
+                    android:paddingRight="8dp"
+                    android:orientation="vertical" />
+
+                <TextView
+                    android:id="@+id/regiaItemsTitle"
+                    style="@style/PB.Section"
+                    android:text="Fonti della scena" />
+
+                <LinearLayout
+                    android:id="@+id/regiaItems"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/card22"
+                    android:paddingLeft="16dp"
+                    android:paddingRight="8dp"
+                    android:orientation="vertical" />
+            </LinearLayout>
+        </ScrollView>
+
+        <ScrollView
+            android:id="@+id/regiaFeedScroll"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="5"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:id="@+id/regiaFeed"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:paddingBottom="8dp" />
+        </ScrollView>
+
+        <WebView
+            android:id="@+id/regiaChatScroll"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="2" />
+
+                <LinearLayout
+                    android:id="@+id/regiaLiveRow"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:paddingTop="8dp"
+                    android:paddingBottom="10dp">
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/regiaRecord"
+                        android:layout_width="0dp"
+                        android:layout_height="46dp"
+                        android:insetTop="0dp"
+                        android:insetBottom="0dp"
+                        android:textColor="@color/pb_text"
+                        app:backgroundTint="#0AFFFFFF"
+                        app:strokeColor="#14FFFFFF"
+                        app:strokeWidth="1dp"
+                        app:cornerRadius="20dp"
+                        android:layout_marginEnd="8dp"
+                        android:layout_weight="1"
+                        android:text="● Registra"
+                        android:textStyle="bold" />
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/regiaStream"
+                        android:layout_width="0dp"
+                        android:layout_height="46dp"
+                        android:layout_weight="1"
+                        android:insetTop="0dp"
+                        android:insetBottom="0dp"
+                        android:text="Avvia diretta"
+                        android:textStyle="bold"
+                        app:cornerRadius="20dp" />
+
+                </LinearLayout>
+    </LinearLayout>
+    </LinearLayout>
+</LinearLayout>

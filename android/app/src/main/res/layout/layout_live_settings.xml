@@ -7,37 +7,35 @@
     android:background="@color/pb_bg"
     android:orientation="vertical">
 
-    <!-- Barra in alto: Annulla / Salva -->
+    <!-- Come la bozza: ‹ e titolo in alto, Annulla / Salva in fondo -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="@color/pb_card"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:padding="8dp">
-
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/liveCancel"
-            style="@style/Widget.Material3.Button.TextButton"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="Annulla" />
+        android:paddingLeft="10dp"
+        android:paddingTop="16dp"
+        android:paddingRight="18dp"
+        android:paddingBottom="10dp">
 
         <TextView
+            android:id="@+id/liveBack"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:background="@drawable/dim_pill"
+            android:gravity="center"
+            android:text="‹"
+            android:textColor="@color/pb_text"
+            android:textSize="22sp" />
+
+        <TextView
+            style="@style/PB.H1"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
+            android:layout_marginStart="12dp"
             android:layout_weight="1"
-            android:gravity="center"
-            android:text="Impostazioni della diretta"
-            android:textColor="@color/pb_text"
-            android:textSize="17sp"
-            android:textStyle="bold" />
-
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/liveSave"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="Salva" />
+            android:text="Impostazioni diretta"
+            android:textSize="22sp" />
     </LinearLayout>
 
 <ScrollView
@@ -303,4 +301,42 @@
         </LinearLayout>
     </LinearLayout>
 </ScrollView>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:paddingLeft="14dp"
+        android:paddingTop="10dp"
+        android:paddingRight="14dp"
+        android:paddingBottom="14dp">
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/liveCancel"
+            android:layout_width="0dp"
+            android:layout_height="52dp"
+            android:layout_marginEnd="4dp"
+            android:layout_weight="1"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
+            android:text="Annulla"
+            android:textColor="@color/pb_text"
+            android:textStyle="bold"
+            app:backgroundTint="#0AFFFFFF"
+            app:cornerRadius="20dp"
+            app:strokeColor="#14FFFFFF"
+            app:strokeWidth="1dp" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/liveSave"
+            android:layout_width="0dp"
+            android:layout_height="52dp"
+            android:layout_marginStart="4dp"
+            android:layout_weight="1"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
+            android:text="Salva"
+            android:textStyle="bold"
+            app:cornerRadius="20dp" />
+    </LinearLayout>
 </LinearLayout>

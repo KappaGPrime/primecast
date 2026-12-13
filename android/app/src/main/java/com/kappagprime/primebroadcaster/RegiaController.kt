@@ -133,7 +133,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         viewGroup.isSingleSelection = true
         viewGroup.isSelectionRequired = true
         viewGroup.check(
-            when (prefs.getString("regiaView", "both")) {
+            when (prefs.getString("regiaView", "controls")) {
                 "controls" -> R.id.viewControls
                 "chat" -> R.id.viewChat
                 "feed" -> R.id.viewFeed
@@ -420,18 +420,22 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
 
         val mode = viewGroup.checkedButtonId
         val chatAllowed = c != null && (c.own || can("chat")) && c.login.isNotEmpty()
+        // Come la bozza: le scene sempre in alto, sotto le schede Audio · Fonti · Chat · Attività
         val showFeed = mode == R.id.viewFeed
-        val showControls = !showFeed && (mode != R.id.viewChat || !chatAllowed)
-        val showChat = !showFeed && chatAllowed && mode != R.id.viewControls
+        val showChat = chatAllowed && mode == R.id.viewChat
+        val showControls = !showFeed && !showChat
         feedScroll.visibility = if (showFeed) View.VISIBLE else View.GONE
         controlsScroll.visibility = if (showControls) View.VISIBLE else View.GONE
         chatScroll.visibility = if (showChat) View.VISIBLE else View.GONE
         viewGroup.visibility = View.VISIBLE
         root.findViewById<View>(R.id.viewChat).visibility = if (chatAllowed) View.VISIBLE else View.GONE
-        root.findViewById<View>(R.id.viewBoth).visibility = View.GONE // come la bozza: Fonti, Chat, Attività
         if (showChat && started && visible && c != null) chatStart(c.login) else chatStop()
 
         renderControls()
+        val audioTab = mode != R.id.viewBoth
+        audioTitle.visibility = View.GONE
+        itemsTitle.visibility = View.GONE
+        if (audioTab) itemsBox.visibility = View.GONE else audioBox.visibility = View.GONE
         renderFeed()
         renderStatus()
     }
@@ -564,8 +568,11 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         scenesBox.visibility = scenesTitle.visibility
         audioTitle.visibility = if (ready && can("audio") && audio.length() > 0) View.VISIBLE else View.GONE
         audioBox.visibility = audioTitle.visibility
+        if (viewGroup.checkedButtonId == R.id.viewBoth) audioBox.visibility = View.GONE
         itemsTitle.visibility = if (ready && can("sources") && items.length() > 0) View.VISIBLE else View.GONE
-        itemsBox.visibility = itemsTitle.visibility
+        itemsBox.visibility = if (viewGroup.checkedButtonId == R.id.viewBoth) itemsTitle.visibility else View.GONE
+        audioTitle.visibility = View.GONE
+        itemsTitle.visibility = View.GONE
         if (!ready) return
 
         // Si ricostruisce solo se cambiano le liste; altrimenti si aggiornano gli interruttori.
@@ -651,7 +658,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
     private fun audioLabel(a: JSONObject): String {
         val db = a.optDouble("db", 0.0)
         val vol = if (db <= -99) "-∞ dB" else "${"%.1f".format(db)} dB"
-        return if (a.optBoolean("muted")) "${a.optString("name")}  ·  muto" else "${a.optString("name")}  ·  $vol"
+        return if (a.optBoolean("muted")) "${a.optString("name")}   muto" else "${a.optString("name")}   $vol"
     }
 
     private fun buildAudio(audio: JSONArray) {
@@ -670,7 +677,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
             col.orientation = LinearLayout.VERTICAL
             col.addView(label, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
             val meter = LevelMeter(activity)
-            col.addView(meter, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(6)).apply { topMargin = dp(4); bottomMargin = dp(4); marginEnd = dp(12) })
+            col.addView(meter, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(6)).apply { topMargin = dp(7); bottomMargin = dp(10); marginEnd = dp(12) })
             r.addView(col, 0, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             audioBox.addView(r)
         }
@@ -701,7 +708,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         val t = TextView(activity)
         t.text = label
         t.setTextColor(ContextCompat.getColor(activity, R.color.pb_text))
-        t.textSize = 15f
+        t.textSize = 13f
         r.addView(t, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         val sw = MaterialSwitch(activity)
         sw.isChecked = on
@@ -1000,7 +1007,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
 // scende piano come i misuratori veri, così si legge bene anche con aggiornamenti ogni 1/4 di secondo.
 class LevelMeter(context: android.content.Context) : View(context) {
     private var level = 0f
-    private val bg = android.graphics.Paint().apply { color = 0xFF2B2E38.toInt() }
+    private val bg = android.graphics.Paint().apply { color = 0x12FFFFFF }
     private val fg = android.graphics.Paint()
     private val rect = android.graphics.RectF()
 

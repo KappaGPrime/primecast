@@ -729,6 +729,7 @@ class LiveController(
         }
 
         v.findViewById<View>(R.id.liveCancel).setOnClickListener { dialog.dismiss() }
+        v.findViewById<View>(R.id.liveBack).setOnClickListener { dialog.dismiss() }
         v.findViewById<View>(R.id.liveSave).setOnClickListener {
             val t = titleEdit.text.toString().trim()
             if (t.isNotEmpty() && t != currentTitle) title = t
