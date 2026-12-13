@@ -18,6 +18,7 @@
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QTimer>
+#include <QThread>
 #include <QUrl>
 #include <QUrlQuery>
 #include <QCoreApplication>
@@ -39,6 +40,8 @@ QString why(const HttpResponse &r)
 	QJsonObject j = QJsonDocument::fromJson(QByteArray::fromStdString(r.body)).object();
 	QJsonValue e = j.value("error");
 	QString m = e.isObject() ? e.toObject().value("message").toString() : j.value("error_summary").toString();
+	if (m.isEmpty() && !r.error.empty())
+		m = QString::fromStdString(r.error);
 	if (m.isEmpty())
 		m = QString::fromStdString(r.body.substr(0, 200));
 	if (m.contains("insufficient authentication scopes"))
@@ -50,7 +53,7 @@ const char *GOOGLE_ID = "652704520014-ol5ggmei64ovdtbrhn4obs4kgjfu9t4b.apps.goog
 const char *DROPBOX_KEY = "e9g5yi03yyhduj3";
 const int PORT = 38457;
 const char *REDIRECT = "http://localhost:38457/callback";
-const qint64 CHUNK = 16LL * 1024 * 1024; // 16 MB (multiplo di 256 KB, come vuole Google)
+const qint64 CHUNK = 4LL * 1024 * 1024; // 4 MB: pezzi piccoli, così anche con connessioni lente non scade il tempo (multiplo di 256 KB, come vuole Google)
 
 QString file()
 {
@@ -242,7 +245,7 @@ void link(const QString &service, std::function<void(bool, QString)> done)
 				if (*finished)
 					return;
 				*finished = true;
-				srv->deleteLater();
+				QTimer::singleShot(15000, srv, [srv]() { srv->deleteLater(); });
 				if (code.isEmpty()) {
 					done(false, QString::fromUtf8("collegamento annullato"));
 					return;
@@ -360,13 +363,14 @@ QString upload(const QString &service, const QString &path, const std::function<
 			QByteArray chunk = f.read(CHUNK);
 			qint64 end = off + chunk.size() - 1;
 			HttpResponse r;
-			for (int tries = 0; tries < 3; ++tries) {
+			for (int tries = 0; tries < 5; ++tries) {
 				r = http_request("PUT", s.location,
 						 {{"Content-Range", "bytes " + std::to_string(off) + "-" + std::to_string(end) + "/" +
 									    std::to_string(total)}},
 						 chunk.toStdString());
 				if (r.error.empty() && (r.status == 308 || r.ok()))
 					break;
+				QThread::sleep(3 * (tries + 1));
 			}
 			if (!(r.status == 308 || r.ok()))
 				return QString::fromUtf8("caricamento interrotto (%1)").arg(why(r));
@@ -390,7 +394,7 @@ QString upload(const QString &service, const QString &path, const std::function<
 		QByteArray chunk = f.read(CHUNK);
 		QJsonObject arg{{"cursor", QJsonObject{{"session_id", session}, {"offset", (double)off}}}, {"close", false}};
 		HttpResponse r;
-		for (int tries = 0; tries < 3; ++tries) {
+		for (int tries = 0; tries < 5; ++tries) {
 			r = http_request("POST", "https://content.dropboxapi.com/2/files/upload_session/append_v2",
 					 {{"Authorization", auth()},
 					  {"Content-Type", "application/octet-stream"},
@@ -398,6 +402,7 @@ QString upload(const QString &service, const QString &path, const std::function<
 					 chunk.toStdString());
 			if (r.ok())
 				break;
+			QThread::sleep(3 * (tries + 1));
 		}
 		if (!r.ok())
 			return QString::fromUtf8("caricamento interrotto (%1)").arg(why(r));

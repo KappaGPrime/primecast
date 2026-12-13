@@ -21,6 +21,7 @@
 #include <QMessageBox>
 #include <QPointer>
 #include <QPushButton>
+#include <QProgressBar>
 #include <QVBoxLayout>
 
 namespace vod {
@@ -99,17 +100,31 @@ void startUpload(const QString &path, QPointer<QPushButton> btn)
 					 QString::fromUtf8("Collega prima un servizio (Google Drive, YouTube o Dropbox)."));
 		return;
 	}
-	if (btn)
+	if (btn) {
 		btn->setEnabled(false);
+		btn->setText(QString::fromUtf8("Carico… 0%"));
+		if (auto *bar = qobject_cast<QProgressBar *>(btn->property("bar").value<QObject *>())) {
+			bar->setValue(0);
+			bar->show();
+		}
+	}
 	std::thread([path, dest, btn]() {
 		QString err = vodcloud::upload(dest, path, [btn](qint64 done, qint64 total) {
-			int pct = total ? (int)(done * 100 / total) : 0;
-			QMetaObject::invokeMethod(qApp, [btn, pct]() {
-				if (btn)
-					btn->setText(QString::fromUtf8("Carico… %1%").arg(pct));
+			int per = total ? (int)(done * 1000 / total) : 0;
+			QMetaObject::invokeMethod(qApp, [btn, per, done, total]() {
+				if (!btn)
+					return;
+				btn->setText(QString::fromUtf8("Carico… %1%").arg(per / 10));
+				if (auto *bar = qobject_cast<QProgressBar *>(btn->property("bar").value<QObject *>())) {
+					bar->setValue(per);
+					bar->setToolTip(QString::fromUtf8("%1 / %2 MB").arg(done >> 20).arg(total >> 20));
+				}
 			});
 		});
 		QMetaObject::invokeMethod(qApp, [path, dest, err, btn]() {
+			if (btn)
+				if (auto *bar = qobject_cast<QProgressBar *>(btn->property("bar").value<QObject *>()))
+					bar->setVisible(err.isEmpty() ? false : false);
 			if (err.isEmpty()) {
 				QJsonObject st = load();
 				QJsonObject up = st.value("uploaded").toObject();
@@ -246,10 +261,23 @@ QWidget *section(QWidget *parent)
 						     fi.lastModified().toString("dd/MM HH:mm"),
 						     QString::number(fi.size() / 1e9, 'f', 1)));
 		row->addWidget(mark);
-		row->addWidget(name, 1);
+		// nome con sotto la barra del caricamento (compare solo mentre carica)
+		auto *col = new QVBoxLayout();
+		col->setSpacing(3);
+		col->addWidget(name);
+		auto *bar = new QProgressBar();
+		bar->setRange(0, 1000);
+		bar->setTextVisible(false);
+		bar->setFixedHeight(6);
+		bar->setStyleSheet("QProgressBar { background: #2a2c36; border: none; border-radius: 3px; }"
+				   "QProgressBar::chunk { background: #FFC83D; border-radius: 3px; }");
+		bar->hide();
+		col->addWidget(bar);
+		row->addLayout(col, 1);
 		if (!ok) {
 			auto *up = new QPushButton(QString::fromUtf8("Carica VOD"));
 			QString path = fi.absoluteFilePath();
+			up->setProperty("bar", QVariant::fromValue<QObject *>(bar));
 			QPointer<QPushButton> ub(up);
 			QObject::connect(up, &QPushButton::clicked, box, [path, ub]() { startUpload(path, ub); });
 			row->addWidget(up);
