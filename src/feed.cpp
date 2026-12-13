@@ -178,7 +178,7 @@ void Feed::load()
 		cfg.zoom = s.value("zoom").toDouble(1.0);
 		qint64 limit = now() - 30 * 24 * 3600;
 		// Versione 2: regali raggruppati e testi puliti; gli eventi vecchi si riprendono da StreamElements
-		const QJsonArray oldEvents = o.value("v").toInt() >= 2 ? o.value("events").toArray() : QJsonArray();
+		const QJsonArray oldEvents = o.value("v").toInt() >= 3 ? o.value("events").toArray() : QJsonArray();
 		for (const auto &v : oldEvents) {
 			QJsonObject e = v.toObject();
 			FeedEvent ev;
@@ -239,7 +239,7 @@ void Feed::save()
 	QJsonObject o;
 	o["settings"] = s;
 	o["events"] = arr;
-	o["v"] = 2;
+	o["v"] = 3;
 	QFile f(configFile("feed.json"));
 	if (f.open(QIODevice::WriteOnly | QIODevice::Truncate))
 		f.write(QJsonDocument(o).toJson(QJsonDocument::Compact));
@@ -365,6 +365,11 @@ std::vector<FeedEvent> Feed::visible() const
 	return out;
 }
 
+static bool isSingleGift(const FeedEvent &x)
+{
+	return x.value <= 1 && (x.what.contains(QString::fromUtf8("→")) || x.what.contains("abbonamento a "));
+}
+
 void Feed::add(FeedEvent e)
 {
 	if (e.id.isEmpty())
@@ -374,31 +379,36 @@ void Feed::add(FeedEvent e)
 			return;
 	if (e.time == 0)
 		e.time = now();
-	// Regali dalla stessa persona a pochi minuti: una riga sola «ha regalato N sub», come su StreamElements
+	// Regali: ogni «pacchetto» resta una riga sua, come su StreamElements.
+	// Un regalo di 5 sub arriva come una riga «ha regalato 5 sub» più 5 singoli (uno per chi lo riceve):
+	// i singoli che appartengono al pacchetto non si mostrano. Un regalo a una persona sola resta
+	// «ha regalato una sub → Nome». Pacchetti diversi (anche della stessa persona) non si sommano mai.
 	if (e.type == "gift" && !e.login.isEmpty()) {
-		bool single = e.value <= 1 && e.what.contains(QString::fromUtf8("→"));
-		for (FeedEvent &x : list) {
-			if (x.type != "gift" || x.login.compare(e.login, Qt::CaseInsensitive) != 0 || std::llabs(x.time - e.time) > 180)
-				continue;
-			bool xSingle = x.value <= 1 && x.what.contains(QString::fromUtf8("→"));
-			if (single && (xSingle || x.giftsMerged > 0)) {
-				x.value += 1; // altro regalo singolo: si somma
-				x.giftsMerged++;
-			} else if (single) {
-				// c'è già il pacchetto («ha regalato 5 sub»): il singolo è già contato
-			} else if (xSingle || x.giftsMerged > 0) {
-				x.value = std::max(x.value, e.value); // arriva il pacchetto dopo i singoli
-				x.giftsMerged = 0;
-			} else {
-				continue;
+		bool single = isSingleGift(e);
+		auto sameSender = [&](const FeedEvent &x) {
+			return x.type == "gift" && x.login.compare(e.login, Qt::CaseInsensitive) == 0 &&
+			       std::llabs(x.time - e.time) <= 90;
+		};
+		if (single) {
+			for (FeedEvent &x : list) {
+				bool bulk = !(isSingleGift(x));
+				if (sameSender(x) && bulk && x.giftsMerged < (int)x.value) {
+					x.giftsMerged++; // fa parte di questo pacchetto: già contato
+					return;
+				}
 			}
-			x.what = L("Feed.Gift").arg((int)x.value);
-			x.msg.clear();
-			if (x.seId.isEmpty())
-				x.seId = e.seId;
-			save();
-			emit changed();
-			return;
+		} else {
+			// arriva il pacchetto dopo i suoi singoli: li tolgo (al massimo quanti ne dichiara)
+			int toRemove = (int)e.value;
+			for (auto it = list.begin(); it != list.end() && toRemove > 0;) {
+				if (sameSender(*it) && isSingleGift(*it)) {
+					it = list.erase(it);
+					--toRemove;
+					e.giftsMerged++;
+				} else {
+					++it;
+				}
+			}
 		}
 	}
 	// Un follow per persona: arriva sia da Twitch sia da StreamElements
@@ -423,8 +433,10 @@ void Feed::add(FeedEvent e)
 					x.seId = e.seId;
 				if (x.seRaw.isEmpty())
 					x.seRaw = e.seRaw;
-				save();
-				emit changed();
+				if (!loading)
+			save();
+				if (!loading)
+			emit changed();
 				return;
 			}
 		}
@@ -445,10 +457,12 @@ void Feed::add(FeedEvent e)
 		else if (e.type == "bits")
 			sessionBits += (int)e.value;
 	}
-	save();
+	if (!loading)
+			save();
 	if (!e.avatarUrl.isEmpty() || !e.userId.isEmpty())
 		fetchAvatar(e.userId.isEmpty() ? e.login : e.userId, e.avatarUrl);
-	emit changed();
+	if (!loading)
+			emit changed();
 	emit statsChanged();
 }
 
@@ -726,7 +740,8 @@ static FeedEvent fromStreamElements(const QJsonObject &a)
 			QString to = e.name;
 			e.name = d.value("sender").toString();
 			e.login = e.name.toLower();
-			e.what = L("Feed.Gift").arg(1) + QString::fromUtf8(" → ") + to;
+			e.what = QString::fromUtf8("ha regalato un abbonamento a ") + to;
+			e.avatarUrl.clear(); // l'immagine nei dati è di chi la riceve, non di chi la regala
 			if (e.msg.contains(" gifted a ", Qt::CaseInsensitive))
 				e.msg.clear(); // è solo il testo automatico di Twitch
 		} else if (d.value("bulkGifted").toBool() || (d.value("gifted").toBool() && amount > 1)) {
@@ -1130,9 +1145,23 @@ static void followHistory()
 
 void Feed::reloadHistory()
 {
-	std::thread(followHistory).detach();
+	if (loading > 0)
+		return;
+	loading = 2; // due caricamenti in parallelo: follow da Twitch e storico di StreamElements
+	emit loadingChanged(true);
+	auto done = [this]() {
+		QMetaObject::invokeMethod(this, [this]() {
+			if (--loading > 0)
+				return;
+			// un solo salvataggio e un solo ridisegno alla fine, così OBS non si blocca
+			save();
+			emit changed();
+			emit loadingChanged(false);
+		}, Qt::QueuedConnection);
+	};
+	std::thread([done]() { followHistory(); done(); }).detach();
 	QString t = cfg.seToken;
-	std::thread([t]() { seHistory(t); }).detach();
+	std::thread([t, done]() { seHistory(t); done(); }).detach();
 }
 
 void Feed::start()

@@ -7,6 +7,7 @@ export const CHAT_HTML = `<!doctype html>
 html,body{margin:0;height:100%;background:#1e2028;color:#e6e7ee;font:12.5px/1.45 Inter,"Segoe UI",system-ui,sans-serif}
 #head{position:absolute;top:0;left:0;right:0;height:43px;border-bottom:1px solid #262833;box-sizing:border-box}
 #title{height:42px;display:flex;align-items:center;justify-content:center;font-weight:600;font-size:12px;position:relative}
+#log .mb{display:inline-flex;gap:3px;margin-right:5px;vertical-align:middle}#log .mb button{height:18px;width:22px;padding:0;border-radius:4px;border:1px solid #3a3d4a;background:#272a34;color:#e6e7ee;font-size:11px;cursor:pointer}#log .mb button:hover{background:#4f1c22;border-color:#ff5a6e}
 #bSet{position:absolute;left:12px;top:8px;height:26px;width:26px;border-radius:6px;border:1px solid #3a3d4a;background:#272a34;color:#e6e7ee;cursor:pointer}
 #bUs{position:absolute;right:12px;top:8px;height:26px;width:26px;border-radius:6px;border:1px solid #3a3d4a;background:#272a34;color:#e6e7ee;cursor:pointer}
 #log{position:absolute;top:43px;left:0;right:0;bottom:47px;overflow-y:auto;padding:8px 0;box-sizing:border-box}
@@ -79,7 +80,7 @@ function add(html,cls){const d=document.createElement('div');d.className='m '+(c
 function line(t,user,text,action){
  const color=t.color||'#b57bff';let b='';for(const x of (t.badges||'').split(',').filter(Boolean)){const u=badges[x];if(u)b+='<img class="b" src="'+esc(u)+'" alt="">'}
  const body=render(text,t);const me=CH&&text.toLowerCase().includes('@'+CH);
- add(b+'<span class="n" style="color:'+esc(color)+'">'+esc(t['display-name']||user)+'</span>'+(action?' ':': ')+'<span style="color:'+(action?esc(color):'#dadce5')+'">'+body+'</span>',me?'mention':'');
+ add(b+(MODB&&A&&user?'<span class="mb" data-u="'+esc(user)+'"><button data-m="to" title="Sospendi 10 minuti">⏱</button><button data-m="ban" title="Banna">⛔</button></span>':'')+'<span class="n" style="color:'+esc(color)+'">'+esc(t['display-name']||user)+'</span>'+(action?' ':': ')+'<span style="color:'+(action?esc(color):'#dadce5')+'">'+body+'</span>',me?'mention':'');
 }
 let roomLoaded=false;
 function connect(){
@@ -113,13 +114,17 @@ async function helix(method,path,body){if(!A)return null;const r=await fetch('ht
  if(r.status===204)return {};let j=null;try{j=await r.json()}catch(e){}if(!r.ok){const msg=(j&&j.message)||('Errore '+r.status);
  if(/scope/i.test(msg)){if(!window.__pbScope){window.__pbScope=1;add('⚠ Mancano dei permessi di Twitch: nel pannello Prime Broadcaster premi il tasto di Twitch in basso («Scollega») e poi «Collega», oppure esci e rientra.','sys')}}
  else add('⚠ '+esc(msg),'sys');return null}return j}
-window.pbAuth=d=>{const first=!A;A=d;input.disabled=false;input.placeholder='Scrivi in chat… (/mod, /ban, /annuncio)';if(first)loadMyEmotes()};
+window.pbAuth=d=>{const first=!A;A=d;input.disabled=false;input.placeholder='Scrivi in chat… (/help per i comandi)';if(first)loadMyEmotes()};
 if(window.pbAuthData)window.pbAuth(window.pbAuthData);
 // Comandi come nella chat di Twitch: si eseguono e basta, non finiscono in chat.
 async function userId(login){login=(login||'').replace(/^@/,'').toLowerCase();if(!login)return null;const j=await helix('GET','users?login='+encodeURIComponent(login));const u=j&&j.data&&j.data[0];if(!u){add('⚠ Utente non trovato: '+esc(login),'sys');return null}return u}
 const B=()=>'broadcaster_id='+A.broadcasterId,BM=()=>B()+'&moderator_id='+A.userId;
 function dur(s){if(!s)return 600;const m=/^(\\d+)([smhdw]?)$/.exec(s);if(!m)return parseInt(s)||600;return (+m[1])*({'':1,s:1,m:60,h:3600,d:86400,w:604800}[m[2]])}
 const ok=t=>add('✔ '+esc(t),'sys');
+// Tasti da moderatore accanto ai nomi (si accendono dalle impostazioni ⚙)
+let MODB=localStorage.getItem('pbModButtons')==='1';
+document.getElementById('log').addEventListener('click',async e=>{const b=e.target.closest&&e.target.closest('.mb button');if(!b)return;const u=b.parentNode.dataset.u;
+ if(b.dataset.m==='to')await CMD.timeout([u,'10m']);else if(confirm('Bannare '+u+'?'))await CMD.ban([u])});
 const CMD={
  mod:async a=>{const u=await userId(a[0]);if(u&&await helix('POST','moderation/moderators?'+B()+'&user_id='+u.id))ok(u.display_name+' ora è moderatore')},
  unmod:async a=>{const u=await userId(a[0]);if(u&&await helix('DELETE','moderation/moderators?'+B()+'&user_id='+u.id))ok(u.display_name+' non è più moderatore')},
@@ -152,6 +157,12 @@ const CMD={
  help:async()=>add('Comandi: /mod /unmod /vip /unvip /ban /unban /timeout nome 10m /untimeout /clear /slow 30 /slowoff /followers 10m /followersoff /subscribers /subscribersoff /emoteonly /emoteonlyoff /uniquechat /uniquechatoff /announce testo /raid nome /unraid /shoutout nome /marker /commercial 30 /color red /w nome testo /goal','sys'),
 };
 CMD.so=CMD.shoutout;CMD.untimeout=CMD.unban;CMD.whisper=CMD.w;CMD.comandi=CMD.help;
+// nomi in italiano e quelli di uso comune
+Object.assign(CMD,{annuncio:CMD.announce,annuncia:CMD.announce,sospendi:CMD.timeout,to:CMD.timeout,banna:CMD.ban,sbanna:CMD.unban,pulisci:CMD.clear,
+ vipremove:CMD.unvip,modremove:CMD.unmod,
+ delete:async a=>{if(await helix('DELETE','moderation/chat?'+BM()+'&message_id='+encodeURIComponent(a[0]||'')))ok('Messaggio cancellato')},
+ shield:async()=>{if(await helix('PUT','moderation/shield_mode?'+BM(),{is_active:true}))ok('Modalità scudo attiva')},
+ shieldoff:async()=>{if(await helix('PUT','moderation/shield_mode?'+BM(),{is_active:false}))ok('Modalità scudo spenta')}});
 // Cronologia: freccia su = messaggi vecchi, freccia giù = più recenti (come su Twitch)
 const hist=JSON.parse(localStorage.getItem('pbHist')||'[]');let hi=-1,draft='';
 input.addEventListener('keydown',e=>{if(e.key==='ArrowUp'&&hist.length){if(hi===-1)draft=input.value;hi=Math.min(hist.length-1,hi+1);input.value=hist[hist.length-1-hi];e.preventDefault()}
@@ -159,7 +170,7 @@ input.addEventListener('keydown',e=>{if(e.key==='ArrowUp'&&hist.length){if(hi===
 async function send(){if(!input.value.trim()||!A)return;const m=input.value;input.value='';
  hi=-1;if(hist[hist.length-1]!==m){hist.push(m);if(hist.length>100)hist.shift();localStorage.setItem('pbHist',JSON.stringify(hist))}
  if(m.startsWith('/')){const parts=m.slice(1).trim().split(/\\s+/);const c=CMD[(parts.shift()||'').toLowerCase()];
-  if(c){try{await c(parts)}catch(e){add('⚠ '+esc(String(e)),'sys')}}else add('⚠ Comando sconosciuto. Scrivi /help per la lista.','sys');return}
+  if(c){try{await c(parts)}catch(e){add('⚠ '+esc(String(e)),'sys')}}else add('⚠ Comando «/'+esc(m.slice(1).split(/\\s+/)[0])+'» non esiste. Scrivi /help per la lista.','sys');return}
  const j=await helix('POST','chat/messages',{broadcaster_id:A.broadcasterId,sender_id:A.userId,message:m});
  if(j&&j.data&&j.data[0]&&!j.data[0].is_sent)add('⚠ Messaggio non inviato: '+esc((j.data[0].drop_reason||{}).message||''),'sys')}
 input.addEventListener('keydown',e=>{if(e.key==='Enter')send()});document.getElementById('bSend').onclick=send;
@@ -179,8 +190,9 @@ document.getElementById('bSet').onclick=async()=>{const p=pops[2];if(!toggle(p))
  const [cs,sh]=await Promise.all([helix('GET','chat/settings?broadcaster_id='+A.broadcasterId+'&moderator_id='+A.userId),helix('GET','moderation/shield_mode?broadcaster_id='+A.broadcasterId+'&moderator_id='+A.userId)]);
  const c=(cs&&cs.data&&cs.data[0])||{};const shield=!!(sh&&sh.data&&sh.data[0]&&sh.data[0].is_active);
  const opts=[['emote_mode','Solo emote'],['follower_mode','Solo follower'],['subscriber_mode','Solo abbonati'],['slow_mode','Modalità lenta'],['unique_chat_mode','Chat unica']];
- p.innerHTML='<h4>Impostazioni della chat</h4>'+opts.map(([k,l])=>'<div class="row"><span>'+l+'</span><button data-k="'+k+'">'+(c[k]?'Attiva':'Spenta')+'</button></div>').join('')+'<div class="row"><span>🛡 Modalità scudo</span><button data-k="shield">'+(shield?'Attiva':'Spenta')+'</button></div>';
+ p.innerHTML='<h4>Impostazioni della chat</h4>'+opts.map(([k,l])=>'<div class="row"><span>'+l+'</span><button data-k="'+k+'">'+(c[k]?'Attiva':'Spenta')+'</button></div>').join('')+'<div class="row"><span>🛡 Modalità scudo</span><button data-k="shield">'+(shield?'Attiva':'Spenta')+'</button></div>'+'<div class="row"><span>Tasti da moderatore (⏱ 10 min, ⛔ ban)</span><button data-k="modb">'+(MODB?'Attiva':'Spenta')+'</button></div>';
  p.onclick=async e=>{const k=e.target.dataset&&e.target.dataset.k;if(!k)return;const on=e.target.textContent!=='Attiva';
+  if(k==='modb'){MODB=on;localStorage.setItem('pbModButtons',on?'1':'0');e.target.textContent=on?'Attiva':'Spenta';return}
   const ok=k==='shield'?await helix('PUT','moderation/shield_mode?broadcaster_id='+A.broadcasterId+'&moderator_id='+A.userId,{is_active:on})
    :await helix('PATCH','chat/settings?broadcaster_id='+A.broadcasterId+'&moderator_id='+A.userId,{[k]:on});if(ok)e.target.textContent=on?'Attiva':'Spenta'}};
 if(RO){document.getElementById('bar').style.display='none';log.style.bottom='0'}

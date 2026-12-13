@@ -1,3 +1,4 @@
+#include <memory>
 #include <QIcon>
 #include <QPainterPath>
 #include <QPainter>
@@ -214,6 +215,31 @@ FeedDock::FeedDock(QWidget *parent) : QWidget(parent)
 		refresh->setStyleSheet(st);
 		refresh->setCursor(Qt::PointingHandCursor);
 		connect(refresh, &QToolButton::clicked, this, []() { Feed::instance().reloadHistory(); });
+		// mentre carica, la freccia gira (così si capisce che OBS non è bloccato)
+		auto *spin = new QTimer(refresh);
+		auto angle = std::make_shared<int>(0);
+		connect(spin, &QTimer::timeout, refresh, [refresh, angle]() {
+			*angle = (*angle + 30) % 360;
+			QPixmap base = drawIcon("refresh").pixmap(40, 40);
+			QPixmap rot(40, 40);
+			rot.fill(Qt::transparent);
+			QPainter p(&rot);
+			p.setRenderHint(QPainter::SmoothPixmapTransform);
+			p.translate(20, 20);
+			p.rotate(*angle);
+			p.drawPixmap(-20, -20, base);
+			p.end();
+			refresh->setIcon(QIcon(rot));
+		});
+		connect(&Feed::instance(), &Feed::loadingChanged, refresh, [refresh, spin](bool on) {
+			refresh->setEnabled(!on);
+			if (on)
+				spin->start(60);
+			else {
+				spin->stop();
+				refresh->setIcon(drawIcon("refresh"));
+			}
+		});
 		top->addSpacing(8);
 		top->addWidget(refresh);
 		top->addWidget(pause);
