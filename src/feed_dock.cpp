@@ -1,3 +1,6 @@
+#include <QIcon>
+#include <QPainterPath>
+#include <QPainter>
 #include "feed_dock.hpp"
 #include "feed.hpp"
 #include "twitch_web.hpp"
@@ -56,6 +59,44 @@ const Kind KINDS[] = {
 	{"gift", "Feed.Kind.Gift", "#4f1c22", "#ff7a85"},     {"bits", "Feed.Kind.Bits", "#3b2b5c", "#cbb2ff"},
 	{"raid", "Feed.Kind.Raid", "#4a421a", "#ffe066"},     {"tip", "Feed.Kind.Tip", "#1f4f30", "#8ff0b0"},
 	{"points", "Feed.Kind.Points", "#123f48", "#5ee0f0"}, {"other", "Feed.Kind.Other", "#2e313c", "#b8bac6"}};
+
+
+// Icone disegnate (come quelle del feed di StreamElements): linee sottili, angoli tondi
+static QIcon drawIcon(const QString &kind)
+{
+	const int S = 40; // disegnato grande, OBS lo rimpicciolisce pulito
+	QPixmap pm(S, S);
+	pm.fill(Qt::transparent);
+	QPainter p(&pm);
+	p.setRenderHint(QPainter::Antialiasing);
+	QPen pen(QColor("#e6e7ee"), 3.2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
+	p.setPen(pen);
+	if (kind == "pause") {
+		p.drawRoundedRect(QRectF(11, 9, 6, 22), 2, 2);
+		p.drawRoundedRect(QRectF(23, 9, 6, 22), 2, 2);
+	} else if (kind == "play") {
+		QPainterPath t;
+		t.moveTo(13, 9);
+		t.lineTo(30, 20);
+		t.lineTo(13, 31);
+		t.closeSubpath();
+		p.drawPath(t);
+	} else { // campanella, barrata se "bell-off"
+		QPainterPath b;
+		b.moveTo(10, 28);
+		b.lineTo(30, 28);
+		b.cubicTo(27, 25, 27, 22, 27, 18);
+		b.cubicTo(27, 12, 24, 9, 20, 9);
+		b.cubicTo(16, 9, 13, 12, 13, 18);
+		b.cubicTo(13, 22, 13, 25, 10, 28);
+		p.drawPath(b);
+		p.drawArc(QRectF(16.5, 28, 7, 6), 180 * 16, 180 * 16);
+		if (kind == "bell-off")
+			p.drawLine(QPointF(9, 8), QPointF(31, 32));
+	}
+	p.end();
+	return QIcon(pm);
+}
 
 const Kind *kindOf(const QString &id)
 {
@@ -129,30 +170,32 @@ FeedDock::FeedDock(QWidget *parent) : QWidget(parent)
 	vlabel->hide(); // tolta: gli spettatori sono nella riga dei numeri
 	// Pausa/riprendi gli avvisi (non partono più a schermo) e muto (partono senza audio)
 	{
-		const QString st = "QToolButton { border: 1px solid #3a3d4a; background: #272a34; color: #e6e7ee;"
-				   " border-radius: 6px; min-width: 26px; max-width: 26px; min-height: 26px; max-height: 26px; font-size: 12px; }"
+		const QString st = "QToolButton { border: 1px solid #2e313c; background: #1b1c22; color: #e6e7ee;"
+				   " border-radius: 8px; min-width: 52px; max-width: 52px; min-height: 30px; max-height: 30px; }"
 				   "QToolButton:hover { background: #323543; }"
-				   "QToolButton:checked { background: #4f1c22; border-color: #ff7a85; color: #ff7a85; }";
+				   "QToolButton:checked { background: #2a2140; border-color: #9146ff; }";
 		auto *pause = new QToolButton(header);
 		pause->setCheckable(true);
-		pause->setText(QString::fromUtf8("❚❚"));
+		pause->setIcon(drawIcon("pause"));
+		pause->setIconSize(QSize(18, 18));
 		pause->setToolTip(QString::fromUtf8("Metti in pausa gli avvisi (non partono a schermo)"));
 		pause->setStyleSheet(st);
 		pause->setCursor(Qt::PointingHandCursor);
 		connect(pause, &QToolButton::toggled, this, [pause](bool on) {
-			pause->setText(QString::fromUtf8(on ? "▶" : "❚❚"));
+			pause->setIcon(drawIcon(on ? "play" : "pause"));
 			pause->setToolTip(QString::fromUtf8(on ? "Avvisi in pausa: premi per farli ripartire"
 							       : "Metti in pausa gli avvisi (non partono a schermo)"));
 			Feed::instance().seControl("overlay:togglequeue", on);
 		});
 		auto *mute = new QToolButton(header);
 		mute->setCheckable(true);
-		mute->setText(QString::fromUtf8("♪"));
+		mute->setIcon(drawIcon("bell"));
+		mute->setIconSize(QSize(18, 18));
 		mute->setToolTip(QString::fromUtf8("Togli l'audio agli avvisi"));
 		mute->setStyleSheet(st);
 		mute->setCursor(Qt::PointingHandCursor);
 		connect(mute, &QToolButton::toggled, this, [mute](bool on) {
-			mute->setText(QString::fromUtf8(on ? "✕" : "♪"));
+			mute->setIcon(drawIcon(on ? "bell-off" : "bell"));
 			mute->setToolTip(QString::fromUtf8(on ? "Avvisi muti: premi per ridare l'audio"
 							      : "Togli l'audio agli avvisi"));
 			Feed::instance().seControl("overlay:mute", on);
