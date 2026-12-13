@@ -2,6 +2,7 @@
 #include <QRegularExpression>
 #include "feed.hpp"
 #include "config.hpp"
+#include "auth.hpp"
 #include "http.hpp"
 #include "twitch.hpp"
 #include "websocket.hpp"
@@ -249,9 +250,58 @@ void Feed::save()
 		t.write(protect(cfg.seToken.toUtf8()));
 }
 
-void Feed::setSettings(const FeedSettings &s)
+// Il collegamento a StreamElements è salvato anche nell'account (server nostro), così su ogni PC
+// basta entrare con Twitch e il feed funziona senza ricollegare niente.
+static void pushSeToken(const QString &value)
+{
+	std::thread([value]() {
+		QString err;
+		QString token = Auth::instance().accessToken(err);
+		if (token.isEmpty())
+			return;
+		HttpHeaders h = {{"Authorization", "Bearer " + token.toStdString()}, {"Content-Type", "application/json"}};
+		std::string url = std::string(PRIMECAST_FILES_URL) + "/v1/secret/se";
+		if (value.isEmpty())
+			http_request("DELETE", url, h);
+		else
+			http_request("PUT", url, h,
+				     QJsonDocument(QJsonObject{{"value", value}}).toJson(QJsonDocument::Compact).toStdString());
+	}).detach();
+}
+
+void Feed::syncSeToken()
+{
+	std::thread([this]() {
+		QString err;
+		QString token = Auth::instance().accessToken(err);
+		if (token.isEmpty())
+			return;
+		HttpResponse r = http_request("GET", std::string(PRIMECAST_FILES_URL) + "/v1/secret/se",
+					      {{"Authorization", "Bearer " + token.toStdString()}});
+		if (!r.ok())
+			return;
+		QString remote = QJsonDocument::fromJson(QByteArray::fromStdString(r.body)).object().value("value").toString();
+		QMetaObject::invokeMethod(this, [this, remote]() {
+			if (remote.isEmpty()) {
+				if (!cfg.seToken.isEmpty())
+					pushSeToken(cfg.seToken); // c'era solo su questo PC: lo salvo anche nell'account
+				return;
+			}
+			if (remote == cfg.seToken)
+				return;
+			FeedSettings s = cfg;
+			s.seToken = remote;
+			setSettings(s, false);
+			reloadHistory();
+		});
+	}).detach();
+}
+
+void Feed::setSettings(const FeedSettings &s, bool share)
 {
 	bool seChanged = s.seToken != cfg.seToken;
+	if (seChanged && share)
+		pushSeToken(s.seToken);
 	cfg = s;
 	save();
 	if (seChanged && w) {

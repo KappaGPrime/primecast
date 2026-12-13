@@ -61,7 +61,8 @@ public:
 	bool isBig(const FeedEvent &e) const;
 
 	FeedSettings settings() const { return cfg; }
-	void setSettings(const FeedSettings &s);
+	void setSettings(const FeedSettings &s, bool share = true);
+	void syncSeToken(); // prende/salva il collegamento a StreamElements nell'account
 	void toggleType(const QString &type);
 
 	// In alto: live, spettatori, contatori della sessione

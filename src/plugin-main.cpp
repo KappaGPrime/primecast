@@ -188,7 +188,11 @@ bool obs_module_load(void)
 {
 	register_phone_source();
 	missingfiles::install();
-	QObject::connect(&Auth::instance(), &Auth::changed, [] { phone_sources_poke(); });
+	QObject::connect(&Auth::instance(), &Auth::changed, [] {
+		phone_sources_poke();
+		Feed::instance().syncSeToken(); // collegamento StreamElements uguale su tutti i PC
+	});
+	QTimer::singleShot(4000, [] { Feed::instance().syncSeToken(); });
 
 	// Prima i servizi (leggono le impostazioni salvate), poi il pannello che mostra le loro caselle
 	Regia::instance().start();

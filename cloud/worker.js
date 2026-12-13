@@ -105,6 +105,26 @@ export default {
 		const uid = await userId(request, env);
 		if (!uid) return error(401, 'accesso non valido');
 
+		// Impostazioni private dell'account, uguali su tutti i PC (per ora: il collegamento a StreamElements).
+		//   GET/PUT/DELETE /v1/secret/<se>   corpo: { value }
+		if (parts[1] === 'secret' && ['se'].includes(parts[2])) {
+			const key = `_secret/${uid}/${parts[2]}`;
+			if (request.method === 'GET') {
+				const o = await env.FILES.get(key);
+				return json({ value: o ? await o.text() : '' });
+			}
+			if (request.method === 'PUT') {
+				const body = await request.json().catch(() => null);
+				if (!body || typeof body.value !== 'string' || body.value.length > 4000) return error(400, 'valore non valido');
+				await env.FILES.put(key, body.value);
+				return json({ ok: true });
+			}
+			if (request.method === 'DELETE') {
+				await env.FILES.delete(key);
+				return json({ ok: true });
+			}
+		}
+
 		// Misura della velocità di invio (impostazioni consigliate del plugin): legge e butta via
 		if (parts[1] === 'speedtest' && request.method === 'POST') {
 			let size = 0;
