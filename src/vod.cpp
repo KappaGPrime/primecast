@@ -121,7 +121,7 @@ void startUpload(const QString &path, QPointer<QPushButton> btn)
 		}
 	}
 	std::thread([path, dest, btn]() {
-		QString err = vodcloud::upload(dest, path, [btn](qint64 done, qint64 total) {
+		QString err = vodcloud::upload(dest, path, [path, btn](qint64 done, qint64 total) {
 			int per = total ? (int)(done * 1000 / total) : 0;
 			QMetaObject::invokeMethod(qApp, [path, btn, per, done, total]() {
 				if (active().contains(path))
