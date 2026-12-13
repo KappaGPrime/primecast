@@ -178,7 +178,9 @@ void Feed::load()
 		cfg.zoom = s.value("zoom").toDouble(1.0);
 		qint64 limit = now() - 30 * 24 * 3600;
 		// Versione 2: regali raggruppati e testi puliti; gli eventi vecchi si riprendono da StreamElements
-		const QJsonArray oldEvents = o.value("v").toInt() >= 3 ? o.value("events").toArray() : QJsonArray();
+		const QJsonArray oldEvents = o.value("v").toInt() >= 4 ? o.value("events").toArray() : QJsonArray();
+		if (o.value("v").toInt() < 4) // immagini vecchie salvate male (es. di chi riceveva il regalo): si riscaricano
+			QDir(configFile("avatars")).removeRecursively();
 		for (const auto &v : oldEvents) {
 			QJsonObject e = v.toObject();
 			FeedEvent ev;
@@ -239,7 +241,7 @@ void Feed::save()
 	QJsonObject o;
 	o["settings"] = s;
 	o["events"] = arr;
-	o["v"] = 3;
+	o["v"] = 4;
 	QFile f(configFile("feed.json"));
 	if (f.open(QIODevice::WriteOnly | QIODevice::Truncate))
 		f.write(QJsonDocument(o).toJson(QJsonDocument::Compact));
@@ -385,30 +387,46 @@ void Feed::add(FeedEvent e)
 	// «ha regalato una sub → Nome». Pacchetti diversi (anche della stessa persona) non si sommano mai.
 	if (e.type == "gift" && !e.login.isEmpty()) {
 		bool single = isSingleGift(e);
-		auto sameSender = [&](const FeedEvent &x) {
+		// stesso pacchetto = stessa persona e regali arrivati a pochi secondi l'uno dall'altro
+		auto sameBurst = [&](const FeedEvent &x) {
 			return x.type == "gift" && x.login.compare(e.login, Qt::CaseInsensitive) == 0 &&
-			       std::llabs(x.time - e.time) <= 90;
+			       std::llabs(x.time - e.time) <= 20;
 		};
 		if (single) {
 			for (FeedEvent &x : list) {
-				bool bulk = !(isSingleGift(x));
-				if (sameSender(x) && bulk && x.giftsMerged < (int)x.value) {
-					x.giftsMerged++; // fa parte di questo pacchetto: già contato
-					return;
+				if (!sameBurst(x))
+					continue;
+				if (x.giftsMerged < 0) { // pacchetto ricostruito dai singoli: uno in più
+					x.value += 1;
+					x.what = L("Feed.Gift").arg((int)x.value);
+				} else if (!isSingleGift(x)) { // pacchetto vero di Twitch: già contato
+					if (x.giftsMerged >= (int)x.value)
+						continue;
+					x.giftsMerged++;
+				} else { // due singoli insieme: diventano un pacchetto da 2
+					x.value = 2;
+					x.giftsMerged = -1;
+					x.what = L("Feed.Gift").arg(2);
+					x.msg.clear();
 				}
+				if (!loading) {
+					save();
+					emit changed();
+				}
+				return;
 			}
 		} else {
-			// arriva il pacchetto dopo i suoi singoli: li tolgo (al massimo quanti ne dichiara)
-			int toRemove = (int)e.value;
-			for (auto it = list.begin(); it != list.end() && toRemove > 0;) {
-				if (sameSender(*it) && isSingleGift(*it)) {
+			// arriva il pacchetto vero: sostituisce quello ricostruito o i singoli dello stesso momento
+			int counted = 0;
+			for (auto it = list.begin(); it != list.end();) {
+				if (sameBurst(*it) && (isSingleGift(*it) || it->giftsMerged < 0)) {
+					counted += it->giftsMerged < 0 ? (int)it->value : 1;
 					it = list.erase(it);
-					--toRemove;
-					e.giftsMerged++;
 				} else {
 					++it;
 				}
 			}
+			e.giftsMerged = std::min(counted, (int)e.value); // singoli già arrivati di questo pacchetto
 		}
 	}
 	// Un follow per persona: arriva sia da Twitch sia da StreamElements
@@ -459,7 +477,7 @@ void Feed::add(FeedEvent e)
 	}
 	if (!loading)
 			save();
-	if (!e.avatarUrl.isEmpty() || !e.userId.isEmpty())
+	if (!e.avatarUrl.isEmpty() || !e.userId.isEmpty() || e.type == "gift")
 		fetchAvatar(e.userId.isEmpty() ? e.login : e.userId, e.avatarUrl);
 	if (!loading)
 			emit changed();
