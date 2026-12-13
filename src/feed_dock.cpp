@@ -85,9 +85,9 @@ FeedDock::FeedDock(QWidget *parent) : QWidget(parent)
 	setObjectName("pbFeed");
 	setStyleSheet("#pbFeed { background: #1f2129; }"
 		      "#pbFeed QLabel { color: #e6e7ee; }"
-		      "#pbCard { background: #262832; border: 1px solid #2e313c; border-radius: 10px; }"
-		      "#pbBig { background: #2a2540; border: 1px solid #6d5bd0; border-radius: 10px; }"
-		      "#pbStats { background: #272a34; border-radius: 8px; } #pbStat { background: transparent; } #pbSep { background: #3a3d4a; }");
+		      "#pbCard { background: transparent; border: 0; border-bottom: 1px solid #262833; }"
+		      "#pbBig { background: #221d33; border: 0; border-bottom: 1px solid #262833; border-left: 3px solid #9146ff; }"
+		      "#pbStats { background: transparent; } #pbStat { background: transparent; } #pbSep { background: #3a3d4a; }");
 	auto *root = new QVBoxLayout(this);
 	root->setContentsMargins(0, 0, 0, 0);
 	root->setSpacing(0);
@@ -184,19 +184,19 @@ FeedDock::FeedDock(QWidget *parent) : QWidget(parent)
 		v->setSpacing(0);
 		auto *t = new QLabel(title, box);
 		t->setAlignment(Qt::AlignCenter);
-		t->setStyleSheet("color: #a9abb8; font-size: 11px;");
+		t->setStyleSheet("color: #8a8d9a; font-size: 11px;");
 		auto *n = new QLabel("0", box);
 		n->setAlignment(Qt::AlignCenter);
-		n->setStyleSheet("font-size: 15px; font-weight: bold;");
-		v->addWidget(t);
+		n->setStyleSheet("font-size: 18px; font-weight: bold;");
 		v->addWidget(n);
+		v->addWidget(t);
 		grid->addWidget(box, 1);
 		return n;
 	};
+	cFollow = stat(L("Feed.Kind.Follow"), false);
+	cSub = stat(L("Feed.Kind.Sub"), false);
+	cBits = stat(L("Feed.Kind.Bits"), false);
 	cPeak = stat(QString::fromUtf8("Spettatori"), false);
-	cFollow = stat(L("Feed.Kind.Follow"), true);
-	cSub = stat(L("Feed.Kind.Sub"), true);
-	cBits = stat(L("Feed.Kind.Bits"), true);
 	hl->addWidget(counters);
 
 	auto *chipRow = new QWidget(header);
@@ -218,8 +218,8 @@ FeedDock::FeedDock(QWidget *parent) : QWidget(parent)
 
 	auto *list = new QWidget(content);
 	rows = new QVBoxLayout(list);
-	rows->setContentsMargins(10, 8, 10, 8);
-	rows->setSpacing(6);
+	rows->setContentsMargins(0, 0, 0, 0);
+	rows->setSpacing(0);
 	rows->addStretch(1);
 	cl->addWidget(list, 1);
 
@@ -317,8 +317,8 @@ void FeedDock::rebuild()
 		auto *b = new QPushButton(L(k.label));
 		b->setCursor(Qt::PointingHandCursor);
 		b->setStyleSheet(
-			QString("QPushButton { font-family: 'Segoe UI', Arial; font-size: 12px; font-weight: 600; padding: 4px 10px;"
-				" border-radius: 12px; border: 1px solid %1; background: %2; color: %3; }")
+			QString("QPushButton { font-family: 'Segoe UI', Arial; font-size: 11px; font-weight: 600; padding: 3px 9px;"
+				" border-radius: 10px; border: 1px solid %1; background: %2; color: %3; }")
 				.arg(off ? "#3a3d4a" : k.fg, off ? "transparent" : k.bg, off ? "#8b8d99" : k.fg));
 		QString id = k.id;
 		connect(b, &QPushButton::clicked, this, [id]() { Feed::instance().toggleType(id); });
@@ -345,13 +345,13 @@ void FeedDock::rebuild()
 		card->setObjectName(e.big ? "pbBig" : "pbCard");
 		card->setAttribute(Qt::WA_StyledBackground);
 		auto *h = new QHBoxLayout(card);
-		h->setContentsMargins(10, 9, 10, 9);
+		h->setContentsMargins(12, 10, 12, 10);
 		h->setSpacing(10);
 
 		auto *av = new QLabel(card);
 		av->setObjectName("pbAvatar");
 		av->setScaledContents(true);
-		av->setFixedSize(36, 36);
+		av->setFixedSize(30, 30);
 		QPixmap pm = f.avatar(e);
 		if (!pm.isNull()) {
 			pm.setDevicePixelRatio(2.0);
@@ -361,7 +361,7 @@ void FeedDock::rebuild()
 			av->setText(e.name.left(1).toUpper());
 			av->setAlignment(Qt::AlignCenter);
 			av->setStyleSheet(
-				QString("background: %1; color: white; border-radius: 18px; font-weight: bold;")
+				QString("background: %1; color: white; border-radius: 8px; font-weight: bold;")
 					.arg(COLORS[hash % 8]));
 		}
 		h->addWidget(av, 0, Qt::AlignTop);
@@ -379,6 +379,9 @@ void FeedDock::rebuild()
 		nameRow->addWidget(name);
 		nameRow->addWidget(tag);
 		nameRow->addStretch(1);
+		auto *time = new QLabel(ago(e.time), card);
+		time->setStyleSheet("color: #8a8d9a; font-size: 11px;");
+		nameRow->addWidget(time);
 		mid->addLayout(nameRow);
 		auto *what = new QLabel(e.what, card);
 		what->setStyleSheet("color: #c9cad4; font-size: 12px;");
@@ -392,21 +395,19 @@ void FeedDock::rebuild()
 		h->addLayout(mid, 1);
 
 		auto *right = new QVBoxLayout();
-		right->setSpacing(6);
-		auto *time = new QLabel(ago(e.time), card);
-		time->setStyleSheet("color: #8b8d99; font-size: 11px;");
-		right->addWidget(time, 0, Qt::AlignRight);
-		if (!e.seId.isEmpty() || e.type == "follow") {
+		right->setSpacing(0);
+		right->addStretch(1);
+		{
 			auto *replay = new QToolButton(card);
 			replay->setText(QString::fromUtf8("⟳"));
 			replay->setToolTip(L("Feed.Replay"));
 			replay->setCursor(Qt::PointingHandCursor);
 			const QString base = "QToolButton { border: 1px solid #3a3d4a; background: #272a34; color: #e6e7ee;"
-					     " border-radius: 6px; min-width: 26px; min-height: 26px; font-size: 16px; font-weight: bold; }"
+					     " border-radius: 6px; min-width: 28px; min-height: 28px; font-size: 16px; font-weight: bold; }"
 					     "QToolButton:hover { background: #323543; }";
 			const Kind *k = kindOf(e.type);
 			const QString hit = QString("QToolButton { border: 1px solid %1; background: %2; color: %1;"
-						    " border-radius: 6px; min-width: 26px; min-height: 26px; font-size: 16px; font-weight: bold; }")
+						    " border-radius: 6px; min-width: 28px; min-height: 28px; font-size: 16px; font-weight: bold; }")
 						    .arg(k ? k->fg : "#cbb2ff", k ? k->bg : "#3b2b5c");
 			replay->setStyleSheet(base);
 			FeedEvent copy = e;
