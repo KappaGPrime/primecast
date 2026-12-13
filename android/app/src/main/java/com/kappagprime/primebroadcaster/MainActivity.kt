@@ -25,6 +25,14 @@ import com.google.android.material.button.MaterialButton
 import com.google.android.material.materialswitch.MaterialSwitch
 
 class MainActivity : AppCompatActivity() {
+    // Le pagine (Invia, Diretta, Regia, e la versione girata) hanno viste con lo stesso nome in punti diversi:
+    // Android, riaprendo l'app o girando il telefono, provava a rimettere lo stato di una vista dentro un'altra
+    // e l'app si chiudeva. Lo stato delle schermate lo ricostruiamo noi dalle impostazioni salvate.
+    override fun onRestoreInstanceState(savedInstanceState: android.os.Bundle) {
+        savedInstanceState.remove("android:viewHierarchyState")
+        super.onRestoreInstanceState(savedInstanceState)
+    }
+
     companion object {
         private const val LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"
     }
