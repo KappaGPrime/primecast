@@ -321,6 +321,10 @@ class LiveController(
     private val listener: () -> Unit = { render() }
     private val micColors = micButton.textColors
 
+    // Chiediamo i permessi una volta sola per apertura: se l'utente dice no (o Android non mostra più la richiesta)
+    // non si richiede di nuovo, altrimenti si entra in un giro infinito che fa chiudere l'app
+    private var permissionsAsked = false
+
     private val permissions = activity.registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r ->
         if (r[Manifest.permission.CAMERA] == false) {
             statusText.visibility = View.VISIBLE
@@ -429,8 +433,16 @@ class LiveController(
         val missing = wanted.filter { ContextCompat.checkSelfPermission(activity, it) != PackageManager.PERMISSION_GRANTED }
         if (missing.isNotEmpty()) {
             if (missing.contains(Manifest.permission.CAMERA) || missing.contains(Manifest.permission.RECORD_AUDIO)) {
-                permissions.launch(missing.toTypedArray())
-                return
+                if (!permissionsAsked) {
+                    permissionsAsked = true
+                    permissions.launch(missing.toTypedArray())
+                    return
+                }
+                if (missing.contains(Manifest.permission.CAMERA)) {
+                    statusText.visibility = View.VISIBLE
+                    statusText.text = "Manca il permesso della fotocamera: attivalo da Impostazioni del telefono › App › Prime Broadcaster › Autorizzazioni."
+                    return
+                }
             }
         }
         if (Live.phase == Live.Phase.OFF) {
