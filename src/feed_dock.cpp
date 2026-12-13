@@ -87,7 +87,7 @@ FeedDock::FeedDock(QWidget *parent) : QWidget(parent)
 		      "#pbFeed QLabel { color: #e6e7ee; }"
 		      "#pbCard { background: #262832; border: 1px solid #2e313c; border-radius: 10px; }"
 		      "#pbBig { background: #2a2540; border: 1px solid #6d5bd0; border-radius: 10px; }"
-		      "#pbStat { background: #272a34; border-radius: 8px; }");
+		      "#pbStats { background: #272a34; border-radius: 8px; } #pbStat { background: transparent; } #pbSep { background: #3a3d4a; }");
 	auto *root = new QVBoxLayout(this);
 	root->setContentsMargins(0, 0, 0, 0);
 	root->setSpacing(0);
@@ -124,7 +124,7 @@ FeedDock::FeedDock(QWidget *parent) : QWidget(parent)
 	top->addWidget(liveDot);
 	top->addWidget(liveText);
 	top->addStretch(1);
-	top->addWidget(viewers);
+	viewers->hide(); // gli spettatori ora sono nella tabella dei numeri
 	top->addWidget(vlabel);
 	// Pausa/riprendi gli avvisi (non partono più a schermo) e muto (partono senza audio)
 	{
@@ -162,30 +162,41 @@ FeedDock::FeedDock(QWidget *parent) : QWidget(parent)
 	}
 	hl->addLayout(top);
 
+	// Un'unica tabella: spettatori in diretta, poi i numeri della diretta (follow, sub, bit)
 	counters = new QWidget(header);
-	auto *grid = new QGridLayout(counters);
-	grid->setContentsMargins(0, 0, 0, 0);
-	grid->setSpacing(6);
-	auto stat = [&](int col, const char *key) {
+	counters->setObjectName("pbStats");
+	counters->setAttribute(Qt::WA_StyledBackground);
+	auto *grid = new QHBoxLayout(counters);
+	grid->setContentsMargins(4, 4, 4, 4);
+	grid->setSpacing(0);
+	auto stat = [&](const QString &title, bool sep) {
+		if (sep) {
+			auto *line = new QWidget(counters);
+			line->setObjectName("pbSep");
+			line->setAttribute(Qt::WA_StyledBackground);
+			line->setFixedWidth(1);
+			grid->addWidget(line);
+		}
 		auto *box = new QWidget(counters);
 		box->setObjectName("pbStat");
-		box->setAttribute(Qt::WA_StyledBackground);
 		auto *v = new QVBoxLayout(box);
-		v->setContentsMargins(8, 5, 8, 5);
+		v->setContentsMargins(8, 3, 8, 3);
 		v->setSpacing(0);
-		auto *t = new QLabel(L(key), box);
+		auto *t = new QLabel(title, box);
+		t->setAlignment(Qt::AlignCenter);
 		t->setStyleSheet("color: #a9abb8; font-size: 11px;");
 		auto *n = new QLabel("0", box);
+		n->setAlignment(Qt::AlignCenter);
 		n->setStyleSheet("font-size: 15px; font-weight: bold;");
 		v->addWidget(t);
 		v->addWidget(n);
-		grid->addWidget(box, 0, col);
+		grid->addWidget(box, 1);
 		return n;
 	};
-	cFollow = stat(0, "Feed.Kind.Follow");
-	cSub = stat(1, "Feed.Kind.Sub");
-	cBits = stat(2, "Feed.Kind.Bits");
-	cPeak = stat(3, "Feed.Peak");
+	cPeak = stat(QString::fromUtf8("Spettatori"), false);
+	cFollow = stat(L("Feed.Kind.Follow"), true);
+	cSub = stat(L("Feed.Kind.Sub"), true);
+	cBits = stat(L("Feed.Kind.Bits"), true);
 	hl->addWidget(counters);
 
 	auto *chipRow = new QWidget(header);
@@ -288,7 +299,7 @@ void FeedDock::refreshStats()
 	cFollow->setText("+" + QString::number(f.sessionFollows));
 	cSub->setText("+" + QString::number(f.sessionSubs));
 	cBits->setText(QLocale(QLocale::Italian).toString(f.sessionBits));
-	cPeak->setText(QString::number(f.peak));
+	cPeak->setText(QString::number(f.viewers));
 }
 
 void FeedDock::rebuild()
