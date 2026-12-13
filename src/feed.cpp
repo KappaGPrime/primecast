@@ -1,3 +1,4 @@
+#include <QRegularExpression>
 #include "feed.hpp"
 #include "config.hpp"
 #include "http.hpp"
@@ -174,7 +175,9 @@ void Feed::load()
 		cfg.seAsked = s.value("seAsked").toBool(false);
 		cfg.zoom = s.value("zoom").toDouble(1.0);
 		qint64 limit = now() - 30 * 24 * 3600;
-		for (const auto &v : o.value("events").toArray()) {
+		// Versione 2: regali raggruppati e testi puliti; gli eventi vecchi si riprendono da StreamElements
+		const QJsonArray oldEvents = o.value("v").toInt() >= 2 ? o.value("events").toArray() : QJsonArray();
+		for (const auto &v : oldEvents) {
 			QJsonObject e = v.toObject();
 			FeedEvent ev;
 			ev.id = e.value("id").toString();
@@ -234,6 +237,7 @@ void Feed::save()
 	QJsonObject o;
 	o["settings"] = s;
 	o["events"] = arr;
+	o["v"] = 2;
 	QFile f(configFile("feed.json"));
 	if (f.open(QIODevice::WriteOnly | QIODevice::Truncate))
 		f.write(QJsonDocument(o).toJson(QJsonDocument::Compact));
@@ -319,6 +323,33 @@ void Feed::add(FeedEvent e)
 			return;
 	if (e.time == 0)
 		e.time = now();
+	// Regali dalla stessa persona a pochi minuti: una riga sola «ha regalato N sub», come su StreamElements
+	if (e.type == "gift" && !e.login.isEmpty()) {
+		bool single = e.value <= 1 && e.what.contains(QString::fromUtf8("→"));
+		for (FeedEvent &x : list) {
+			if (x.type != "gift" || x.login.compare(e.login, Qt::CaseInsensitive) != 0 || std::llabs(x.time - e.time) > 180)
+				continue;
+			bool xSingle = x.value <= 1 && x.what.contains(QString::fromUtf8("→"));
+			if (single && (xSingle || x.giftsMerged > 0)) {
+				x.value += 1; // altro regalo singolo: si somma
+				x.giftsMerged++;
+			} else if (single) {
+				// c'è già il pacchetto («ha regalato 5 sub»): il singolo è già contato
+			} else if (xSingle || x.giftsMerged > 0) {
+				x.value = std::max(x.value, e.value); // arriva il pacchetto dopo i singoli
+				x.giftsMerged = 0;
+			} else {
+				continue;
+			}
+			x.what = L("Feed.Gift").arg((int)x.value);
+			x.msg.clear();
+			if (x.seId.isEmpty())
+				x.seId = e.seId;
+			save();
+			emit changed();
+			return;
+		}
+	}
 	// Un follow per persona: arriva sia da Twitch sia da StreamElements
 	if (e.type == "follow" && !e.login.isEmpty())
 		for (const FeedEvent &x : list)
@@ -602,6 +633,23 @@ static void eventSubLoop()
 
 // --- StreamElements (socket.io) ---------------------------------------------------------------------
 
+// StreamElements manda alcuni testi con i caratteri speciali codificati (&#39; al posto dell'apostrofo, ecc.)
+static QString decodeHtml(QString t)
+{
+	static const QRegularExpression num("&#(x?)([0-9a-fA-F]+);");
+	QRegularExpressionMatch m;
+	int pos = 0;
+	while ((m = num.match(t, pos)).hasMatch()) {
+		bool ok = false;
+		uint code = m.captured(2).toUInt(&ok, m.captured(1).isEmpty() ? 10 : 16);
+		QString rep = ok ? QString::fromUcs4(reinterpret_cast<const char32_t *>(&code), 1) : m.captured(0);
+		t.replace(m.capturedStart(), m.capturedLength(), rep);
+		pos = m.capturedStart() + rep.size();
+	}
+	t.replace("&quot;", "\"").replace("&apos;", "'").replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&");
+	return t;
+}
+
 static FeedEvent fromStreamElements(const QJsonObject &a)
 {
 	FeedEvent e;
@@ -614,7 +662,7 @@ static FeedEvent fromStreamElements(const QJsonObject &a)
 	e.name = d.value("displayName").toString(d.value("username").toString());
 	e.login = d.value("username").toString().toLower();
 	e.avatarUrl = d.value("avatar").toString();
-	e.msg = d.value("message").toString();
+	e.msg = decodeHtml(d.value("message").toString());
 	double amount = d.value("amount").toDouble();
 	if (type == "follower") {
 		e.type = "follow";
@@ -628,6 +676,8 @@ static FeedEvent fromStreamElements(const QJsonObject &a)
 			e.name = d.value("sender").toString();
 			e.login = e.name.toLower();
 			e.what = L("Feed.Gift").arg(1) + QString::fromUtf8(" → ") + to;
+			if (e.msg.contains(" gifted a ", Qt::CaseInsensitive))
+				e.msg.clear(); // è solo il testo automatico di Twitch
 		} else if (d.value("bulkGifted").toBool() || (d.value("gifted").toBool() && amount > 1)) {
 			e.type = "gift";
 			e.name = d.value("sender").toString(e.name);
