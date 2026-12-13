@@ -100,7 +100,7 @@
         <item name="cornerFamily">rounded</item>
         <item name="cornerSize">14dp</item>
     </style>
-    <style name="PB.Seg">
+    <style name="PB.Seg" parent="">
         <item name="android:layout_width">0dp</item>
         <item name="android:layout_height">38dp</item>
         <item name="android:layout_weight">1</item>
@@ -111,20 +111,20 @@
         <item name="android:textColor">@color/seg_text</item>
         <item name="android:textSize">13sp</item>
     </style>
-    <style name="PB.SegGroup">
+    <style name="PB.SegGroup" parent="">
         <item name="android:layout_width">match_parent</item>
         <item name="android:layout_height">wrap_content</item>
         <item name="android:background">@drawable/seg_bg</item>
         <item name="android:orientation">horizontal</item>
         <item name="android:padding">2dp</item>
     </style>
-    <style name="PB.Upper">
+    <style name="PB.Upper" parent="">
         <item name="android:textColor">#9C9CAC</item>
         <item name="android:textSize">12sp</item>
         <item name="android:letterSpacing">0.06</item>
         <item name="android:textAllCaps">true</item>
     </style>
-    <style name="PB.H1">
+    <style name="PB.H1" parent="">
         <item name="android:textColor">@color/pb_text</item>
         <item name="android:textSize">26sp</item>
         <item name="android:fontFamily">sans-serif-condensed</item>
