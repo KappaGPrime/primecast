@@ -1,4 +1,6 @@
 #include "handoff.hpp"
+#include <QMessageBox>
+#include "regia.hpp"
 
 #include <obs-frontend-api.h>
 #include <obs-module.h>
@@ -199,7 +201,59 @@ void settings(QWidget *parent)
 		lay->addWidget(f);
 	};
 	card("Telefono", "Il passaggio si avvia dall'app, nella pagina Diretta", true);
-	card("Un altro PC", "In arrivo: passare la diretta a un altro streamer del gruppo", false);
+	// Un altro PC collegato con lo stesso account (es. iFoderi da un'altra città)
+	{
+		auto *f = new QFrame();
+		f->setObjectName("card");
+		auto *v = new QVBoxLayout(f);
+		v->setContentsMargins(12, 9, 12, 9);
+		v->addWidget(new QLabel(QString::fromUtf8("<b>Un altro PC</b>")));
+		auto *hint = new QLabel(QString::fromUtf8("I PC con OBS aperto e lo stesso account di Prime Broadcaster."));
+		hint->setObjectName("hint");
+		hint->setWordWrap(true);
+		v->addWidget(hint);
+		auto *listBox = new QVBoxLayout();
+		v->addLayout(listBox);
+		auto *status = new QLabel();
+		status->setObjectName("hint");
+		status->setWordWrap(true);
+		v->addWidget(status);
+		auto refresh = [listBox, status, &dlg]() {
+			while (QLayoutItem *it = listBox->takeAt(0)) {
+				delete it->widget();
+				delete it;
+			}
+			const QStringList pcs = Regia::instance().otherPcs();
+			if (!Regia::instance().connected())
+				status->setText(QString::fromUtf8("Regia non collegata: entra con il tuo account."));
+			else if (pcs.isEmpty())
+				status->setText(QString::fromUtf8("Nessun altro PC collegato in questo momento."));
+			else
+				status->clear();
+			for (const QString &pc : pcs) {
+				auto *b = new QPushButton(QString::fromUtf8("Passa la diretta a «%1»").arg(pc));
+				b->setStyleSheet("QPushButton { background: #FFC83D; border: 0; color: #14110A; font-weight: 600; }");
+				QObject::connect(b, &QPushButton::clicked, &dlg, [pc, status, &dlg]() {
+					if (QMessageBox::question(&dlg, QString::fromUtf8("Passaggio"),
+								  QString::fromUtf8("Passare la diretta a «%1»? Questo PC si stacca e "
+										    "l'altro parte sulla maschera.").arg(pc)) !=
+					    QMessageBox::Yes)
+						return;
+					status->setText(QString::fromUtf8("Passo la diretta…"));
+					Regia::instance().passToPc(pc);
+				});
+				listBox->addWidget(b);
+			}
+		};
+		refresh();
+		QObject::connect(&Regia::instance(), &Regia::pcsChanged, &dlg, refresh);
+		QObject::connect(&Regia::instance(), &Regia::passResult, &dlg, [status](bool ok, const QString &err) {
+			status->setText(ok ? QString::fromUtf8("Fatto: la diretta è passata all'altro PC.")
+					   : QString::fromUtf8("Non riuscito: %1").arg(err));
+		});
+		Regia::instance().sendRaw(QJsonObject{{"t", "pcs"}});
+		lay->addWidget(f);
+	}
 	lay->addStretch(1);
 	auto *box = new QDialogButtonBox(QDialogButtonBox::Save | QDialogButtonBox::Cancel);
 	box->button(QDialogButtonBox::Save)->setText(QString::fromUtf8("Salva"));

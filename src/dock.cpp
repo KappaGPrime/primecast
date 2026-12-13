@@ -232,6 +232,18 @@ PrimeCastDock::PrimeCastDock(QWidget *parent) : QWidget(parent)
 			value = new QLabel(w);
 			value->setStyleSheet("color: #8a8d9a;");
 			h->addWidget(value);
+			if (title == QString::fromUtf8("Account")) {
+				// accesso rapido sulla stessa riga: «Accedi» o «Ricollegati»
+				stateLogin = new QPushButton(w);
+				stateLogin->setStyleSheet("QPushButton { background: #FFC83D; color: #14110A; font-weight: 600;"
+							  " border: 0; border-radius: 6px; padding: 3px 10px; }");
+				h->addWidget(stateLogin);
+				connect(stateLogin, &QPushButton::clicked, this, [this]() {
+					if (Auth::instance().loggedIn())
+						Auth::instance().logout(); // si esce e si rientra subito
+					onLoginClicked();
+				});
+			}
 			root->addWidget(w);
 		};
 		row(QString::fromUtf8("Account"), stateAccount, stateAccountDot);
@@ -1084,6 +1096,8 @@ void PrimeCastDock::refreshState()
 									    : Twitch::instance().login())
 				     : QString::fromUtf8("non collegato"));
 	dot(stateAccountDot, logged ? "#3cdc8c" : "#5c5f6b");
+	if (stateLogin)
+		stateLogin->setText(logged ? QString::fromUtf8("Ricollegati") : QString::fromUtf8("Accedi"));
 	bool on = Regia::instance().enabled(), conn = Regia::instance().connected();
 	stateRegia->setText(!on ? QString::fromUtf8("spenta") : conn ? QString::fromUtf8("OBS pronto per i telefoni") : QString::fromUtf8("mi collego…"));
 	dot(stateRegiaDot, !on ? "#5c5f6b" : conn ? "#3cdc8c" : "#ffc94a");

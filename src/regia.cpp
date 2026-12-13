@@ -1,4 +1,6 @@
 #include "regia.hpp"
+#include <QUrl>
+#include <QSysInfo>
 #include "auth.hpp"
 #include "assistant.hpp"
 #include "feed.hpp"
@@ -126,6 +128,7 @@ static void frontendEvent(enum obs_frontend_event event, void *)
 	switch (event) {
 	case OBS_FRONTEND_EVENT_STREAMING_STARTED:
 		d->streamStart = os_gettime_ns();
+		Regia::instance().sendRaw(QJsonObject{{"t", "active"}}); // questo PC è quello in diretta
 		break;
 	case OBS_FRONTEND_EVENT_STREAMING_STOPPED:
 		d->streamStart = 0;
@@ -209,7 +212,8 @@ void Regia::start()
 			}
 			std::string error;
 			std::string url = std::string(PRIMECAST_FILES_URL) +
-					  "/v1/regia/connect?role=obs&owner=" + uid.toStdString();
+					  "/v1/regia/connect?role=obs&owner=" + uid.toStdString() +
+					  "&pc=" + QUrl::toPercentEncoding(Regia::instance().pcName()).toStdString();
 			if (!ws.open(url, "Bearer " + token.toStdString(), error)) {
 				{
 					std::lock_guard<std::mutex> lock(d->mutex);
@@ -600,6 +604,19 @@ void Regia::runCommand(const QString &json)
 		publish(true);
 		return;
 	}
+	if (t == "pcs") {
+		QStringList list;
+		for (const QJsonValue &v : m.value("list").toArray())
+			if (v.toString() != pcName())
+				list << v.toString();
+		pcList = list;
+		emit pcsChanged();
+		return;
+	}
+	if (t == "handoff_pc_result") {
+		emit passResult(m.value("ok").toBool(), m.value("error").toString());
+		return;
+	}
 	if (t != "cmd")
 		return;
 
@@ -687,4 +704,39 @@ void Regia::runCommand(const QString &json)
 			d->ws->send(QJsonDocument(r).toJson(QJsonDocument::Compact).toStdString());
 	}
 	publish(true);
+}
+
+// --- passaggio tra PC dello stesso account ---------------------------------------------------------
+
+QString Regia::pcName() const
+{
+	QString n = QSysInfo::machineHostName();
+	return n.isEmpty() ? QStringLiteral("PC") : n;
+}
+
+QStringList Regia::otherPcs() const
+{
+	return pcList;
+}
+
+void Regia::sendRaw(const QJsonObject &o)
+{
+	if (!d)
+		return;
+	std::string text = QJsonDocument(o).toJson(QJsonDocument::Compact).toStdString();
+	std::lock_guard<std::mutex> lock(d->mutex);
+	if (d->ws)
+		d->ws->send(text);
+}
+
+void Regia::passToPc(const QString &pc)
+{
+	// Come col telefono: maschera, poi la diretta di questo PC si chiude e l'altro parte sulla maschera
+	QString err;
+	if (obs_frontend_streaming_active() && !handoff::toPhone(&err)) {
+		emit passResult(false, err);
+		return;
+	}
+	QTimer::singleShot(obs_frontend_streaming_active() ? 3000 : 0, this,
+			   [this, pc]() { sendRaw(QJsonObject{{"t", "handoff_pc"}, {"to", pc}}); });
 }

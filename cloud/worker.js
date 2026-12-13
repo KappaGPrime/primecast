@@ -98,7 +98,7 @@ export default {
 		// Pagina della chat con tutte le emote (pannello «Chat Prime Broadcaster»)
 		if (parts[1] === 'chat')
 			return new Response(CHAT_HTML, {
-				headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'public, max-age=300' },
+				headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' },
 			});
 		if (parts[1] === 'config') return json({ twitch_client_id: env.TWITCH_CLIENT_ID || '' });
 
@@ -315,6 +315,7 @@ async function regiaConnect(request, env, url) {
 	const id = env.REGIA.idFromName(owner);
 	const headers = new Headers(request.headers);
 	headers.set('x-pb-role', role);
+	headers.set('x-pb-pc', (new URL(request.url).searchParams.get('pc') || 'PC').slice(0, 60));
 	headers.set('x-pb-perms', JSON.stringify(perms));
 	headers.set('x-pb-user', uid);
 	return env.REGIA.get(id).fetch(new Request(request.url, { headers }));
@@ -334,13 +335,21 @@ export class RegiaRoom {
 		const user = request.headers.get('x-pb-user') || '';
 		const pair = new WebSocketPair();
 		const [client, server] = Object.values(pair);
+		const pc = request.headers.get('x-pb-pc') || 'PC';
 		this.ctx.acceptWebSocket(server, [role]);
-		server.serializeAttachment({ role, perms, user });
+		server.serializeAttachment({ role, perms, user, pc });
 
 		if (role === 'obs') {
-			// Un solo OBS per proprietario: il nuovo sostituisce il vecchio
-			for (const ws of this.ctx.getWebSockets('obs')) if (ws !== server) ws.close(4000, 'sostituito');
+			// Più PC sullo stesso account (es. iFoderi da città diverse). Se lo stesso PC si ricollega,
+			// il collegamento nuovo sostituisce il vecchio. I telefoni parlano col PC «attivo».
+			for (const ws of this.ctx.getWebSockets('obs')) {
+				if (ws === server) continue;
+				const a = ws.deserializeAttachment() || {};
+				if (a.pc === pc) ws.close(4000, 'sostituito');
+			}
+			if (!(await this.ctx.storage.get('active'))) await this.ctx.storage.put('active', pc);
 			this.broadcast({ t: 'obs', online: true });
+			await this.sendPcs();
 		} else {
 			const online = this.ctx.getWebSockets('obs').length > 0;
 			server.send(JSON.stringify({ t: 'hello', perms, obs: online }));
@@ -380,9 +389,27 @@ export class RegiaRoom {
 		}
 	}
 
-	toObs(obj) {
+	// Comandi dai telefoni: solo al PC attivo (quello in diretta), oppure all'unico collegato
+	async toObs(obj) {
 		const text = JSON.stringify(obj);
-		for (const ws of this.ctx.getWebSockets('obs')) {
+		const all = this.ctx.getWebSockets('obs');
+		const active = await this.ctx.storage.get('active');
+		let targets = all.filter((w) => (w.deserializeAttachment() || {}).pc === active);
+		if (!targets.length) targets = all.slice(-1);
+		for (const ws of targets) {
+			try {
+				ws.send(text);
+			} catch (e) {}
+		}
+	}
+
+	// Elenco dei PC collegati, mandato a tutti gli OBS (per la finestra «Passaggio»)
+	async sendPcs() {
+		const all = this.ctx.getWebSockets('obs');
+		const list = [...new Set(all.map((w) => (w.deserializeAttachment() || {}).pc))];
+		const active = await this.ctx.storage.get('active');
+		const text = JSON.stringify({ t: 'pcs', list, active });
+		for (const ws of all) {
 			try {
 				ws.send(text);
 			} catch (e) {}
@@ -399,6 +426,28 @@ export class RegiaRoom {
 			return;
 		}
 		if (info.role === 'obs') {
+			// Passaggio della diretta a un altro PC dello stesso account
+			if (msg.t === 'handoff_pc' && typeof msg.to === 'string') {
+				const target = this.ctx.getWebSockets('obs').find((w) => (w.deserializeAttachment() || {}).pc === msg.to);
+				if (!target) {
+					ws.send(JSON.stringify({ t: 'handoff_pc_result', ok: false, error: 'PC non collegato' }));
+					return;
+				}
+				await this.ctx.storage.put('active', msg.to);
+				target.send(JSON.stringify({ t: 'cmd', cmd: 'handoff_to_pc', id: 'pc-' + crypto.randomUUID(), by: info.pc }));
+				ws.send(JSON.stringify({ t: 'handoff_pc_result', ok: true }));
+				await this.sendPcs();
+				return;
+			}
+			if (msg.t === 'active') {
+				await this.ctx.storage.put('active', info.pc); // chi va in diretta diventa il PC attivo
+				await this.sendPcs();
+				return;
+			}
+			if (msg.t === 'pcs') {
+				await this.sendPcs();
+				return;
+			}
 			if (msg.t === 'state') this.state = message;
 			if (msg.t === 'result' && this.pending && this.pending.has(msg.id)) {
 				const done = this.pending.get(msg.id);
@@ -438,6 +487,7 @@ export class RegiaRoom {
 			this.state = null;
 			this.broadcast({ t: 'obs', online: false });
 		}
+		if (info.role === 'obs') await this.sendPcs();
 	}
 
 	async webSocketError(ws) {

@@ -1,3 +1,4 @@
+#include <QDateTime>
 #include "chat_dock.hpp"
 #include "auth.hpp"
 #include "config.hpp"
@@ -82,7 +83,8 @@ void ChatDock::load()
 	hint->setVisible(c.isEmpty());
 	if (c.isEmpty() || c == loaded)
 		return;
-	QString url = QString(PRIMECAST_FILES_URL) + "/v1/chat?channel=" + QUrl::toPercentEncoding(c);
+	QString url = QString(PRIMECAST_FILES_URL) + "/v1/chat?channel=" + QUrl::toPercentEncoding(c) +
+		      "&v=" + QString::number(QDateTime::currentSecsSinceEpoch()); // sempre la pagina nuova, mai quella vecchia salvata
 	if (!browser) {
 		browser = twitchweb::createBrowser(this, url);
 		if (!browser) {

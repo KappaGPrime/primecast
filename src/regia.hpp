@@ -4,6 +4,7 @@
 #include <QJsonValue>
 #include <QObject>
 #include <QString>
+#include <QStringList>
 
 typedef struct obs_source obs_source_t;
 
@@ -27,11 +28,20 @@ public:
 	// Manda lo stato di OBS ai telefoni (solo se cambia, o subito con force)
 	void publish(bool force);
 
+	// Passaggio della diretta a un altro PC dello stesso account (stesso canale, città diverse)
+	QStringList otherPcs() const;   // PC collegati diversi da questo
+	QString pcName() const;         // nome di questo PC
+	void passToPc(const QString &pc); // maschera, stacca la diretta e la fa partire sull'altro PC
+	void sendRaw(const QJsonObject &o);
+
 signals:
 	void statusChanged();
+	void pcsChanged();
+	void passResult(bool ok, const QString &error);
 
 private:
 	Regia() = default;
+	QStringList pcList;
 	void runCommand(const QString &json);
 	void sendProps(obs_source_t *src, const QJsonValue &id);
 	void applyProp(obs_source_t *src, const QJsonObject &m);
