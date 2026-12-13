@@ -173,7 +173,7 @@ void Feed::load()
 		cfg.onPhone = s.value("onPhone").toBool(true);
 		cfg.seAsked = s.value("seAsked").toBool(false);
 		cfg.zoom = s.value("zoom").toDouble(1.0);
-		qint64 limit = now() - 7 * 24 * 3600;
+		qint64 limit = now() - 30 * 24 * 3600;
 		for (const auto &v : o.value("events").toArray()) {
 			QJsonObject e = v.toObject();
 			FeedEvent ev;
@@ -349,8 +349,8 @@ void Feed::add(FeedEvent e)
 	}
 	list.push_back(e);
 	std::sort(list.begin(), list.end(), [](const FeedEvent &a, const FeedEvent &b) { return a.time < b.time; });
-	qint64 limit = now() - 7 * 24 * 3600;
-	while (!list.empty() && (list.front().time < limit || list.size() > 600))
+	qint64 limit = now() - 30 * 24 * 3600;
+	while (!list.empty() && (list.front().time < limit || list.size() > 2000))
 		list.erase(list.begin());
 	// contatori della sessione (dall'inizio della live, o da quando OBS è aperto)
 	if (e.time >= (liveSince ? liveSince : now() - 60)) {
@@ -718,12 +718,12 @@ static void streamElementsLoop()
 							feed.seOnline = true;
 							feed.setStatus(QString());
 						});
-						// Storico: le attività degli ultimi 7 giorni (così il feed non parte vuoto)
+						// Storico: le attività degli ultimi 30 giorni (così il feed non parte vuoto)
 						QString channel = arr.at(1).toObject().value("channelId").toString();
 						std::thread([token, channel]() {
-							QString after = QDateTime::currentDateTimeUtc().addDays(-7).toString(Qt::ISODate);
+							QString after = QDateTime::currentDateTimeUtc().addDays(-30).toString(Qt::ISODate);
 							std::string url = "https://api.streamelements.com/kappa/v2/activities/" +
-									  channel.toStdString() + "?limit=100&after=" +
+									  channel.toStdString() + "?limit=500&after=" +
 									  after.toStdString() +
 									  "&types=follower&types=subscriber&types=tip&types=cheer&types=raid";
 							HttpResponse r = http_request(
@@ -746,7 +746,7 @@ static void streamElementsLoop()
 									f.add(e);
 								if (past.empty())
 									f.setStatus(QString::fromUtf8(
-										"Storico di StreamElements: nessuna attività negli ultimi 7 giorni (risposta %1).")
+										"Storico di StreamElements: nessuna attività negli ultimi 30 giorni (risposta %1).")
 											    .arg(code));
 							});
 						}).detach();
@@ -929,12 +929,12 @@ static void seHistory(const QString &token)
 		obs_log(LOG_WARNING, "feed: StreamElements non risponde (%d)", me.status);
 		return;
 	}
-	QString after = QDateTime::currentDateTimeUtc().addDays(-7).toString(Qt::ISODateWithMs);
+	QString after = QDateTime::currentDateTimeUtc().addDays(-30).toString(Qt::ISODateWithMs);
 	QString before = QDateTime::currentDateTimeUtc().addSecs(60).toString(Qt::ISODateWithMs);
 	QString seName = QJsonDocument::fromJson(QByteArray::fromStdString(me.body)).object().value("username").toString();
 	obs_log(LOG_INFO, "feed: StreamElements account %s", seName.toUtf8().constData());
 	std::string url = "https://api.streamelements.com/kappa/v2/activities/" + channel.toStdString() +
-			  "?limit=100&after=" + after.toStdString() + "&before=" + before.toStdString() +
+			  "?limit=500&after=" + after.toStdString() + "&before=" + before.toStdString() +
 			  "&mincheer=0&minhost=0&minsub=0&mintip=0&origin=feed"
 			  "&types=follower&types=subscriber&types=tip&types=cheer&types=raid";
 	HttpResponse r = http_request("GET", url, h);
