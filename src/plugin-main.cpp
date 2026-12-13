@@ -192,13 +192,12 @@ bool obs_module_load(void)
 		phone_sources_poke();
 		Feed::instance().syncSeToken(); // collegamento StreamElements uguale su tutti i PC
 	});
-	QTimer::singleShot(4000, [] { Feed::instance().syncSeToken(); });
-
-	// Prima i servizi (leggono le impostazioni salvate), poi il pannello che mostra le loro caselle
-	Regia::instance().start();
+	// OBS si apre prima: i servizi partono dopo, uno alla volta, a OBS già aperto
 	Assistant::instance().start();
-	Voice::instance().start();
-	Feed::instance().start();
+	QTimer::singleShot(2000, [] { Regia::instance().start(); });
+	QTimer::singleShot(4000, [] { Feed::instance().start(); });
+	QTimer::singleShot(7000, [] { Feed::instance().syncSeToken(); });
+	QTimer::singleShot(10000, [] { Voice::instance().start(); }); // il riconoscimento vocale è il più pesante
 
 	auto *main = static_cast<QMainWindow *>(obs_frontend_get_main_window());
 	dock = new PrimeCastDock(main);

@@ -324,8 +324,7 @@ FeedDock::FeedDock(QWidget *parent) : QWidget(parent)
 		"QPushButton:hover { color: #d6c9ff; }");
 	foot->addWidget(footer, 1);
 	foot->addWidget(settings);
-	foot->addSpacing(8);
-	foot->addWidget(makeCloseButton(this));
+
 	root->addLayout(foot);
 	connect(settings, &QPushButton::clicked, this, [this]() { openSettings(); });
 

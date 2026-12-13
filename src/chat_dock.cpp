@@ -30,13 +30,6 @@ ChatDock::ChatDock(QWidget *parent) : QWidget(parent)
 	hint->setAlignment(Qt::AlignCenter);
 	hint->setStyleSheet("color: #a9abb8; padding: 16px;");
 	layout->addWidget(hint);
-	{
-		auto *bar = new QHBoxLayout();
-		bar->setContentsMargins(8, 4, 8, 6);
-		bar->addStretch(1);
-		bar->addWidget(makeCloseButton(this));
-		layout->addLayout(bar);
-	}
 	connect(&Auth::instance(), &Auth::changed, this, [this]() { load(); });
 	connect(&Twitch::instance(), &Twitch::changed, this, [this]() {
 		load();
@@ -101,7 +94,7 @@ void ChatDock::load()
 			hint->show();
 			return;
 		}
-		static_cast<QVBoxLayout *>(layout())->insertWidget(1, browser, 1); // sopra il tasto Chiudi
+		layout()->addWidget(browser);
 		// La pagina della chat chiede di aprire una finestra di Twitch cambiando il titolo in «pbopen:<indirizzo>»
 		auto *watch = new TwitchUrlWatcher();
 		watch->setParent(this);
