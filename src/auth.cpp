@@ -255,7 +255,20 @@ QString Auth::accessToken(QString &error)
 		error = QString::fromStdString(res.error);
 		return QString();
 	}
-	if (res.status >= 400 && res.status < 500) {
+	// Si esce dall'account SOLO se Supabase dice chiaramente che la sessione non vale più.
+	// Troppe richieste (429), server in pausa o altri errori: si riprova più tardi, senza buttare l'accesso.
+	bool sessionGone = (res.status == 400 || res.status == 401 || res.status == 403) &&
+			   (res.body.find("refresh_token") != std::string::npos ||
+			    res.body.find("invalid_grant") != std::string::npos ||
+			    res.body.find("session_not_found") != std::string::npos ||
+			    res.body.find("Invalid Refresh Token") != std::string::npos);
+	if (res.status >= 400 && res.status < 500 && !sessionGone) {
+		obs_log(LOG_WARNING, "accesso: rinnovo non riuscito per ora (%d) %s", res.status,
+			res.body.substr(0, 200).c_str());
+		error = serverMessage(res.body);
+		return QString();
+	}
+	if (sessionGone) {
 		{
 			// Codice già cambiato nel frattempo (rinnovo riuscito altrove): non è una sessione scaduta
 			std::lock_guard<std::mutex> lock(mutex);
