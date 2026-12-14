@@ -126,16 +126,25 @@ static void groupDocksMenu()
 static void on_frontend_event(enum obs_frontend_event event, void *)
 {
 	switch (event) {
-	case OBS_FRONTEND_EVENT_STREAMING_STARTING:
 	case OBS_FRONTEND_EVENT_STREAMING_STOPPING:
+		Assistant::userStoppedStream = true; // fermata da te: non è una live saltata
+		if (dock)
+			dock->updateStreamButton(1);
+		break;
+	case OBS_FRONTEND_EVENT_STREAMING_STARTING:
 		if (dock)
 			dock->updateStreamButton(1);
 		break;
 	case OBS_FRONTEND_EVENT_STREAMING_STARTED:
+		Assistant::userStoppedStream = false;
+		Assistant::streamDroppedAt = 0;
 		if (dock)
 			dock->updateStreamButton(2);
 		break;
 	case OBS_FRONTEND_EVENT_STREAMING_STOPPED:
+		if (!Assistant::userStoppedStream)
+			Assistant::streamDroppedAt = QDateTime::currentSecsSinceEpoch(); // si è chiusa da sola
+		Assistant::userStoppedStream = false;
 		if (dock)
 			dock->updateStreamButton(0);
 		break;

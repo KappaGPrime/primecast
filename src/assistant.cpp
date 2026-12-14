@@ -1116,6 +1116,19 @@ void Assistant::tick()
 	}
 	alertIf("frozen", !frozenNames.isEmpty(), L("Assist.Frozen").arg(frozenNames.join(", ")));
 
+	// Live saltata: OBS si sta ricollegando, oppure la diretta si è chiusa da sola (avviso per 2 minuti)
+	{
+		bool reconnecting = false;
+		if (obs_output_t *out = obs_frontend_get_streaming_output()) {
+			reconnecting = obs_output_reconnecting(out);
+			obs_output_release(out);
+		}
+		qint64 since = streamDroppedAt ? QDateTime::currentSecsSinceEpoch() - streamDroppedAt : -1;
+		bool dropped = since >= 0 && since < 120 && !obs_frontend_streaming_active();
+		alertIf("stream-dropped", reconnecting || dropped,
+			reconnecting ? L("Assist.StreamReconnecting") : L("Assist.StreamDropped"));
+	}
+
 	if (d->enabled)
 		categoryCheck();
 	if (d->checkUntil > 0 && t > d->checkUntil) {

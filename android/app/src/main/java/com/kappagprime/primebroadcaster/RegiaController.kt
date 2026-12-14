@@ -384,6 +384,9 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
             }
             "result" -> {
                 if (!m.optBoolean("ok", true)) toast("Comando non riuscito: ${m.optString("error")}")
+                else if (m.has("title")) fillChannel(m)
+                else if (m.optBoolean("chatSent")) toast("Messaggio inviato in chat")
+                else if (m.optBoolean("channelSaved")) toast("Titolo e categoria aggiornati")
                 return
             }
             else -> return
@@ -406,6 +409,72 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
     }
 
     private fun can(p: String) = perms.optBoolean(p, false)
+
+    // --- titolo, categoria e messaggi in chat (li cambia OBS col suo collegamento a Twitch) ----
+    private var channelTitle: EditText? = null
+    private var channelGame: EditText? = null
+    private var channelButton: MaterialButton? = null
+
+    private fun ensureChannelButton() {
+        if (channelButton != null) return
+        val parent = liveRow.parent as? LinearLayout ?: return
+        val b = MaterialButton(activity, null, com.google.android.material.R.attr.materialButtonOutlinedStyle)
+        b.text = "Titolo, categoria e chat"
+        b.setOnClickListener { openChannel() }
+        parent.addView(b, parent.indexOfChild(liveRow) + 1,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        channelButton = b
+    }
+
+    private fun field(hint: String, lines: Int = 1): EditText = EditText(activity).apply {
+        this.hint = hint
+        if (lines > 1) { minLines = lines; isSingleLine = false } else isSingleLine = true
+    }
+
+    private fun label(t: String) = TextView(activity).apply {
+        text = t
+        setTypeface(typeface, Typeface.BOLD)
+        setPadding(0, 24, 0, 4)
+    }
+
+    private fun openChannel() {
+        val box = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; setPadding(48, 16, 48, 0) }
+        val title = field("Titolo della live", 2)
+        val game = field("Categoria (es. Minecraft)")
+        val chat = field("Scrivi un messaggio in chat", 2)
+        box.addView(label("Titolo")); box.addView(title)
+        box.addView(label("Categoria")); box.addView(game)
+        val save = MaterialButton(activity).apply { text = "Salva titolo e categoria" }
+        box.addView(save)
+        box.addView(label("Messaggio in chat")); box.addView(chat)
+        val sendChat = MaterialButton(activity).apply { text = "Invia in chat" }
+        box.addView(sendChat)
+        channelTitle = title
+        channelGame = game
+        val dlg = AlertDialog.Builder(activity)
+            .setTitle("Canale")
+            .setView(ScrollView(activity).apply { addView(box) })
+            .setNegativeButton("Chiudi", null)
+            .create()
+        dlg.setOnDismissListener { channelTitle = null; channelGame = null }
+        save.setOnClickListener {
+            send(JSONObject().put("cmd", "channel_set").put("title", title.text.toString().trim())
+                .put("game", game.text.toString().trim()))
+        }
+        sendChat.setOnClickListener {
+            val text = chat.text.toString().trim()
+            if (text.isEmpty()) return@setOnClickListener
+            send(JSONObject().put("cmd", "chat_send").put("text", text))
+            chat.setText("")
+        }
+        dlg.show()
+        send(JSONObject().put("cmd", "channel_get"))
+    }
+
+    private fun fillChannel(m: JSONObject) {
+        channelTitle?.let { if (it.text.isEmpty()) it.setText(m.optString("title")) }
+        channelGame?.let { if (it.text.isEmpty()) it.setText(m.optString("game")) }
+    }
 
     // --- interfaccia ----------------------------------------------------------------------------
 
@@ -552,6 +621,8 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         alertsText.text = lines.joinToString("\n")
         liveRow.visibility = if (ready && (can("stream") || can("record"))) View.VISIBLE else View.GONE
         streamButton.visibility = if (can("stream")) View.VISIBLE else View.GONE
+        ensureChannelButton()
+        channelButton?.visibility = if (ready && can("stream")) View.VISIBLE else View.GONE
         recordButton.visibility = if (can("record")) View.VISIBLE else View.GONE
         if (st != null) {
             val live = st.optBoolean("streaming")

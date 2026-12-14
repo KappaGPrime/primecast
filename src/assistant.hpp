@@ -15,6 +15,8 @@ class Assistant : public QObject {
 
 public:
 	static Assistant &instance();
+	static inline bool userStoppedStream = false;
+	static inline qint64 streamDroppedAt = 0; // quando la live si è chiusa da sola
 
 	void start();
 	void shutdown(); // alla chiusura di OBS

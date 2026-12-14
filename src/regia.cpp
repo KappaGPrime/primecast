@@ -1,4 +1,6 @@
 #include "regia.hpp"
+#include "twitch.hpp"
+#include <thread>
 #include <QUrl>
 #include <QSysInfo>
 #include "auth.hpp"
@@ -679,6 +681,51 @@ void Regia::runCommand(const QString &json)
 		ok = handoff::toPc(&error);
 	} else if (cmd == "handoff_to_phone") {
 		ok = handoff::toPhone(&error);
+	} else if (cmd == "channel_get" || cmd == "channel_set" || cmd == "chat_send") {
+		// Twitch passa dalla rete: si risponde dopo, da un thread
+		QJsonValue id = m.value("id");
+		std::thread([cmd, m, id]() {
+			QJsonObject r{{"t", "result"}, {"id", id}, {"ok", true}};
+			Twitch &tw = Twitch::instance();
+			if (!tw.linked()) {
+				r["ok"] = false;
+				r["error"] = QString::fromUtf8("OBS non è collegato a Twitch");
+			} else if (cmd == "channel_get") {
+				Twitch::Channel c = tw.channel();
+				r["ok"] = c.ok;
+				r["title"] = c.title;
+				r["game"] = c.gameName;
+			} else if (cmd == "channel_set") {
+				QString title = m.value("title").toString(), game = m.value("game").toString();
+				bool ok = true;
+				if (!title.isEmpty())
+					ok = tw.setTitle(title);
+				if (ok && !game.isEmpty()) {
+					Twitch::Category cat = tw.search(game);
+					ok = !cat.id.isEmpty() && tw.setCategory(cat.id);
+					if (!ok)
+						r["error"] = QString::fromUtf8("categoria non trovata");
+				}
+				r["ok"] = ok;
+				r["channelSaved"] = ok;
+				if (!ok && !r.contains("error"))
+					r["error"] = QString::fromUtf8("Twitch non ha accettato la modifica");
+			} else {
+				QString bid = tw.broadcasterId();
+				QJsonObject out;
+				bool ok = tw.helix("POST", "/chat/messages",
+						   QJsonObject{{"broadcaster_id", bid}, {"sender_id", bid}, {"message", m.value("text").toString()}},
+						   &out);
+				r["ok"] = ok;
+				r["chatSent"] = ok;
+				if (!ok)
+					r["error"] = QString::fromUtf8("messaggio non inviato");
+			}
+			std::lock_guard<std::mutex> lock(d->mutex);
+			if (d->ws)
+				d->ws->send(QJsonDocument(r).toJson(QJsonDocument::Compact).toStdString());
+		}).detach();
+		return;
 	} else if (cmd == "record") {
 		bool on = m.value("on").toBool();
 		if (on && !obs_frontend_recording_active())
