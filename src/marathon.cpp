@@ -132,7 +132,7 @@ QString fmt(double sec)
 std::atomic<bool> chatStop{false};
 std::thread chatThread;
 std::mutex chatMutex;
-WebSocket *chatWs = nullptr; // per chiuderla alla chiusura di OBS
+pbws::WebSocket *chatWs = nullptr; // per chiuderla alla chiusura di OBS
 
 void chatLoop()
 {
@@ -143,7 +143,7 @@ void chatLoop()
 				std::this_thread::sleep_for(std::chrono::milliseconds(500));
 			continue;
 		}
-		WebSocket ws;
+		pbws::WebSocket ws;
 		std::string err;
 		bool opened = ws.open("wss://irc-ws.chat.twitch.tv:443", "", err);
 		{
