@@ -21,6 +21,7 @@ protected:
 
 private:
 	void rebuild();
+	bool dirty = false; // eventi arrivati mentre il pannello era nascosto
 	void refreshStats();
 	void openSettings();
 	void askStreamElements();

@@ -328,7 +328,21 @@ FeedDock::FeedDock(QWidget *parent) : QWidget(parent)
 	root->addLayout(foot);
 	connect(settings, &QPushButton::clicked, this, [this]() { openSettings(); });
 
-	connect(&Feed::instance(), &Feed::changed, this, [this]() { rebuild(); });
+	// Gli eventi arrivano a raffiche (centinaia allo storico): si ridisegna una volta sola ogni tanto,
+	// e solo se il pannello si vede
+	auto *later = new QTimer(this);
+	later->setSingleShot(true);
+	later->setInterval(250);
+	connect(later, &QTimer::timeout, this, [this]() {
+		if (isVisible())
+			rebuild();
+		else
+			dirty = true;
+	});
+	connect(&Feed::instance(), &Feed::changed, this, [later]() {
+		if (!later->isActive())
+			later->start();
+	});
 	connect(&Feed::instance(), &Feed::statsChanged, this, [this]() { refreshStats(); });
 	clock = new QTimer(this);
 	connect(clock, &QTimer::timeout, this, [this]() { refreshStats(); });
@@ -341,6 +355,10 @@ FeedDock::FeedDock(QWidget *parent) : QWidget(parent)
 void FeedDock::showEvent(QShowEvent *event)
 {
 	QWidget::showEvent(event);
+	if (dirty) {
+		dirty = false;
+		rebuild();
+	}
 	// La prima volta: donazioni in euro di StreamElements? (si può rifiutare)
 	// si chiede solo dopo aver caricato le impostazioni e controllato l'account,
 	// e solo se StreamElements non è collegato da nessuna parte

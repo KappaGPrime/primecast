@@ -18,6 +18,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 
 #include <obs-frontend-api.h>
 #include <obs-module.h>
+#include <QDateTime>
 #include <plugin-support.h>
 
 #include <QMainWindow>
@@ -192,12 +193,24 @@ bool obs_module_load(void)
 		phone_sources_poke();
 		Feed::instance().syncSeToken(); // collegamento StreamElements uguale su tutti i PC
 	});
+	// Sentinella: scrive nel log quando l'interfaccia resta bloccata, così si vede chi la blocca
+	{
+		auto *last = new qint64(QDateTime::currentMSecsSinceEpoch());
+		auto *t = new QTimer(qApp);
+		QObject::connect(t, &QTimer::timeout, [last]() {
+			qint64 now = QDateTime::currentMSecsSinceEpoch();
+			if (now - *last > 700)
+				blog(LOG_WARNING, "[prime-broadcaster] interfaccia bloccata per %lld ms", (long long)(now - *last - 200));
+			*last = now;
+		});
+		t->start(200);
+	}
 	// OBS si apre prima: i servizi partono dopo, uno alla volta, a OBS già aperto
 	Assistant::instance().start();
-	QTimer::singleShot(2000, [] { Regia::instance().start(); });
-	QTimer::singleShot(4000, [] { Feed::instance().start(); });
+	QTimer::singleShot(2000, [] { qint64 t0 = QDateTime::currentMSecsSinceEpoch(); Regia::instance().start(); blog(LOG_INFO, "[prime-broadcaster] avvio Regia %lld ms", (long long)(QDateTime::currentMSecsSinceEpoch() - t0)); });
+	QTimer::singleShot(4000, [] { qint64 t0 = QDateTime::currentMSecsSinceEpoch(); Feed::instance().start(); blog(LOG_INFO, "[prime-broadcaster] avvio Feed %lld ms", (long long)(QDateTime::currentMSecsSinceEpoch() - t0)); });
 	QTimer::singleShot(7000, [] { Feed::instance().syncSeToken(); });
-	QTimer::singleShot(10000, [] { Voice::instance().start(); }); // il riconoscimento vocale è il più pesante
+	QTimer::singleShot(10000, [] { qint64 t0 = QDateTime::currentMSecsSinceEpoch(); Voice::instance().start(); blog(LOG_INFO, "[prime-broadcaster] avvio Voice %lld ms", (long long)(QDateTime::currentMSecsSinceEpoch() - t0)); }); // il riconoscimento vocale è il più pesante
 
 	auto *main = static_cast<QMainWindow *>(obs_frontend_get_main_window());
 	dock = new PrimeCastDock(main);
