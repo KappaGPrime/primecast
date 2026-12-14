@@ -5,6 +5,9 @@
 
 #include <obs-frontend-api.h>
 #include <obs-module.h>
+#include <graphics/matrix4.h>
+#include <graphics/vec3.h>
+#include <cstring>
 
 #include <QApplication>
 #include <QCheckBox>
@@ -70,7 +73,7 @@ QJsonObject defaults()
 			 {"labColor", "#FFFFFF"}, {"labBg", "#000000"}, {"labBgOpacity", 0}, {"labSize", 28}};
 	QJsonArray rules{QJsonObject{{"kind", "below"}, {"sec", 3600}, {"color", "#FFC83D"}},
 			 QJsonObject{{"kind", "below"}, {"sec", 0}, {"color", "#FF4D5E"}}};
-	QJsonObject anim{{"timer", "trema"}, {"delta", "cade"}, {"zero", "lampeggia"}};
+	QJsonObject anim{{"timer", "trema"}, {"delta", "cade"}, {"zero", "lampeggia"}, {"goalFill", "liquido"}, {"flow", "liquido"}};
 	QJsonObject goal{{"on", false},         {"source", "subs"},   {"target", 100.0}, {"label", "Obiettivo"},
 			 {"shape", "barra"},    {"fill", "#FFC83D"},  {"empty", "#2A2C36"}, {"text", "#FFFFFF"},
 			 {"manual", 0.0},       {"pos", "sopra"},     {"labelSize", 34},  {"numSize", 26}};
@@ -437,6 +440,46 @@ void Marathon::onEvent(const FeedEvent &e)
 		save(); // la barra obiettivo cambia comunque
 }
 
+// Dove stanno il timer e la barra nella scena (in pixel della tela di OBS): servono all'effetto
+// che va dal timer alla barra, ovunque siano messi.
+static QJsonObject sceneRects()
+{
+	QJsonObject out;
+	obs_video_info ovi;
+	if (obs_get_video_info(&ovi))
+		out["canvas"] = QJsonArray{(int)ovi.base_width, (int)ovi.base_height};
+	obs_source_t *cur = obs_frontend_get_current_scene();
+	obs_scene_t *scene = cur ? obs_scene_from_source(cur) : nullptr;
+	if (scene)
+		obs_scene_enum_items(
+			scene,
+			[](obs_scene_t *, obs_sceneitem_t *item, void *param) {
+				auto *o = static_cast<QJsonObject *>(param);
+				obs_source_t *src = obs_sceneitem_get_source(item);
+				if (!obs_sceneitem_visible(item) || strcmp(obs_source_get_id(src), "browser_source") != 0)
+					return true;
+				obs_data_t *st = obs_source_get_settings(src);
+				QString url = QString::fromUtf8(obs_data_get_string(st, "url"));
+				obs_data_release(st);
+				QString key = url.contains(QString(":%1/goal").arg(PORT)) ? "goal"
+					      : url.contains(QString(":%1/").arg(PORT)) ? "timer" : QString();
+				if (key.isEmpty() || o->contains(key))
+					return true;
+				matrix4 m;
+				obs_sceneitem_get_box_transform(item, &m);
+				vec3 a, b, p0, p1;
+				vec3_set(&a, 0, 0, 0);
+				vec3_set(&b, 1, 1, 0);
+				vec3_transform(&p0, &a, &m);
+				vec3_transform(&p1, &b, &m);
+				(*o)[key] = QJsonArray{std::min(p0.x, p1.x), std::min(p0.y, p1.y), std::abs(p1.x - p0.x), std::abs(p1.y - p0.y)};
+				return true;
+			},
+			&out);
+	obs_source_release(cur);
+	return out;
+}
+
 QJsonObject Marathon::state()
 {
 	QJsonObject g = cfg.value("goal").toObject();
@@ -450,7 +493,8 @@ QJsonObject Marathon::state()
 	return QJsonObject{{"active", active},       {"paused", isPaused},      {"remaining", remaining()},
 			   {"endAt", (double)endAt}, {"now", (double)nowMs()},  {"capEnd", (double)capEnd},
 			   {"look", cfg.value("look")}, {"rules", cfg.value("rules")}, {"anim", cfg.value("anim")},
-			   {"deltas", deltas},       {"goal", g},               {"text", fmt(remaining())}};
+			   {"deltas", deltas},       {"goal", g},               {"text", fmt(remaining())},
+			   {"rects", sceneRects()}};
 }
 
 void Marathon::start()
@@ -477,6 +521,8 @@ void Marathon::start()
 						path = path.left(q);
 					if (path == "/state")
 						reply(s, "application/json", QJsonDocument(state()).toJson(QJsonDocument::Compact));
+					else if (path == "/effetti")
+						reply(s, "text/html; charset=utf-8", readModuleFile("marathon/effects.html"));
 					else if (path == "/goal")
 						reply(s, "text/html; charset=utf-8", readModuleFile("marathon/goal.html"));
 					else if (path == "/bg") {
@@ -892,6 +938,30 @@ void Marathon::openWindow(QWidget *parent)
 	fn->addRow(QString::fromUtf8("Timer quando cambia"), aTimer);
 	fn->addRow(QString::fromUtf8("Secondi aggiunti/tolti (+20s)"), aDelta);
 	fn->addRow(QString::fromUtf8("Quando arriva a zero"), aZero);
+	auto *aGoal = choice({QString::fromUtf8("Liscia"), QString::fromUtf8("Liquido con onde"), QString::fromUtf8("Rimbalzo"),
+			      QString::fromUtf8("A scatti")},
+			     {"liscia", "liquido", "rimbalzo", "scatti"}, anim.value("goalFill").toString());
+	auto *aFlow = choice({QString::fromUtf8("Nessuno"), QString::fromUtf8("Liquido dal timer alla barra")},
+			     {"none", "liquido"}, anim.value("flow").toString());
+	fn->addRow(QString::fromUtf8("Barra obiettivo che si riempie"), aGoal);
+	fn->addRow(QString::fromUtf8("Effetto dal timer alla barra"), aFlow);
+	auto *flowHint = new QLabel(QString::fromUtf8(
+		"L'effetto dal timer alla barra ha bisogno della fonte «Effetti maratona» (tasto qui sotto): "
+		"segue da solo il timer e la barra ovunque li metti nella scena."));
+	flowHint->setWordWrap(true);
+	flowHint->setStyleSheet("color: #8a8d9a;");
+	fn->addRow(flowHint);
+	auto *addFx = new QPushButton(QString::fromUtf8("Metti «Effetti maratona» nella scena"));
+	fn->addRow(addFx);
+	connect(addFx, &QPushButton::clicked, dlg, []() {
+		obs_video_info ovi;
+		int w = 1920, h = 1080;
+		if (obs_get_video_info(&ovi)) {
+			w = (int)ovi.base_width;
+			h = (int)ovi.base_height;
+		}
+		addBrowserSource(QString::fromUtf8("Effetti maratona"), QString("http://localhost:%1/effetti").arg(PORT), w, h);
+	});
 	auto *test = new QPushButton(QString::fromUtf8("Prova: +20 s"));
 	connect(test, &QPushButton::clicked, dlg, [this]() {
 		deltas.append(QJsonObject{{"id", ++deltaId}, {"s", 20.0}, {"test", true}});
@@ -989,7 +1059,9 @@ void Marathon::openWindow(QWidget *parent)
 		n["rules"] = ra;
 		n["anim"] = QJsonObject{{"timer", aTimer->currentData().toString()},
 					{"delta", aDelta->currentData().toString()},
-					{"zero", aZero->currentData().toString()}};
+					{"zero", aZero->currentData().toString()},
+					{"goalFill", aGoal->currentData().toString()},
+					{"flow", aFlow->currentData().toString()}};
 		n["goal"] = QJsonObject{{"on", gOn->isChecked()},
 					{"source", gSrc->currentData().toString()},
 					{"target", gTarget->value()},

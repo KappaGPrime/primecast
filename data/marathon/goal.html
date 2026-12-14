@@ -11,6 +11,12 @@ html,body{margin:0;height:100%;background:transparent;overflow:hidden;font-famil
 #num{font-size:26px;font-weight:700;text-shadow:0 2px 6px rgba(0,0,0,.7);font-variant-numeric:tabular-nums}
 svg{width:92%;height:62%;overflow:visible}
 .fillr{transition:all .8s cubic-bezier(.2,.8,.2,1)}
+.f-liscia{transition:all 1s ease}
+.f-liquido{transition:all 1.6s cubic-bezier(.25,.9,.3,1)}
+.f-rimbalzo{transition:all 1.1s cubic-bezier(.34,1.7,.64,1)}
+.f-scatti{transition:all 1s steps(6,end)}
+@keyframes onda{from{transform:translateX(0)}to{transform:translateX(-50%)}}
+.onda{animation:onda 1.6s linear infinite}
 </style></head><body>
 <div id="wrap"><div id="txt"><div id="lab"></div><div id="num"></div></div><svg id="svg" preserveAspectRatio="xMidYMid meet"></svg></div>
 <script>
@@ -34,15 +40,30 @@ function build(g){const svg=$('svg');const ns='http://www.w3.org/2000/svg';svg.i
  const base=document.createElementNS(ns,'path');base.setAttribute('d',s.path);base.setAttribute('fill',g.empty);svg.appendChild(base);
  const r=document.createElementNS(ns,'rect');r.id='fill';r.setAttribute('class','fillr');r.setAttribute('clip-path','url(#c)');r.setAttribute('fill',g.fill);
  r.dataset.dir=s.dir;r.dataset.w=W;r.dataset.h=H;r.setAttribute('x',0);r.setAttribute('y',s.dir==='y'?H:0);r.setAttribute('width',s.dir==='x'?0:W);r.setAttribute('height',s.dir==='y'?0:H);svg.appendChild(r);
+ // onda del liquido sul bordo che avanza
+ const wg=document.createElementNS(ns,'g');wg.id='wavepos';wg.setAttribute('clip-path','url(#c)');wg.setAttribute('class','fillr');
+ const wv=document.createElementNS(ns,'path');wv.setAttribute('class','onda');wv.setAttribute('fill',g.fill);wv.setAttribute('opacity','.75');
+ const A=Math.max(W,H)/40;let d='';
+ if(s.dir==='y'){d=`M0 0`;for(let x=0;x<=W*2;x+=W/8)d+=` Q${x+W/16} ${-A} ${x+W/8} 0`;d+=` V${A*2} H0Z`}
+ else{d=`M0 0`;for(let y=0;y<=H*2;y+=H/8)d+=` Q${A} ${y+H/16} 0 ${y+H/8}`;d+=` H${-A*2} V0Z`}
+ wv.setAttribute('d',d);wg.appendChild(wv);svg.appendChild(wg);
  const o=document.createElementNS(ns,'path');o.setAttribute('d',s.path);o.setAttribute('fill','none');o.setAttribute('stroke','rgba(255,255,255,.55)');o.setAttribute('stroke-width',Math.max(W,H)/120);svg.appendChild(o)}
-function show(g){const k=g.shape+g.fill+g.empty;if(k!==key){key=k;build(g)}
+let shown=-1,pending=null;
+function show(g,anim){const k=g.shape+g.fill+g.empty;if(k!==key){key=k;build(g);shown=-1}
+ // con l'effetto dal timer la barra si riempie quando il liquido arriva
+ if(shown>=0&&g.value>shown&&anim&&anim.flow==='liquido'&&!pending){pending=setTimeout(()=>{pending=null;draw(g,anim)},1300);return}
+ if(pending)return;draw(g,anim)}
+function draw(g,anim){shown=g.value;const cls='fillr f-'+((anim&&anim.goalFill)||'liscia');for(const id of ['fill','ring','wavepos']){const e=$(id);if(e)e.setAttribute('class',cls)}
+ const wpos=$('wavepos');if(wpos)wpos.style.display=(anim&&anim.goalFill==='liquido')?'':'none';
  const frac=Math.max(0,Math.min(1,g.value/(g.target||1)));const ring=$('ring');
  if(ring){const c=2*Math.PI*80;ring.setAttribute('stroke-dasharray',`${c*frac} ${c}`)}
- const r=$('fill');if(r){const W=+r.dataset.w,H=+r.dataset.h;if(r.dataset.dir==='x')r.setAttribute('width',W*frac);else{r.setAttribute('y',H*(1-frac));r.setAttribute('height',H*frac)}}
+ const r=$('fill');if(r){const W=+r.dataset.w,H=+r.dataset.h;if(r.dataset.dir==='x')r.setAttribute('width',W*frac);else{r.setAttribute('y',H*(1-frac));r.setAttribute('height',H*frac)}
+  if(wpos)wpos.setAttribute('transform',r.dataset.dir==='x'?`translate(${W*frac} 0)`:`translate(0 ${H*(1-frac)})`);
+  if(wpos)wpos.style.transition=getComputedStyle(r).transition}
  $('wrap').className=g.pos||'sopra';$('lab').style.fontSize=(g.labelSize||34)+'px';$('num').style.fontSize=(g.numSize||26)+'px';
  $('lab').textContent=g.label||'';$('lab').style.color=g.text;$('num').style.color=g.text;
  const n=v=>g.source==='euro'?v.toFixed(2).replace('.',',')+' €':g.source==='tempo'?v.toFixed(1).replace('.',',')+' h':Math.round(v*100)/100;
  $('num').textContent=`${n(g.value)} / ${n(g.target)}`;document.body.style.display=g.on?'':'none'}
-async function poll(){try{const j=await(await fetch('/state',{cache:'no-store'})).json();show(j.goal)}catch(e){}setTimeout(poll,500)}
+async function poll(){try{const j=await(await fetch('/state',{cache:'no-store'})).json();show(j.goal,j.anim)}catch(e){}setTimeout(poll,500)}
 poll();
 </script></body></html>

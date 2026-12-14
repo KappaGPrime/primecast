@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Effetti maratona</title>
+<style>html,body{margin:0;height:100%;background:transparent;overflow:hidden}svg{position:absolute;inset:0;width:100%;height:100%}</style>
+</head><body><svg id="svg"></svg>
+<script>
+// Liquido che parte dal timer e finisce dentro la barra obiettivo, ovunque siano nella scena
+const ns='http://www.w3.org/2000/svg',svg=document.getElementById('svg');let last=null;
+function center(r){return [r[0]+r[2]/2,r[1]+r[3]/2]}
+function flow(st){const R=st.rects||{};if(!R.timer||!R.goal||!R.canvas)return;svg.setAttribute('viewBox',`0 0 ${R.canvas[0]} ${R.canvas[1]}`);
+ const [x1,y1]=center(R.timer),[x2,y2]=center(R.goal);const col=st.goal.fill||'#FFC83D';
+ const dx=x2-x1,dy=y2-y1,len=Math.hypot(dx,dy);const nx=-dy/len,ny=dx/len;const bend=Math.min(260,len*.35);
+ const cx=(x1+x2)/2+nx*bend,cy=(y1+y2)/2+ny*bend;const d=`M${x1} ${y1} Q${cx} ${cy} ${x2} ${y2}`;
+ const w=Math.max(10,Math.min(R.goal[2],R.goal[3])/6);
+ // getto principale: si allunga dal timer alla barra e poi si ritira dentro la barra
+ for(const [ww,op,delay] of [[w*1.8,.25,0],[w,.95,0],[w*.35,.9,60]]){const p=document.createElementNS(ns,'path');p.setAttribute('d',d);p.setAttribute('fill','none');
+  p.setAttribute('stroke',op<.5?col:(ww<w?'#ffffff':col));p.setAttribute('stroke-width',ww);p.setAttribute('stroke-linecap','round');p.setAttribute('opacity',op);svg.appendChild(p);
+  const L=p.getTotalLength();p.style.strokeDasharray=`${L} ${L}`;p.style.strokeDashoffset=L;
+  p.animate([{strokeDashoffset:L},{strokeDashoffset:0,offset:.55},{strokeDashoffset:-L}],{duration:1500,delay,easing:'cubic-bezier(.5,0,.3,1)',fill:'forwards'});setTimeout(()=>p.remove(),1800)}
+ // gocce lungo il percorso
+ const guide=document.createElementNS(ns,'path');guide.setAttribute('d',d);
+ for(let i=0;i<9;i++){const c=document.createElementNS(ns,'circle');c.setAttribute('r',w*(.25+Math.random()*.35));c.setAttribute('fill',col);svg.appendChild(c);
+  const t0=Math.random()*.6;const pts=[];for(let k=0;k<=10;k++){const t=t0+(1-t0)*k/10;const L1=(1-t)*(1-t),L2=2*(1-t)*t,L3=t*t;
+   pts.push({transform:`translate(${L1*x1+L2*cx+L3*x2+(Math.random()-.5)*w}px,${L1*y1+L2*cy+L3*y2+(Math.random()-.5)*w}px)`,opacity:k===10?0:1})}
+  c.animate(pts,{duration:1100,delay:150+i*70,easing:'ease-in',fill:'forwards'});setTimeout(()=>c.remove(),2200)}
+ // schizzo all'arrivo
+ setTimeout(()=>{for(let i=0;i<10;i++){const c=document.createElementNS(ns,'circle');c.setAttribute('r',w*.3);c.setAttribute('fill',col);svg.appendChild(c);
+  const a=Math.random()*Math.PI*2,dd=w*(2+Math.random()*3);c.animate([{transform:`translate(${x2}px,${y2}px)`,opacity:1},{transform:`translate(${x2+Math.cos(a)*dd}px,${y2+Math.sin(a)*dd}px)`,opacity:0}],{duration:600,easing:'ease-out',fill:'forwards'});setTimeout(()=>c.remove(),700)}},1050)}
+async function poll(){try{const st=await(await fetch('/state',{cache:'no-store'})).json();
+ if(last!==null&&st.goal&&st.goal.on&&st.anim.flow==='liquido'&&st.goal.value>last)flow(st);last=st.goal?st.goal.value:null}catch(e){}setTimeout(poll,250)}
+poll();
+</script></body></html>
