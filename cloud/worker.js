@@ -103,6 +103,26 @@ export default {
 			});
 		if (parts[1] === 'config') return json({ twitch_client_id: env.TWITCH_CLIENT_ID || '' });
 
+		// Elenco delle segnalazioni (crash e problemi) per noi: solo con la chiave segreta REPORTS_KEY
+		//   GET /v1/reports?since=<ms>   intestazione x-admin: <chiave>
+		if (parts[1] === 'reports' && request.method === 'GET') {
+			if (!env.REPORTS_KEY || request.headers.get('x-admin') !== env.REPORTS_KEY) return error(403, 'vietato');
+			const since = Number(url.searchParams.get('since') || 0);
+			const out = [];
+			let cursor;
+			do {
+				const page = await env.FILES.list({ prefix: '_reports/', cursor });
+				for (const o of page.objects) {
+					const t = Number(o.key.split('/')[1].split('_')[0]);
+					if (t < since) continue;
+					const body = await env.FILES.get(o.key);
+					if (body) out.push({ key: o.key, ...(JSON.parse(await body.text())) });
+				}
+				cursor = page.truncated ? page.cursor : undefined;
+			} while (cursor && out.length < 200);
+			return json(out);
+		}
+
 		const uid = await userId(request, env);
 		if (!uid) return error(401, 'accesso non valido');
 
@@ -124,6 +144,17 @@ export default {
 			}
 			const r = await fetch('https://oauth2.googleapis.com/token', { method: 'POST', body: form });
 			return new Response(await r.text(), { status: r.status, headers: { 'Content-Type': 'application/json' } });
+		}
+		// Segnalazione dal plugin: crash di OBS (inviati da soli) o problema scritto dallo streamer
+		//   POST /v1/report  { kind, text, log, crash, version, pc, login }
+		if (parts[1] === 'report' && request.method === 'POST') {
+			const raw = await request.text();
+			if (raw.length > 4_000_000) return error(413, 'segnalazione troppo grande');
+			let b;
+			try { b = JSON.parse(raw); } catch { return error(400, 'non valida'); }
+			const key = `_reports/${Date.now()}_${uid}_${Math.random().toString(36).slice(2, 8)}.json`;
+			await env.FILES.put(key, JSON.stringify({ ...b, uid, at: new Date().toISOString() }));
+			return json({ ok: true });
 		}
 		// Impostazioni private dell'account, uguali su tutti i PC (per ora: il collegamento a StreamElements).
 		//   GET/PUT/DELETE /v1/secret/<se>   corpo: { value }

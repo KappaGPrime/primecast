@@ -41,6 +41,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include "claude_dock.hpp"
 #include "assistant.hpp"
 #include "marathon.hpp"
+#include "reports.hpp"
 #include "voice.hpp"
 #include "twitch_web.hpp"
 #include "feed.hpp"
@@ -224,6 +225,7 @@ bool obs_module_load(void)
 	Assistant::instance().start();
 	QTimer::singleShot(2000, [] { qint64 t0 = QDateTime::currentMSecsSinceEpoch(); Regia::instance().start(); blog(LOG_INFO, "[prime-broadcaster] avvio Regia %lld ms", (long long)(QDateTime::currentMSecsSinceEpoch() - t0)); });
 	QTimer::singleShot(3000, [] { Marathon::instance().start(); });
+	QTimer::singleShot(15000, [] { reports::sendPendingCrash(); }); // crash della volta prima: si manda da solo
 	QTimer::singleShot(4000, [] { qint64 t0 = QDateTime::currentMSecsSinceEpoch(); Feed::instance().start(); blog(LOG_INFO, "[prime-broadcaster] avvio Feed %lld ms", (long long)(QDateTime::currentMSecsSinceEpoch() - t0)); });
 	QTimer::singleShot(7000, [] { Feed::instance().syncSeToken(); });
 	QTimer::singleShot(10000, [] { qint64 t0 = QDateTime::currentMSecsSinceEpoch(); Voice::instance().start(); blog(LOG_INFO, "[prime-broadcaster] avvio Voice %lld ms", (long long)(QDateTime::currentMSecsSinceEpoch() - t0)); }); // il riconoscimento vocale è il più pesante
@@ -259,6 +261,8 @@ bool obs_module_load(void)
 		QObject::connect(menu->addAction(QString::fromUtf8("Impostazioni consigliate")), &QAction::triggered,
 				 [main]() { setupwizard::run(main); });
 		menu->addSeparator();
+		QObject::connect(menu->addAction(QString::fromUtf8("Segnala un problema")), &QAction::triggered,
+				 [main]() { reports::openDialog(main); });
 		QObject::connect(menu->addAction(QString::fromUtf8("Come funziona")), &QAction::triggered,
 				 [main]() { pbhelp::open(main); });
 		action->setMenu(menu);

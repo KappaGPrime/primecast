@@ -62,6 +62,8 @@ target_sources(
     src/vod.cpp
     src/vod_cloud.cpp
     src/marathon.cpp
+    src/reports.cpp
+    src/reports.hpp
     src/marathon.hpp
     src/vod_cloud.hpp
     src/scroll_hint.cpp
