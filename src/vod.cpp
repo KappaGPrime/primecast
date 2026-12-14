@@ -121,6 +121,7 @@ void startUpload(const QString &path, QPointer<QPushButton> btn)
 		}
 	}
 	std::thread([path, dest, btn]() {
+		auto fileId = std::make_shared<QString>();
 		QString err = vodcloud::upload(dest, path, [path, btn](qint64 done, qint64 total) {
 			int per = total ? (int)(done * 1000 / total) : 0;
 			QMetaObject::invokeMethod(qApp, [path, btn, per, done, total]() {
@@ -134,8 +135,8 @@ void startUpload(const QString &path, QPointer<QPushButton> btn)
 					bar->setToolTip(QString::fromUtf8("%1 / %2 MB").arg(done >> 20).arg(total >> 20));
 				}
 			});
-		});
-		QMetaObject::invokeMethod(qApp, [path, dest, err, btn]() {
+		}, fileId.get());
+		QMetaObject::invokeMethod(qApp, [path, dest, err, btn, fileId]() {
 			active().remove(path);
 			if (btn)
 				if (auto *bar = qobject_cast<QProgressBar *>(btn->property("bar").value<QObject *>()))
@@ -143,7 +144,8 @@ void startUpload(const QString &path, QPointer<QPushButton> btn)
 			if (err.isEmpty()) {
 				QJsonObject st = load();
 				QJsonObject up = st.value("uploaded").toObject();
-				up[QFileInfo(path).fileName()] = QJsonObject{{"at", (double)QDateTime::currentSecsSinceEpoch()}, {"service", dest}};
+				up[QFileInfo(path).fileName()] = QJsonObject{{"at", (double)QDateTime::currentSecsSinceEpoch()}, {"service", dest}, {"id", *fileId},
+					{"keep", st.value("uploaded").toObject().value(QFileInfo(path).fileName()).toObject().value("keep").toBool()}};
 				st["uploaded"] = up;
 				QJsonObject q = st.value("queue").toObject();
 				q.remove(QFileInfo(path).fileName());
@@ -166,8 +168,11 @@ void startUpload(const QString &path, QPointer<QPushButton> btn)
 
 } // namespace
 
+void verifyCloud();
+
 QWidget *section(QWidget *parent)
 {
+	verifyCloud(); // aprendo la sezione si ricontrolla cosa c'è nel cloud
 	auto *box = new QGroupBox(QString::fromUtf8("VOD nel cloud"), parent);
 	auto *lay = new QVBoxLayout(box);
 	QJsonObject st = load();
@@ -265,18 +270,26 @@ QWidget *section(QWidget *parent)
 	for (const QFileInfo &fi : files) {
 		if (++shown > 15)
 			break;
-		bool ok = uploaded.contains(fi.fileName());
+		QJsonObject info = uploaded.value(fi.fileName()).toObject();
+		bool gone = info.value("gone").toBool(); // caricato, ma poi cancellato dal cloud
+		bool ok = uploaded.contains(fi.fileName()) && !gone;
 		auto *row = new QHBoxLayout();
-		auto *mark = new QLabel(QString::fromUtf8(ok ? "✓" : "✕"));
-		mark->setStyleSheet(ok ? "color: #3cdc8c; font-weight: bold; font-size: 15px;"
-				       : "color: #ff5a6e; font-weight: bold; font-size: 15px;");
+		auto *mark = new QLabel(QString::fromUtf8(ok ? "✓" : gone ? "●" : "✕"));
+		mark->setStyleSheet(ok     ? "color: #3cdc8c; font-weight: bold; font-size: 15px;"
+				    : gone ? "color: #FFC83D; font-weight: bold; font-size: 15px;"
+					   : "color: #ff5a6e; font-weight: bold; font-size: 15px;");
+		if (gone)
+			mark->setToolTip(QString::fromUtf8("Il file è stato cancellato dal cloud"));
 		mark->setFixedWidth(18);
 		QString when;
-		if (ok) {
+		if (ok && info.value("keep").toBool())
+			when = QString::fromUtf8(" · <span style='color:#3cdc8c'>nel cloud, resta anche sul PC</span>");
+		else if (ok) {
 			// il giorno in cui verrà tolto dal PC (3 giorni dopo il caricamento)
-			QDateTime del = QDateTime::fromSecsSinceEpoch((qint64)uploaded.value(fi.fileName()).toObject().value("at").toDouble() + 3 * 24 * 3600);
+			QDateTime del = QDateTime::fromSecsSinceEpoch((qint64)info.value("at").toDouble() + 3 * 24 * 3600);
 			when = QString::fromUtf8(" · <span style='color:#3cdc8c'>nel cloud, si cancella dal PC il %1</span>").arg(del.toString("dd/MM HH:mm"));
-		}
+		} else if (gone)
+			when = QString::fromUtf8(" · <span style='color:#FFC83D'>il file è stato cancellato dal cloud</span>");
 		auto *name = new QLabel(QString("%1  <span style='color:#8a8d9a'>%2 · %3 GB</span>%4")
 						.arg(fi.fileName().toHtmlEscaped(),
 						     fi.lastModified().toString("dd/MM HH:mm"),
@@ -296,8 +309,25 @@ QWidget *section(QWidget *parent)
 		bar->hide();
 		col->addWidget(bar);
 		row->addLayout(col, 1);
+		if (ok) {
+			// spunta per tenere questo file sul PC anche dopo i 3 giorni
+			auto *keep = new QCheckBox(QString::fromUtf8("Non cancellare dal PC"));
+			keep->setChecked(info.value("keep").toBool());
+			QString fname = fi.fileName();
+			QPointer<QLabel> nameGuard(name);
+			QObject::connect(keep, &QCheckBox::toggled, box, [fname](bool on) {
+				QJsonObject st = load();
+				QJsonObject up = st.value("uploaded").toObject();
+				QJsonObject u = up.value(fname).toObject();
+				u["keep"] = on;
+				up[fname] = u;
+				st["uploaded"] = up;
+				save(st);
+			});
+			row->addWidget(keep);
+		}
 		if (!ok) {
-			auto *up = new QPushButton(QString::fromUtf8("Carica VOD"));
+			auto *up = new QPushButton(QString::fromUtf8(gone ? "Ricarica VOD" : "Carica VOD"));
 			QString path = fi.absoluteFilePath();
 			up->setProperty("bar", QVariant::fromValue<QObject *>(bar));
 			QPointer<QPushButton> ub(up);
@@ -367,8 +397,61 @@ void onRecordingStopped()
 		startUpload(file, QPointer<QPushButton>()); // si carica subito, in sottofondo
 }
 
+void cleanup();
+
+// Controlla che i VOD caricati ci siano ancora nel cloud (in sottofondo); poi fa la pulizia
+void verifyCloud()
+{
+	static bool running = false;
+	if (running)
+		return;
+	running = true;
+	const QJsonObject uploaded = load().value("uploaded").toObject();
+	std::thread([uploaded]() {
+		QMap<QString, int> res;
+		for (auto it = uploaded.begin(); it != uploaded.end(); ++it) {
+			QJsonObject u = it.value().toObject();
+			if (u.value("deleted").toBool() || u.value("gone").toBool())
+				continue;
+			QString service = u.value("service").toString("gdrive");
+			res[it.key()] = vodcloud::exists(service, u.value("id").toString(), it.key());
+		}
+		QMetaObject::invokeMethod(qApp, [res]() {
+			running = false;
+			QJsonObject st = load();
+			QJsonObject up = st.value("uploaded").toObject();
+			qint64 now = QDateTime::currentSecsSinceEpoch();
+			for (auto it = res.begin(); it != res.end(); ++it) {
+				if (!up.contains(it.key()) || it.value() < 0)
+					continue;
+				QJsonObject u = up.value(it.key()).toObject();
+				if (it.value() == 0)
+					u["gone"] = true; // cancellato dal cloud: non si toglie più dal PC
+				else
+					u["verified"] = (double)now;
+				up[it.key()] = u;
+			}
+			st["uploaded"] = up;
+			save(st);
+			cleanup();
+		});
+	}).detach();
+}
+
+void startVerifyTimer()
+{
+	static QTimer *t = nullptr;
+	if (t)
+		return;
+	t = new QTimer(qApp);
+	QObject::connect(t, &QTimer::timeout, [] { verifyCloud(); });
+	t->start(3 * 3600 * 1000); // ogni 3 ore
+	QTimer::singleShot(20000, [] { verifyCloud(); }); // e poco dopo l'avvio
+}
+
 void cleanup()
 {
+	startVerifyTimer();
 	// i VOD rimasti in coda (es. OBS chiuso durante il caricamento) ripartono da soli
 	{
 		const QJsonObject q = load().value("queue").toObject();
@@ -384,9 +467,9 @@ void cleanup()
 	bool changed = false;
 	for (auto it = uploaded.begin(); it != uploaded.end(); ++it) {
 		QJsonObject u = it.value().toObject();
-		if (u.value("deleted").toBool())
+		if (u.value("deleted").toBool() || u.value("keep").toBool() || u.value("gone").toBool())
 			continue;
-		if (now - (qint64)u.value("at").toDouble() >= 3 * 24 * 3600) {
+		if (now - (qint64)u.value("at").toDouble() >= 3 * 24 * 3600 && u.value("verified").toDouble() > now - 6 * 3600) {
 			QFile::remove(dir.filePath(it.key()));
 			u["deleted"] = true;
 			it.value() = u;

@@ -398,8 +398,12 @@ void link(const QString &service, std::function<void(bool, QString)> done)
 	QDesktopServices::openUrl(url);
 }
 
-QString upload(const QString &service, const QString &path, const std::function<void(qint64, qint64)> &progress)
+QString upload(const QString &service, const QString &path, const std::function<void(qint64, qint64)> &progress,
+	       QString *fileId)
 {
+	auto idOf = [](const HttpResponse &r) {
+		return QJsonDocument::fromJson(QByteArray::fromStdString(r.body)).object().value("id").toString();
+	};
 	QFile f(path);
 	if (!f.open(QIODevice::ReadOnly))
 		return QString::fromUtf8("non riesco ad aprire il file");
@@ -432,6 +436,8 @@ QString upload(const QString &service, const QString &path, const std::function<
 			session = saved.value("url").toString().toStdString();
 			HttpResponse q = http_request("PUT", session, {{"Content-Range", "bytes */" + std::to_string(total)}}, std::string());
 			if (q.ok()) {
+				if (fileId)
+					*fileId = idOf(q);
 				resumeSet(path, {});
 				progress(total, total);
 				return {};
@@ -477,6 +483,8 @@ QString upload(const QString &service, const QString &path, const std::function<
 				return QString::fromUtf8("caricamento interrotto (%1)").arg(why(r));
 			off = end + 1;
 			progress(off, total);
+			if (r.ok() && fileId)
+				*fileId = idOf(r);
 		}
 		resumeSet(path, {});
 		return {};
@@ -546,9 +554,58 @@ QString upload(const QString &service, const QString &path, const std::function<
 				       {"Content-Type", "application/octet-stream"},
 				       {"Dropbox-API-Arg", asciiJson(fin)}},
 				      std::string());
-	if (r.ok())
+	if (r.ok()) {
 		resumeSet(path, {});
+		if (fileId)
+			*fileId = idOf(r);
+	}
 	return r.ok() ? QString() : QString::fromUtf8("chiusura del caricamento non riuscita (%1)").arg(why(r));
 }
 
+} // namespace vodcloud
+
+namespace vodcloud {
+int exists(const QString &service, const QString &fileId, const QString &name)
+{
+	QString err;
+	QString token = accessToken(service, err);
+	if (token.isEmpty())
+		return -1;
+	std::string auth = "Bearer " + token.toStdString();
+	HttpResponse r;
+	if (service == "gdrive") {
+		if (fileId.isEmpty()) {
+			// caricati prima che si salvasse l'id: si cerca per nome
+			QString q = QString("name='%1' and trashed=false").arg(QString(name).replace("'", "\\'"));
+			r = http_request("GET", "https://www.googleapis.com/drive/v3/files?fields=files(id)&q=" +
+							QUrl::toPercentEncoding(q).toStdString(),
+					 {{"Authorization", auth}});
+			if (!r.ok())
+				return -1;
+			return QJsonDocument::fromJson(QByteArray::fromStdString(r.body)).object().value("files").toArray().isEmpty() ? 0 : 1;
+		}
+		r = http_request("GET", "https://www.googleapis.com/drive/v3/files/" + fileId.toStdString() + "?fields=trashed",
+				 {{"Authorization", auth}});
+		if (r.status == 404)
+			return 0;
+		if (!r.ok())
+			return -1;
+		return QJsonDocument::fromJson(QByteArray::fromStdString(r.body)).object().value("trashed").toBool() ? 0 : 1;
+	}
+	if (fileId.isEmpty())
+		return -1;
+	if (service == "youtube") {
+		r = http_request("GET", "https://www.googleapis.com/youtube/v3/videos?part=id&id=" + fileId.toStdString(),
+				 {{"Authorization", auth}});
+		if (!r.ok())
+			return -1;
+		return QJsonDocument::fromJson(QByteArray::fromStdString(r.body)).object().value("items").toArray().isEmpty() ? 0 : 1;
+	}
+	r = http_request("POST", "https://api.dropboxapi.com/2/files/get_metadata",
+			 {{"Authorization", auth}, {"Content-Type", "application/json"}},
+			 QJsonDocument(QJsonObject{{"path", fileId}}).toJson(QJsonDocument::Compact).toStdString());
+	if (r.status == 409)
+		return 0;
+	return r.ok() ? 1 : -1;
+}
 } // namespace vodcloud
