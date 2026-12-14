@@ -280,6 +280,8 @@ QWidget *section(QWidget *parent)
 					   : "color: #ff5a6e; font-weight: bold; font-size: 15px;");
 		if (gone)
 			mark->setToolTip(QString::fromUtf8("Il file è stato cancellato dal cloud"));
+		else if (info.contains("check"))
+			mark->setToolTip(QString::fromUtf8("Ultimo controllo: ") + info.value("check").toString());
 		mark->setFixedWidth(18);
 		QString when;
 		if (ok && info.value("keep").toBool())
@@ -409,22 +411,31 @@ void verifyCloud()
 	const QJsonObject uploaded = load().value("uploaded").toObject();
 	std::thread([uploaded]() {
 		QMap<QString, int> res;
+		QMap<QString, QString> details;
 		for (auto it = uploaded.begin(); it != uploaded.end(); ++it) {
 			QJsonObject u = it.value().toObject();
 			if (u.value("deleted").toBool() || u.value("gone").toBool())
 				continue;
 			QString service = u.value("service").toString("gdrive");
-			res[it.key()] = vodcloud::exists(service, u.value("id").toString(), it.key());
+			QString d;
+			res[it.key()] = vodcloud::exists(service, u.value("id").toString(), it.key(), &d);
+			details[it.key()] = d;
 		}
-		QMetaObject::invokeMethod(qApp, [res]() {
+		QMetaObject::invokeMethod(qApp, [res, details]() {
 			running = false;
 			QJsonObject st = load();
 			QJsonObject up = st.value("uploaded").toObject();
 			qint64 now = QDateTime::currentSecsSinceEpoch();
 			for (auto it = res.begin(); it != res.end(); ++it) {
-				if (!up.contains(it.key()) || it.value() < 0)
+				if (!up.contains(it.key()))
 					continue;
 				QJsonObject u = up.value(it.key()).toObject();
+				u["check"] = QDateTime::currentDateTime().toString("dd/MM HH:mm") + " · " +
+					     (it.value() == 1 ? "c'è" : it.value() == 0 ? "cancellato" : "non riuscito") + " · " +
+					     details.value(it.key());
+				up[it.key()] = u;
+				if (it.value() < 0)
+					continue;
 				if (it.value() == 0)
 					u["gone"] = true; // cancellato dal cloud: non si toglie più dal PC
 				else

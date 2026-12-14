@@ -13,5 +13,5 @@ void unlink(const QString &service);
 QString upload(const QString &service, const QString &path, const std::function<void(qint64, qint64)> &progress,
 	       QString *fileId = nullptr);
 // Il file c'è ancora nel cloud? 1 sì, 0 no (cancellato), -1 non si sa (rete, account scollegato). Da un thread di lavoro.
-int exists(const QString &service, const QString &fileId, const QString &name);
+int exists(const QString &service, const QString &fileId, const QString &name, QString *detail = nullptr);
 }

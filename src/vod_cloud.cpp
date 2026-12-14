@@ -565,12 +565,21 @@ QString upload(const QString &service, const QString &path, const std::function<
 } // namespace vodcloud
 
 namespace vodcloud {
-int exists(const QString &service, const QString &fileId, const QString &name)
+int existsImpl(const QString &, const QString &, const QString &, QString *);
+int exists(const QString &service, const QString &fileId, const QString &name, QString *detail)
+{
+	int res = existsImpl(service, fileId, name, detail);
+	return res;
+}
+int existsImpl(const QString &service, const QString &fileId, const QString &name, QString *detail)
 {
 	QString err;
 	QString token = accessToken(service, err);
-	if (token.isEmpty())
+	if (token.isEmpty()) {
+		if (detail)
+			*detail = "accesso: " + err;
 		return -1;
+	}
 	std::string auth = "Bearer " + token.toStdString();
 	HttpResponse r;
 	if (service == "gdrive") {
@@ -580,12 +589,16 @@ int exists(const QString &service, const QString &fileId, const QString &name)
 			r = http_request("GET", "https://www.googleapis.com/drive/v3/files?fields=files(id)&q=" +
 							QUrl::toPercentEncoding(q).toStdString(),
 					 {{"Authorization", auth}});
+			if (detail)
+				*detail = QString::fromUtf8("ricerca per nome: ") + why(r) + " " + QString::fromStdString(r.body.substr(0, 150));
 			if (!r.ok())
 				return -1;
 			return QJsonDocument::fromJson(QByteArray::fromStdString(r.body)).object().value("files").toArray().isEmpty() ? 0 : 1;
 		}
 		r = http_request("GET", "https://www.googleapis.com/drive/v3/files/" + fileId.toStdString() + "?fields=trashed",
 				 {{"Authorization", auth}});
+		if (detail)
+			*detail = QString::fromUtf8("file: ") + why(r) + " " + QString::fromStdString(r.body.substr(0, 150));
 		if (r.status == 404)
 			return 0;
 		if (!r.ok())
