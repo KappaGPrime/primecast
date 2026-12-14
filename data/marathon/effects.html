@@ -10,60 +10,47 @@
 const ns='http://www.w3.org/2000/svg',svg=document.getElementById('svg'),fx=document.getElementById('fx'),shine=document.getElementById('shine');
 let last=null,lastDelta=null,busy=false;
 const el=(t,a,p)=>{const e=document.createElementNS(ns,t);for(const k in a)e.setAttribute(k,a[k]);(p||fx).appendChild(e);return e};
-function flow(st){const R=st.rects||{};if(!R.timer||!R.goal||!R.canvas||busy)return;busy=true;
- svg.setAttribute('viewBox',`0 0 ${R.canvas[0]} ${R.canvas[1]}`);
- const col=st.goal.fill||'#FFC83D';
+// Liquido vero: tante goccioline che si fondono (filtro «goo»). Partono dal timer, fanno un giro,
+// arrivano sopra la barra e da lì cadono per gravità dentro la forma, con schizzi.
+function view(R){const v=R.effetti||[0,0,R.canvas[0],R.canvas[1]];svg.setAttribute('viewBox',`${v[0]} ${v[1]} ${v[2]} ${v[3]}`)}
+function flow(st){const R=st.rects||{};if(!R.timer||!R.goal||!R.canvas||busy)return;busy=true;view(R);
+ const k=parseFloat(st.anim.flowSize||'1');const col=st.goal.fill||'#FFC83D';
  const sx=R.timer[0]+R.timer[2]/2,sy=R.timer[1]+R.timer[3]/2;
- const gx=R.goal[0]+R.goal[2]/2,gTop=R.goal[1]+R.goal[3]*0.22,gIn=R.goal[1]+R.goal[3]*0.55;
- const w=Math.max(12,Math.min(R.goal[2],R.goal[3])/7);
+ const gx=R.goal[0]+R.goal[2]/2,gTop=R.goal[1]+R.goal[3]*0.25,gIn=R.goal[1]+R.goal[3]*0.6;
+ const w=Math.max(6,Math.min(R.goal[2],R.goal[3])/9)*k;
  const dx=gx-sx,dy=gTop-sy,len=Math.hypot(dx,dy)||1,ux=dx/len,uy=dy/len,px=-uy,py=ux;
- const r=Math.min(140,Math.max(50,len*.12));
- // punto del giro: poco dopo la partenza
- const ax=sx+ux*r*1.2,ay=sy+uy*r*1.2;
- // sopra la barra, da dove si versa
- const topY=Math.min(R.goal[1]-Math.max(80,R.goal[3]*.6),gTop-120);
+ const r=Math.min(130,Math.max(40,len*.1))*k;const ax=sx+ux*r*1.2,ay=sy+uy*r*1.2;
+ const topY=Math.min(R.goal[1]-Math.max(60,R.goal[3]*.5)*k,gTop-90*k);const lipX=gx-Math.sign(dx||1)*w*1.5;
+ // percorso del getto fino al bordo da cui si versa
  const d=`M${sx} ${sy} L${ax} ${ay} a${r} ${r} 0 1 1 ${px*2*r} ${py*2*r} a${r} ${r} 0 1 1 ${-px*2*r} ${-py*2*r}`+
-  ` C${ax+ux*len*.35} ${ay+uy*len*.35-160} ${gx-ux*120} ${topY-60} ${gx} ${topY} L${gx} ${gIn}`;
- const guide=el('path',{d,fill:'none',stroke:'none'});const L=guide.getTotalLength();
- // corpo del liquido: una scia che avanza lungo il percorso
- const trail=Math.min(L*.28,700);
- const body=el('path',{d,fill:'none',stroke:col,'stroke-width':w,'stroke-linecap':'round','stroke-linejoin':'round'});
- body.style.strokeDasharray=`${trail} ${L*2}`;
- const travel=1500,pour=650;
- body.animate([{strokeDashoffset:trail},{strokeDashoffset:-(L-trail*0.15)}],{duration:travel,easing:'cubic-bezier(.45,.05,.4,1)',fill:'forwards'});
- // testa del liquido con gocce che la seguono (si fondono grazie al «goo»)
- const drops=[];for(let i=0;i<7;i++)drops.push(el('circle',{r:w*(i?0.55-i*0.05:0.85),fill:col}));
- // riflesso bianco sopra (fuori dal filtro, così resta nitido)
- const hl=el('path',{d,fill:'none',stroke:'#ffffff','stroke-width':w*.22,'stroke-linecap':'round',opacity:.7},shine);
- hl.style.strokeDasharray=`${trail*.6} ${L*2}`;
- hl.animate([{strokeDashoffset:trail*.6},{strokeDashoffset:-(L-trail*0.1)}],{duration:travel,easing:'cubic-bezier(.45,.05,.4,1)',fill:'forwards'});
- const t0=performance.now();const ease=t=>t<.5?2*t*t:1-Math.pow(-2*t+2,2)/2;
- function step(now){const t=Math.min(1,(now-t0)/travel);
-  drops.forEach((c,i)=>{const tt=Math.max(0,ease(t)-i*0.018);const p=guide.getPointAtLength(L*tt);c.setAttribute('cx',p.x+(i?Math.sin(now/90+i)*w*.25:0));c.setAttribute('cy',p.y)});
-  if(t<1)requestAnimationFrame(step);else pourIn()}
- requestAnimationFrame(step);
- // versata: getto verticale che si assottiglia e gocce che cadono dentro la forma
- function pourIn(){drops.forEach(c=>c.remove());
-  const col2=el('rect',{x:gx-w*.4,y:topY,width:w*.8,height:gIn-topY,rx:w*.4,fill:col});
-  col2.animate([{transform:'scaleX(1)',opacity:1},{transform:'scaleX(.15)',opacity:0}],{duration:pour,easing:'ease-in',fill:'forwards'});
-  col2.style.transformOrigin=`${gx}px ${topY}px`;col2.style.transformBox='view-box';
-  for(let i=0;i<8;i++){const c=el('circle',{r:w*(.2+Math.random()*.25),fill:col,cx:gx+(Math.random()-.5)*w*.6,cy:topY});
-   c.animate([{transform:'translateY(0)',opacity:1},{transform:`translateY(${gIn-topY}px)`,opacity:.2}],{duration:380+Math.random()*250,delay:i*70,easing:'cubic-bezier(.5,0,1,1)',fill:'forwards'})}
-  // piccolo schizzo dove entra
-  setTimeout(()=>{for(let i=0;i<7;i++){const c=el('circle',{r:w*.18,fill:col,cx:gx,cy:gIn});const a=-Math.PI*(0.15+0.7*Math.random());const dd=w*(1+Math.random()*1.6);
-   c.animate([{transform:'translate(0,0)',opacity:1},{transform:`translate(${Math.cos(a)*dd}px,${Math.sin(a)*dd}px)`,opacity:0}],{duration:420,easing:'ease-out',fill:'forwards'})}},250);
-  setTimeout(()=>{fx.innerHTML='';shine.innerHTML='';busy=false},pour+500)}
-}
+  ` C${ax+ux*len*.35} ${ay+uy*len*.35-140*k} ${lipX-ux*140} ${topY-70*k} ${lipX} ${topY}`;
+ const guide=el('path',{d,fill:'none',stroke:'none'});const L=guide.getTotalLength();guide.remove();
+ const N=90,spawn=900,ride=950;let alive=0;
+ for(let i=0;i<N;i++){const born=i/N*spawn;const rad=w*(.35+Math.random()*.45);const c=el('circle',{r:rad,fill:col});alive++;
+  const jit=(Math.random()-.5)*w*.6;let t0=null,fall=null;
+  const tick=now=>{if(t0===null)t0=now+born;const t=(now-t0)/ride;
+   if(t<0){c.setAttribute('cx',-9999);requestAnimationFrame(tick);return}
+   if(t<1){const e=t*t*(3-2*t);const p=guide.getPointAtLength(L*e);
+    c.setAttribute('cx',p.x+px*jit*Math.sin(t*9+i));c.setAttribute('cy',p.y+py*jit);requestAnimationFrame(tick);return}
+   // caduta: velocità dal getto, poi gravità
+   if(!fall)fall={x:+c.getAttribute('cx'),y:+c.getAttribute('cy'),vx:(gx-lipX)/0.25+(Math.random()-.5)*w*3,vy:-w*2*Math.random(),t:now};
+   const tt=(now-fall.t)/1000;const x=fall.x+fall.vx*Math.min(tt,.25)+(tt>.25?(Math.random()-.5)*.5:0),y=fall.y+fall.vy*tt+0.5*2600*k*tt*tt;
+   c.setAttribute('cx',x);c.setAttribute('cy',y);
+   if(y>=gIn){splash(x,gIn,w,col);c.remove();if(--alive===0)setTimeout(()=>{fx.innerHTML='';busy=false},450);return}
+   requestAnimationFrame(tick)};
+  requestAnimationFrame(tick)}}
+function splash(x,y,w,col){if(Math.random()>.35)return;for(let i=0;i<3;i++){const a=-Math.PI*(0.15+0.7*Math.random());const dd=w*(1+Math.random()*1.8);
+ const c=el('circle',{r:w*.22,fill:col,cx:x,cy:y});c.animate([{transform:'translate(0,0)',opacity:1},{transform:`translate(${Math.cos(a)*dd}px,${Math.sin(a)*dd}px)`,opacity:0}],{duration:380,easing:'ease-out',fill:'forwards'});setTimeout(()=>c.remove(),420)}}
 // Bolle: tante, grandi e piccole, si intrecciano in volo, alcune scoppiano, le altre entrano nella barra
 function bubbles(st){const R=st.rects||{};if(!R.timer||!R.goal||!R.canvas)return;
- svg.setAttribute('viewBox',`0 0 ${R.canvas[0]} ${R.canvas[1]}`);const col=st.goal.fill||'#FFC83D';
+ view(R);const k=parseFloat(st.anim.flowSize||'1');const col=st.goal.fill||'#FFC83D';
  const sx=R.timer[0]+R.timer[2]/2,sy=R.timer[1]+R.timer[3]/2,gx=R.goal[0]+R.goal[2]/2,gy=R.goal[1]+R.goal[3]/2;
- const dx=gx-sx,dy=gy-sy,len=Math.hypot(dx,dy)||1,px=-dy/len,py=dx/len;const base=Math.max(8,Math.min(R.goal[2],R.goal[3])/14);
+ const dx=gx-sx,dy=gy-sy,len=Math.hypot(dx,dy)||1,px=-dy/len,py=dx/len;const base=Math.max(3,Math.min(R.goal[2],R.goal[3])/14*k);
  for(let i=0;i<34;i++){const big=Math.random()<.3;const rad=base*(big?1.4+Math.random():.35+Math.random()*.7);
   const g=el('g',{},shine);
   el('circle',{r:rad,fill:col,'fill-opacity':.18,stroke:col,'stroke-width':Math.max(1.5,rad*.12)},g);
   el('circle',{r:rad*.28,cx:-rad*.35,cy:-rad*.35,fill:'#ffffff','fill-opacity':.75},g);
-  const amp=40+Math.random()*90,freq=1+Math.random()*2.2,ph=Math.random()*Math.PI*2,dur=1300+Math.random()*900,delay=Math.random()*700;
+  const amp=(40+Math.random()*90)*Math.max(.5,k),freq=1+Math.random()*2.2,ph=Math.random()*Math.PI*2,dur=1300+Math.random()*900,delay=Math.random()*700;
   const pops=Math.random()<.22,popAt=.35+Math.random()*.4;const t0=performance.now()+delay;
   const tick=now=>{let t=(now-t0)/dur;if(t<0){g.style.opacity=0;requestAnimationFrame(tick);return}g.style.opacity=1;
    if(pops&&t>=popAt){popRing(g,rad,col);return}

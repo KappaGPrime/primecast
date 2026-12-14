@@ -449,6 +449,8 @@ void Marathon::onEvent(const FeedEvent &e)
 
 // Dove stanno il timer e la barra nella scena (in pixel della tela di OBS): servono all'effetto
 // che va dal timer alla barra, ovunque siano messi.
+static int n = 0; // persone finte delle prove
+
 static QJsonObject sceneRects()
 {
 	QJsonObject out;
@@ -470,7 +472,7 @@ static QJsonObject sceneRects()
 				obs_data_release(st);
 				QString base = QString(":%1/").arg(PORT);
 				QString key = url.contains(base + "goal")      ? "goal"
-					      : url.contains(base + "effetti") ? QString()
+					      : url.contains(base + "effetti") ? "effetti"
 					      : url.contains(base)             ? "timer"
 									       : QString();
 				if (key.isEmpty() || o->contains(key))
@@ -956,9 +958,14 @@ void Marathon::openWindow(QWidget *parent)
 			     {"none", "liquido", "bolle"}, anim.value("flow").toString());
 	fn->addRow(QString::fromUtf8("Barra obiettivo che si riempie"), aGoal);
 	fn->addRow(QString::fromUtf8("Effetto dal timer alla barra"), aFlow);
+	auto *aFlowSize = choice({QString::fromUtf8("Molto piccolo"), QString::fromUtf8("Piccolo"), QString::fromUtf8("Normale"),
+				  QString::fromUtf8("Grande")},
+				 {"0.4", "0.65", "1", "1.4"}, anim.value("flowSize").toString("1"));
+	fn->addRow(QString::fromUtf8("Grandezza effetto"), aFlowSize);
 	auto *flowHint = new QLabel(QString::fromUtf8(
 		"L'effetto dal timer alla barra ha bisogno della fonte «Effetti maratona» (tasto qui sotto): "
-		"segue da solo il timer e la barra ovunque li metti nella scena."));
+		"segue da solo il timer e la barra ovunque li metti nella scena. Lasciala grande come lo schermo "
+		"(se la rimpicciolisci, l'effetto si vede solo dentro di lei)."));
 	flowHint->setWordWrap(true);
 	flowHint->setStyleSheet("color: #8a8d9a;");
 	fn->addRow(flowHint);
@@ -1072,7 +1079,8 @@ void Marathon::openWindow(QWidget *parent)
 					{"delta", aDelta->currentData().toString()},
 					{"zero", aZero->currentData().toString()},
 					{"goalFill", aGoal->currentData().toString()},
-					{"flow", aFlow->currentData().toString()}};
+					{"flow", aFlow->currentData().toString()},
+					{"flowSize", aFlowSize->currentData().toString()}};
 		n["goal"] = QJsonObject{{"on", gOn->isChecked()},
 					{"source", gSrc->currentData().toString()},
 					{"target", gTarget->value()},
@@ -1152,7 +1160,6 @@ void Marathon::openWindow(QWidget *parent)
 			addSeconds(sec, "prova");
 			return;
 		}
-		static int n = 0;
 		FeedEvent e;
 		e.login = QString("prova%1").arg(++n); // ogni prova conta come persona diversa
 		e.name = e.login;
@@ -1175,23 +1182,39 @@ void Marathon::openWindow(QWidget *parent)
 			onEvent(e);
 			return;
 		}
-		// sub: tante quante ne scrivi (ognuna da una persona diversa), con un solo «+» alla fine
+		// sub: tante quante ne scrivi, una dopo l'altra come in live (ognuna col suo «+»)
 		int count = std::clamp((int)std::lround(amount), 1, 1000);
-		batching = true;
-		batchSum = 0;
-		for (int i = 0; i < count; i++) {
+		int spaced = std::min(count, 20); // le prime 20 una alla volta, le altre tutte insieme
+		for (int i = 0; i < spaced; i++) {
 			FeedEvent one = e;
 			one.login = QString("prova%1").arg(++n);
 			one.id = "prova-" + one.login;
-			onEvent(one);
+			QTimer::singleShot(i * 450, this, [this, one]() {
+				FeedEvent ev = one;
+				ev.time = QDateTime::currentSecsSinceEpoch();
+				onEvent(ev);
+			});
 		}
-		batching = false;
-		if (batchSum != 0) {
-			deltas.append(QJsonObject{{"id", ++deltaId}, {"s", batchSum}});
-			while (deltas.size() > 10)
-				deltas.removeFirst();
+		if (count > spaced) {
+			QTimer::singleShot(spaced * 450, this, [this, e, count, spaced]() {
+				batching = true;
+				batchSum = 0;
+				for (int i = spaced; i < count; i++) {
+					FeedEvent one = e;
+					one.login = QString("prova%1").arg(++n);
+					one.id = "prova-" + one.login;
+					one.time = QDateTime::currentSecsSinceEpoch();
+					onEvent(one);
+				}
+				batching = false;
+				if (batchSum != 0) {
+					deltas.append(QJsonObject{{"id", ++deltaId}, {"s", batchSum}});
+					while (deltas.size() > 10)
+						deltas.removeFirst();
+				}
+				save();
+			});
 		}
-		save();
 	});
 
 	connect(startBtn, &QPushButton::clicked, dlg, [this, dlg, collect, startHours]() {
