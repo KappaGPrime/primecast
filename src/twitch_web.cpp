@@ -45,6 +45,7 @@ struct WebWindow {
 	bool reached = false;
 	int closeSeq = 0;
 };
+static bool closing = false; // OBS si sta chiudendo: nessun browser va più toccato
 static WebWindow win;
 
 static void finishCurrent(bool reached)
@@ -154,7 +155,7 @@ QDialog *twitchweb::openWithScript(const QString &url, const QString &title, con
 	QObject::connect(web, SIGNAL(titleChanged(const QString &)), watcher, SLOT(titleChanged(const QString &)));
 	auto *timer = new QTimer(dialog);
 	QObject::connect(timer, &QTimer::timeout, dialog, [web, script, done]() {
-		if (web && !*done)
+		if (web && !*done && !closing)
 			web->executeJavaScript(script.toStdString());
 	});
 	timer->start(2000);
@@ -194,8 +195,10 @@ void twitchweb::setUrl(QWidget *browser, const QString &url)
 			p->setURL(url.toStdString());
 }
 
+
 void twitchweb::shutdown()
 {
+	closing = true;
 	// Prima i pannelli con il browser (es. la chat), poi la finestra e i cookie
 	for (const auto &p : panels)
 		if (p)
@@ -218,6 +221,8 @@ void twitchweb::shutdown()
 
 void twitchweb::runScript(QWidget *browser, const QString &js)
 {
+	if (closing)
+		return; // alla chiusura (eliminando i browser) Qt esegue ancora eventi in sospeso: crash
 	for (const auto &p : panels)
 		if (p && p.data() == browser)
 			p->executeJavaScript(js.toStdString());
