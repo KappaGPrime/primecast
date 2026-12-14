@@ -25,7 +25,13 @@ function flow(st){const R=st.rects||{};if(!R.timer||!R.goal||!R.canvas)return;sv
  // schizzo all'arrivo
  setTimeout(()=>{for(let i=0;i<10;i++){const c=document.createElementNS(ns,'circle');c.setAttribute('r',w*.3);c.setAttribute('fill',col);svg.appendChild(c);
   const a=Math.random()*Math.PI*2,dd=w*(2+Math.random()*3);c.animate([{transform:`translate(${x2}px,${y2}px)`,opacity:1},{transform:`translate(${x2+Math.cos(a)*dd}px,${y2+Math.sin(a)*dd}px)`,opacity:0}],{duration:600,easing:'ease-out',fill:'forwards'});setTimeout(()=>c.remove(),700)}},1050)}
+// parte quando il timer sale (secondi aggiunti) o quando la barra sale
+let lastDelta=null;
 async function poll(){try{const st=await(await fetch('/state',{cache:'no-store'})).json();
- if(last!==null&&st.goal&&st.goal.on&&st.anim.flow==='liquido'&&st.goal.value>last)flow(st);last=st.goal?st.goal.value:null}catch(e){}setTimeout(poll,250)}
+ const dl=st.deltas&&st.deltas.length?st.deltas[st.deltas.length-1]:null;
+ const grew=last!==null&&st.goal&&st.goal.value>last;
+ const added=lastDelta!==null&&dl&&dl.id>lastDelta&&dl.s>0;
+ if(st.goal&&st.goal.on&&st.anim.flow==='liquido'&&(grew||added))flow(st);
+ last=st.goal?st.goal.value:null;lastDelta=dl?dl.id:0}catch(e){}setTimeout(poll,250)}
 poll();
 </script></body></html>

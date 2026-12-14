@@ -41,6 +41,8 @@
 #include <QVBoxLayout>
 
 #include <atomic>
+#include <memory>
+#include <QAbstractItemModel>
 #include <mutex>
 #include <QSet>
 #include <map>
@@ -461,8 +463,11 @@ static QJsonObject sceneRects()
 				obs_data_t *st = obs_source_get_settings(src);
 				QString url = QString::fromUtf8(obs_data_get_string(st, "url"));
 				obs_data_release(st);
-				QString key = url.contains(QString(":%1/goal").arg(PORT)) ? "goal"
-					      : url.contains(QString(":%1/").arg(PORT)) ? "timer" : QString();
+				QString base = QString(":%1/").arg(PORT);
+				QString key = url.contains(base + "goal")      ? "goal"
+					      : url.contains(base + "effetti") ? QString()
+					      : url.contains(base)             ? "timer"
+									       : QString();
 				if (key.isEmpty() || o->contains(key))
 					return true;
 				matrix4 m;
@@ -1077,12 +1082,52 @@ void Marathon::openWindow(QWidget *parent)
 		return n;
 	};
 	auto *saveRow = new QHBoxLayout();
+	auto *undoBtn = new QPushButton(QString::fromUtf8("Annulla le modifiche"));
 	auto *saveBtn = new QPushButton(QString::fromUtf8("Salva impostazioni"));
 	saveBtn->setDefault(true);
+	auto *liveHint = new QLabel(QString::fromUtf8("Le modifiche si vedono subito"));
+	liveHint->setStyleSheet("color: #8a8d9a;");
+	saveRow->addWidget(liveHint);
 	saveRow->addStretch();
+	saveRow->addWidget(undoBtn);
 	saveRow->addWidget(saveBtn);
 	root->addLayout(saveRow);
-	connect(saveBtn, &QPushButton::clicked, dlg, [this, collect]() { setConfig(collect()); });
+	// Ogni modifica si applica subito (anteprima dal vivo); «Annulla» torna all'ultimo salvataggio
+	auto saved = std::make_shared<QJsonObject>(cfg);
+	auto *apply = new QTimer(dlg);
+	apply->setSingleShot(true);
+	apply->setInterval(120);
+	connect(apply, &QTimer::timeout, dlg, [this, collect]() { setConfig(collect()); });
+	auto kick = [apply]() { apply->start(); };
+	for (QWidget *w : dlg->findChildren<QWidget *>()) {
+		if (auto *x = qobject_cast<QDoubleSpinBox *>(w))
+			connect(x, &QDoubleSpinBox::valueChanged, dlg, kick);
+		else if (auto *x = qobject_cast<QSpinBox *>(w))
+			connect(x, &QSpinBox::valueChanged, dlg, kick);
+		else if (auto *x = qobject_cast<QComboBox *>(w))
+			connect(x, &QComboBox::currentIndexChanged, dlg, kick);
+		else if (auto *x = qobject_cast<QCheckBox *>(w))
+			connect(x, &QCheckBox::toggled, dlg, kick);
+		else if (auto *x = qobject_cast<QLineEdit *>(w)) {
+			if (x != custom && x != testValue && x != ruleSec)
+				connect(x, &QLineEdit::textChanged, dlg, kick);
+		} else if (auto *x = qobject_cast<QPushButton *>(w)) {
+			if (x->property("color").isValid())
+				connect(x, &QPushButton::clicked, dlg, kick); // colori: dopo la scelta
+		}
+	}
+	connect(rules->model(), &QAbstractItemModel::rowsInserted, dlg, kick);
+	connect(rules->model(), &QAbstractItemModel::rowsRemoved, dlg, kick);
+	connect(saveBtn, &QPushButton::clicked, dlg, [this, collect, saved]() {
+		setConfig(collect());
+		*saved = cfg;
+	});
+	connect(undoBtn, &QPushButton::clicked, dlg, [this, dlg, saved]() {
+		setConfig(*saved);
+		QWidget *parent = dlg->parentWidget();
+		dlg->close(); // si riapre con i valori salvati
+		QTimer::singleShot(150, parent, [this, parent]() { openWindow(parent); });
+	});
 	connect(testBtn, &QPushButton::clicked, dlg, [this, dlg, collect, testKind, testValue]() {
 		if (!active) {
 			QMessageBox::information(dlg, QString::fromUtf8("Timer maratona"),

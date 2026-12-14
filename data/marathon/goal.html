@@ -41,12 +41,14 @@ function build(g){const svg=$('svg');const ns='http://www.w3.org/2000/svg';svg.i
  const r=document.createElementNS(ns,'rect');r.id='fill';r.setAttribute('class','fillr');r.setAttribute('clip-path','url(#c)');r.setAttribute('fill',g.fill);
  r.dataset.dir=s.dir;r.dataset.w=W;r.dataset.h=H;r.setAttribute('x',0);r.setAttribute('y',s.dir==='y'?H:0);r.setAttribute('width',s.dir==='x'?0:W);r.setAttribute('height',s.dir==='y'?0:H);svg.appendChild(r);
  // onda del liquido sul bordo che avanza
- const wg=document.createElementNS(ns,'g');wg.id='wavepos';wg.setAttribute('clip-path','url(#c)');wg.setAttribute('class','fillr');
+ // il ritaglio sta sul gruppo esterno (fermo); si sposta solo quello interno, sennò il ritaglio scappa con l'onda
+ const wclip=document.createElementNS(ns,'g');wclip.setAttribute('clip-path','url(#c)');svg.appendChild(wclip);
+ const wg=document.createElementNS(ns,'g');wg.id='wavepos';wg.setAttribute('class','fillr');
  const wv=document.createElementNS(ns,'path');wv.setAttribute('class','onda');wv.setAttribute('fill',g.fill);wv.setAttribute('opacity','.75');
  const A=Math.max(W,H)/40;let d='';
  if(s.dir==='y'){d=`M0 0`;for(let x=0;x<=W*2;x+=W/8)d+=` Q${x+W/16} ${-A} ${x+W/8} 0`;d+=` V${A*2} H0Z`}
  else{d=`M0 0`;for(let y=0;y<=H*2;y+=H/8)d+=` Q${A} ${y+H/16} 0 ${y+H/8}`;d+=` H${-A*2} V0Z`}
- wv.setAttribute('d',d);wg.appendChild(wv);svg.appendChild(wg);
+ wv.setAttribute('d',d);wg.appendChild(wv);wclip.appendChild(wg);
  const o=document.createElementNS(ns,'path');o.setAttribute('d',s.path);o.setAttribute('fill','none');o.setAttribute('stroke','rgba(255,255,255,.55)');o.setAttribute('stroke-width',Math.max(W,H)/120);svg.appendChild(o)}
 let shown=-1,pending=null;
 function show(g,anim){const k=g.shape+g.fill+g.empty;if(k!==key){key=k;build(g);shown=-1}
@@ -54,7 +56,7 @@ function show(g,anim){const k=g.shape+g.fill+g.empty;if(k!==key){key=k;build(g);
  if(shown>=0&&g.value>shown&&anim&&anim.flow==='liquido'&&!pending){pending=setTimeout(()=>{pending=null;draw(g,anim)},1300);return}
  if(pending)return;draw(g,anim)}
 function draw(g,anim){shown=g.value;const cls='fillr f-'+((anim&&anim.goalFill)||'liscia');for(const id of ['fill','ring','wavepos']){const e=$(id);if(e)e.setAttribute('class',cls)}
- const wpos=$('wavepos');if(wpos)wpos.style.display=(anim&&anim.goalFill==='liquido')?'':'none';
+ const wpos=$('wavepos');const fracNow=Math.max(0,Math.min(1,g.value/(g.target||1)));if(wpos)wpos.style.display=(anim&&anim.goalFill==='liquido'&&fracNow>0&&fracNow<1)?'':'none';
  const frac=Math.max(0,Math.min(1,g.value/(g.target||1)));const ring=$('ring');
  if(ring){const c=2*Math.PI*80;ring.setAttribute('stroke-dasharray',`${c*frac} ${c}`)}
  const r=$('fill');if(r){const W=+r.dataset.w,H=+r.dataset.h;if(r.dataset.dir==='x')r.setAttribute('width',W*frac);else{r.setAttribute('y',H*(1-frac));r.setAttribute('height',H*frac)}
