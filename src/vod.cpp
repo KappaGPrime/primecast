@@ -271,10 +271,17 @@ QWidget *section(QWidget *parent)
 		mark->setStyleSheet(ok ? "color: #3cdc8c; font-weight: bold; font-size: 15px;"
 				       : "color: #ff5a6e; font-weight: bold; font-size: 15px;");
 		mark->setFixedWidth(18);
-		auto *name = new QLabel(QString("%1  <span style='color:#8a8d9a'>%2 · %3 GB</span>")
+		QString when;
+		if (ok) {
+			// il giorno in cui verrà tolto dal PC (3 giorni dopo il caricamento)
+			QDateTime del = QDateTime::fromSecsSinceEpoch((qint64)uploaded.value(fi.fileName()).toObject().value("at").toDouble() + 3 * 24 * 3600);
+			when = QString::fromUtf8(" · <span style='color:#3cdc8c'>nel cloud, si cancella dal PC il %1</span>").arg(del.toString("dd/MM HH:mm"));
+		}
+		auto *name = new QLabel(QString("%1  <span style='color:#8a8d9a'>%2 · %3 GB</span>%4")
 						.arg(fi.fileName().toHtmlEscaped(),
 						     fi.lastModified().toString("dd/MM HH:mm"),
-						     QString::number(fi.size() / 1e9, 'f', 1)));
+						     QString::number(fi.size() / 1e9, 'f', 1), when));
+		name->setWordWrap(true);
 		row->addWidget(mark);
 		// nome con sotto la barra del caricamento (compare solo mentre carica)
 		auto *col = new QVBoxLayout();

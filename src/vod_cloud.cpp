@@ -12,6 +12,7 @@
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QJsonArray>
 #include <QMutex>
 #include <QPointer>
 #include <QRandomGenerator>
@@ -166,6 +167,77 @@ std::string asciiJson(const QJsonObject &o)
 		}
 	}
 	return out;
+}
+
+// Caricamenti a metà, per riprenderli da dove si erano fermati: percorso -> {service, url|session, offset, size}
+QString resumeFile()
+{
+	char *p = obs_module_config_path("vod_resume.dat");
+	QString s = QString::fromUtf8(p ? p : "");
+	bfree(p);
+	return s;
+}
+QJsonObject resumeGet(const QString &path)
+{
+	QMutexLocker lock(&mutex);
+	QFile f(resumeFile());
+	if (!f.open(QIODevice::ReadOnly))
+		return {};
+	return QJsonDocument::fromJson(crypt(f.readAll(), false)).object().value(path).toObject();
+}
+void resumeSet(const QString &path, const QJsonObject &v)
+{
+	QMutexLocker lock(&mutex);
+	QJsonObject all;
+	{
+		QFile f(resumeFile());
+		if (f.open(QIODevice::ReadOnly))
+			all = QJsonDocument::fromJson(crypt(f.readAll(), false)).object();
+	}
+	if (v.isEmpty())
+		all.remove(path);
+	else
+		all[path] = v;
+	QFile f(resumeFile());
+	if (f.open(QIODevice::WriteOnly | QIODevice::Truncate))
+		f.write(crypt(QJsonDocument(all).toJson(QJsonDocument::Compact), true));
+}
+
+const char *FOLDER = "Prime Broadcaster VOD";
+
+// Cartella «Prime Broadcaster VOD» su Drive (la trova o la crea), id salvato nell'account
+QString driveFolder(const std::string &auth)
+{
+	{
+		QMutexLocker lock(&mutex);
+		QString id = loadAll().value("gdrive").toObject().value("folder").toString();
+		if (!id.isEmpty())
+			return id;
+	}
+	QString q = QString("name='%1' and mimeType='application/vnd.google-apps.folder' and trashed=false").arg(FOLDER);
+	HttpResponse r = http_request("GET", "https://www.googleapis.com/drive/v3/files?fields=files(id)&q=" +
+						     QUrl::toPercentEncoding(q).toStdString(),
+				      {{"Authorization", auth}});
+	QString id;
+	QJsonArray files = QJsonDocument::fromJson(QByteArray::fromStdString(r.body)).object().value("files").toArray();
+	if (!files.isEmpty())
+		id = files.first().toObject().value("id").toString();
+	if (id.isEmpty()) {
+		QJsonObject meta{{"name", FOLDER}, {"mimeType", "application/vnd.google-apps.folder"}};
+		HttpResponse c = http_request("POST", "https://www.googleapis.com/drive/v3/files?fields=id",
+					      {{"Authorization", auth}, {"Content-Type", "application/json"}},
+					      QJsonDocument(meta).toJson(QJsonDocument::Compact).toStdString());
+		id = QJsonDocument::fromJson(QByteArray::fromStdString(c.body)).object().value("id").toString();
+	}
+	if (!id.isEmpty()) {
+		QMutexLocker lock(&mutex);
+		QJsonObject all = loadAll();
+		QJsonObject a = all.value("gdrive").toObject();
+		a["folder"] = id;
+		all["gdrive"] = a;
+		saveAll(all);
+	}
+	return id;
 }
 
 } // namespace
@@ -352,19 +424,48 @@ QString upload(const QString &service, const QString &path, const std::function<
 			meta = QJsonObject{{"name", name}};
 			startUrl = "https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable";
 		}
-		HttpResponse s = http_request("POST", startUrl,
-					      {{"Authorization", auth()},
-					       {"Content-Type", "application/json; charset=UTF-8"},
-					       {"X-Upload-Content-Length", std::to_string(total)}},
-					      QJsonDocument(meta).toJson(QJsonDocument::Compact).toStdString());
-		if (!s.ok() || s.location.empty())
-			return QString::fromUtf8("avvio del caricamento non riuscito (%1)").arg(why(s));
-		for (qint64 off = 0; off < total;) {
+		std::string session;
+		qint64 start = 0;
+		QJsonObject saved = resumeGet(path);
+		if (saved.value("service").toString() == service && (qint64)saved.value("size").toDouble() == total) {
+			// chiedo a Google fin dove è arrivato
+			session = saved.value("url").toString().toStdString();
+			HttpResponse q = http_request("PUT", session, {{"Content-Range", "bytes */" + std::to_string(total)}}, std::string());
+			if (q.ok()) {
+				resumeSet(path, {});
+				progress(total, total);
+				return {};
+			}
+			if (q.status == 308) {
+				auto dash = q.range.rfind('-');
+				start = dash == std::string::npos ? 0 : std::stoll(q.range.substr(dash + 1)) + 1;
+			} else
+				session.clear(); // sessione scaduta: si ricomincia
+		}
+		if (session.empty()) {
+			if (service == "gdrive") {
+				QString folder = driveFolder(auth());
+				if (!folder.isEmpty())
+					meta["parents"] = QJsonArray{folder};
+			}
+			HttpResponse s = http_request("POST", startUrl,
+						      {{"Authorization", auth()},
+						       {"Content-Type", "application/json; charset=UTF-8"},
+						       {"X-Upload-Content-Length", std::to_string(total)}},
+						      QJsonDocument(meta).toJson(QJsonDocument::Compact).toStdString());
+			if (!s.ok() || s.location.empty())
+				return QString::fromUtf8("avvio del caricamento non riuscito (%1)").arg(why(s));
+			session = s.location;
+			resumeSet(path, QJsonObject{{"service", service}, {"url", QString::fromStdString(session)}, {"size", (double)total}});
+		}
+		f.seek(start);
+		progress(start, total);
+		for (qint64 off = start; off < total;) {
 			QByteArray chunk = f.read(CHUNK);
 			qint64 end = off + chunk.size() - 1;
 			HttpResponse r;
 			for (int tries = 0; tries < 5; ++tries) {
-				r = http_request("PUT", s.location,
+				r = http_request("PUT", session,
 						 {{"Content-Range", "bytes " + std::to_string(off) + "-" + std::to_string(end) + "/" +
 									    std::to_string(total)}},
 						 chunk.toStdString());
@@ -377,19 +478,35 @@ QString upload(const QString &service, const QString &path, const std::function<
 			off = end + 1;
 			progress(off, total);
 		}
+		resumeSet(path, {});
 		return {};
 	}
 
-	// Dropbox: sessione di caricamento a pezzi, file nella cartella dell'app
-	HttpResponse st = http_request("POST", "https://content.dropboxapi.com/2/files/upload_session/start",
-				       {{"Authorization", auth()},
-					{"Content-Type", "application/octet-stream"},
-					{"Dropbox-API-Arg", "{\"close\":false}"}},
-				       std::string());
-	QString session = QJsonDocument::fromJson(QByteArray::fromStdString(st.body)).object().value("session_id").toString();
-	if (!st.ok() || session.isEmpty())
-		return QString::fromUtf8("avvio del caricamento non riuscito (%1)").arg(why(st));
+	// Dropbox: sessione di caricamento a pezzi, file nella cartella «Prime Broadcaster VOD» dell'app
+	QString session;
 	qint64 off = 0;
+	QJsonObject saved = resumeGet(path);
+	if (saved.value("service").toString() == service && (qint64)saved.value("size").toDouble() == total) {
+		session = saved.value("session").toString();
+		off = (qint64)saved.value("offset").toDouble();
+	}
+	if (session.isEmpty()) {
+		HttpResponse st = http_request("POST", "https://content.dropboxapi.com/2/files/upload_session/start",
+					       {{"Authorization", auth()},
+						{"Content-Type", "application/octet-stream"},
+						{"Dropbox-API-Arg", "{\"close\":false}"}},
+					       std::string());
+		session = QJsonDocument::fromJson(QByteArray::fromStdString(st.body)).object().value("session_id").toString();
+		if (!st.ok() || session.isEmpty())
+			return QString::fromUtf8("avvio del caricamento non riuscito (%1)").arg(why(st));
+		off = 0;
+	}
+	auto remember = [&]() {
+		resumeSet(path, QJsonObject{{"service", service}, {"session", session}, {"offset", (double)off}, {"size", (double)total}});
+	};
+	remember();
+	f.seek(off);
+	progress(off, total);
 	while (off < total) {
 		QByteArray chunk = f.read(CHUNK);
 		QJsonObject arg{{"cursor", QJsonObject{{"session_id", session}, {"offset", (double)off}}}, {"close", false}};
@@ -404,18 +521,33 @@ QString upload(const QString &service, const QString &path, const std::function<
 				break;
 			QThread::sleep(3 * (tries + 1));
 		}
-		if (!r.ok())
+		if (!r.ok()) {
+			// Dropbox dice da dove ripartire se l'offset non torna
+			QJsonObject e = QJsonDocument::fromJson(QByteArray::fromStdString(r.body)).object().value("error").toObject();
+			QJsonValue correct = e.value("correct_offset");
+			if (correct.isDouble()) {
+				off = (qint64)correct.toDouble();
+				f.seek(off);
+				remember();
+				continue;
+			}
+			if (r.status == 404 || r.body.find("not_found") != std::string::npos)
+				resumeSet(path, {}); // sessione scaduta: la prossima volta si ricomincia
 			return QString::fromUtf8("caricamento interrotto (%1)").arg(why(r));
+		}
 		off += chunk.size();
+		remember();
 		progress(off, total);
 	}
 	QJsonObject fin{{"cursor", QJsonObject{{"session_id", session}, {"offset", (double)off}}},
-			{"commit", QJsonObject{{"path", "/" + name}, {"mode", "add"}, {"autorename", true}}}};
+			{"commit", QJsonObject{{"path", QString("/") + FOLDER + "/" + name}, {"mode", "add"}, {"autorename", true}}}};
 	HttpResponse r = http_request("POST", "https://content.dropboxapi.com/2/files/upload_session/finish",
 				      {{"Authorization", auth()},
 				       {"Content-Type", "application/octet-stream"},
 				       {"Dropbox-API-Arg", asciiJson(fin)}},
 				      std::string());
+	if (r.ok())
+		resumeSet(path, {});
 	return r.ok() ? QString() : QString::fromUtf8("chiusura del caricamento non riuscita (%1)").arg(why(r));
 }
 

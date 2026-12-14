@@ -7,6 +7,7 @@
 struct HttpResponse {
 	int status = 0;
 	std::string body;
+	std::string range;    // intestazione Range (fin dove Google ha già ricevuto)
 	std::string location; // intestazione Location (caricamenti a riprese di Google)
 	std::string error; // errore di rete (vuoto se la richiesta è arrivata al server)
 

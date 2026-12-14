@@ -132,6 +132,12 @@ HttpResponse http_request(const std::string &method, const std::string &url, con
 			std::wstring w(loc, locSize / sizeof(wchar_t));
 			res.location.assign(w.begin(), w.end());
 		}
+		wchar_t rng[256];
+		DWORD rngSize = sizeof(rng);
+		if (WinHttpQueryHeaders(request, WINHTTP_QUERY_CUSTOM, L"Range", rng, &rngSize, WINHTTP_NO_HEADER_INDEX)) {
+			std::wstring w(rng, rngSize / sizeof(wchar_t));
+			res.range.assign(w.begin(), w.end());
+		}
 	}
 
 	for (;;) {
