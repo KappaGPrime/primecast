@@ -60,10 +60,16 @@
                     android:textSize="12sp"
                     android:textStyle="bold" />
 
-        <View
+        <TextView
+            android:id="@+id/liveAccount"
             android:layout_width="0dp"
-            android:layout_height="1dp"
-            android:layout_weight="1" />
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:gravity="end"
+            android:maxLines="1"
+            android:ellipsize="end"
+            android:textColor="@color/pb_text_dim"
+            android:textSize="12sp" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/liveFlip"

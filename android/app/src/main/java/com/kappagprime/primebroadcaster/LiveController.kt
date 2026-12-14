@@ -1019,7 +1019,10 @@ class LiveController(
     // ---------------------------------------------------------------- fonti del telefono
 
     private fun addSourceMenu() {
-        if (Live.phase == Live.Phase.OFF) return
+        if (PhoneScenes.current(prefs) == null) {
+            Toast.makeText(activity, "Crea prima una scena col tasto + nella riga delle scene", Toast.LENGTH_LONG).show()
+            return
+        }
         val items = arrayOf(
             "Cattura dello schermo (giochi e app)",
             "Fotocamera posteriore",

@@ -35,6 +35,17 @@
                 android:layout_weight="1"
                 android:text="Invia al PC" />
 
+
+            <TextView
+                android:id="@+id/sendAccount"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="8dp"
+                android:maxLines="1"
+                android:ellipsize="end"
+                android:textColor="@color/pb_text_dim"
+                android:textSize="12sp" />
+
             <TextView
                 android:id="@+id/sendPill"
                 android:layout_width="wrap_content"

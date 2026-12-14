@@ -384,6 +384,10 @@ class MainActivity : AppCompatActivity() {
         val logged = Auth.loggedIn
         accountText.text = if (logged) "● Collegato" else "Non collegato"
         findViewById<TextView>(R.id.accountName).text = if (logged) Auth.displayName else "Prime Broadcaster"
+        // account collegato visibile anche su Invia al PC e Diretta (in Regia c'è già)
+        val who = if (logged) "● " + Auth.displayName else ""
+        findViewById<TextView?>(R.id.sendAccount)?.text = who
+        findViewById<TextView?>(R.id.liveAccount)?.text = who
         findViewById<TextView>(R.id.accountAvatar).text = if (logged) Auth.displayName.take(1).uppercase() else "?"
         loginButton.text = if (logged) "Esci" else "Accedi con Twitch"
         // Schermata di benvenuto col logo finché non si entra; niente barra in basso

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- scritta sempre chiara (sul fondo scuro), solo l'icona diventa nera sul giallo -->
+    <item android:color="@color/pb_text" android:state_checked="true" />
+    <item android:color="@color/pb_text_dim" />
+</selector>

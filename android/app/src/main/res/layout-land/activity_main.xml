@@ -109,7 +109,7 @@
         android:background="@drawable/nav_island"
         app:itemActiveIndicatorStyle="@style/PB.NavIndicator"
         app:itemIconTint="@color/nav_item"
-        app:itemTextColor="@color/nav_item"
+        app:itemTextColor="@color/nav_text"
         app:labelVisibilityMode="labeled"
         app:menuGravity="center"
         app:menu="@menu/bottom_nav" />
