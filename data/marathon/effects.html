@@ -3,7 +3,7 @@
 <style>html,body{margin:0;height:100%;background:transparent;overflow:hidden}svg{position:absolute;inset:0;width:100%;height:100%}</style>
 </head><body><svg id="svg"><defs>
  <!-- «goo»: le gocce vicine si fondono come un liquido vero -->
- <filter id="goo"><feGaussianBlur in="SourceGraphic" stdDeviation="7" result="b"/><feColorMatrix in="b" mode="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 22 -9" result="g"/><feComposite in="SourceGraphic" in2="g" operator="atop"/></filter>
+ <filter id="goo"><feGaussianBlur in="SourceGraphic" stdDeviation="9" result="b"/><feColorMatrix in="b" mode="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 22 -9" result="g"/><feComposite in="SourceGraphic" in2="g" operator="atop"/></filter>
 </defs><g id="fx" filter="url(#goo)"></g><g id="shine"></g></svg>
 <script>
 // Liquido: parte dal timer, fa un giro completo (360°), va sopra la barra e ci si versa dentro dall'alto
@@ -13,9 +13,12 @@ const el=(t,a,p)=>{const e=document.createElementNS(ns,t);for(const k in a)e.set
 // Liquido vero: tante goccioline che si fondono (filtro «goo»). Partono dal timer, fanno un giro,
 // arrivano sopra la barra e da lì cadono per gravità dentro la forma, con schizzi.
 function view(R){const v=R.effetti||[0,0,R.canvas[0],R.canvas[1]];svg.setAttribute('viewBox',`${v[0]} ${v[1]} ${v[2]} ${v[3]}`)}
+// punto sul bordo del timer verso la barra (così il liquido non copre i numeri)
+function edgePoint(r,tx,ty){const cx=r[0]+r[2]/2,cy=r[1]+r[3]/2,dx=tx-cx,dy=ty-cy;
+ const s=Math.min(dx?Math.abs(r[2]*.42/dx):1e9,dy?Math.abs(r[3]*.42/dy):1e9,1);return [cx+dx*s,cy+dy*s]}
 function flow(st){const R=st.rects||{};if(!R.timer||!R.goal||!R.canvas||busy)return;busy=true;view(R);
  const k=parseFloat(st.anim.flowSize||'1');const col=st.goal.fill||'#FFC83D';
- const sx=R.timer[0]+R.timer[2]/2,sy=R.timer[1]+R.timer[3]/2;
+ const [sx,sy]=edgePoint(R.timer,R.goal[0]+R.goal[2]/2,R.goal[1]+R.goal[3]/2);
  const gx=R.goal[0]+R.goal[2]/2,gTop=R.goal[1]+R.goal[3]*0.25,gIn=R.goal[1]+R.goal[3]*0.6;
  const w=Math.max(6,Math.min(R.goal[2],R.goal[3])/9)*k;
  const dx=gx-sx,dy=gTop-sy,len=Math.hypot(dx,dy)||1,ux=dx/len,uy=dy/len,px=-uy,py=ux;
@@ -25,9 +28,9 @@ function flow(st){const R=st.rects||{};if(!R.timer||!R.goal||!R.canvas||busy)ret
  const d=`M${sx} ${sy} L${ax} ${ay} a${r} ${r} 0 1 1 ${px*2*r} ${py*2*r} a${r} ${r} 0 1 1 ${-px*2*r} ${-py*2*r}`+
   ` C${ax+ux*len*.35} ${ay+uy*len*.35-140*k} ${lipX-ux*140} ${topY-70*k} ${lipX} ${topY}`;
  const guide=el('path',{d,fill:'none',stroke:'none'});const L=guide.getTotalLength();guide.remove();
- const N=90,spawn=900,ride=950;let alive=0;
- for(let i=0;i<N;i++){const born=i/N*spawn;const rad=w*(.35+Math.random()*.45);const c=el('circle',{r:rad,fill:col});alive++;
-  const jit=(Math.random()-.5)*w*.6;let t0=null,fall=null;
+ const N=170,spawn=850,ride=950;let alive=0;
+ for(let i=0;i<N;i++){const born=i/N*spawn;const edge=Math.min(1,Math.min(i,N-i)/18);const rad=w*(.3+.32*edge+Math.random()*.06);const c=el('circle',{r:rad,fill:col});alive++;
+  const jit=(Math.random()-.5)*w*.25;let t0=null,fall=null;
   const tick=now=>{if(t0===null)t0=now+born;const t=(now-t0)/ride;
    if(t<0){c.setAttribute('cx',-9999);requestAnimationFrame(tick);return}
    if(t<1){const e=t*t*(3-2*t);const p=guide.getPointAtLength(L*e);
@@ -44,7 +47,7 @@ function splash(x,y,w,col){if(Math.random()>.35)return;for(let i=0;i<3;i++){cons
 // Bolle: tante, grandi e piccole, si intrecciano in volo, alcune scoppiano, le altre entrano nella barra
 function bubbles(st){const R=st.rects||{};if(!R.timer||!R.goal||!R.canvas)return;
  view(R);const k=parseFloat(st.anim.flowSize||'1');const col=st.goal.fill||'#FFC83D';
- const sx=R.timer[0]+R.timer[2]/2,sy=R.timer[1]+R.timer[3]/2,gx=R.goal[0]+R.goal[2]/2,gy=R.goal[1]+R.goal[3]/2;
+ const gx=R.goal[0]+R.goal[2]/2,gy=R.goal[1]+R.goal[3]/2;const [sx,sy]=edgePoint(R.timer,gx,gy);
  const dx=gx-sx,dy=gy-sy,len=Math.hypot(dx,dy)||1,px=-dy/len,py=dx/len;const base=Math.max(3,Math.min(R.goal[2],R.goal[3])/14*k);
  for(let i=0;i<34;i++){const big=Math.random()<.3;const rad=base*(big?1.4+Math.random():.35+Math.random()*.7);
   const g=el('g',{},shine);

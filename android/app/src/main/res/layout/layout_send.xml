@@ -178,6 +178,11 @@
                     android:id="@+id/modeScreen"
                     style="@style/PB.Seg"
                     android:text="Schermo / gioco" />
+
+                <RadioButton
+                    android:id="@+id/modeMic"
+                    style="@style/PB.Seg"
+                    android:text="Solo microfono" />
             </RadioGroup>
         </LinearLayout>
 

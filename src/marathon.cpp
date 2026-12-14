@@ -1,5 +1,6 @@
 #include "marathon.hpp"
 #include "feed.hpp"
+#include "http.hpp"
 #include "twitch.hpp"
 #include "websocket.hpp"
 
@@ -50,6 +51,7 @@
 #include <thread>
 
 static const int PORT = 38458;
+double toEuro(double amount, const QString &currency);
 
 namespace {
 qint64 nowMs()
@@ -66,7 +68,8 @@ QString cfgPath(const char *name)
 QJsonObject defaults()
 {
 	QJsonObject ev{{"t1", 60.0},       {"t2", 120.0},     {"t3", 300.0},  {"prime", 60.0},
-		       {"gift", 60.0},     {"bitsSec", 6.0},  {"bitsPer", 100}, {"tipSec", 30.0},
+		       {"gift", 60.0},     {"gift2", 120.0},  {"gift3", 300.0},  {"pointsOn", false}, {"pointsReward", ""},
+		       {"bitsSec", 6.0},  {"bitsPer", 100}, {"tipSec", 30.0},
 		       {"follow", 0.0},    {"raidSec", 0.0},  {"raidViewer", 0.0}, {"points", 0.0}};
 	QJsonObject look{{"font", "Arial"},  {"size", 96},          {"color", "#FFFFFF"}, {"outline", "#000000"},
 			 {"outlineW", 4},    {"shadow", true},      {"bg", "none"},       {"bgColor", "#000000"},
@@ -259,9 +262,8 @@ void Marathon::load()
 	if (active && !isPaused && lastSeen > 0 && cfg.value("resume").toString() == "pause") {
 		qint64 gap = std::max<qint64>(0, nowMs() - lastSeen);
 		endAt += gap;
-		if (capEnd)
-			capEnd += gap;
 	}
+	applyCap(); // il tetto è una data e un'ora fisse
 }
 
 void Marathon::persistState()
@@ -348,8 +350,7 @@ void Marathon::pause(bool on)
 		pausedAt = nowMs();
 	} else {
 		endAt = nowMs() + pauseRemain;
-		if (capEnd)
-			capEnd += nowMs() - pausedAt; // il tetto si sposta di quanto è durata la pausa
+		applyCap(); // il tetto è una data fissa: la pausa non lo sposta
 	}
 	isPaused = on;
 	save();
@@ -384,8 +385,11 @@ void Marathon::onEvent(const FeedEvent &e)
 	if (e.type == "sub") {
 		if (!once("sub:" + who, 300))
 			return;
-		QString w = e.what;
-		add = w.contains("Prime") ? v("prime") : w.contains("Tier 3") ? v("t3") : w.contains("Tier 2") ? v("t2") : v("t1");
+		QString w = e.what, t = e.tier.toLower();
+		add = (t == "prime" || w.contains("Prime"))      ? v("prime")
+		      : (t == "3000" || w.contains("Tier 3")) ? v("t3")
+		      : (t == "2000" || w.contains("Tier 2")) ? v("t2")
+							      : v("t1");
 		goalSubs += 1;
 	} else if (e.type == "gift") {
 		// pacchetti di regali: i singoli e il pacchetto si contano una volta sola
@@ -411,7 +415,8 @@ void Marathon::onEvent(const FeedEvent &e)
 			b.counted = std::max(b.counted, (int)e.value);
 			b.pack = true;
 		}
-		add = n * v("gift");
+		QString gt = e.tier;
+		add = n * (gt == "3000" ? v("gift3") : gt == "2000" ? v("gift2") : v("gift"));
 		goalSubs += n;
 	} else if (e.type == "bits") {
 		if (!once(QString("bits:%1:%2").arg(who).arg(e.value), 30))
@@ -422,8 +427,9 @@ void Marathon::onEvent(const FeedEvent &e)
 	} else if (e.type == "tip") {
 		if (!once(QString("tip:%1:%2").arg(who).arg(e.value), 30))
 			return;
-		add = e.value * v("tipSec");
-		goalEuro += e.value;
+		double euro = toEuro(e.value, e.currency); // donazioni in altre valute convertite in euro
+		add = euro * v("tipSec");
+		goalEuro += euro;
 	} else if (e.type == "follow") {
 		static QSet<QString> followers;
 		if (followers.contains(who))
@@ -435,7 +441,11 @@ void Marathon::onEvent(const FeedEvent &e)
 			return;
 		add = v("raidSec") + e.value * v("raidViewer");
 	} else if (e.type == "points") {
-		if (!once("pt:" + e.id, 5))
+		if (!ev.value("pointsOn").toBool() || !once("pt:" + e.id, 5))
+			return;
+		// solo il premio scelto (se scritto), altrimenti tutti
+		QString want = ev.value("pointsReward").toString().trimmed();
+		if (!want.isEmpty() && !e.what.contains(want, Qt::CaseInsensitive))
 			return;
 		add = v("points");
 	} else {
@@ -450,6 +460,34 @@ void Marathon::onEvent(const FeedEvent &e)
 // Dove stanno il timer e la barra nella scena (in pixel della tela di OBS): servono all'effetto
 // che va dal timer alla barra, ovunque siano messi.
 static int n = 0; // persone finte delle prove
+
+// Cambi delle valute (BCE), aggiornati una volta al giorno: 1 € = rate[valuta]
+static QMap<QString, double> rates;
+static qint64 ratesAt = 0;
+static void refreshRates()
+{
+	if (QDateTime::currentSecsSinceEpoch() - ratesAt < 12 * 3600)
+		return;
+	ratesAt = QDateTime::currentSecsSinceEpoch();
+	std::thread([]() {
+		HttpResponse r = http_request("GET", "https://api.frankfurter.app/latest?from=EUR", {});
+		QJsonObject o = QJsonDocument::fromJson(QByteArray::fromStdString(r.body)).object().value("rates").toObject();
+		if (o.isEmpty())
+			return;
+		QMap<QString, double> m;
+		for (auto it = o.begin(); it != o.end(); ++it)
+			m[it.key()] = it.value().toDouble();
+		QMetaObject::invokeMethod(qApp, [m]() { rates = m; });
+	}).detach();
+}
+double toEuro(double amount, const QString &currency)
+{
+	QString c = currency.toUpper();
+	if (c.isEmpty() || c == "EUR")
+		return amount;
+	double r = rates.value(c, 0);
+	return r > 0 ? amount / r : amount;
+}
 
 static QJsonObject sceneRects()
 {
@@ -512,6 +550,10 @@ QJsonObject Marathon::state()
 void Marathon::start()
 {
 	load();
+	refreshRates();
+	auto *rt = new QTimer(qApp);
+	QObject::connect(rt, &QTimer::timeout, [] { refreshRates(); });
+	rt->start(3600 * 1000);
 	// salvataggio periodico: serve a sapere quando OBS si è chiuso
 	auto *t = new QTimer(qApp);
 	connect(t, &QTimer::timeout, [this]() {
@@ -722,7 +764,8 @@ void Marathon::openWindow(QWidget *parent)
 	auto *fe = new QFormLayout(pe);
 	auto *eT1 = secBox(ev.value("t1").toDouble()), *eT2 = secBox(ev.value("t2").toDouble()),
 	     *eT3 = secBox(ev.value("t3").toDouble()), *ePrime = secBox(ev.value("prime").toDouble()),
-	     *eGift = secBox(ev.value("gift").toDouble()), *eBits = secBox(ev.value("bitsSec").toDouble()),
+	     *eGift = secBox(ev.value("gift").toDouble()), *eGift2 = secBox(ev.value("gift2").toDouble()),
+	     *eGift3 = secBox(ev.value("gift3").toDouble()), *eBits = secBox(ev.value("bitsSec").toDouble()),
 	     *eTip = secBox(ev.value("tipSec").toDouble()), *eFollow = secBox(ev.value("follow").toDouble()),
 	     *eRaid = secBox(ev.value("raidSec").toDouble()), *eRaidV = secBox(ev.value("raidViewer").toDouble()),
 	     *ePoints = secBox(ev.value("points").toDouble());
@@ -735,17 +778,25 @@ void Marathon::openWindow(QWidget *parent)
 	fe->addRow(QString::fromUtf8("Sub Tier 2"), eT2);
 	fe->addRow(QString::fromUtf8("Sub Tier 3"), eT3);
 	fe->addRow(QString::fromUtf8("Sub Prime"), ePrime);
-	fe->addRow(QString::fromUtf8("Ogni sub regalata"), eGift);
+	fe->addRow(QString::fromUtf8("Ogni sub regalata Tier 1"), eGift);
+	fe->addRow(QString::fromUtf8("Ogni sub regalata Tier 2"), eGift2);
+	fe->addRow(QString::fromUtf8("Ogni sub regalata Tier 3"), eGift3);
 	auto *bitsRow = new QHBoxLayout();
 	bitsRow->addWidget(eBits);
 	bitsRow->addWidget(new QLabel(QString::fromUtf8("ogni")));
 	bitsRow->addWidget(bitsPer);
 	fe->addRow(QString::fromUtf8("Bit"), bitsRow);
-	fe->addRow(QString::fromUtf8("Donazioni (ogni 1 €)"), eTip);
+	fe->addRow(QString::fromUtf8("Donazioni (ogni 1 €, le altre valute convertite)"), eTip);
 	fe->addRow(QString::fromUtf8("Follow (una volta a persona)"), eFollow);
 	fe->addRow(QString::fromUtf8("Raid (fisso)"), eRaid);
 	fe->addRow(QString::fromUtf8("Raid (ogni spettatore)"), eRaidV);
-	fe->addRow(QString::fromUtf8("Punti canale (ogni premio)"), ePoints);
+	auto *pointsOn = new QCheckBox(QString::fromUtf8("I punti canale cambiano il timer"));
+	pointsOn->setChecked(ev.value("pointsOn").toBool());
+	auto *pointsReward = new QLineEdit(ev.value("pointsReward").toString());
+	pointsReward->setPlaceholderText(QString::fromUtf8("nome del premio (vuoto = tutti i premi)"));
+	fe->addRow(pointsOn);
+	fe->addRow(QString::fromUtf8("Solo il premio"), pointsReward);
+	fe->addRow(QString::fromUtf8("Punti canale (ogni riscatto)"), ePoints);
 	auto *testTitle = new QLabel(QString::fromUtf8("<b>Prova</b> (il timer deve essere avviato: la prova cambia davvero il timer e la barra)"));
 	testTitle->setWordWrap(true);
 	fe->addRow(testTitle);
@@ -773,8 +824,8 @@ void Marathon::openWindow(QWidget *parent)
 	cap->setValue(c.value("capHours").toDouble());
 	fl->addRow(QString::fromUtf8("Tetto massimo (0 = nessuno)"), cap);
 	auto *capInfo = new QLabel(QString::fromUtf8(
-		"Il tetto si conta dall'avvio: con 72 ore la maratona non può finire dopo quella data e ora. "
-		"Arrivati al tetto il timer non sale più, nemmeno quando passa il tempo."));
+		"Il tetto si conta dall'avvio: con 72 ore la maratona non può finire dopo quella data e ora, "
+		"nemmeno mettendo in pausa. Arrivati al tetto il timer non sale più, nemmeno quando passa il tempo."));
 	capInfo->setWordWrap(true);
 	capInfo->setStyleSheet("color: #8a8d9a;");
 	fl->addRow(capInfo);
@@ -1042,7 +1093,9 @@ void Marathon::openWindow(QWidget *parent)
 	auto collect = [=]() {
 		QJsonObject n = cfg;
 		n["ev"] = QJsonObject{{"t1", eT1->value()},       {"t2", eT2->value()},      {"t3", eT3->value()},
-				      {"prime", ePrime->value()}, {"gift", eGift->value()},  {"bitsSec", eBits->value()},
+				      {"prime", ePrime->value()}, {"gift", eGift->value()}, {"gift2", eGift2->value()},
+				      {"gift3", eGift3->value()}, {"pointsOn", pointsOn->isChecked()},
+				      {"pointsReward", pointsReward->text()},  {"bitsSec", eBits->value()},
 				      {"bitsPer", bitsPer->value()}, {"tipSec", eTip->value()}, {"follow", eFollow->value()},
 				      {"raidSec", eRaid->value()}, {"raidViewer", eRaidV->value()}, {"points", ePoints->value()}};
 		n["startHours"] = startHours->value();

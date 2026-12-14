@@ -381,6 +381,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
                 obsOnline = true
                 state = m
                 stateAt = System.currentTimeMillis()
+                m.optJSONObject("timer")?.let { WebLayer.timerJson = JSONObject(it.toString()).put("at", stateAt).toString() }
             }
             "result" -> {
                 if (!m.optBoolean("ok", true)) toast("Comando non riuscito: ${m.optString("error")}")

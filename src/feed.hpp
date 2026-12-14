@@ -28,6 +28,8 @@ struct FeedEvent {
 	double value = 0; // bit, mesi, quantità regalata, spettatori del raid, euro
 	qint64 time = 0;  // secondi
 	bool big = false;
+	QString tier;     // 1000/2000/3000/prime (sub e regali, per il timer maratona; non salvato)
+	QString currency; // valuta delle donazioni (non salvata)
 };
 
 struct FeedSettings {

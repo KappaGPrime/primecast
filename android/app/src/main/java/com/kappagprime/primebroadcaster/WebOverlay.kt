@@ -358,6 +358,8 @@ function add(parent,it){
    clip.appendChild(el);el.src=it.src||it.url;setTimeout(()=>done(it.w||800,it.h||600),0);break;
   case 'color':el=document.createElement('div');el.style.background=it.color;clip.appendChild(el);setTimeout(()=>done(it.w,it.h),0);break;
   case 'text':el=document.createElement('div');el.textContent=it.text;
+   if(it.timer){const fmt=s=>{const n=s<0;let t=Math.floor(Math.abs(s));const d=Math.floor(t/86400),h=Math.floor(t%86400/3600),m=Math.floor(t%3600/60),x=t%60,p=v=>String(v).padStart(2,'0');return (n?'−':'')+(d?d+'g ':'')+p(h)+':'+p(m)+':'+p(x)};
+    const up=()=>{try{const T=JSON.parse(PB.timer());if(!T.active){el.textContent=it.text||'--:--:--';return}let r=T.remaining;if(!T.paused)r-=(Date.now()-T.at)/1000;el.textContent=fmt(r);el.style.color=r<0?'#FF4D5E':it.color}catch(e){}};up();setInterval(up,250)}
    el.style.cssText='white-space:pre;line-height:1.2;font-family:"'+(it.face||'Arial')+'",sans-serif;font-size:'+it.size+'px;color:'+it.color+';font-weight:'+(it.bold?700:400)+';font-style:'+(it.italic?'italic':'normal')+(it.outline?';-webkit-text-stroke:'+it.ow+'px '+it.oc:'')+(it.shadow?';text-shadow:3px 3px 2px #000':'');
    clip.appendChild(el);requestAnimationFrame(()=>done(el.offsetWidth,el.offsetHeight));break;
   case 'group':el=document.createElement('div');clip.appendChild(el);for(const ch of it.items||[])add(el,ch);setTimeout(()=>done(it.w,it.h),0);break;
@@ -370,6 +372,11 @@ for(const it of SPEC.items||[])add(root,it);
 // che finisce in una texture di OpenGL. Animazioni, GIF e video funzionano come in OBS, anche con
 // l'app in secondo piano.
 class WebLayer(private val context: Context, val source: PcSource) {
+    companion object {
+        // {"active":..,"paused":..,"remaining":secondi,"at":ms}: aggiornato dalla Regia
+        @Volatile var timerJson = "{}"
+    }
+
     companion object {
         private const val TAG = "PB-Web"
     }
@@ -500,6 +507,10 @@ class WebLayer(private val context: Context, val source: PcSource) {
             w.settings.allowFileAccessFromFileURLs = true
             val frames = frameUrls()
             w.addJavascriptInterface(object {
+                // stato del timer maratona (arriva dal PC con la Regia)
+                @android.webkit.JavascriptInterface
+                fun timer(): String = timerJson
+
                 @android.webkit.JavascriptInterface
                 fun bounds(l: Float, t: Float, r: Float, b: Float) {
                     main.post { onBounds?.invoke(RectF(l, t, r, b)) }

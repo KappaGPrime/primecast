@@ -1029,6 +1029,7 @@ class LiveController(
             "Fotocamera frontale",
             "Immagine o GIF dal telefono",
             "Testo",
+            "Timer maratona (dal PC)",
             "Fonti da OBS",
             "Accendi o spegni le fonti della scena",
         )
@@ -1041,12 +1042,20 @@ class LiveController(
                     2 -> setSceneCamera("front")
                     3 -> imagePicker.launch("image/*")
                     4 -> askText()
-                    5 -> pickWebSources(PhoneScenes.current(prefs)?.sources.orEmpty()) { chosen ->
+                    5 -> {
+                        // il timer vive sul PC: qui si mostra il tempo che arriva con la Regia
+                        val item = org.json.JSONObject().put("t", "text").put("timer", true).put("text", "--:--:--")
+                            .put("face", "sans-serif").put("size", (Live.outH * 0.09).toInt()).put("bold", true)
+                            .put("color", "#ffffff").put("outline", true).put("ow", 4).put("oc", "#000").put("shadow", true)
+                            .put("x", Live.outW / 2.0).put("y", Live.outH * 0.15).put("al", 0)
+                        addToScene(PcSource("Timer maratona", "text", phoneSpec(item), "telefono", url = "timer-" + System.currentTimeMillis()))
+                    }
+                    6 -> pickWebSources(PhoneScenes.current(prefs)?.sources.orEmpty()) { chosen ->
                         val sc = PhoneScenes.current(prefs) ?: return@pickWebSources
                         val phone = sc.sources.filter { it.collection == "telefono" }
                         saveSceneSources(phone + chosen)
                     }
-                    6 -> toggleOverlays()
+                    7 -> toggleOverlays()
                 }
             }
             .show()

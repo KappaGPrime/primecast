@@ -167,7 +167,8 @@ class MainActivity : AppCompatActivity() {
             pageLive.visibility = if (page == "live") View.VISIBLE else View.GONE
             pageRegia.visibility = if (page == "regia") View.VISIBLE else View.GONE
             prefs.edit().putString("page", page).apply()
-            regia.setVisible(page == "regia")
+            // in Diretta la Regia resta collegata: serve al timer maratona (e agli avvisi del PC)
+            regia.setVisible(page == "regia" || page == "live")
             live.setVisible(page == "live")
             true
         }
@@ -177,7 +178,7 @@ class MainActivity : AppCompatActivity() {
             "live" -> nav.selectedItemId = R.id.navLive
         }
 
-        modeGroup.check(if (prefs.getString("mode", "screen") == "camera") R.id.modeCamera else R.id.modeScreen)
+        modeGroup.check(when (prefs.getString("mode", "screen")) { "camera" -> R.id.modeCamera; "mic" -> R.id.modeMic; else -> R.id.modeScreen })
         qualityGroup.check(
             when (prefs.getString("quality", "medium")) {
                 "high" -> R.id.qualityHigh
@@ -303,10 +304,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun isCamera() = modeGroup.checkedRadioButtonId == R.id.modeCamera
+    // «Solo microfono»: il telefono fa da microfono di emergenza per OBS
+    private fun isMic() = modeGroup.checkedRadioButtonId == R.id.modeMic
 
     private fun saveSettings() {
         prefs.edit()
-            .putString("mode", if (isCamera()) "camera" else "screen")
+            .putString("mode", if (isCamera()) "camera" else if (isMic()) "mic" else "screen")
             .putString(
                 "quality", when (qualityGroup.checkedRadioButtonId) {
                     R.id.qualityHigh -> "high"
@@ -337,7 +340,7 @@ class MainActivity : AppCompatActivity() {
         val missing = wanted.filter { ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED }
         if (missing.isNotEmpty()) {
             permissionLauncher.launch(missing.toTypedArray())
-        } else if (isCamera()) {
+        } else if (isCamera() || isMic()) {
             startService(null, 0)
         } else {
             askScreen()

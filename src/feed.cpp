@@ -583,6 +583,7 @@ static FeedEvent fromEventSub(const QString &type, const QJsonObject &ev, const 
 		e.type = "sub";
 		e.value = 1;
 		e.what = L("Feed.Sub").arg(tierName(ev.value("tier").toString()));
+		e.tier = ev.value("tier").toString();
 		if (ev.value("is_gift").toBool())
 			e.type = "giftsub"; // il singolo sub regalato (di solito raggruppato)
 	} else if (type == "channel.subscription.message") {
@@ -590,11 +591,13 @@ static FeedEvent fromEventSub(const QString &type, const QJsonObject &ev, const 
 		int months = ev.value("cumulative_months").toInt(1);
 		e.value = months;
 		e.what = L("Feed.Resub").arg(tierName(ev.value("tier").toString())).arg(months);
+		e.tier = ev.value("tier").toString();
 		e.msg = ev.value("message").toObject().value("text").toString();
 	} else if (type == "channel.subscription.gift") {
 		e.type = "gift";
 		int total = ev.value("total").toInt(1);
 		e.value = total;
+		e.tier = ev.value("tier").toString();
 		e.what = L("Feed.Gift").arg(total);
 		if (ev.value("is_anonymous").toBool() || e.name.isEmpty())
 			e.name = L("Feed.Anonymous");
@@ -764,6 +767,7 @@ static FeedEvent fromStreamElements(const QJsonObject &a)
 			e.name = d.value("sender").toString();
 			e.login = e.name.toLower();
 			e.what = QString::fromUtf8("ha regalato un abbonamento a ") + to;
+			e.tier = d.value("tier").toString();
 			e.avatarUrl.clear(); // l'immagine nei dati è di chi la riceve, non di chi la regala
 			if (e.msg.contains(" gifted a ", Qt::CaseInsensitive))
 				e.msg.clear(); // è solo il testo automatico di Twitch
@@ -772,10 +776,12 @@ static FeedEvent fromStreamElements(const QJsonObject &a)
 			e.name = d.value("sender").toString(e.name);
 			e.value = std::max(1.0, amount);
 			e.what = L("Feed.Gift").arg((int)e.value);
+			e.tier = d.value("tier").toString();
 		} else {
 			e.type = "sub";
 			e.value = std::max(1.0, amount);
 			QString tier = tierName(d.value("tier").toString());
+			e.tier = d.value("tier").toString();
 			e.what = amount > 1 ? L("Feed.Resub").arg(tier).arg((int)amount) : L("Feed.Sub").arg(tier);
 		}
 	} else if (type == "cheer") {
@@ -786,6 +792,7 @@ static FeedEvent fromStreamElements(const QJsonObject &a)
 		e.type = "tip";
 		e.value = amount;
 		QString cur = d.value("currency").toString("EUR");
+		e.currency = cur;
 		e.what =
 			QLocale(QLocale::Italian).toCurrencyString(amount, cur == "EUR" ? QString::fromUtf8("€") : cur);
 	} else if (type == "raid" || type == "host") {

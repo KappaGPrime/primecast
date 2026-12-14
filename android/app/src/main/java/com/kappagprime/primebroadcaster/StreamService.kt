@@ -121,6 +121,7 @@ class StreamService : Service() {
         Auth.init(this)
         val mode = intent.getStringExtra(EXTRA_MODE) ?: "screen"
         isCamera = mode == "camera"
+        isMic = mode == "mic"
         // Il PC decodifica con il decodificatore H.264 di Windows: niente HEVC per ora.
         hevc = false
         when (intent.getStringExtra(EXTRA_QUALITY) ?: "medium") {
@@ -133,7 +134,9 @@ class StreamService : Service() {
         val micGranted = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==
             PackageManager.PERMISSION_GRANTED
         createChannel()
-        val type = if (isCamera) {
+        val type = if (isMic) {
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+        } else if (isCamera) {
             ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA or
                 (if (micGranted) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0)
         } else ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
@@ -180,7 +183,8 @@ class StreamService : Service() {
 
         try {
             naturalAudio = intent.getBooleanExtra(EXTRA_NATURAL, true)
-            if (isCamera) startCamera(intent.getBooleanExtra(EXTRA_FRONT, false), micGranted)
+            if (isMic) startMic(micGranted)
+            else if (isCamera) startCamera(intent.getBooleanExtra(EXTRA_FRONT, false), micGranted)
             else startScreen(intent, micGranted)
         } catch (e: Exception) {
             Log.e(TAG, "avvio", e)
@@ -282,6 +286,41 @@ class StreamService : Service() {
         capture.switchSurface(enc.inputSurface, enc.width, enc.height)
         Thread { old?.stop() }.start()
         Log.i(TAG, "rotazione: ora ${enc.width}x${enc.height}")
+    }
+
+    // ---------------------------------------------------------------- solo microfono (emergenza)
+    private var isMic = false
+    private var micFrameTimer: Runnable? = null
+
+    private fun startMic(micGranted: Boolean) {
+        if (!micGranted) throw IllegalStateException("serve il permesso del microfono")
+        // un'immagine fissa piccola (OBS vuole anche il video): nero con la scritta
+        val enc = newVideoEncoder(640, 360)
+        video = enc
+        val draw = Runnable {
+            try {
+                val c = enc.inputSurface.lockHardwareCanvas()
+                c.drawColor(android.graphics.Color.BLACK)
+                val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                    color = android.graphics.Color.WHITE; textSize = 34f; textAlign = android.graphics.Paint.Align.CENTER
+                }
+                c.drawText("Microfono di emergenza", 320f, 190f, p)
+                enc.inputSurface.unlockCanvasAndPost(c)
+            } catch (e: Exception) {
+                Log.w(TAG, "immagine del microfono: ${e.message}")
+            }
+        }
+        val tick = object : Runnable {
+            override fun run() {
+                if (stopping || video !== enc) return
+                draw.run()
+                main.postDelayed(this, 1000)
+            }
+        }
+        micFrameTimer = tick
+        main.post(tick)
+        startAudio(buildRecord(null, micSource()))
+        StreamState.notifyChanged()
     }
 
     // ---------------------------------------------------------------- fotocamera

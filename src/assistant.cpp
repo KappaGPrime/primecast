@@ -1100,10 +1100,10 @@ void Assistant::tick()
 	} else if (!mutedGame.isEmpty()) {
 		gameText = L("Assist.GameAudioMuted").arg(game, mutedGame.join(", "));
 		gameProblem = true;
-	} else if (!anyGameSource) {
-		gameText = L("Assist.GameNoSource").arg(game);
-		gameProblem = true;
 	}
+	// (niente più avviso «nessuna fonte del gioco»: chi prende il gioco con l'audio del desktop lo sentiva
+	// anche quando il gioco era solo in silenzio. Si avvisa solo se la fonte è mutata o cattura il programma sbagliato.)
+	(void)anyGameSource;
 	alertIf("game-audio", settled && gameProblem, gameText);
 
 	// Fonti con l'immagine ferma

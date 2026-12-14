@@ -119,7 +119,7 @@ object Auth {
         if (token.isNotEmpty()) {
             Thread {
                 try {
-                    Http.request("POST", "${Config.SUPABASE_URL}/auth/v1/logout", Http.supabaseHeaders(token), "{}")
+                    Http.request("POST", "${Config.SUPABASE_URL}/auth/v1/logout?scope=local", Http.supabaseHeaders(token), "{}")
                 } catch (_: Exception) {
                 }
             }.start()

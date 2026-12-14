@@ -305,7 +305,7 @@ void Auth::logout()
 
 	if (!token.isEmpty()) {
 		std::thread([token]() {
-			http_request("POST", std::string(PRIMECAST_SUPABASE_URL) + "/auth/v1/logout",
+			http_request("POST", std::string(PRIMECAST_SUPABASE_URL) + "/auth/v1/logout?scope=local",
 				     {{"apikey", PRIMECAST_SUPABASE_KEY},
 				      {"Authorization", "Bearer " + token.toStdString()}});
 		}).detach();

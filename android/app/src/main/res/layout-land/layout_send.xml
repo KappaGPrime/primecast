@@ -168,6 +168,13 @@
                         android:layout_height="34dp"
                         android:text="Schermo"
                         android:textSize="12sp" />
+
+                    <RadioButton
+                        android:id="@+id/modeMic"
+                        style="@style/PB.Seg"
+                        android:layout_height="34dp"
+                        android:text="Schermo"
+                        android:textSize="12sp" />
                 </RadioGroup>
             </LinearLayout>
 
