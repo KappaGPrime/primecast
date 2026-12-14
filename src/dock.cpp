@@ -1062,12 +1062,23 @@ void PrimeCastDock::updateStreamButton(int state)
 {
 	auto *main = static_cast<QMainWindow *>(obs_frontend_get_main_window());
 	QPushButton *button = main ? main->findChild<QPushButton *>("streamButton") : nullptr;
+	// Registrazione: colore di OBS da ferma, rossa solo mentre registra
+	if (QPushButton *rec = main ? main->findChild<QPushButton *>("recordButton") : nullptr)
+		rec->setStyleSheet(obs_frontend_recording_active()
+					   ? "QPushButton, QPushButton:checked { background-color: #c62828; color: white; font-weight: bold;"
+					     " border: none; border-radius: 4px; padding: 4px 8px; }"
+					     "QPushButton:hover, QPushButton:checked:hover { background-color: #d84343; }"
+					   : "");
 	if (!button)
 		return;
 	if (state < 0)
 		state = obs_frontend_streaming_active() ? 2 : 0;
-	const char *color = state == 2 ? "#c62828" : state == 1 ? "#ef6c00" : "#2e7d32";
-	const char *hover = state == 2 ? "#d84343" : state == 1 ? "#f57c00" : "#388e3c";
+	if (state == 0) {
+		button->setStyleSheet(""); // ferma: colore normale di OBS, così non sembra di essere in live
+		return;
+	}
+	const char *color = state == 2 ? "#c62828" : "#ef6c00";
+	const char *hover = state == 2 ? "#d84343" : "#f57c00";
 	button->setStyleSheet(QString("QPushButton, QPushButton:checked { background-color: %1; color: white;"
 				      " font-weight: bold; border: none; border-radius: 4px; padding: 4px 8px; }"
 				      "QPushButton:hover, QPushButton:checked:hover { background-color: %2; }")

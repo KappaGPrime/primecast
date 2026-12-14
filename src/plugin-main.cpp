@@ -19,6 +19,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include <obs-frontend-api.h>
 #include <obs-module.h>
 #include <QDateTime>
+#include <QCoreApplication>
 #include <plugin-support.h>
 
 #include <QMainWindow>
@@ -140,9 +141,13 @@ static void on_frontend_event(enum obs_frontend_event event, void *)
 		break;
 	case OBS_FRONTEND_EVENT_RECORDING_STARTED:
 		QTimer::singleShot(0, [] { vod::onRecordingStarted(); });
+		if (dock)
+			dock->updateStreamButton();
 		break;
 	case OBS_FRONTEND_EVENT_RECORDING_STOPPED:
 		QTimer::singleShot(0, [] { vod::onRecordingStopped(); });
+		if (dock)
+			dock->updateStreamButton();
 		break;
 	case OBS_FRONTEND_EVENT_FINISHED_LOADING:
 		vod::cleanup();
@@ -196,7 +201,7 @@ bool obs_module_load(void)
 	// Sentinella: scrive nel log quando l'interfaccia resta bloccata, così si vede chi la blocca
 	{
 		auto *last = new qint64(QDateTime::currentMSecsSinceEpoch());
-		auto *t = new QTimer(qApp);
+		auto *t = new QTimer(QCoreApplication::instance());
 		QObject::connect(t, &QTimer::timeout, [last]() {
 			qint64 now = QDateTime::currentMSecsSinceEpoch();
 			if (now - *last > 700)
