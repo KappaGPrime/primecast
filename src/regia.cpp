@@ -1,5 +1,6 @@
 #include "regia.hpp"
 #include "twitch.hpp"
+#include "marathon.hpp"
 #include <thread>
 #include <QUrl>
 #include <QSysInfo>
@@ -171,6 +172,7 @@ void Regia::start()
 
 	connect(&Assistant::instance(), &Assistant::alertsChanged, this, [this]() { publish(false); });
 	connect(&Feed::instance(), &Feed::changed, this, [this]() { publish(false); });
+	connect(&Marathon::instance(), &Marathon::changed, this, [this]() { publish(false); });
 	connect(&Auth::instance(), &Auth::changed, this, [this]() {
 		if (!d)
 			return;
@@ -431,6 +433,10 @@ void Regia::publish(bool force)
 	}
 	st["fps"] = obs_get_active_fps();
 	st["alerts"] = QJsonArray::fromStringList(Assistant::instance().alerts());
+	{
+		Marathon &mt = Marathon::instance();
+		st["timer"] = QJsonObject{{"active", mt.running()}, {"paused", mt.paused()}, {"remaining", mt.remaining()}};
+	}
 	st["feed"] = Feed::instance().recentJson(25);
 
 	// Si manda solo se cambia qualcosa (i secondi li conta il telefono), più un segnale ogni 5 s
@@ -726,6 +732,20 @@ void Regia::runCommand(const QString &json)
 				d->ws->send(QJsonDocument(r).toJson(QJsonDocument::Compact).toStdString());
 		}).detach();
 		return;
+	} else if (cmd == "timer") {
+		Marathon &mt = Marathon::instance();
+		QString a = m.value("action").toString();
+		double sec = m.value("seconds").toDouble();
+		if (a == "add")
+			mt.addSeconds(sec, "telefono");
+		else if (a == "pause")
+			mt.pause(true);
+		else if (a == "resume")
+			mt.pause(false);
+		else if (a == "start" && sec > 0)
+			mt.begin(sec);
+		else
+			ok = false, error = "azione sconosciuta";
 	} else if (cmd == "record") {
 		bool on = m.value("on").toBool();
 		if (on && !obs_frontend_recording_active())

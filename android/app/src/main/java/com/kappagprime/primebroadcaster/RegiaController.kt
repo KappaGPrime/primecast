@@ -471,6 +471,126 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         send(JSONObject().put("cmd", "channel_get"))
     }
 
+    // --- timer maratona (lo stesso del plugin) -----------------------------------------------
+    private var timerButton: MaterialButton? = null
+    private var timerText: TextView? = null
+    private var timerPause: MaterialButton? = null
+
+    private fun ensureTimerButton() {
+        if (timerButton != null) return
+        val parent = liveRow.parent as? LinearLayout ?: return
+        val b = MaterialButton(activity, null, com.google.android.material.R.attr.materialButtonOutlinedStyle)
+        b.text = "Timer maratona"
+        b.setOnClickListener { openTimer() }
+        parent.addView(b, parent.indexOfChild(liveRow) + 2,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        timerButton = b
+    }
+
+    private fun fmtTimer(sec: Double): String {
+        val neg = sec < 0
+        var t = kotlin.math.floor(kotlin.math.abs(sec)).toLong()
+        val d = t / 86400; t %= 86400
+        val body = String.format("%02d:%02d:%02d", t / 3600, (t % 3600) / 60, t % 60)
+        return (if (neg) "−" else "") + (if (d > 0) "${d}g " else "") + body
+    }
+
+    // «+10m», «-1h30m», «+45s», «1,5s», «90» → secondi
+    private fun parseDur(raw: String): Double? {
+        var s = raw.trim().lowercase().replace(',', '.').replace(" ", "")
+        if (s.isEmpty()) return null
+        var sign = 1.0
+        if (s.startsWith("+")) s = s.drop(1) else if (s.startsWith("-")) { sign = -1.0; s = s.drop(1) }
+        val re = Regex("(\\d+(?:\\.\\d+)?)(g|d|h|m|s)?")
+        var total = 0.0
+        var used = 0
+        for (m in re.findAll(s)) {
+            val v = m.groupValues[1].toDouble()
+            total += when (m.groupValues[2]) { "g", "d" -> v * 86400; "h" -> v * 3600; "m" -> v * 60; else -> v }
+            used += m.value.length
+        }
+        return if (used == s.length && used > 0) sign * total else null
+    }
+
+    private fun timerCmd(action: String, seconds: Double = 0.0) =
+        send(JSONObject().put("cmd", "timer").put("action", action).put("seconds", seconds))
+
+    private fun openTimer() {
+        val box = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; setPadding(48, 16, 48, 0) }
+        val big = TextView(activity).apply {
+            textSize = 34f; gravity = Gravity.CENTER; setTypeface(typeface, Typeface.BOLD); setPadding(0, 8, 0, 16)
+        }
+        box.addView(big)
+        val pauseB = MaterialButton(activity)
+        pauseB.setOnClickListener {
+            val t = state?.optJSONObject("timer")
+            timerCmd(if (t?.optBoolean("paused") == true) "resume" else "pause")
+        }
+        box.addView(pauseB)
+        val quick = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
+        for (m in listOf(-10, -1, 1, 10)) {
+            val b = MaterialButton(activity, null, com.google.android.material.R.attr.materialButtonOutlinedStyle)
+            b.text = (if (m > 0) "+" else "−") + kotlin.math.abs(m) + "m"
+            b.setOnClickListener { timerCmd("add", m * 60.0) }
+            quick.addView(b, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = 6 })
+        }
+        box.addView(quick)
+        val custom = field("es. +45s, -1h30m, +2,5m")
+        box.addView(label("Aggiungi o togli")); box.addView(custom)
+        val addB = MaterialButton(activity).apply { text = "Applica" }
+        addB.setOnClickListener {
+            val v = parseDur(custom.text.toString())
+            if (v == null) toast("Scrivi per esempio +45s, -10m o +1h30m") else { timerCmd("add", v); custom.setText("") }
+        }
+        box.addView(addB)
+        val startF = field("Durata iniziale, es. 24h")
+        box.addView(label("Avvia da capo")); box.addView(startF)
+        val startB = MaterialButton(activity, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply { text = "Avvia da capo" }
+        startB.setOnClickListener {
+            val v = parseDur(startF.text.toString())
+            if (v == null || v <= 0) { toast("Scrivi la durata, es. 24h"); return@setOnClickListener }
+            confirm("Ripartire il timer da ${fmtTimer(v)}?", "Avvia") { timerCmd("start", v) }
+        }
+        box.addView(startB)
+        timerText = big
+        timerPause = pauseB
+        val dlg = AlertDialog.Builder(activity)
+            .setTitle("Timer maratona")
+            .setView(ScrollView(activity).apply { addView(box) })
+            .setNegativeButton("Chiudi", null)
+            .create()
+        dlg.setOnDismissListener { timerText = null; timerPause = null }
+        dlg.show()
+        renderTimer()
+    }
+
+    private val timerTick = object : Runnable {
+        override fun run() {
+            renderTimer()
+            if (timerText != null) main.postDelayed(this, 500)
+        }
+    }
+
+    private fun renderTimer() {
+        val big = timerText ?: return
+        val t = state?.optJSONObject("timer")
+        if (t == null || !t.optBoolean("active")) {
+            big.text = "Fermo"
+            timerPause?.isEnabled = false
+            timerPause?.text = "Pausa"
+        } else {
+            // il tempo scorre anche tra un aggiornamento e l'altro
+            var rem = t.optDouble("remaining")
+            if (!t.optBoolean("paused")) rem -= (System.currentTimeMillis() - stateAt) / 1000.0
+            big.text = fmtTimer(rem)
+            big.setTextColor(if (rem < 0) Color.parseColor("#FF4D5E") else ContextCompat.getColor(activity, R.color.pb_text))
+            timerPause?.isEnabled = true
+            timerPause?.text = if (t.optBoolean("paused")) "Riprendi" else "Pausa"
+        }
+        main.removeCallbacks(timerTick)
+        if (timerText != null) main.postDelayed(timerTick, 500)
+    }
+
     private fun fillChannel(m: JSONObject) {
         channelTitle?.let { if (it.text.isEmpty()) it.setText(m.optString("title")) }
         channelGame?.let { if (it.text.isEmpty()) it.setText(m.optString("game")) }
@@ -622,6 +742,8 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         liveRow.visibility = if (ready && (can("stream") || can("record"))) View.VISIBLE else View.GONE
         streamButton.visibility = if (can("stream")) View.VISIBLE else View.GONE
         ensureChannelButton()
+        ensureTimerButton()
+        timerButton?.visibility = if (ready && can("stream")) View.VISIBLE else View.GONE
         infoButton?.visibility = if (ready && can("stream")) View.VISIBLE else View.GONE
         recordButton.visibility = if (can("record")) View.VISIBLE else View.GONE
         if (st != null) {

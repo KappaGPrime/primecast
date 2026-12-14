@@ -292,6 +292,10 @@ const CMD_PERM = {
 	handoff_to_pc: 'stream',
 	handoff_to_phone: 'stream',
 	record: 'record',
+	channel_get: 'stream',
+	channel_set: 'stream',
+	chat_send: 'chat',
+	timer: 'stream',
 };
 
 // Comando a OBS con una semplice richiesta (per il passaggio telefono ↔ PC): risponde quando OBS ha eseguito.

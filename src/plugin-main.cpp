@@ -40,6 +40,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include "handoff.hpp"
 #include "claude_dock.hpp"
 #include "assistant.hpp"
+#include "marathon.hpp"
 #include "voice.hpp"
 #include "twitch_web.hpp"
 #include "feed.hpp"
@@ -189,6 +190,7 @@ static void on_frontend_event(enum obs_frontend_event event, void *)
 		// Il browser interno va liberato prima che OBS chiuda il suo (altrimenti crash in chiusura)
 		twitchweb::shutdown();
 		Feed::instance().shutdown();
+		Marathon::instance().shutdown();
 		Regia::instance().shutdown();
 		Voice::instance().shutdown();
 		Assistant::instance().shutdown();
@@ -222,6 +224,7 @@ bool obs_module_load(void)
 	// OBS si apre prima: i servizi partono dopo, uno alla volta, a OBS già aperto
 	Assistant::instance().start();
 	QTimer::singleShot(2000, [] { qint64 t0 = QDateTime::currentMSecsSinceEpoch(); Regia::instance().start(); blog(LOG_INFO, "[prime-broadcaster] avvio Regia %lld ms", (long long)(QDateTime::currentMSecsSinceEpoch() - t0)); });
+	QTimer::singleShot(3000, [] { Marathon::instance().start(); });
 	QTimer::singleShot(4000, [] { qint64 t0 = QDateTime::currentMSecsSinceEpoch(); Feed::instance().start(); blog(LOG_INFO, "[prime-broadcaster] avvio Feed %lld ms", (long long)(QDateTime::currentMSecsSinceEpoch() - t0)); });
 	QTimer::singleShot(7000, [] { Feed::instance().syncSeToken(); });
 	QTimer::singleShot(10000, [] { qint64 t0 = QDateTime::currentMSecsSinceEpoch(); Voice::instance().start(); blog(LOG_INFO, "[prime-broadcaster] avvio Voice %lld ms", (long long)(QDateTime::currentMSecsSinceEpoch() - t0)); }); // il riconoscimento vocale è il più pesante
@@ -249,6 +252,8 @@ bool obs_module_load(void)
 		});
 		QObject::connect(menu->addAction(QString::fromUtf8("Passaggio telefono / PC")), &QAction::triggered,
 				 [main]() { handoff::settings(main); });
+		QObject::connect(menu->addAction(QString::fromUtf8("Timer maratona")), &QAction::triggered,
+				 [main]() { Marathon::instance().openWindow(main); });
 		QObject::connect(menu->addAction(QString::fromUtf8("Impostazioni consigliate")), &QAction::triggered,
 				 [main]() { setupwizard::run(main); });
 		menu->addSeparator();

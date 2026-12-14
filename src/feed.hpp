@@ -91,6 +91,7 @@ public:
 
 signals:
 	void changed();
+	void incoming(FeedEvent e); // ogni evento in arrivo, prima di raggrupparlo (timer maratona)
 	void statsChanged();
 	void loadingChanged(bool on);
 

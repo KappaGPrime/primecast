@@ -384,6 +384,8 @@ void Feed::add(FeedEvent e)
 			return;
 	if (e.time == 0)
 		e.time = now();
+	if (!loading)
+		emit incoming(e);
 	// Regali: ogni «pacchetto» resta una riga sua, come su StreamElements.
 	// Un regalo di 5 sub arriva come una riga «ha regalato 5 sub» più 5 singoli (uno per chi lo riceve):
 	// i singoli che appartengono al pacchetto non si mostrano. Un regalo a una persona sola resta

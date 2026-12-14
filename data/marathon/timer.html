@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Timer maratona</title>
+<style>
+html,body{margin:0;height:100%;background:transparent;overflow:hidden}
+#wrap{position:absolute;inset:0;display:flex;align-items:center;justify-content:center}
+#box{position:relative;display:flex;flex-direction:column;align-items:center;padding:.15em .5em;box-sizing:border-box}
+#bgimg{position:absolute;inset:0;background-size:cover;background-position:center;border-radius:inherit;z-index:-1}
+.lab{font-size:.28em;letter-spacing:.06em;opacity:.95}
+#t{font-variant-numeric:tabular-nums;white-space:nowrap;line-height:1.05;transition:color .4s}
+.d{position:absolute;left:50%;top:50%;font-weight:bold;white-space:nowrap;pointer-events:none;font-size:.5em}
+@keyframes trema{0%,100%{transform:translate(0)}20%{transform:translate(-4px,2px) rotate(-1deg)}40%{transform:translate(4px,-2px) rotate(1deg)}60%{transform:translate(-3px,1px)}80%{transform:translate(3px,-1px)}}
+@keyframes salto{0%,100%{transform:translateY(0)}40%{transform:translateY(-18%)}}
+@keyframes pulsa{0%,100%{transform:scale(1)}50%{transform:scale(1.12)}}
+@keyframes bagliore{0%,100%{filter:none}50%{filter:drop-shadow(0 0 .25em currentColor) drop-shadow(0 0 .5em currentColor)}}
+@keyframes rimbalzo{0%{transform:scale(1)}30%{transform:scale(1.2,.85)}55%{transform:scale(.9,1.1)}75%{transform:scale(1.05,.97)}100%{transform:scale(1)}}
+@keyframes tremaforte{0%,100%{transform:translate(0)}25%{transform:translate(-10px,4px) rotate(-2deg)}50%{transform:translate(10px,-4px) rotate(2deg)}75%{transform:translate(-8px,-3px)}}
+@keyframes lampeggia{0%,100%{opacity:1}50%{opacity:.15}}
+@keyframes cade{0%{transform:translate(-50%,-260%) scale(1.3);opacity:0}25%{opacity:1}75%{transform:translate(-50%,-50%) scale(1);opacity:1}100%{transform:translate(-50%,-50%) scale(.3);opacity:0}}
+@keyframes sale{0%{transform:translate(-50%,0);opacity:0}20%{opacity:1}100%{transform:translate(-50%,-220%);opacity:0}}
+@keyframes pop{0%{transform:translate(-50%,-50%) scale(.2);opacity:0}30%{transform:translate(-50%,-160%) scale(1.5);opacity:1}100%{transform:translate(-50%,-180%) scale(2.2);opacity:0}}
+@keyframes scivola{0%{transform:translate(250%,-50%);opacity:0}30%{transform:translate(60%,-50%);opacity:1}80%{opacity:1}100%{transform:translate(-50%,-50%);opacity:0}}
+@keyframes pioggia{0%{transform:translate(var(--x),-300%);opacity:0}20%{opacity:1}100%{transform:translate(var(--x),40%);opacity:0}}
+</style></head><body>
+<div id="wrap"><div id="box"><div id="bgimg"></div><div class="lab" id="top"></div><div id="t">--:--:--</div><div class="lab" id="bottom"></div></div></div>
+<script>
+let S=null,off=0,lastDelta=-1,lastText='',lookKey='';
+const $=id=>document.getElementById(id);
+function fmt(sec,mode){const neg=sec<0;let t=Math.floor(Math.abs(sec));const d=Math.floor(t/86400),h=Math.floor(t%86400/3600),m=Math.floor(t%3600/60),s=t%60;const p=n=>String(n).padStart(2,'0');
+ let r=(d>0&&mode!=='hours')?`${d}g ${p(h)}:${p(m)}:${p(s)}`:`${p(mode==='hours'?Math.floor(t/3600):h)}:${p(m)}:${p(s)}`;return (neg?'−':'')+r}
+function hexA(h,a){h=h.replace('#','');const n=parseInt(h,16);return `rgba(${n>>16&255},${n>>8&255},${n&255},${a})`}
+function applyLook(L){const k=JSON.stringify(L);if(k===lookKey)return;lookKey=k;const b=$('box');
+ b.style.fontFamily=`'${L.font}',sans-serif`;b.style.fontSize=L.size+'px';b.style.fontWeight='bold';b.style.borderRadius=L.radius+'px';
+ const w=L.outlineW;b.style.webkitTextStroke=w>0?`${w}px ${L.outline}`:'';b.style.paintOrder='stroke fill';
+ b.style.textShadow=L.shadow?'0 .05em .12em rgba(0,0,0,.7)':'none';
+ b.style.background=L.bg==='color'?hexA(L.bgColor,L.bgOpacity/100):'transparent';
+ $('bgimg').style.backgroundImage=L.bg==='image'&&L.bgImage?`url(/bg?v=${encodeURIComponent(L.bgImage)})`:'none';
+ $('top').textContent=L.top||'';$('top').style.display=L.top?'':'none';$('bottom').textContent=L.bottom||'';$('bottom').style.display=L.bottom?'':'none'}
+function colorFor(rem){let c=S.look.color;const now=new Date(),hm=now.getHours()*60+now.getMinutes();
+ for(const r of S.rules||[]){if(r.kind==='clock'){const [h,m]=(r.time||'00:00').split(':').map(Number);if(hm>=h*60+m)c=r.color}else if(rem<r.sec)c=r.color}return c}
+function play(el,name,dur){if(!name||name==='none')return;el.style.animation='none';void el.offsetWidth;el.style.animation=`${name} ${dur}s ease-out`}
+function delta(s){const a=S.anim.delta;if(a==='none')return;const txt=(s>0?'+':'−')+fmtShort(Math.abs(s));const col=s>0?'#3CDC8C':'#FF4D5E';
+ const n=a==='pioggia'?5:1;for(let i=0;i<n;i++){const d=document.createElement('div');d.className='d';d.textContent=txt;d.style.color=col;
+  if(a==='pioggia'){d.style.setProperty('--x',`${-50+(i-2)*90}%`);d.style.animation=`pioggia 1.6s ease-in ${i*0.12}s both`}else d.style.animation=`${a} 1.6s ease-out both`;
+  $('box').appendChild(d);setTimeout(()=>d.remove(),2600)}
+ setTimeout(()=>play($('t'),S.anim.timer,.6),a==='cade'?1000:300)}
+function fmtShort(s){s=Math.round(s*10)/10;if(s<60)return s+'s';if(s<3600)return (Math.round(s/6)/10)+'m';return (Math.round(s/360)/10)+'h'}
+async function poll(){try{const r=await fetch('/state',{cache:'no-store'});const j=await r.json();off=j.now-Date.now();
+ if(S===null){lastDelta=j.deltas.length?j.deltas[j.deltas.length-1].id:0}S=j;applyLook(j.look);
+ for(const d of j.deltas){if(d.id>lastDelta){lastDelta=d.id;delta(d.s)}}}catch(e){}setTimeout(poll,250)}
+function frame(){if(S){let rem=S.remaining;if(S.active&&!S.paused)rem=(S.endAt-(Date.now()+off))/1000;
+ const txt=fmt(rem,S.look.days);const t=$('t');if(txt!==lastText){t.textContent=txt;lastText=txt}t.style.color=colorFor(rem);
+ const zero=S.anim.zero;if(S.active&&rem<=0&&zero!=='none'){if(!t.dataset.z){t.dataset.z=1;t.style.animation=`${zero} ${zero==='lampeggia'?1:.5}s infinite`}}else if(t.dataset.z){delete t.dataset.z;t.style.animation=''}}
+ requestAnimationFrame(frame)}
+poll();frame();
+</script></body></html>
