@@ -622,3 +622,16 @@ int existsImpl(const QString &service, const QString &fileId, const QString &nam
 	return r.ok() ? 1 : -1;
 }
 } // namespace vodcloud
+
+namespace vodcloud {
+QString webUrl(const QString &service)
+{
+	if (service == "youtube")
+		return "https://studio.youtube.com/";
+	if (service == "dropbox")
+		return "https://www.dropbox.com/home";
+	QMutexLocker lock(&mutex);
+	QString folder = loadAll().value("gdrive").toObject().value("folder").toString();
+	return folder.isEmpty() ? "https://drive.google.com/drive/my-drive" : "https://drive.google.com/drive/folders/" + folder;
+}
+} // namespace vodcloud

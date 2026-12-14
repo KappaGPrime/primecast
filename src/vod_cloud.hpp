@@ -9,6 +9,8 @@ QString accountName(const QString &service);
 // Apre il browser per collegare l'account; done(ok, errore) sul thread dell'interfaccia
 void link(const QString &service, std::function<void(bool, QString)> done);
 void unlink(const QString &service);
+// Pagina web dove si vedono i VOD caricati
+QString webUrl(const QString &service);
 // Carica un file (da un thread di lavoro). progress(byte inviati, totale). Ritorna "" se tutto ok, altrimenti l'errore.
 QString upload(const QString &service, const QString &path, const std::function<void(qint64, qint64)> &progress,
 	       QString *fileId = nullptr);

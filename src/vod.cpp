@@ -23,6 +23,8 @@
 #include <QPushButton>
 #include <QProgressBar>
 #include <QMap>
+#include <QDesktopServices>
+#include <QUrl>
 #include <QTimer>
 #include <QVBoxLayout>
 
@@ -226,10 +228,15 @@ QWidget *section(QWidget *parent)
 				m.setWindowTitle(QString::fromUtf8("Cloud"));
 				m.setText(QString::fromUtf8("Cosa vuoi fare con questo account?"));
 				auto *use = m.addButton(QString::fromUtf8("Salva qui i VOD"), QMessageBox::AcceptRole);
+				auto *web = m.addButton(QString::fromUtf8("Apri nel browser"), QMessageBox::ActionRole);
 				auto *off = m.addButton(QString::fromUtf8("Scollega"), QMessageBox::DestructiveRole);
 				m.addButton(QString::fromUtf8("Annulla"), QMessageBox::RejectRole);
 				m.exec();
 				QJsonObject st = load();
+				if (m.clickedButton() == web) {
+					QDesktopServices::openUrl(QUrl(vodcloud::webUrl(id)));
+					return;
+				}
 				if (m.clickedButton() == use)
 					st["service"] = id;
 				else if (m.clickedButton() == off)
