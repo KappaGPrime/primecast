@@ -413,17 +413,17 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
     // --- titolo, categoria e messaggi in chat (li cambia OBS col suo collegamento a Twitch) ----
     private var channelTitle: EditText? = null
     private var channelGame: EditText? = null
-    private var channelButton: MaterialButton? = null
+    private var infoButton: MaterialButton? = null
 
     private fun ensureChannelButton() {
-        if (channelButton != null) return
+        if (infoButton != null) return
         val parent = liveRow.parent as? LinearLayout ?: return
         val b = MaterialButton(activity, null, com.google.android.material.R.attr.materialButtonOutlinedStyle)
         b.text = "Titolo, categoria e chat"
         b.setOnClickListener { openChannel() }
         parent.addView(b, parent.indexOfChild(liveRow) + 1,
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-        channelButton = b
+        infoButton = b
     }
 
     private fun field(hint: String, lines: Int = 1): EditText = EditText(activity).apply {
@@ -480,7 +480,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
 
     private fun render() {
         val c = channel
-        channelButton.text = when {
+        infoButton.text = when {
             !Auth.loggedIn -> "Accedi con Twitch"
             c == null -> "Canale"
             c.own -> "${c.name} ▾"
@@ -622,7 +622,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         liveRow.visibility = if (ready && (can("stream") || can("record"))) View.VISIBLE else View.GONE
         streamButton.visibility = if (can("stream")) View.VISIBLE else View.GONE
         ensureChannelButton()
-        channelButton?.visibility = if (ready && can("stream")) View.VISIBLE else View.GONE
+        infoButton?.visibility = if (ready && can("stream")) View.VISIBLE else View.GONE
         recordButton.visibility = if (can("record")) View.VISIBLE else View.GONE
         if (st != null) {
             val live = st.optBoolean("streaming")
