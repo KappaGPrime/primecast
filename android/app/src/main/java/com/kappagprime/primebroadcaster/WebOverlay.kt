@@ -372,12 +372,10 @@ for(const it of SPEC.items||[])add(root,it);
 // che finisce in una texture di OpenGL. Animazioni, GIF e video funzionano come in OBS, anche con
 // l'app in secondo piano.
 class WebLayer(private val context: Context, val source: PcSource) {
+
     companion object {
         // {"active":..,"paused":..,"remaining":secondi,"at":ms}: aggiornato dalla Regia
         @Volatile var timerJson = "{}"
-    }
-
-    companion object {
         private const val TAG = "PB-Web"
     }
 
