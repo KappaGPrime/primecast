@@ -5,7 +5,7 @@ html,body{margin:0;height:100%;background:transparent;overflow:hidden}
 #wrap{position:absolute;inset:0;display:flex;align-items:center;justify-content:center}
 #box{position:relative;display:flex;flex-direction:column;align-items:center;padding:.15em .5em;box-sizing:border-box}
 #bgimg{position:absolute;inset:0;background-size:cover;background-position:center;border-radius:inherit;z-index:-1}
-.lab{font-size:.28em;letter-spacing:.06em;opacity:.95}
+.lab{font-size:.28em;letter-spacing:.06em;padding:.05em .35em;border-radius:.25em;-webkit-text-stroke:0}
 #t{font-variant-numeric:tabular-nums;white-space:nowrap;line-height:1.05;transition:color .4s}
 .d{position:absolute;left:50%;top:50%;font-weight:bold;white-space:nowrap;pointer-events:none;font-size:.5em}
 @keyframes trema{0%,100%{transform:translate(0)}20%{transform:translate(-4px,2px) rotate(-1deg)}40%{transform:translate(4px,-2px) rotate(1deg)}60%{transform:translate(-3px,1px)}80%{transform:translate(3px,-1px)}}
@@ -33,7 +33,10 @@ function applyLook(L){const k=JSON.stringify(L);if(k===lookKey)return;lookKey=k;
  const w=L.outlineW;b.style.webkitTextStroke=w>0?`${w}px ${L.outline}`:'';b.style.paintOrder='stroke fill';
  b.style.textShadow=L.shadow?'0 .05em .12em rgba(0,0,0,.7)':'none';
  b.style.background=L.bg==='color'?hexA(L.bgColor,L.bgOpacity/100):'transparent';
- $('bgimg').style.backgroundImage=L.bg==='image'&&L.bgImage?`url(/bg?v=${encodeURIComponent(L.bgImage)})`:'none';
+ const im=$('bgimg');im.style.backgroundImage=L.bg==='image'&&L.bgImage?`url(/bg?v=${encodeURIComponent(L.bgImage)})`:'none';
+ const z=(L.bgZoom||100)/100;im.style.backgroundSize=L.bgFit==='stretch'?`${100*z}% ${100*z}%`:(z===1?(L.bgFit==='cover'?'cover':'contain'):(L.bgFit==='cover'?`${130*z}%`:`${100*z}%`));
+ im.style.backgroundRepeat='no-repeat';im.style.backgroundPosition=`${L.bgX??50}% ${L.bgY??50}%`;
+ for(const id of ['top','bottom']){const e=$(id);e.style.color=L.labColor||'#fff';e.style.fontSize=((L.labSize||28)/100)+'em';e.style.background=(L.labBgOpacity||0)>0?hexA(L.labBg||'#000000',L.labBgOpacity/100):'transparent'}
  $('top').textContent=L.top||'';$('top').style.display=L.top?'':'none';$('bottom').textContent=L.bottom||'';$('bottom').style.display=L.bottom?'':'none'}
 function colorFor(rem){let c=S.look.color;const now=new Date(),hm=now.getHours()*60+now.getMinutes();
  for(const r of S.rules||[]){if(r.kind==='clock'){const [h,m]=(r.time||'00:00').split(':').map(Number);if(hm>=h*60+m)c=r.color}else if(rem<r.sec)c=r.color}return c}

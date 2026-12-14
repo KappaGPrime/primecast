@@ -3,12 +3,16 @@
 <style>
 html,body{margin:0;height:100%;background:transparent;overflow:hidden;font-family:'Segoe UI',Arial,sans-serif}
 #wrap{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px}
+#wrap.sotto{flex-direction:column-reverse}#wrap.sinistra{flex-direction:row}#wrap.destra{flex-direction:row-reverse}
+#txt{display:flex;flex-direction:column;align-items:center;z-index:2}
+#wrap.dentro #txt{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%)}
+#wrap.sinistra svg,#wrap.destra svg{width:70%;height:80%}
 #lab{font-size:34px;font-weight:700;text-shadow:0 2px 6px rgba(0,0,0,.7)}
 #num{font-size:26px;font-weight:700;text-shadow:0 2px 6px rgba(0,0,0,.7);font-variant-numeric:tabular-nums}
 svg{width:92%;height:62%;overflow:visible}
 .fillr{transition:all .8s cubic-bezier(.2,.8,.2,1)}
 </style></head><body>
-<div id="wrap"><div id="lab"></div><svg id="svg" preserveAspectRatio="xMidYMid meet"></svg><div id="num"></div></div>
+<div id="wrap"><div id="txt"><div id="lab"></div><div id="num"></div></div><svg id="svg" preserveAspectRatio="xMidYMid meet"></svg></div>
 <script>
 // Ogni forma: viewBox, sagoma, e verso di riempimento (da sinistra «x» o dal basso «y»)
 const SHAPES={
@@ -35,6 +39,7 @@ function show(g){const k=g.shape+g.fill+g.empty;if(k!==key){key=k;build(g)}
  const frac=Math.max(0,Math.min(1,g.value/(g.target||1)));const ring=$('ring');
  if(ring){const c=2*Math.PI*80;ring.setAttribute('stroke-dasharray',`${c*frac} ${c}`)}
  const r=$('fill');if(r){const W=+r.dataset.w,H=+r.dataset.h;if(r.dataset.dir==='x')r.setAttribute('width',W*frac);else{r.setAttribute('y',H*(1-frac));r.setAttribute('height',H*frac)}}
+ $('wrap').className=g.pos||'sopra';$('lab').style.fontSize=(g.labelSize||34)+'px';$('num').style.fontSize=(g.numSize||26)+'px';
  $('lab').textContent=g.label||'';$('lab').style.color=g.text;$('num').style.color=g.text;
  const n=v=>g.source==='euro'?v.toFixed(2).replace('.',',')+' €':g.source==='tempo'?v.toFixed(1).replace('.',',')+' h':Math.round(v*100)/100;
  $('num').textContent=`${n(g.value)} / ${n(g.target)}`;document.body.style.display=g.on?'':'none'}
