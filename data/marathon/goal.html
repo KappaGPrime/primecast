@@ -53,7 +53,7 @@ function build(g){const svg=$('svg');const ns='http://www.w3.org/2000/svg';svg.i
 let shown=-1,pending=null;
 function show(g,anim){const k=g.shape+g.fill+g.empty;if(k!==key){key=k;build(g);shown=-1}
  // con l'effetto dal timer la barra si riempie quando il liquido arriva
- if(shown>=0&&g.value>shown&&anim&&anim.flow==='liquido'&&!pending){pending=setTimeout(()=>{pending=null;draw(g,anim)},1300);return}
+ if(shown>=0&&g.value>shown&&anim&&anim.flow==='liquido'&&!pending){pending=setTimeout(()=>{pending=null;draw(g,anim)},2000);return}
  if(pending)return;draw(g,anim)}
 function draw(g,anim){shown=g.value;const cls='fillr f-'+((anim&&anim.goalFill)||'liscia');for(const id of ['fill','ring','wavepos']){const e=$(id);if(e)e.setAttribute('class',cls)}
  const wpos=$('wavepos');const fracNow=Math.max(0,Math.min(1,g.value/(g.target||1)));if(wpos)wpos.style.display=(anim&&anim.goalFill==='liquido'&&fracNow>0&&fracNow<1)?'':'none';

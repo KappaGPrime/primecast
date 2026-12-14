@@ -40,6 +40,7 @@
 #include <QTimer>
 #include <QVBoxLayout>
 
+#include <algorithm>
 #include <atomic>
 #include <memory>
 #include <QAbstractItemModel>
@@ -328,6 +329,10 @@ void Marathon::addSeconds(double s, const QString &why)
 	else
 		endAt += ms;
 	applyCap();
+	if (batching) { // più eventi insieme (es. prova con 10 sub): un solo «+» alla fine
+		batchSum += s;
+		return;
+	}
 	deltas.append(QJsonObject{{"id", ++deltaId}, {"s", s}});
 	while (deltas.size() > 10)
 		deltas.removeFirst();
@@ -747,7 +752,7 @@ void Marathon::openWindow(QWidget *parent)
 				 QString::fromUtf8("Bit"), QString::fromUtf8("Donazione in euro"), QString::fromUtf8("Raid (spettatori)")},
 				{"time", "t1", "t2", "t3", "prime", "gift", "bits", "tip", "raid"}, "time");
 	auto *testValue = new QLineEdit();
-	testValue->setPlaceholderText(QString::fromUtf8("tempo: +30s, -5m, +1h · regalate/bit/euro/raid: quantità"));
+	testValue->setPlaceholderText(QString::fromUtf8("tempo: +30s, -5m, +1h · sub: quante (es. 10) · regalate/bit/euro/raid: quantità"));
 	auto *testBtn = new QPushButton(QString::fromUtf8("Prova"));
 	auto *testRow = new QHBoxLayout();
 	testRow->addWidget(testKind);
@@ -1165,7 +1170,27 @@ void Marathon::openWindow(QWidget *parent)
 			e.value = 1;
 			e.what = k == "prime" ? "Prime" : k == "t3" ? "Tier 3" : k == "t2" ? "Tier 2" : "Tier 1";
 		}
-		onEvent(e);
+		if (k == "gift" || k == "bits" || k == "tip" || k == "raid") {
+			onEvent(e);
+			return;
+		}
+		// sub: tante quante ne scrivi (ognuna da una persona diversa), con un solo «+» alla fine
+		int count = std::clamp((int)std::lround(amount), 1, 1000);
+		batching = true;
+		batchSum = 0;
+		for (int i = 0; i < count; i++) {
+			FeedEvent one = e;
+			one.login = QString("prova%1").arg(++n);
+			one.id = "prova-" + one.login;
+			onEvent(one);
+		}
+		batching = false;
+		if (batchSum != 0) {
+			deltas.append(QJsonObject{{"id", ++deltaId}, {"s", batchSum}});
+			while (deltas.size() > 10)
+				deltas.removeFirst();
+		}
+		save();
 	});
 
 	connect(startBtn, &QPushButton::clicked, dlg, [this, dlg, collect, startHours]() {

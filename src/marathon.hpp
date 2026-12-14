@@ -50,4 +50,6 @@ private:
 	double goalSubs = 0, goalBits = 0, goalEuro = 0, goalExtra = 0;
 	QJsonArray deltas;      // ultimi +/− per le animazioni
 	int deltaId = 0;
+	bool batching = false;
+	double batchSum = 0;
 };
