@@ -1,4 +1,12 @@
 #include "claude_dock.hpp"
+#include "assistant.hpp"
+#include "regia.hpp"
+#include <util/platform.h>
+#include <util/config-file.h>
+#include <QDir>
+#include <QFileInfo>
+#include <QDialog>
+#include <QPointer>
 
 #include "http.hpp"
 #include "twitch.hpp"
@@ -37,11 +45,14 @@ QString voice_transcribe(const std::vector<short> &pcm);
 
 namespace {
 
-const char *MODEL = "claude-sonnet-5-5";
+const char *MODEL_FAST = "claude-haiku-5-5";  // risponde quasi sempre lui (costa pochissimo)
+const char *MODEL_EXPERT = "claude-sonnet-5-5"; // per i problemi difficili
 
 const char *WARNING =
-	"Claude userà una chiave API di Anthropic: è a consumo, si paga a parte sul sito di Anthropic. "
-	"Con l'abbonamento gratuito non funziona: senza chiave restano i comandi base (comandi vocali e regia).";
+	"L'assistente usa una chiave API di Claude (Anthropic): è a consumo, ma costa pochissimo (di solito una "
+	"frazione di centesimo a domanda). Se hai Claude Max, i crediti API mensili inclusi nel piano coprono "
+	"tutto: collega un'organizzazione della Console al piano da claude.ai → Impostazioni → Fatturazione → "
+	"Crediti API, e crea lì la chiave.";
 
 QString keyPath()
 {
@@ -123,6 +134,10 @@ QJsonArray tools()
 		tool("set_title", "Cambia il titolo della diretta su Twitch.", {{"title", str("nuovo titolo")}}, {"title"}),
 		tool("set_category", "Cambia la categoria (gioco) su Twitch cercandola per nome.", {{"name", str("nome del gioco o categoria")}}, {"name"}),
 		tool("send_chat", "Scrive un messaggio nella chat di Twitch del canale.", {{"message", str("testo del messaggio")}}, {"message"}),
+		tool("obs_diagnosis", "Controllo completo per trovare problemi: impostazioni video, uscita (encoder, bitrate), statistiche (fotogrammi persi per rete, saltati per l'encoder, in ritardo nel rendering, uso CPU), fonti di tutte le scene con tipo, dimensioni (0x0 = nera o vuota) e attività, avvisi già trovati dal plugin.", {}, {}),
+		tool("obs_log", "Ultime righe del file di log di OBS di questa sessione (errori di fonti, encoder, rete, plugin).", {}, {}),
+		tool("source_settings", "Impostazioni complete di una fonte (dispositivo, finestra catturata, URL, metodo di cattura...).", {{"source", str("nome della fonte")}}, {"source"}),
+		tool("use_expert", "Passa al modello più bravo (Sonnet) per il resto della conversazione, quando il problema è complicato o non sei riuscito a risolverlo.", {}, {}),
 	};
 }
 
@@ -144,6 +159,80 @@ bool audioCb(void *param, obs_source_t *src)
 				{"muted", obs_source_muted(src)},
 				{"db", mul > 0 ? 20.0 * log10(mul) : -100.0}});
 	return true;
+}
+
+bool diagSourceCb(void *param, obs_source_t *src)
+{
+	if (obs_source_is_scene(src) || obs_source_is_group(src))
+		return true;
+	auto *arr = static_cast<QJsonArray *>(param);
+	arr->append(QJsonObject{{"name", QString::fromUtf8(obs_source_get_name(src))},
+				{"type", QString::fromUtf8(obs_source_get_id(src))},
+				{"width", (int)obs_source_get_width(src)},
+				{"height", (int)obs_source_get_height(src)},
+				{"active", obs_source_active(src)},
+				{"showing", obs_source_showing(src)},
+				{"enabled", obs_source_enabled(src)},
+				{"muted", obs_source_muted(src)}});
+	return true;
+}
+
+QJsonObject diagnosis()
+{
+	QJsonObject d;
+	obs_video_info ovi;
+	if (obs_get_video_info(&ovi))
+		d["video"] = QJsonObject{{"base", QString("%1x%2").arg(ovi.base_width).arg(ovi.base_height)},
+					 {"output", QString("%1x%2").arg(ovi.output_width).arg(ovi.output_height)},
+					 {"fps", ovi.fps_den ? (double)ovi.fps_num / ovi.fps_den : 0.0}};
+	config_t *prof = obs_frontend_get_profile_config();
+	if (prof) {
+		const char *mode = config_get_string(prof, "Output", "Mode");
+		bool adv = mode && strcmp(mode, "Advanced") == 0;
+		d["output"] = QJsonObject{
+			{"mode", QString::fromUtf8(mode ? mode : "")},
+			{"encoder", QString::fromUtf8(config_get_string(prof, adv ? "AdvOut" : "SimpleOutput", adv ? "Encoder" : "StreamEncoder"))},
+			{"bitrate_simple", (int)config_get_uint(prof, "SimpleOutput", "VBitrate")},
+			{"rec_format", QString::fromUtf8(config_get_string(prof, adv ? "AdvOut" : "SimpleOutput", adv ? "RecFormat2" : "RecFormat2"))}};
+	}
+	QJsonObject stats;
+	stats["render_lagged"] = (int)obs_get_lagged_frames();
+	stats["render_total"] = (int)obs_get_total_frames();
+	video_t *v = obs_get_video();
+	stats["encoder_skipped"] = (int)video_output_get_skipped_frames(v);
+	stats["encoder_total"] = (int)video_output_get_total_frames(v);
+	stats["active_fps"] = obs_get_active_fps();
+	if (obs_output_t *out = obs_frontend_get_streaming_output()) {
+		stats["stream_dropped"] = obs_output_get_frames_dropped(out);
+		stats["stream_total"] = obs_output_get_total_frames(out);
+		stats["stream_reconnecting"] = obs_output_reconnecting(out);
+		stats["stream_kbps_total_bytes"] = (double)obs_output_get_total_bytes(out);
+		obs_output_release(out);
+	}
+	d["stats"] = stats;
+	QJsonArray sources;
+	obs_enum_sources(diagSourceCb, &sources);
+	d["sources"] = sources;
+	d["plugin_alerts"] = QJsonArray::fromStringList(Assistant::instance().alerts());
+	d["streaming"] = obs_frontend_streaming_active();
+	d["recording"] = obs_frontend_recording_active();
+	return d;
+}
+
+QString logTail()
+{
+	char *dir = os_get_config_path_ptr("obs-studio/logs");
+	QDir d(QString::fromUtf8(dir ? dir : ""));
+	bfree(dir);
+	QFileInfoList files = d.entryInfoList({"*.txt"}, QDir::Files, QDir::Time);
+	if (files.isEmpty())
+		return "Log non trovato.";
+	QFile f(files.first().absoluteFilePath());
+	if (!f.open(QIODevice::ReadOnly))
+		return "Log non leggibile.";
+	QStringList lines = QString::fromUtf8(f.readAll()).split('\n');
+	// le righe di avvio con l'elenco dei monitor servono poco: si tengono le ultime 250
+	return lines.mid(std::max(0, (int)lines.size() - 250)).join('\n');
 }
 
 bool firstMic(void *param, obs_source_t *src)
@@ -192,19 +281,26 @@ ClaudeDock::ClaudeDock(QWidget *parent) : QWidget(parent)
 	auto *row = new QHBoxLayout();
 	row->setSpacing(4);
 	input = new QLineEdit(this);
-	input->setPlaceholderText(QString::fromUtf8("Chiedi a Claude… (es. «metti la scena Gameplay e muta Discord»)"));
+	input->setPlaceholderText(QString::fromUtf8("Scrivi il problema… (es. «la webcam è nera», «la live scatta»)"));
 	sendBtn = new QPushButton(QString::fromUtf8("Invia"), this);
 	micBtn = new QPushButton(QString::fromUtf8("🎤"), this);
 	micBtn->setToolTip(QString::fromUtf8("Premi, parla, ripremi: il messaggio parte da solo"));
 	micBtn->setCheckable(true);
 	micBtn->setStyleSheet("QPushButton:checked { background: #E5243B; color: white; }");
 	auto *gear = new QPushButton(QString::fromUtf8("⚙"), this);
-	gear->setToolTip(QString::fromUtf8("Chiave API di Anthropic"));
+	gear->setToolTip(QString::fromUtf8("Chiave API di Claude"));
 	for (QPushButton *b : {micBtn, gear})
 		b->setFixedWidth(34);
 	row->addWidget(input, 1);
 	row->addWidget(sendBtn);
-	row->addWidget(micBtn);
+	micBtn->hide(); // i comandi vocali con Claude sono stati tolti: resta la chat
+	expertBtn = new QPushButton(QString::fromUtf8("Non ha risolto? Più bravo"), this);
+	expertBtn->setToolTip(QString::fromUtf8("Passa dal modello veloce (Haiku) a quello più bravo (Sonnet) per questa conversazione"));
+	connect(expertBtn, &QPushButton::clicked, this, [this]() {
+		expert = !expert;
+		expertBtn->setText(expert ? QString::fromUtf8("Modello: più bravo") : QString::fromUtf8("Non ha risolto? Più bravo"));
+	});
+	lay->addWidget(expertBtn);
 	row->addWidget(gear);
 	lay->addLayout(row);
 
@@ -231,9 +327,9 @@ QString ClaudeDock::key() const
 void ClaudeDock::updateBanner()
 {
 	bool has = !key().isEmpty();
-	banner->setText(QString::fromUtf8(has ? "Claude è pronto. Le azioni normali (scene, fonti, audio, chat) le fa subito; "
-						"per avviare o fermare diretta e registrazione chiede conferma."
-					      : "Per usare Claude premi ⚙ e incolla la tua chiave API di Anthropic.\n") +
+	banner->setText(QString::fromUtf8(has ? "Scrivimi cosa non va in OBS: controllo le tue impostazioni e ti dico come risolvere "
+						"(o lo sistemo io quando posso)."
+					      : "Per usare l'assistente premi ⚙ e incolla la tua chiave API di Claude.\n") +
 			(has ? QString() : QString::fromUtf8(WARNING)));
 	banner->setStyleSheet(has ? "QLabel { background: #1f3a2a; color: #9ff0bf; border-radius: 8px; padding: 6px; }"
 				  : "QLabel { background: #3a2a12; color: #ffd58a; border-radius: 8px; padding: 8px; }");
@@ -304,17 +400,25 @@ void ClaudeDock::run()
 	QString apiKey = key();
 	auto ui = [this](std::function<void()> f) { QMetaObject::invokeMethod(this, f, Qt::BlockingQueuedConnection); };
 	auto say = [this](const QString &t, const QString &c) {
-		QMetaObject::invokeMethod(this, [this, t, c]() { addLine("Claude:", t, c); }, Qt::QueuedConnection);
+		QMetaObject::invokeMethod(this, [this, t, c]() {
+			addLine("Assistente:", t, c);
+			Regia::instance().sendRaw(QJsonObject{{"t", "result"}, {"id", 0}, {"ok", true}, {"assistant", t}});
+		}, Qt::QueuedConnection);
 	};
 
 	const QString system = QString::fromUtf8(
-		"Sei Claude dentro OBS, nel plugin Prime Broadcaster. Aiuti uno streamer italiano a gestire la diretta. "
-		"Rispondi sempre in italiano, in modo breve. Per agire usa gli strumenti; se non sai i nomi esatti di "
-		"scene o fonti chiama prima obs_state. Le azioni normali falle subito senza chiedere. Avviare o "
-		"terminare diretta e registrazione lo conferma lo streamer con una finestra: tu chiama lo strumento.");
+		"Sei l'assistente di Prime Broadcaster dentro OBS Studio: aiuti uno streamer italiano a risolvere i problemi "
+		"di OBS (fonti nere, audio che non si sente o gracchia, fuori sincrono, fotogrammi persi, live che scatta, "
+		"cattura gioco nera, browser vuoti, encoder sovraccarico...) e a gestire la diretta. "
+		"Rispondi sempre in italiano, chiaro e breve, con passi numerati quando servono e dicendo dove cliccare in OBS "
+		"(i menu di OBS sono in italiano). Prima di rispondere a un problema GUARDA davvero: usa obs_diagnosis, "
+		"e se serve source_settings e obs_log. Se puoi sistemare tu (mostrare/nascondere fonti, audio, scene) fallo. "
+		"Non inventare impostazioni che non hai visto. Se il problema è complicato o la tua prima soluzione non ha "
+		"funzionato, chiama use_expert. Avviare o terminare diretta e registrazione lo conferma lo streamer con una "
+		"finestra: tu chiama lo strumento.");
 
 	for (int round = 0; round < 8; round++) {
-		QJsonObject req{{"model", MODEL}, {"max_tokens", 1024}, {"system", system}, {"tools", tools()},
+		QJsonObject req{{"model", expert ? MODEL_EXPERT : MODEL_FAST}, {"max_tokens", 1500}, {"system", system}, {"tools", tools()},
 				{"messages", history}};
 		HttpResponse r = http_request("POST", "https://api.anthropic.com/v1/messages",
 					      {{"x-api-key", apiKey.toStdString()},
@@ -392,6 +496,23 @@ void ClaudeDock::run()
 						st["streaming"] = obs_frontend_streaming_active();
 						st["recording"] = obs_frontend_recording_active();
 						out = QString::fromUtf8(QJsonDocument(st).toJson(QJsonDocument::Compact));
+					} else if (name == "obs_diagnosis") {
+						out = QString::fromUtf8(QJsonDocument(diagnosis()).toJson(QJsonDocument::Compact));
+					} else if (name == "obs_log") {
+						out = logTail();
+					} else if (name == "source_settings") {
+						obs_source_t *s = byName(in.value("source").toString());
+						if (!s) {
+							out = "Fonte non trovata.", isError = true;
+						} else {
+							obs_data_t *sd = obs_source_get_settings(s);
+							out = QString::fromUtf8(obs_source_get_id(s)) + " " + QString::fromUtf8(obs_data_get_json(sd));
+							obs_data_release(sd);
+						}
+						obs_source_release(s);
+					} else if (name == "use_expert") {
+						expert = true;
+						out = "Da ora risponde il modello più bravo.";
 					} else if (name == "switch_scene") {
 						obs_source_t *s = byName(in.value("scene").toString());
 						if (s && obs_source_is_scene(s)) {
@@ -458,6 +579,9 @@ void ClaudeDock::run()
 	QMetaObject::invokeMethod(this, [this]() {
 		busy = false;
 		sendBtn->setEnabled(true);
+		if (expertBtn)
+			expertBtn->setText(expert ? QString::fromUtf8("Modello: più bravo") : QString::fromUtf8("Non ha risolto? Più bravo"));
+		Regia::instance().sendRaw(QJsonObject{{"t", "result"}, {"id", 0}, {"ok", true}, {"assistantDone", true}});
 	}, Qt::QueuedConnection);
 }
 
@@ -526,4 +650,31 @@ void ClaudeDock::toggleMic()
 				send(text);
 		}, Qt::QueuedConnection);
 	}).detach();
+}
+
+static ClaudeDock *g_assistant = nullptr;
+
+QWidget *ClaudeDock::window(QWidget *parent)
+{
+	static QPointer<QDialog> dlg;
+	if (!dlg) {
+		dlg = new QDialog(parent);
+		dlg->setWindowTitle(QString::fromUtf8("Assistente · Prime Broadcaster"));
+		dlg->resize(460, 600);
+		auto *lay = new QVBoxLayout(dlg);
+		lay->setContentsMargins(0, 0, 0, 0);
+		g_assistant = new ClaudeDock(dlg);
+		lay->addWidget(g_assistant);
+	}
+	return dlg;
+}
+
+ClaudeDock *ClaudeDock::instance()
+{
+	return g_assistant;
+}
+
+void ClaudeDock::ask(const QString &text)
+{
+	send(text);
 }

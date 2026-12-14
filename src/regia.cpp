@@ -1,6 +1,7 @@
 #include "regia.hpp"
 #include "twitch.hpp"
 #include "marathon.hpp"
+#include "claude_dock.hpp"
 #include <thread>
 #include <QUrl>
 #include <QSysInfo>
@@ -732,6 +733,12 @@ void Regia::runCommand(const QString &json)
 				d->ws->send(QJsonDocument(r).toJson(QJsonDocument::Compact).toStdString());
 		}).detach();
 		return;
+	} else if (cmd == "assistant_ask") {
+		ClaudeDock::window(nullptr); // la crea se non esiste
+		if (ClaudeDock *a = ClaudeDock::instance())
+			a->ask(m.value("text").toString());
+		else
+			ok = false, error = "assistente non disponibile";
 	} else if (cmd == "timer") {
 		Marathon &mt = Marathon::instance();
 		QString a = m.value("action").toString();

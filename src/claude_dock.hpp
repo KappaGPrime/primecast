@@ -21,6 +21,12 @@ public:
 	explicit ClaudeDock(QWidget *parent = nullptr);
 	~ClaudeDock();
 
+	// Finestra dell'assistente (una sola, creata la prima volta)
+	static QWidget *window(QWidget *parent);
+	static ClaudeDock *instance();
+	// Domanda arrivata dal telefono (Regia): la risposta torna anche al telefono
+	void ask(const QString &text);
+
 	// Per l'audio del microfono (chiamata da OBS)
 	void pushAudio(const float *p, uint32_t frames, uint32_t rate);
 
@@ -40,6 +46,8 @@ private:
 	QLabel *banner = nullptr;
 
 	QJsonArray history;
+	bool expert = false;      // da Haiku a Sonnet quando il problema è difficile
+	QPushButton *expertBtn = nullptr;
 	std::atomic<bool> busy{false};
 
 	// microfono

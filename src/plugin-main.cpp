@@ -59,8 +59,7 @@ MODULE_EXPORT const char *obs_module_description(void)
 static PrimeCastDock *dock = nullptr;
 
 // Nel menu Pannelli i nostri pannelli stanno tutti sotto «Prime Broadcaster ▸», con «Apri tutto» in cima.
-static const char *PB_DOCKS[] = {"prime-broadcaster", "prime-broadcaster-feed", "prime-broadcaster-chat",
-				 "prime-broadcaster-claude"};
+static const char *PB_DOCKS[] = {"prime-broadcaster", "prime-broadcaster-feed", "prime-broadcaster-chat"};
 
 // Logo giallo di Prime Broadcaster (accanto alle voci nei menu di OBS)
 static QIcon pbLogoIcon()
@@ -241,7 +240,8 @@ bool obs_module_load(void)
 	// Pannelli in più (Pannelli → Feed / Chat Prime Broadcaster)
 	obs_frontend_add_dock_by_id("prime-broadcaster-feed", "Attivit\xC3\xA0 \xC2\xB7 Prime Broadcaster", new FeedDock(main));
 	obs_frontend_add_dock_by_id("prime-broadcaster-chat", "Chat \xC2\xB7 Prime Broadcaster", new ChatDock(main));
-	obs_frontend_add_dock_by_id("prime-broadcaster-claude", "Claude (Prime Broadcaster)", new ClaudeDock(main));
+	// L'assistente non è più un pannello: si apre da Strumenti → Prime Broadcaster → Assistente
+	ClaudeDock::window(main);
 	// Strumenti → Prime Broadcaster ▸ (una voce sola con il sottomenu)
 	{
 		auto *action = static_cast<QAction *>(obs_frontend_add_tools_menu_qaction("Prime Broadcaster"));
@@ -252,6 +252,8 @@ bool obs_module_load(void)
 		});
 		QObject::connect(menu->addAction(QString::fromUtf8("Passaggio telefono / PC")), &QAction::triggered,
 				 [main]() { handoff::settings(main); });
+		QObject::connect(menu->addAction(QString::fromUtf8("Assistente (aiuto con OBS)")), &QAction::triggered,
+				 [main]() { ClaudeDock::window(main)->show(), ClaudeDock::window(main)->raise(); });
 		QObject::connect(menu->addAction(QString::fromUtf8("Timer maratona")), &QAction::triggered,
 				 [main]() { Marathon::instance().openWindow(main); });
 		QObject::connect(menu->addAction(QString::fromUtf8("Impostazioni consigliate")), &QAction::triggered,

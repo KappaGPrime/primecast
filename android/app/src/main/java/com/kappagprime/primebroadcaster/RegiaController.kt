@@ -384,6 +384,8 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
             }
             "result" -> {
                 if (!m.optBoolean("ok", true)) toast("Comando non riuscito: ${m.optString("error")}")
+                else if (m.has("assistant")) assistantSay(m.optString("assistant"))
+                else if (m.optBoolean("assistantDone")) assistantSend?.isEnabled = true
                 else if (m.has("title")) fillChannel(m)
                 else if (m.optBoolean("chatSent")) toast("Messaggio inviato in chat")
                 else if (m.optBoolean("channelSaved")) toast("Titolo e categoria aggiornati")
@@ -591,6 +593,63 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         if (timerText != null) main.postDelayed(timerTick, 500)
     }
 
+    // --- assistente (Claude sul PC): stessa chat del plugin --------------------------------------
+    private var assistantButton: MaterialButton? = null
+    private var assistantLog: TextView? = null
+    private var assistantScroll: ScrollView? = null
+    private var assistantSend: MaterialButton? = null
+    private val assistantLines = StringBuilder()
+
+    private fun ensureAssistantButton() {
+        if (assistantButton != null) return
+        val parent = liveRow.parent as? LinearLayout ?: return
+        val b = MaterialButton(activity, null, com.google.android.material.R.attr.materialButtonOutlinedStyle)
+        b.text = "Assistente (problemi di OBS)"
+        b.setOnClickListener { openAssistant() }
+        parent.addView(b, parent.indexOfChild(liveRow) + 3,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        assistantButton = b
+    }
+
+    private fun assistantSay(text: String) {
+        assistantLines.append("Assistente: ").append(text).append("\n\n")
+        assistantLog?.text = assistantLines
+        assistantScroll?.post { assistantScroll?.fullScroll(View.FOCUS_DOWN) }
+    }
+
+    private fun openAssistant() {
+        val box = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; setPadding(48, 16, 48, 0) }
+        val log = TextView(activity).apply { setTextColor(ContextCompat.getColor(activity, R.color.pb_text)); textSize = 14f }
+        if (assistantLines.isEmpty()) assistantLines.append("Scrivi cosa non va in OBS: l'assistente controlla il PC e ti risponde.\n\n")
+        log.text = assistantLines
+        val scroll = ScrollView(activity).apply { addView(log) }
+        box.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(320)))
+        val input = field("es. la webcam è nera", 2)
+        box.addView(input)
+        val sendB = MaterialButton(activity).apply { text = "Invia" }
+        sendB.setOnClickListener {
+            val t = input.text.toString().trim()
+            if (t.isEmpty()) return@setOnClickListener
+            assistantLines.append("Tu: ").append(t).append("\n\n")
+            log.text = assistantLines
+            input.setText("")
+            sendB.isEnabled = false
+            send(JSONObject().put("cmd", "assistant_ask").put("text", t))
+            scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
+        }
+        box.addView(sendB)
+        assistantLog = log
+        assistantScroll = scroll
+        assistantSend = sendB
+        val dlg = AlertDialog.Builder(activity)
+            .setTitle("Assistente")
+            .setView(box)
+            .setNegativeButton("Chiudi", null)
+            .create()
+        dlg.setOnDismissListener { assistantLog = null; assistantScroll = null; assistantSend = null }
+        dlg.show()
+    }
+
     private fun fillChannel(m: JSONObject) {
         channelTitle?.let { if (it.text.isEmpty()) it.setText(m.optString("title")) }
         channelGame?.let { if (it.text.isEmpty()) it.setText(m.optString("game")) }
@@ -743,6 +802,8 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         streamButton.visibility = if (can("stream")) View.VISIBLE else View.GONE
         ensureChannelButton()
         ensureTimerButton()
+        ensureAssistantButton()
+        assistantButton?.visibility = if (ready && can("stream")) View.VISIBLE else View.GONE
         timerButton?.visibility = if (ready && can("stream")) View.VISIBLE else View.GONE
         infoButton?.visibility = if (ready && can("stream")) View.VISIBLE else View.GONE
         recordButton.visibility = if (can("record")) View.VISIBLE else View.GONE

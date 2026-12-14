@@ -296,6 +296,7 @@ const CMD_PERM = {
 	channel_set: 'stream',
 	chat_send: 'chat',
 	timer: 'stream',
+	assistant_ask: 'stream',
 };
 
 // Comando a OBS con una semplice richiesta (per il passaggio telefono ↔ PC): risponde quando OBS ha eseguito.
