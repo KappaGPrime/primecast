@@ -480,7 +480,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
 
     private fun render() {
         val c = channel
-        infoButton.text = when {
+        channelButton.text = when {
             !Auth.loggedIn -> "Accedi con Twitch"
             c == null -> "Canale"
             c.own -> "${c.name} ▾"
