@@ -54,11 +54,34 @@ function flow(st){const R=st.rects||{};if(!R.timer||!R.goal||!R.canvas||busy)ret
    c.animate([{transform:'translate(0,0)',opacity:1},{transform:`translate(${Math.cos(a)*dd}px,${Math.sin(a)*dd}px)`,opacity:0}],{duration:420,easing:'ease-out',fill:'forwards'})}},250);
   setTimeout(()=>{fx.innerHTML='';shine.innerHTML='';busy=false},pour+500)}
 }
+// Bolle: tante, grandi e piccole, si intrecciano in volo, alcune scoppiano, le altre entrano nella barra
+function bubbles(st){const R=st.rects||{};if(!R.timer||!R.goal||!R.canvas)return;
+ svg.setAttribute('viewBox',`0 0 ${R.canvas[0]} ${R.canvas[1]}`);const col=st.goal.fill||'#FFC83D';
+ const sx=R.timer[0]+R.timer[2]/2,sy=R.timer[1]+R.timer[3]/2,gx=R.goal[0]+R.goal[2]/2,gy=R.goal[1]+R.goal[3]/2;
+ const dx=gx-sx,dy=gy-sy,len=Math.hypot(dx,dy)||1,px=-dy/len,py=dx/len;const base=Math.max(8,Math.min(R.goal[2],R.goal[3])/14);
+ for(let i=0;i<34;i++){const big=Math.random()<.3;const rad=base*(big?1.4+Math.random():.35+Math.random()*.7);
+  const g=el('g',{},shine);
+  el('circle',{r:rad,fill:col,'fill-opacity':.18,stroke:col,'stroke-width':Math.max(1.5,rad*.12)},g);
+  el('circle',{r:rad*.28,cx:-rad*.35,cy:-rad*.35,fill:'#ffffff','fill-opacity':.75},g);
+  const amp=40+Math.random()*90,freq=1+Math.random()*2.2,ph=Math.random()*Math.PI*2,dur=1300+Math.random()*900,delay=Math.random()*700;
+  const pops=Math.random()<.22,popAt=.35+Math.random()*.4;const t0=performance.now()+delay;
+  const tick=now=>{let t=(now-t0)/dur;if(t<0){g.style.opacity=0;requestAnimationFrame(tick);return}g.style.opacity=1;
+   if(pops&&t>=popAt){popRing(g,rad,col);return}
+   if(t>=1){g.remove();return}
+   const e=t<.5?2*t*t:1-Math.pow(-2*t+2,2)/2;const wob=Math.sin(t*Math.PI*2*freq+ph)*amp*Math.sin(t*Math.PI);
+   const x=sx+dx*e+px*wob,y=sy+dy*e+py*wob-Math.sin(t*Math.PI)*60;const sc=t>.85?(1-t)/.15:Math.min(1,t*6);
+   g.setAttribute('transform',`translate(${x} ${y}) scale(${Math.max(.01,sc)})`);requestAnimationFrame(tick)};
+  requestAnimationFrame(tick)}}
+function popRing(g,rad,col){const m=g.getAttribute('transform').match(/translate\(([-\d.]+) ([-\d.]+)\)/);g.remove();if(!m)return;
+ const x=+m[1],y=+m[2];const ring=el('circle',{cx:x,cy:y,r:rad,fill:'none',stroke:col,'stroke-width':2},shine);
+ ring.animate([{r:rad,opacity:1},{r:rad*2.2,opacity:0}],{duration:260,fill:'forwards'});setTimeout(()=>ring.remove(),300);
+ for(let i=0;i<6;i++){const a=i*Math.PI/3+Math.random()*.4;const d=el('circle',{cx:x,cy:y,r:Math.max(1.5,rad*.12),fill:col},shine);
+  d.animate([{transform:'translate(0,0)',opacity:1},{transform:`translate(${Math.cos(a)*rad*1.8}px,${Math.sin(a)*rad*1.8}px)`,opacity:0}],{duration:300,fill:'forwards'});setTimeout(()=>d.remove(),350)}}
 async function poll(){try{const st=await(await fetch('/state',{cache:'no-store'})).json();
  const dl=st.deltas&&st.deltas.length?st.deltas[st.deltas.length-1]:null;
  const grew=last!==null&&st.goal&&st.goal.value>last;
  const added=lastDelta!==null&&dl&&dl.id>lastDelta&&dl.s>0;
- if(st.goal&&st.goal.on&&st.anim.flow==='liquido'&&(grew||added))flow(st);
+ if(st.goal&&st.goal.on&&(grew||added)){if(st.anim.flow==='liquido')flow(st);else if(st.anim.flow==='bolle')bubbles(st)}
  last=st.goal?st.goal.value:null;lastDelta=dl?dl.id:0}catch(e){}setTimeout(poll,250)}
 poll();
 </script></body></html>

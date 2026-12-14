@@ -51,17 +51,33 @@ function build(g){const svg=$('svg');const ns='http://www.w3.org/2000/svg';svg.i
  wv.setAttribute('d',d);wg.appendChild(wv);wclip.appendChild(wg);
  const o=document.createElementNS(ns,'path');o.setAttribute('d',s.path);o.setAttribute('fill','none');o.setAttribute('stroke','rgba(255,255,255,.55)');o.setAttribute('stroke-width',Math.max(W,H)/120);svg.appendChild(o)}
 let shown=-1,pending=null;
-function show(g,anim){const k=g.shape+g.fill+g.empty;if(k!==key){key=k;build(g);shown=-1}
+function show(g,anim){const k=g.shape+g.fill+g.empty;if(k!==key){key=k;build(g);shown=-1;curFrac=null}
  // con l'effetto dal timer la barra si riempie quando il liquido arriva
- if(shown>=0&&g.value>shown&&anim&&anim.flow==='liquido'&&!pending){pending=setTimeout(()=>{pending=null;draw(g,anim)},2000);return}
+ if(shown>=0&&g.value>shown&&anim&&(anim.flow==='liquido'||anim.flow==='bolle')&&!pending){pending=setTimeout(()=>{pending=null;draw(g,anim)},2000);return}
  if(pending)return;draw(g,anim)}
-function draw(g,anim){shown=g.value;const cls='fillr f-'+((anim&&anim.goalFill)||'liscia');for(const id of ['fill','ring','wavepos']){const e=$(id);if(e)e.setAttribute('class',cls)}
- const wpos=$('wavepos');const fracNow=Math.max(0,Math.min(1,g.value/(g.target||1)));if(wpos)wpos.style.display=(anim&&anim.goalFill==='liquido'&&fracNow>0&&fracNow<1)?'':'none';
- const frac=Math.max(0,Math.min(1,g.value/(g.target||1)));const ring=$('ring');
- if(ring){const c=2*Math.PI*80;ring.setAttribute('stroke-dasharray',`${c*frac} ${c}`)}
- const r=$('fill');if(r){const W=+r.dataset.w,H=+r.dataset.h;if(r.dataset.dir==='x')r.setAttribute('width',W*frac);else{r.setAttribute('y',H*(1-frac));r.setAttribute('height',H*frac)}
-  if(wpos)wpos.setAttribute('transform',r.dataset.dir==='x'?`translate(${W*frac} 0)`:`translate(0 ${H*(1-frac)})`);
-  if(wpos)wpos.style.transition=getComputedStyle(r).transition}
+// Riempimento animato a mano (gli attributi SVG non seguono le transizioni CSS): ogni stile ha la sua curva
+let curFrac=null,tween=null;
+const STYLES={
+ liscia:{ms:1000,f:t=>t<.5?2*t*t:1-Math.pow(-2*t+2,2)/2},
+ liquido:{ms:1700,f:t=>1-Math.pow(1-t,3)},
+ rimbalzo:{ms:1200,f:t=>{const c4=(2*Math.PI)/3;return t===0?0:t===1?1:Math.pow(2,-9*t)*Math.sin((t*10-.75)*c4)+1}},
+ scatti:{ms:1100,f:t=>Math.floor(t*6)/6},
+};
+function setFrac(frac,anim){const wpos=$('wavepos');
+ if(wpos)wpos.style.display=(anim&&anim.goalFill==='liquido'&&frac>0.001&&frac<0.999)?'':'none';
+ const ring=$('ring');if(ring){const c=2*Math.PI*80;ring.setAttribute('stroke-dasharray',`${c*Math.max(0,frac)} ${c}`)}
+ const r=$('fill');if(r){const W=+r.dataset.w,H=+r.dataset.h,f=Math.max(0,Math.min(1.08,frac));
+  if(r.dataset.dir==='x')r.setAttribute('width',W*f);else{r.setAttribute('y',H*(1-f));r.setAttribute('height',H*f)}
+  if(wpos)wpos.setAttribute('transform',r.dataset.dir==='x'?`translate(${W*f} 0)`:`translate(0 ${H*(1-f)})`)}}
+function draw(g,anim){shown=g.value;
+ for(const id of ['fill','ring','wavepos']){const e=$(id);if(e)e.setAttribute('class','')}
+ const target=Math.max(0,Math.min(1,g.value/(g.target||1)));
+ if(curFrac===null){curFrac=target;setFrac(target,anim)}
+ else if(Math.abs(target-curFrac)>1e-6){const st=STYLES[(anim&&anim.goalFill)||'liscia']||STYLES.liscia;const from=curFrac,t0=performance.now();
+  if(tween)cancelAnimationFrame(tween);
+  const step=now=>{const t=Math.min(1,(now-t0)/st.ms);const v=from+(target-from)*st.f(t);setFrac(v,anim);curFrac=t<1?v:target;if(t<1)tween=requestAnimationFrame(step);else{tween=null;setFrac(target,anim)}};
+  tween=requestAnimationFrame(step)}
+ else setFrac(curFrac,anim);
  $('wrap').className=g.pos||'sopra';$('lab').style.fontSize=(g.labelSize||34)+'px';$('num').style.fontSize=(g.numSize||26)+'px';
  $('lab').textContent=g.label||'';$('lab').style.color=g.text;$('num').style.color=g.text;
  const n=v=>g.source==='euro'?v.toFixed(2).replace('.',',')+' €':g.source==='tempo'?v.toFixed(1).replace('.',',')+' h':Math.round(v*100)/100;

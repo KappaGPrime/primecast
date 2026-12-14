@@ -951,8 +951,9 @@ void Marathon::openWindow(QWidget *parent)
 	auto *aGoal = choice({QString::fromUtf8("Liscia"), QString::fromUtf8("Liquido con onde"), QString::fromUtf8("Rimbalzo"),
 			      QString::fromUtf8("A scatti")},
 			     {"liscia", "liquido", "rimbalzo", "scatti"}, anim.value("goalFill").toString());
-	auto *aFlow = choice({QString::fromUtf8("Nessuno"), QString::fromUtf8("Liquido dal timer alla barra")},
-			     {"none", "liquido"}, anim.value("flow").toString());
+	auto *aFlow = choice({QString::fromUtf8("Nessuno"), QString::fromUtf8("Liquido dal timer alla barra"),
+			      QString::fromUtf8("Bolle dal timer alla barra")},
+			     {"none", "liquido", "bolle"}, anim.value("flow").toString());
 	fn->addRow(QString::fromUtf8("Barra obiettivo che si riempie"), aGoal);
 	fn->addRow(QString::fromUtf8("Effetto dal timer alla barra"), aFlow);
 	auto *flowHint = new QLabel(QString::fromUtf8(
