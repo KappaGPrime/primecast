@@ -49,6 +49,16 @@ function build(g){const svg=$('svg');const ns='http://www.w3.org/2000/svg';svg.i
  if(s.dir==='y'){d=`M0 0`;for(let x=0;x<=W*2;x+=W/8)d+=` Q${x+W/16} ${-A} ${x+W/8} 0`;d+=` V${A*2} H0Z`}
  else{d=`M0 0`;for(let y=0;y<=H*2;y+=H/8)d+=` Q${A} ${y+H/16} 0 ${y+H/8}`;d+=` H${-A*2} V0Z`}
  wv.setAttribute('d',d);wg.appendChild(wv);wclip.appendChild(wg);
+ if(s.dir==='x'){ // liquido «melmoso» per le forme orizzontali: sta sul fondo e avanza piano
+  const sc=document.createElementNS(ns,'g');sc.setAttribute('clip-path','url(#c)');sc.id='sludge';sc.style.display='none';svg.appendChild(sc);
+  const cp2=document.createElementNS(ns,'clipPath');cp2.id='cw';const cr=document.createElementNS(ns,'rect');cr.id='cwr';cr.setAttribute('x',-W);cr.setAttribute('y',-H);cr.setAttribute('width',0);cr.setAttribute('height',H*3);cp2.appendChild(cr);defs.appendChild(cp2);
+  const inner=document.createElementNS(ns,'g');inner.setAttribute('clip-path','url(#cw)');sc.appendChild(inner);
+  const body=document.createElementNS(ns,'rect');body.id='sbody';body.setAttribute('x',0);body.setAttribute('width',W);body.setAttribute('height',H);body.setAttribute('fill',g.fill);inner.appendChild(body);
+  const sg=document.createElementNS(ns,'g');sg.id='ssurf';inner.appendChild(sg);
+  const A2=H/14;let d2='M0 0';for(let x=0;x<=W*2;x+=W/10)d2+=` Q${x+W/20} ${-A2} ${x+W/10} 0`;d2+=` V${A2*2} H0Z`;
+  const sw=document.createElementNS(ns,'path');sw.setAttribute('d',d2);sw.setAttribute('fill',g.fill);sw.setAttribute('class','onda');sw.style.animationDuration='3.2s';sg.appendChild(sw);
+  const blob=document.createElementNS(ns,'ellipse');blob.id='sblob';blob.setAttribute('fill',g.fill);sc.appendChild(blob);
+ }
  const o=document.createElementNS(ns,'path');o.setAttribute('d',s.path);o.setAttribute('fill','none');o.setAttribute('stroke','rgba(255,255,255,.55)');o.setAttribute('stroke-width',Math.max(W,H)/120);svg.appendChild(o)}
 let shown=-1,pending=null;
 function show(g,anim){const k=g.shape+g.fill+g.empty;if(k!==key){key=k;build(g);shown=-1;curFrac=null}
@@ -64,6 +74,15 @@ const STYLES={
  scatti:{ms:1100,f:t=>Math.floor(t*6)/6},
 };
 function setFrac(frac,anim){const wpos=$('wavepos');
+ const r0=$('fill'),sl=$('sludge');
+ if(r0&&sl){const liquid=anim&&anim.goalFill==='liquido'&&r0.dataset.dir==='x';sl.style.display=liquid?'':'none';r0.style.display=liquid?'none':'';
+  if(liquid){if(wpos)wpos.style.display='none';const W=+r0.dataset.w,H=+r0.dataset.h,f=Math.max(0,Math.min(1,frac));
+   // a metà altezza mentre avanza; da piena sale fino in cima
+   const lvl=f>=0.999?1:0.55,top=H*(1-lvl);
+   $('cwr').setAttribute('width',W+W*f);$('sbody').setAttribute('y',top);$('sbody').setAttribute('height',H*lvl);
+   $('ssurf').setAttribute('transform',`translate(0 ${top})`);
+   const b=$('sblob');b.setAttribute('cx',W*f);b.setAttribute('cy',top+H*lvl/2);b.setAttribute('rx',f>0.002?Math.min(W*f,H*lvl*.45):0);b.setAttribute('ry',H*lvl/2);
+   return}}
  if(wpos)wpos.style.display=(anim&&anim.goalFill==='liquido'&&frac>0.001&&frac<0.999)?'':'none';
  const ring=$('ring');if(ring){const c=2*Math.PI*80;ring.setAttribute('stroke-dasharray',`${c*Math.max(0,frac)} ${c}`)}
  const r=$('fill');if(r){const W=+r.dataset.w,H=+r.dataset.h,f=Math.max(0,Math.min(1.08,frac));
@@ -73,7 +92,8 @@ function draw(g,anim){shown=g.value;
  for(const id of ['fill','ring','wavepos']){const e=$(id);if(e)e.setAttribute('class','')}
  const target=Math.max(0,Math.min(1,g.value/(g.target||1)));
  if(curFrac===null){curFrac=target;setFrac(target,anim)}
- else if(Math.abs(target-curFrac)>1e-6){const st=STYLES[(anim&&anim.goalFill)||'liscia']||STYLES.liscia;const from=curFrac,t0=performance.now();
+ else if(Math.abs(target-curFrac)>1e-6){let st=STYLES[(anim&&anim.goalFill)||'liscia']||STYLES.liscia;
+  const rr=$('fill');if(anim&&anim.goalFill==='liquido'&&rr&&rr.dataset.dir==='x')st={ms:2800,f:t=>1-Math.pow(1-t,2)};const from=curFrac,t0=performance.now();
   if(tween)cancelAnimationFrame(tween);
   const step=now=>{const t=Math.min(1,(now-t0)/st.ms);const v=from+(target-from)*st.f(t);setFrac(v,anim);curFrac=t<1?v:target;if(t<1)tween=requestAnimationFrame(step);else{tween=null;setFrac(target,anim)}};
   tween=requestAnimationFrame(step)}
