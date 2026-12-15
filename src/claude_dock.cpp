@@ -6,6 +6,8 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QDialog>
+#include <QDockWidget>
+#include <QMap>
 #include <QPointer>
 
 #include "http.hpp"
@@ -137,6 +139,23 @@ QJsonArray tools()
 		tool("obs_diagnosis", "Controllo completo per trovare problemi: impostazioni video, uscita (encoder, bitrate), statistiche (fotogrammi persi per rete, saltati per l'encoder, in ritardo nel rendering, uso CPU), fonti di tutte le scene con tipo, dimensioni (0x0 = nera o vuota) e attività, avvisi già trovati dal plugin.", {}, {}),
 		tool("obs_log", "Ultime righe del file di log di OBS di questa sessione (errori di fonti, encoder, rete, plugin).", {}, {}),
 		tool("source_settings", "Impostazioni complete di una fonte (dispositivo, finestra catturata, URL, metodo di cattura...).", {{"source", str("nome della fonte")}}, {"source"}),
+		tool("create_scene", "Crea una scena nuova (vuota).", {{"name", str("nome della scena")}}, {"name"}),
+		tool("add_source",
+		     "Aggiunge una fonte a una scena. kind: browser (url), image (file), media (local_file), text (text), color (color), "
+		     "window_capture, game_capture, monitor_capture, webcam, mic, desktop_audio, oppure existing per riusare una fonte che c'è già "
+		     "(con name uguale). settings: impostazioni OBS facoltative (es. {\"url\":\"https://...\",\"width\":800,\"height\":600}).",
+		     {{"scene", str("scena (vuota = quella in onda)")}, {"name", str("nome della fonte")}, {"kind", str("tipo, vedi sopra")},
+		      {"settings", QJsonObject{{"type", "object"}, {"description", "impostazioni OBS della fonte"}}}},
+		     {"name", "kind"}),
+		tool("set_source_settings", "Cambia impostazioni di una fonte (si uniscono a quelle che ha).",
+		     {{"source", str("nome della fonte")}, {"settings", QJsonObject{{"type", "object"}}}}, {"source", "settings"}),
+		tool("set_transform", "Sposta e ridimensiona una fonte nella scena (pixel della tela di OBS).",
+		     {{"scene", str("scena (vuota = quella in onda)")}, {"source", str("nome della fonte")},
+		      {"x", QJsonObject{{"type", "number"}}}, {"y", QJsonObject{{"type", "number"}}},
+		      {"width", QJsonObject{{"type", "number"}}}, {"height", QJsonObject{{"type", "number"}}}},
+		     {"source"}),
+		tool("remove_source", "Toglie una fonte da una scena (la fonte resta nelle altre scene).",
+		     {{"scene", str("scena (vuota = quella in onda)")}, {"source", str("nome della fonte")}}, {"source"}),
 		tool("use_expert", "Passa al modello più bravo (Sonnet) per il resto della conversazione, quando il problema è complicato o non sei riuscito a risolverlo.", {}, {}),
 	};
 }
@@ -413,6 +432,8 @@ void ClaudeDock::run()
 		"Rispondi sempre in italiano, chiaro e breve, con passi numerati quando servono e dicendo dove cliccare in OBS "
 		"(i menu di OBS sono in italiano). Prima di rispondere a un problema GUARDA davvero: usa obs_diagnosis, "
 		"e se serve source_settings e obs_log. Se puoi sistemare tu (mostrare/nascondere fonti, audio, scene) fallo. "
+		"Puoi anche creare scene e aggiungere, sistemare o togliere fonti (create_scene, add_source, set_transform, "
+		"set_source_settings, remove_source): per le fonti chiedi solo ciò che serve davvero (es. quale finestra o link). "
 		"Non inventare impostazioni che non hai visto. Se il problema è complicato o la tua prima soluzione non ha "
 		"funzionato, chiama use_expert. Avviare o terminare diretta e registrazione lo conferma lo streamer con una "
 		"finestra: tu chiama lo strumento.");
@@ -510,6 +531,92 @@ void ClaudeDock::run()
 							obs_data_release(sd);
 						}
 						obs_source_release(s);
+					} else if (name == "create_scene") {
+						QString n = in.value("name").toString();
+						obs_source_t *ex = byName(n);
+						if (ex) {
+							out = "Esiste già una fonte o scena con questo nome.", isError = true;
+							obs_source_release(ex);
+						} else {
+							obs_scene_t *sc = obs_scene_create(n.toUtf8().constData());
+							out = sc ? "Scena creata." : "Non riuscito.";
+							obs_scene_release(sc);
+						}
+					} else if (name == "add_source" || name == "set_source_settings" || name == "set_transform" ||
+						   name == "remove_source") {
+						QString scName = in.value("scene").toString();
+						obs_source_t *scSrc = scName.isEmpty() ? obs_frontend_get_current_scene() : byName(scName);
+						obs_scene_t *scene = scSrc ? obs_scene_from_source(scSrc) : nullptr;
+						QString srcName = in.value(name == "add_source" ? "name" : "source").toString();
+						obs_data_t *settings = obs_data_create_from_json(
+							QJsonDocument(in.value("settings").toObject()).toJson(QJsonDocument::Compact).constData());
+						if (name == "set_source_settings") {
+							obs_source_t *src = byName(srcName);
+							if (src) {
+								obs_source_update(src, settings);
+								out = "Impostazioni cambiate.";
+							} else
+								out = "Fonte non trovata.", isError = true;
+							obs_source_release(src);
+						} else if (!scene) {
+							out = "Scena non trovata.", isError = true;
+						} else if (name == "add_source") {
+							static const QMap<QString, QString> ids{
+								{"browser", "browser_source"},     {"image", "image_source"},
+								{"media", "ffmpeg_source"},        {"text", "text_gdiplus_v3"},
+								{"color", "color_source_v3"},      {"window_capture", "window_capture"},
+								{"game_capture", "game_capture"},  {"monitor_capture", "monitor_capture"},
+								{"webcam", "dshow_input"},         {"mic", "wasapi_input_capture"},
+								{"desktop_audio", "wasapi_output_capture"}};
+							QString kind = in.value("kind").toString();
+							obs_source_t *src = nullptr;
+							if (kind == "existing")
+								src = byName(srcName);
+							else if (ids.contains(kind)) {
+								obs_source_t *ex = byName(srcName);
+								if (ex) {
+									obs_source_release(ex);
+									out = "Esiste già una fonte con questo nome: usa kind existing o un altro nome.";
+									isError = true;
+								} else
+									src = obs_source_create(ids.value(kind).toUtf8().constData(),
+												srcName.toUtf8().constData(), settings, nullptr);
+							} else if (out.isEmpty())
+								out = "Tipo di fonte sconosciuto.", isError = true;
+							if (src) {
+								obs_scene_add(scene, src);
+								out = "Fonte aggiunta.";
+								obs_source_release(src);
+							} else if (out.isEmpty())
+								out = "Fonte non trovata.", isError = true;
+						} else {
+							obs_sceneitem_t *it = obs_scene_find_source(scene, srcName.toUtf8().constData());
+							if (!it) {
+								out = "Fonte non trovata nella scena.", isError = true;
+							} else if (name == "remove_source") {
+								obs_sceneitem_remove(it);
+								out = "Fonte tolta dalla scena.";
+							} else {
+								vec2 pos;
+								obs_sceneitem_get_pos(it, &pos);
+								if (in.contains("x"))
+									pos.x = (float)in.value("x").toDouble();
+								if (in.contains("y"))
+									pos.y = (float)in.value("y").toDouble();
+								obs_sceneitem_set_pos(it, &pos);
+								if (in.contains("width") || in.contains("height")) {
+									obs_source_t *src = obs_sceneitem_get_source(it);
+									vec2 b;
+									b.x = (float)in.value("width").toDouble(obs_source_get_width(src));
+									b.y = (float)in.value("height").toDouble(obs_source_get_height(src));
+									obs_sceneitem_set_bounds_type(it, OBS_BOUNDS_SCALE_INNER);
+									obs_sceneitem_set_bounds(it, &b);
+								}
+								out = "Fonte sistemata.";
+							}
+						}
+						obs_data_release(settings);
+						obs_source_release(scSrc);
 					} else if (name == "use_expert") {
 						expert = true;
 						out = "Da ora risponde il modello più bravo.";
@@ -654,19 +761,17 @@ void ClaudeDock::toggleMic()
 
 static ClaudeDock *g_assistant = nullptr;
 
+// L'assistente è un pannello (Pannelli → Assistente): «window» lo crea se serve e lo mostra
 QWidget *ClaudeDock::window(QWidget *parent)
 {
-	static QPointer<QDialog> dlg;
-	if (!dlg) {
-		dlg = new QDialog(parent);
-		dlg->setWindowTitle(QString::fromUtf8("Assistente · Prime Broadcaster"));
-		dlg->resize(460, 600);
-		auto *lay = new QVBoxLayout(dlg);
-		lay->setContentsMargins(0, 0, 0, 0);
-		g_assistant = new ClaudeDock(dlg);
-		lay->addWidget(g_assistant);
+	if (!g_assistant) {
+		g_assistant = new ClaudeDock(parent);
+		obs_frontend_add_dock_by_id("prime-broadcaster-assistant", "Assistente \xC2\xB7 Prime Broadcaster", g_assistant);
 	}
-	return dlg;
+	QWidget *w = g_assistant;
+	while (w->parentWidget() && !qobject_cast<QDockWidget *>(w))
+		w = w->parentWidget();
+	return w;
 }
 
 ClaudeDock *ClaudeDock::instance()

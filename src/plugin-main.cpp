@@ -32,6 +32,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include <QMenuBar>
 #include <QDockWidget>
 #include <QTimer>
+#include <QScrollArea>
 
 #include "auth.hpp"
 #include "dock.hpp"
@@ -60,6 +61,34 @@ MODULE_EXPORT const char *obs_module_description(void)
 static PrimeCastDock *dock = nullptr;
 
 // Nel menu Pannelli i nostri pannelli stanno tutti sotto «Prime Broadcaster ▸», con «Apri tutto» in cima.
+// Pannelli di OBS un po' più comodi: «Transizioni di scena» si può chiudere come gli altri, e
+// «Statistiche» si può stringere quanto si vuole (se è piccolo compare la barra per scorrere).
+static void freeObsDocks()
+{
+	auto *main = static_cast<QMainWindow *>(obs_frontend_get_main_window());
+	if (!main)
+		return;
+	if (auto *t = main->findChild<QDockWidget *>("transitionsDock"))
+		t->setFeatures(t->features() | QDockWidget::DockWidgetClosable);
+	auto fixStats = [main]() {
+		auto *st = main->findChild<QDockWidget *>("statsDock");
+		if (!st || !st->widget() || qobject_cast<QScrollArea *>(st->widget()))
+			return;
+		QWidget *inner = st->widget();
+		auto *scroll = new QScrollArea();
+		scroll->setFrameShape(QFrame::NoFrame);
+		scroll->setWidgetResizable(true);
+		scroll->setWidget(inner);
+		scroll->setMinimumSize(60, 40);
+		st->setWidget(scroll);
+	};
+	fixStats();
+	// il pannello Statistiche può nascere dopo: si ricontrolla ogni tanto
+	auto *t = new QTimer(main);
+	QObject::connect(t, &QTimer::timeout, main, fixStats);
+	t->start(3000);
+}
+
 static const char *PB_DOCKS[] = {"prime-broadcaster", "prime-broadcaster-feed", "prime-broadcaster-chat"};
 
 // Logo giallo di Prime Broadcaster (accanto alle voci nei menu di OBS)
@@ -166,6 +195,7 @@ static void on_frontend_event(enum obs_frontend_event event, void *)
 			dock->updateStreamButton();
 		}
 		groupDocksMenu();
+		freeObsDocks();
 		// Prima apertura col plugin: proposta delle impostazioni consigliate
 		QTimer::singleShot(2500, [] {
 			setupwizard::askOnFirstRun(static_cast<QWidget *>(obs_frontend_get_main_window()));
@@ -255,7 +285,11 @@ bool obs_module_load(void)
 		QObject::connect(menu->addAction(QString::fromUtf8("Passaggio telefono / PC")), &QAction::triggered,
 				 [main]() { handoff::settings(main); });
 		QObject::connect(menu->addAction(QString::fromUtf8("Assistente (aiuto con OBS)")), &QAction::triggered,
-				 [main]() { ClaudeDock::window(main)->show(), ClaudeDock::window(main)->raise(); });
+				 [main]() {
+					 QWidget *d = ClaudeDock::window(main);
+					 d->show();
+					 d->raise();
+				 });
 		QObject::connect(menu->addAction(QString::fromUtf8("Timer maratona")), &QAction::triggered,
 				 [main]() { Marathon::instance().openWindow(main); });
 		QObject::connect(menu->addAction(QString::fromUtf8("Impostazioni consigliate")), &QAction::triggered,
