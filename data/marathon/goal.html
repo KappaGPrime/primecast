@@ -33,9 +33,9 @@ const SHAPES={
 };
 let G=null,key='',GEO=null,mkKey='',MK=[];
 const $=id=>document.getElementById(id);
-function build(g){const svg=$('svg');const ns='http://www.w3.org/2000/svg';svg.innerHTML='';
+function build(g){sessionShape=g.shape;const svg=$('svg');const ns='http://www.w3.org/2000/svg';svg.innerHTML='';
  if(g.shape==='cerchio'){svg.setAttribute('viewBox','0 0 200 200');
-  const bg=document.createElementNS(ns,'circle');bg.setAttribute('cx',100);bg.setAttribute('cy',100);bg.setAttribute('r',80);bg.setAttribute('fill','none');bg.setAttribute('stroke',g.empty);bg.setAttribute('stroke-width',26);svg.appendChild(bg);
+  const bg=document.createElementNS(ns,'circle');bg.setAttribute('cx',100);bg.setAttribute('cy',100);bg.setAttribute('r',80);bg.setAttribute('fill','none');bg.setAttribute('stroke',g.empty);bg.setAttribute('stroke-width',26);bg.id='shape';svg.appendChild(bg);
   const fg=document.createElementNS(ns,'circle');fg.id='ring';fg.setAttribute('class','fillr');fg.setAttribute('cx',100);fg.setAttribute('cy',100);fg.setAttribute('r',80);fg.setAttribute('fill','none');fg.setAttribute('stroke',g.fill);fg.setAttribute('stroke-width',26);fg.setAttribute('stroke-linecap','round');fg.setAttribute('transform','rotate(-90 100 100)');fg.setAttribute('stroke-dasharray',`0 ${2*Math.PI*80}`);svg.appendChild(fg);GEO={dir:'c',W:200,H:200};return}
  let s=SHAPES[g.shape]||SHAPES.barra;
  if(g.shape==='barra'||!SHAPES[g.shape]){ // barra: lunghezza e spessore scelti in pixel veri (niente schiacciamenti)
@@ -44,7 +44,7 @@ function build(g){const svg=$('svg');const ns='http://www.w3.org/2000/svg';svg.i
   svg.style.width=W+'px';svg.style.height=H+'px'}else{svg.style.width='';svg.style.height=''}
  svg.setAttribute('viewBox',s.vb);const [,,W,H]=s.vb.split(' ').map(Number);GEO={dir:s.dir,W,H,path:s.path};
  const defs=document.createElementNS(ns,'defs');const cp=document.createElementNS(ns,'clipPath');cp.id='c';const p=document.createElementNS(ns,'path');p.setAttribute('d',s.path);cp.appendChild(p);defs.appendChild(cp);svg.appendChild(defs);
- const base=document.createElementNS(ns,'path');base.setAttribute('d',s.path);base.setAttribute('fill',g.empty);svg.appendChild(base);
+ const base=document.createElementNS(ns,'path');base.setAttribute('d',s.path);base.setAttribute('fill',g.empty);base.id='shape';svg.appendChild(base);
  const r=document.createElementNS(ns,'rect');r.id='fill';r.setAttribute('class','fillr');r.setAttribute('clip-path','url(#c)');r.setAttribute('fill',g.fill);
  r.dataset.dir=s.dir;r.dataset.w=W;r.dataset.h=H;r.setAttribute('x',0);r.setAttribute('y',s.dir==='y'?H:0);r.setAttribute('width',s.dir==='x'?0:W);r.setAttribute('height',s.dir==='y'?0:H);svg.appendChild(r);
  // onda del liquido sul bordo che avanza
@@ -70,7 +70,11 @@ function build(g){const svg=$('svg');const ns='http://www.w3.org/2000/svg';svg.i
 let shown=-1,pending=null;
 function show(g,anim){const k=g.shape+g.fill+g.empty+(g.barLen||'')+'x'+(g.barThick||'')+innerWidth+'x'+innerHeight;if(k!==key){key=k;build(g);shown=-1;curFrac=null}
  // con l'effetto dal timer la barra si riempie quando il liquido arriva
- if(shown>=0&&g.value>shown&&anim&&(anim.flow==='liquido'||anim.flow==='bolle')&&!pending){pending=setTimeout(()=>{pending=null;draw(g,anim)},2200);return}
+ // tifosi: un po' di spazio tra la scritta e la forma, così stanno in piedi sulla forma senza coprire la scritta
+ const sp=anim&&anim.flow==='tifosi'&&(!g.pos||g.pos==='sopra')?Math.round(perchS*innerHeight*1.35):0;if($('txt').style.marginBottom!==sp+'px')$('txt').style.marginBottom=sp+'px';
+ // con gli effetti che volano dal timer la forma si riempie quando arrivano
+ const wait={liquido:2200,bolle:1400,monete:1050,stelle:1000,cuori:1350,numeri:1150}[anim&&anim.flow];
+ if(shown>=0&&g.value>shown&&wait&&!pending){pending=setTimeout(()=>{pending=null;draw(g,anim)},wait);return}
  if(pending)return;draw(g,anim)}
 // Riempimento animato a mano (gli attributi SVG non seguono le transizioni CSS): ogni stile ha la sua curva
 let curFrac=null,tween=null;
@@ -180,8 +184,39 @@ function burst(m){const svg=$('svg'),ns='http://www.w3.org/2000/svg';const {W,H}
  if(m.lab)m.lab.animate([{transform:'scale(1)'},{transform:'scale(1.35)'},{transform:'scale(1)'}],{duration:700,easing:'ease-out'})}
 // dice al plugin dove sta la forma dentro la pagina: gli effetti (tifosi, bolle, liquido) ci arrivano precisi
 let lastBox='';
-function reportBox(){const b=$('svg').getBoundingClientRect();const W=innerWidth||1,H=innerHeight||1;
- const f=[b.left/W,b.top/H,b.width/W,b.height/H].map(v=>v.toFixed(4)).join(',');if(f!==lastBox){lastBox=f;fetch('/goalbox?f='+f).catch(()=>{})}}
+// Geometria della forma per gli effetti: riquadro vero della forma disegnata, punti dove arriva il
+// riempimento (da 0% a 100%) e punti in cima alla forma dove stanno i tifosi. Tutto in frazioni della pagina.
+function shapeGeo(){const svg=$('svg'),sh=$('shape');if(!GEO||!sh)return null;const m=svg.getScreenCTM();if(!m)return null;
+ const PW=innerWidth||1,PH=innerHeight||1,R4=v=>Math.round(v*1e4)/1e4;
+ const P=(x,y)=>{const q=new DOMPoint(x,y).matrixTransform(m);return [R4(q.x/PW),R4(q.y/PH)]};
+ const {dir,W,H}=GEO,ring=dir==='c';
+ const ins=(x,y)=>ring?(d=>d>=67&&d<=93)(Math.hypot(x-100,y-100)):sh.isPointInFill(new DOMPoint(x,y));
+ let bx;if(ring)bx=[7,7,186,186];else{const b=sh.getBBox();bx=[b.x,b.y,b.width,b.height]}
+ const p1=P(bx[0],bx[1]),p2=P(bx[0]+bx[2],bx[1]+bx[3]);const f=[p1[0],p1[1],R4(p2[0]-p1[0]),R4(p2[1]-p1[1])];
+ // centro della parte «dentro» lungo una riga (orizzontale o verticale)
+ const mid=(c,alongY)=>{let a=null,b=null;for(let i=0;i<=80;i++){const t=(alongY?bx[1]+bx[3]*i/80:bx[0]+bx[2]*i/80);
+  if(alongY?ins(c,t):ins(t,c)){if(a===null)a=t;b=t}}return a===null?null:(a+b)/2};
+ const a=[];for(let i=0;i<=20;i++){const fr=i/20;
+  if(ring){const t=-Math.PI/2+fr*Math.PI*2;a.push(P(100+80*Math.cos(t),100+80*Math.sin(t)));continue}
+  if(dir==='x'){let x=bx[0]+bx[2]*fr,y=null;for(let k=0;k<40&&y===null;k++){y=mid(x,true);if(y===null)x+=(bx[0]+bx[2]/2-x)/10}a.push(P(x,y??bx[1]+bx[3]/2))}
+  else{let y=bx[1]+bx[3]*(1-fr),x=null;for(let k=0;k<40&&x===null;k++){x=mid(y,false);if(x===null)y+=(bx[1]+bx[3]/2-y)/10}a.push(P(x??bx[0]+bx[2]/2,y))}}
+ // cima della forma in un punto x
+ const topAt=x=>{for(let i=0;i<=300;i++){const y=bx[1]+bx[3]*i/300;if(ins(x,y))return y}return null};
+ const wpx=(p2[0]-p1[0])*PW;let px=[],size;
+ if(ring){px=[-112,-68].map(d=>{const t=d*Math.PI/180;return [100+93*Math.cos(t),100+93*Math.sin(t)]});size=wpx*.2}
+ else if(dir==='y'){
+  if(sessionShape==='cuore'){const best=(x0,x1)=>{let bx2=x0,by=1e9;for(let i=0;i<=40;i++){const x=x0+(x1-x0)*i/40,y=topAt(x);if(y!==null&&y<by){by=y;bx2=x}}return [bx2,by]};
+   px=[best(bx[0]+bx[2]*.08,bx[0]+bx[2]*.5),best(bx[0]+bx[2]*.5,bx[0]+bx[2]*.92)];size=wpx*.2}
+  else{px=[.33,.67].map(t=>{const x=bx[0]+bx[2]*t;return [x,topAt(x)]});size=wpx*.24}}
+ else{const xs=[];let minT=1e9;for(let i=0;i<=60;i++){const x=bx[0]+bx[2]*i/60,y=topAt(x);if(y!==null){xs.push([x,y]);minT=Math.min(minT,y)}}
+  const ok=xs.filter(q=>q[1]<=minT+bx[3]*.3);const xa=ok.length?ok[0][0]:bx[0],xb=ok.length?ok[ok.length-1][0]:bx[0]+bx[2];
+  const n=Math.max(3,Math.min(8,Math.round(wpx/95)));for(let i=0;i<n;i++){const x=xa+(xb-xa)*(i+.5)/n;px.push([x,topAt(x)??bx[1]])}
+  size=Math.min(wpx/(n+1),180)}
+ perchS=size/PH;return {f,a,p:px.map(q=>P(q[0],q[1])),s:R4(size/PH)}}
+let sessionShape='',perchS=0;
+function reportBox(){let g;try{g=shapeGeo()}catch(e){g=null}
+ if(!g){const b=$('svg').getBoundingClientRect();const W=innerWidth||1,H=innerHeight||1;g={f:[b.left/W,b.top/H,b.width/W,b.height/H]}}
+ const j=JSON.stringify(g);if(j!==lastBox){lastBox=j;fetch('/goalbox?j='+encodeURIComponent(j)).catch(()=>{})}}
 setInterval(reportBox,1000);
 async function poll(){try{const j=await(await fetch('/state',{cache:'no-store'})).json();show(j.goal,j.anim)}catch(e){}setTimeout(poll,500)}
 poll();

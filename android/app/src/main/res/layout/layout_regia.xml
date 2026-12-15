@@ -1,8 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/regiaPage"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
+    android:fillViewport="true">
+<LinearLayout
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
     android:orientation="vertical"
     android:paddingLeft="14dp"
     android:paddingTop="12dp"
@@ -167,11 +172,11 @@
             android:text="Attività" />
     </com.google.android.material.button.MaterialButtonToggleGroup>
 
-    <ScrollView
+    <LinearLayout
         android:id="@+id/regiaControlsScroll"
         android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="3">
+        android:layout_height="wrap_content"
+        android:orientation="vertical">
 
         <LinearLayout
             android:id="@+id/regiaControls"
@@ -212,13 +217,13 @@
                 android:paddingRight="8dp"
                 android:orientation="vertical" />
         </LinearLayout>
-    </ScrollView>
+    </LinearLayout>
 
-    <ScrollView
+    <LinearLayout
         android:id="@+id/regiaFeedScroll"
         android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="5"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
         android:visibility="gone">
 
         <LinearLayout
@@ -227,13 +232,12 @@
             android:layout_height="wrap_content"
             android:orientation="vertical"
             android:paddingBottom="8dp" />
-    </ScrollView>
+    </LinearLayout>
 
     <WebView
         android:id="@+id/regiaChatScroll"
         android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="2" />
+        android:layout_height="440dp" />
             <LinearLayout
                 android:id="@+id/regiaLiveRow"
                 android:layout_width="match_parent"
@@ -270,3 +274,4 @@
 
             </LinearLayout>
 </LinearLayout>
+</ScrollView>

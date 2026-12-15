@@ -264,6 +264,10 @@ void Marathon::load()
 	goalSubs = st.value("subs").toDouble();
 	goalBits = st.value("bits").toDouble();
 	goalEuro = st.value("euro").toDouble();
+	testSubs = st.value("testSubs").toDouble();
+	testBits = st.value("testBits").toDouble();
+	testEuro = st.value("testEuro").toDouble();
+	testSecs = st.value("testSecs").toDouble();
 	qint64 lastSeen = (qint64)st.value("lastSeen").toDouble();
 	// OBS era chiuso: si riprende da dov'era (il tempo «non passa»), oppure il timer è andato avanti lo stesso
 	if (active && !isPaused && lastSeen > 0 && cfg.value("resume").toString() == "pause") {
@@ -277,7 +281,9 @@ void Marathon::persistState()
 {
 	QJsonObject st{{"active", active},          {"paused", isPaused},       {"endAt", (double)endAt},
 		       {"pauseRemain", (double)pauseRemain}, {"capEnd", (double)capEnd}, {"subs", goalSubs},
-		       {"bits", goalBits},          {"euro", goalEuro},         {"lastSeen", (double)nowMs()}};
+		       {"bits", goalBits},          {"euro", goalEuro},         {"lastSeen", (double)nowMs()},
+		       {"testSubs", testSubs},      {"testBits", testBits},     {"testEuro", testEuro},
+		       {"testSecs", testSecs}};
 	QFile f(cfgPath("marathon.json"));
 	if (f.open(QIODevice::WriteOnly | QIODevice::Truncate))
 		f.write(QJsonDocument(QJsonObject{{"cfg", cfg}, {"state", st}}).toJson(QJsonDocument::Compact));
@@ -323,6 +329,7 @@ void Marathon::begin(double seconds)
 	double cap = cfg.value("capHours").toDouble();
 	capEnd = cap > 0 ? nowMs() + (qint64)(cap * 3600 * 1000) : 0;
 	goalSubs = goalBits = goalEuro = 0;
+	testSubs = testBits = testEuro = testSecs = 0;
 	applyCap();
 	save();
 }
@@ -333,11 +340,14 @@ void Marathon::addSeconds(double s, const QString &why)
 	if (!active || s == 0)
 		return;
 	qint64 ms = (qint64)std::llround(s * 1000);
+	double before = remaining();
 	if (isPaused)
 		pauseRemain += ms;
 	else
 		endAt += ms;
 	applyCap();
+	if (inTest || why == "prova")
+		testSecs += remaining() - before; // quanto è cambiato davvero (il tetto può tagliare)
 	if (batching) { // più eventi insieme (es. prova con 10 sub): un solo «+» alla fine
 		batchSum += s;
 		return;
@@ -368,6 +378,7 @@ void Marathon::reset()
 	active = isPaused = false;
 	endAt = pauseRemain = capEnd = 0;
 	goalSubs = goalBits = goalEuro = 0;
+	testSubs = testBits = testEuro = testSecs = 0;
 	save();
 }
 
@@ -389,6 +400,20 @@ void Marathon::onEvent(const FeedEvent &e)
 		return true;
 	};
 	double add = 0;
+	const bool test = e.id.startsWith("prova-");
+	const double s0 = goalSubs, b0 = goalBits, e0 = goalEuro;
+	struct TestFlag {
+		bool &f;
+		TestFlag(bool &x, bool v) : f(x) { f = v; }
+		~TestFlag() { f = false; }
+	} flag(inTest, test);
+	auto noteTest = [&]() {
+		if (test) {
+			testSubs += goalSubs - s0;
+			testBits += goalBits - b0;
+			testEuro += goalEuro - e0;
+		}
+	};
 	if (e.type == "sub") {
 		if (!once("sub:" + who, 300))
 			return;
@@ -458,10 +483,28 @@ void Marathon::onEvent(const FeedEvent &e)
 	} else {
 		return;
 	}
+	noteTest();
 	if (add != 0)
 		addSeconds(add, e.type);
 	else
 		save(); // la barra obiettivo cambia comunque
+}
+
+void Marathon::clearTests(bool alsoTime)
+{
+	goalSubs = std::max(0.0, goalSubs - testSubs);
+	goalBits = std::max(0.0, goalBits - testBits);
+	goalEuro = std::max(0.0, goalEuro - testEuro);
+	if (alsoTime && active && testSecs != 0) {
+		qint64 ms = (qint64)std::llround(testSecs * 1000);
+		if (isPaused)
+			pauseRemain -= ms;
+		else
+			endAt -= ms;
+		applyCap();
+	}
+	testSubs = testBits = testEuro = testSecs = 0;
+	save();
 }
 
 // Dove stanno il timer e la barra nella scena (in pixel della tela di OBS): servono all'effetto
@@ -545,6 +588,20 @@ QJsonObject Marathon::withShape(QJsonObject r)
 		double x = g[0].toDouble(), y = g[1].toDouble(), w = g[2].toDouble(), h = g[3].toDouble();
 		r["goalShape"] = QJsonArray{x + goalBox[0].toDouble() * w, y + goalBox[1].toDouble() * h, goalBox[2].toDouble() * w,
 					    goalBox[3].toDouble() * h};
+		auto pts = [&](const QJsonArray &in) {
+			QJsonArray out;
+			for (const QJsonValue &v : in) {
+				QJsonArray q = v.toArray();
+				out.append(QJsonArray{x + q[0].toDouble() * w, y + q[1].toDouble() * h});
+			}
+			return out;
+		};
+		if (goalGeo.contains("a"))
+			r["goalAim"] = pts(goalGeo.value("a").toArray());
+		if (goalGeo.contains("p")) {
+			r["goalPerch"] = pts(goalGeo.value("p").toArray());
+			r["goalPerchSize"] = goalGeo.value("s").toDouble() * h;
+		}
 	}
 	return r;
 }
@@ -618,9 +675,20 @@ void Marathon::start()
 						reply(s, "application/json", QJsonDocument(state()).toJson(QJsonDocument::Compact));
 					else if (path == "/goalbox") {
 						// dove sta la forma della barra dentro la sua pagina (frazioni)
-						QList<QByteArray> f = req.mid(4, req.indexOf(' ', 4) - 4).split('=').value(1).split(',');
-						if (f.size() == 4)
-							goalBox = QJsonArray{f[0].toDouble(), f[1].toDouble(), f[2].toDouble(), f[3].toDouble()};
+						QByteArray full = req.mid(4, req.indexOf(' ', 4) - 4);
+						QByteArray arg = full.mid(full.indexOf('=') + 1);
+						if (full.contains("?j=")) {
+							QJsonObject o = QJsonDocument::fromJson(QByteArray::fromPercentEncoding(arg)).object();
+							QJsonArray f = o.value("f").toArray();
+							if (f.size() == 4) {
+								goalBox = f;
+								goalGeo = o;
+							}
+						} else {
+							QList<QByteArray> f = arg.split(',');
+							if (f.size() == 4)
+								goalBox = QJsonArray{f[0].toDouble(), f[1].toDouble(), f[2].toDouble(), f[3].toDouble()};
+						}
 						reply(s, "text/plain", "ok");
 					} else if (path == "/effetti")
 						reply(s, "text/html; charset=utf-8", readModuleFile("marathon/effects.html"));
@@ -870,6 +938,38 @@ void Marathon::openWindow(QWidget *parent)
 			"davvero il tempo e la barra (poi li sistemi da «Controlli»)."));
 		f->addWidget(testTitle);
 		f->addLayout(testRow);
+		// le prove non devono falsare la barra vera: si tolgono con un tasto
+		auto *clearInfo = new QLabel();
+		clearInfo->setWordWrap(true);
+		clearInfo->setStyleSheet("color: #8a8d9a;");
+		auto *clearTime = new QCheckBox(QString::fromUtf8("Togli anche il tempo che le prove hanno aggiunto al timer"));
+		clearTime->setChecked(true);
+		auto *clearBtn = new QPushButton(QString::fromUtf8("Togli le prove dalla barra"));
+		auto refreshInfo = [this, clearInfo, clearBtn]() {
+			QStringList parts;
+			if (testSubs > 0)
+				parts << QString::fromUtf8("%1 sub").arg(testSubs);
+			if (testBits > 0)
+				parts << QString::fromUtf8("%1 bit").arg(testBits);
+			if (testEuro > 0)
+				parts << QString::fromUtf8("%1 €").arg(testEuro, 0, 'f', 2);
+			if (testSecs != 0)
+				parts << QString::fromUtf8("%1 di tempo").arg(fmt(std::fabs(testSecs)));
+			clearBtn->setEnabled(!parts.isEmpty());
+			clearInfo->setText(parts.isEmpty()
+						   ? QString::fromUtf8("Nessuna prova da togliere: la barra conta solo gli eventi veri.")
+						   : QString::fromUtf8("Le prove hanno messo: %1. Toglile per riportare la barra ai soli eventi veri "
+								       "(quelli veri arrivati nel frattempo restano).")
+							     .arg(parts.join(", ")));
+		};
+		refreshInfo();
+		connect(this, &Marathon::changed, clearInfo, refreshInfo);
+		connect(clearBtn, &QPushButton::clicked, clearInfo, [this, clearTime]() { clearTests(clearTime->isChecked()); });
+		f->addSpacing(12);
+		f->addWidget(new QLabel(QString::fromUtf8("<b>Togli le prove</b>")));
+		f->addWidget(clearInfo);
+		f->addWidget(clearTime);
+		f->addWidget(clearBtn);
 		f->addStretch();
 		tabs->addTab(w, QString::fromUtf8("Prova"));
 	}

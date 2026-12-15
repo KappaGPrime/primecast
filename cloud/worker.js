@@ -513,12 +513,17 @@ export class RegiaRoom {
 				this.pending.delete(msg.id);
 				done({ ok: !!msg.ok, error: msg.error || null });
 			}
-			if (msg.t === 'state' || msg.t === 'event' || msg.t === 'result' || msg.t === 'props') this.broadcast(message);
+			if (msg.t === 'state' || msg.t === 'event' || msg.t === 'result' || msg.t === 'props' || msg.t === 'thumb') this.broadcast(message);
 			return;
 		}
 		// telefono
 		if (msg.t === 'ping') {
 			ws.send(JSON.stringify({ t: 'pong' }));
+			return;
+		}
+		// anteprima di OBS: il telefono la chiede finché la guarda
+		if (msg.t === 'preview') {
+			this.toObs({ t: 'preview' });
 			return;
 		}
 		if (msg.t === 'need_state') {

@@ -13,7 +13,7 @@ const el=(t,a,p)=>{const e=document.createElementNS(ns,t);for(const k in a)e.set
 // Liquido vero: tante goccioline che si fondono (filtro «goo»). Partono dal timer, fanno un giro,
 // arrivano sopra la barra e da lì cadono per gravità dentro la forma, con schizzi.
 function shape(R){return R.goalShape||R.goal}
-function view(R){const v=R.effetti||[0,0,R.canvas[0],R.canvas[1]];svg.setAttribute('viewBox',`${v[0]} ${v[1]} ${v[2]} ${v[3]}`)}
+let VIEW=[0,0,1920,1080];function view(R){const v=R.effetti||[0,0,R.canvas[0],R.canvas[1]];VIEW=v;svg.setAttribute('viewBox',`${v[0]} ${v[1]} ${v[2]} ${v[3]}`)}
 // punto sul bordo del timer verso la barra (così il liquido non copre i numeri)
 function edgePoint(r,tx,ty){const cx=r[0]+r[2]/2,cy=r[1]+r[3]/2,dx=tx-cx,dy=ty-cy;
  const s=Math.min(dx?Math.abs(r[2]*.42/dx):1e9,dy?Math.abs(r[3]*.42/dy):1e9,1);return [cx+dx*s,cy+dy*s]}
@@ -48,113 +48,141 @@ function flow(st){const R=st.rects||{};if(!R.timer||!R.goal||!R.canvas||busy)ret
   requestAnimationFrame(tick)}}
 function splash(x,y,w,col){if(Math.random()>.35)return;for(let i=0;i<3;i++){const a=-Math.PI*(0.15+0.7*Math.random());const dd=w*(1+Math.random()*1.8);
  const c=el('circle',{r:w*.22,fill:col,cx:x,cy:y});c.animate([{transform:'translate(0,0)',opacity:1},{transform:`translate(${Math.cos(a)*dd}px,${Math.sin(a)*dd}px)`,opacity:0}],{duration:380,easing:'ease-out',fill:'forwards'});setTimeout(()=>c.remove(),420)}}
-// Bolle: tante, grandi e piccole, si intrecciano in volo, alcune scoppiano, le altre entrano nella barra
-function bubbles(st){const R=st.rects||{};if(!R.timer||!R.goal||!R.canvas)return;
- view(R);const k=parseFloat(st.anim.flowSize||'1');const col=st.goal.fill||'#FFC83D';
- const G=shape(R),gx=G[0]+G[2]/2,gy=G[1]+G[3]/2;const [sx,sy]=edgePoint(R.timer,gx,gy);
- const dx=gx-sx,dy=gy-sy,len=Math.hypot(dx,dy)||1,px=-dy/len,py=dx/len;const base=Math.max(3,Math.min(R.goal[2],R.goal[3])/14*k);
- for(let i=0;i<34;i++){const big=Math.random()<.3;const rad=base*(big?1.4+Math.random():.35+Math.random()*.7);
-  const g=el('g',{},shine);
-  el('circle',{r:rad,fill:col,'fill-opacity':.18,stroke:col,'stroke-width':Math.max(1.5,rad*.12)},g);
-  el('circle',{r:rad*.28,cx:-rad*.35,cy:-rad*.35,fill:'#ffffff','fill-opacity':.75},g);
-  const amp=(40+Math.random()*90)*Math.max(.5,k),freq=1+Math.random()*2.2,ph=Math.random()*Math.PI*2,dur=1300+Math.random()*900,delay=Math.random()*700;
-  const pops=Math.random()<.22,popAt=.35+Math.random()*.4;const t0=performance.now()+delay;
-  const tick=now=>{let t=(now-t0)/dur;if(t<0){g.style.opacity=0;requestAnimationFrame(tick);return}g.style.opacity=1;
-   if(pops&&t>=popAt){popRing(g,rad,col);return}
-   if(t>=1){g.remove();return}
-   const e=t<.5?2*t*t:1-Math.pow(-2*t+2,2)/2;const wob=Math.sin(t*Math.PI*2*freq+ph)*amp*Math.sin(t*Math.PI);
-   const x=sx+dx*e+px*wob,y=sy+dy*e+py*wob-Math.sin(t*Math.PI)*60;const sc=t>.85?(1-t)/.15:Math.min(1,t*6);
-   g.setAttribute('transform',`translate(${x} ${y}) scale(${Math.max(.01,sc)})`);requestAnimationFrame(tick)};
-  requestAnimationFrame(tick)}}
-function popRing(g,rad,col){const m=g.getAttribute('transform').match(/translate\(([-\d.]+) ([-\d.]+)\)/);g.remove();if(!m)return;
- const x=+m[1],y=+m[2];const ring=el('circle',{cx:x,cy:y,r:rad,fill:'none',stroke:col,'stroke-width':2},shine);
- ring.animate([{r:rad,opacity:1},{r:rad*2.2,opacity:0}],{duration:260,fill:'forwards'});setTimeout(()=>ring.remove(),300);
- for(let i=0;i<6;i++){const a=i*Math.PI/3+Math.random()*.4;const d=el('circle',{cx:x,cy:y,r:Math.max(1.5,rad*.12),fill:col},shine);
-  d.animate([{transform:'translate(0,0)',opacity:1},{transform:`translate(${Math.cos(a)*rad*1.8}px,${Math.sin(a)*rad*1.8}px)`,opacity:0}],{duration:300,fill:'forwards'});setTimeout(()=>d.remove(),350)}}
-// Tifosi: un gruppetto di omini che salta ed esulta sopra la barra (niente viaggio dal timer)
-function cheer(st){const R=st.rects||{};if(!R.goal||!R.canvas||busy)return;busy=true;view(R);
- const k=parseFloat(st.anim.flowSize||'1');const g=shape(R);const n=Math.max(4,Math.min(9,Math.round(g[2]/90)));
- const size=Math.min(g[2]/(n+1),180)*k;const baseY=g[1]+4;
- const shirts=[st.anim.cheerColor||'#FFC83D',st.goal.fill||'#FFC83D','#FFFFFF'];
- for(let i=0;i<n;i++){const cx=g[0]+g[2]*(i+1)/(n+1)+(Math.random()-.5)*size*.2;const sc=size/100*(0.85+Math.random()*.3);
-  const root=el('g',{},shine);const body=el('g',{transform:`translate(${cx} ${baseY}) scale(${sc})`},root);
-  // sagome tutte di un colore (scelto dallo streamer), con contorno facoltativo
-  const C=st.anim.cheerColor||'#FFC83D',st2=st.anim.cheerOutline?{stroke:st.anim.cheerOutlineColor||'#000000','stroke-width':5,'paint-order':'stroke'}:{};
-  const P=(t,a,parent)=>el(t,Object.assign({},a,st2),parent);
-  P('rect',{x:-14,y:-34,width:11,height:36,rx:5,fill:C},body);P('rect',{x:3,y:-34,width:11,height:36,rx:5,fill:C},body);
-  P('rect',{x:-21,y:-78,width:42,height:50,rx:17,fill:C},body);
-  const armL=el('g',{},body),armR=el('g',{},body);
-  for(const [g2,dx] of [[armL,-1],[armR,1]]){
-   if(st.anim.cheerOutline)el('line',{x1:17*dx,y1:-70,x2:38*dx,y2:-114,stroke:st.anim.cheerOutlineColor||'#000000','stroke-width':22,'stroke-linecap':'round'},g2);
-   el('line',{x1:17*dx,y1:-70,x2:38*dx,y2:-114,stroke:C,'stroke-width':12,'stroke-linecap':'round'},g2)}
-  P('circle',{cx:0,cy:-101,r:20,fill:C},body);
-  const delay=i*70+Math.random()*80,jump=size*(.25+Math.random()*.15);
-  root.animate([{opacity:0,transform:'translateY(20px)'},{opacity:1,transform:'translateY(0)',offset:.12},{opacity:1,transform:`translateY(${-jump}px)`,offset:.3},
-   {opacity:1,transform:'translateY(0)',offset:.48},{opacity:1,transform:`translateY(${-jump*.8}px)`,offset:.66},{opacity:1,transform:'translateY(0)',offset:.84},{opacity:0,transform:'translateY(10px)'}],
-   {duration:2400,delay,easing:'ease-in-out',fill:'both'});
-  for(const [a,dir] of [[armL,-1],[armR,1]]){a.style.transformBox='fill-box';a.style.transformOrigin=dir<0?'100% 100%':'0% 100%';}
-  for(const [a,dir] of [[armL,-1],[armR,1]])a.animate([{transform:'rotate(0deg)'},{transform:`rotate(${dir*14}deg)`},{transform:'rotate(0deg)'}],
-   {duration:380,iterations:6,delay,easing:'ease-in-out'});
-  }
- // coriandoli
- for(let i=0;i<40;i++){const x=g[0]+Math.random()*g[2],c=el('rect',{x,y:baseY-size*1.6,width:8*k,height:14*k,rx:2,fill:shirts[i%shirts.length]},shine);
-  const dx=(Math.random()-.5)*size,dy=size*(.8+Math.random()*1.2),rot=(Math.random()-.5)*720;
-  c.animate([{transform:'translate(0,0) rotate(0deg)',opacity:1},{transform:`translate(${dx}px,${dy}px) rotate(${rot}deg)`,opacity:0}],
-   {duration:1600+Math.random()*700,delay:200+Math.random()*600,easing:'cubic-bezier(.3,0,.7,1)',fill:'both'})}
- setTimeout(()=>{shine.innerHTML='';busy=false},3200)}
 
-// ---- effetti in più: monete/gemme, stelle cadenti, fuochi d'artificio, cuoricini, numeri volanti ----
-function ends(st){const R=st.rects||{};if(!R.timer||!R.goal||!R.canvas)return null;view(R);const G=shape(R);
- const gx=G[0]+G[2]/2,gy=G[1]+G[3]/2;const [sx,sy]=edgePoint(R.timer,gx,gy);return {R,G,gx,gy,sx,sy,k:parseFloat(st.anim.flowSize||'1'),col:st.goal.fill||'#FFC83D'}}
-// punto su un arco a parabola tra (sx,sy) e (gx,gy)
-function arcAt(t,sx,sy,gx,gy,lift){const x=sx+(gx-sx)*t,y=sy+(gy-sy)*t-Math.sin(Math.PI*t)*lift;return [x,y]}
-function fly(node,from,to,lift,dur,delay,spin,done){const t0=performance.now()+delay;const step=now=>{let t=(now-t0)/dur;
- if(t<0){node.setAttribute('opacity',0);requestAnimationFrame(step);return}if(t>1){node.remove();done&&done();return}
- const e=t<.5?2*t*t:1-Math.pow(-2*t+2,2)/2;const [x,y]=arcAt(e,from[0],from[1],to[0],to[1],lift);
- node.setAttribute('opacity',t>.9?(1-t)/.1:1);node.setAttribute('transform',`translate(${x} ${y}) rotate(${spin*t*360})`);requestAnimationFrame(step)};requestAnimationFrame(step)}
-function sparkle(x,y,col,n,r){for(let i=0;i<n;i++){const a=Math.random()*Math.PI*2,d=r*(.6+Math.random()*.9);const c=el('circle',{cx:x,cy:y,r:Math.max(1.5,r*.06),fill:i%3?col:'#ffffff'},shine);
- c.animate([{transform:'translate(0,0)',opacity:1},{transform:`translate(${Math.cos(a)*d}px,${Math.sin(a)*d}px)`,opacity:0}],{duration:450+Math.random()*250,easing:'ease-out',fill:'forwards'});setTimeout(()=>c.remove(),800)}}
-function coins(st){const E=ends(st);if(!E)return;const {sx,sy,gx,gy,k,G}=E;const sz=Math.max(10,Math.min(G[2],G[3])/9)*k;
- for(let i=0;i<14;i++){const g=el('g',{},shine);const gem=i%3===2;
-  if(gem){el('path',{d:`M0 ${-sz} L${sz*.8} ${-sz*.2} L0 ${sz} L${-sz*.8} ${-sz*.2}Z`,fill:'#4DD8FF',stroke:'#E8FBFF','stroke-width':sz*.12},g);el('path',{d:`M${-sz*.8} ${-sz*.2} L${sz*.8} ${-sz*.2}`,stroke:'#E8FBFF','stroke-width':sz*.1},g)}
-  else{el('ellipse',{rx:sz*.85,ry:sz*.85,fill:'#FFC83D',stroke:'#B8860B','stroke-width':sz*.14},g);el('ellipse',{rx:sz*.5,ry:sz*.5,fill:'none',stroke:'#FFE58A','stroke-width':sz*.1},g)}
-  const tx=gx+(Math.random()-.5)*G[2]*.4,ty=gy+(Math.random()-.5)*G[3]*.3;
-  fly(g,[sx,sy],[tx,ty],140*k+Math.random()*120*k,900+Math.random()*300,i*70,gem?1:2,()=>sparkle(tx,ty,gem?'#4DD8FF':'#FFC83D',6,sz*2))}}
-function stars(st){const E=ends(st);if(!E)return;const {sx,sy,gx,gy,k,G}=E;const sz=Math.max(8,Math.min(G[2],G[3])/12)*k;
- const star=r=>{let d='';for(let i=0;i<10;i++){const a=-Math.PI/2+i*Math.PI/5,rr=i%2?r*.45:r;d+=(i?'L':'M')+Math.cos(a)*rr+' '+Math.sin(a)*rr}return d+'Z'};
- for(let i=0;i<10;i++){const g=el('g',{},shine);el('path',{d:star(sz),fill:'#FFF3B0',stroke:'#FFC83D','stroke-width':sz*.15},g);
-  const tx=gx+(Math.random()-.5)*G[2]*.5,ty=gy+(Math.random()-.5)*G[3]*.4,lift=200*k+Math.random()*150*k,delay=i*90;
-  // scia: tre stelline più piccole dietro
-  for(let j=1;j<=3;j++){const t2=el('g',{},shine);el('path',{d:star(sz*(1-j*.22)),fill:'#FFC83D',opacity:.6},t2);fly(t2,[sx,sy],[tx,ty],lift,1000,delay+j*55,1.5)}
-  fly(g,[sx,sy],[tx,ty],lift,1000,delay,1.5,()=>sparkle(tx,ty,'#FFC83D',10,sz*2.5))}}
-function fireworks(st){const R=st.rects||{};if(!R.goal||!R.canvas||busy)return;busy=true;view(R);const G=shape(R),k=parseFloat(st.anim.flowSize||'1');
- const cols=[st.goal.fill||'#FFC83D','#FFC83D','#FF6B8B','#4DA3FF','#3CDC8C','#ffffff'];const n=5;
- for(let i=0;i<n;i++){const x=G[0]+G[2]*(i+.5)/n+(Math.random()-.5)*G[2]*.1,y0=G[1]+G[3]*.2,y1=G[1]-Math.min(260,G[3]*1.2)*k*(0.6+Math.random()*.5);const col=cols[i%cols.length];const delay=i*260;
-  const rocket=el('circle',{cx:x,cy:y0,r:4*k,fill:'#ffffff'},shine);rocket.animate([{transform:'translate(0,0)',opacity:0},{opacity:1,offset:.1},{transform:`translate(0,${y1-y0}px)`,opacity:1}],{duration:600,delay,easing:'cubic-bezier(.2,.7,.4,1)',fill:'both'});
-  setTimeout(()=>{rocket.remove();const N=22;
-   // raggi che si allungano dal centro (scie vere, non puntini), con la punta luminosa che cade un po'
-   for(let j=0;j<N;j++){const a=j/N*Math.PI*2+Math.random()*.1,d=(80+Math.random()*30)*k;
-    const g=el('g',{transform:`translate(${x} ${y1}) rotate(${a*180/Math.PI})`},shine);
-    const ln=el('line',{x1:0,y1:0,x2:d,y2:0,stroke:col,'stroke-width':3.2*k,'stroke-linecap':'round'},g);
-    ln.style.transformBox='view-box';ln.style.transformOrigin='0 0';
-    ln.animate([{transform:'scaleX(0)',opacity:1},{transform:'scaleX(1)',opacity:1,offset:.45},{transform:'scaleX(1)',opacity:0}],{duration:1100,easing:'cubic-bezier(.1,.8,.3,1)',fill:'forwards'});
-    const tip=el('circle',{cx:d,cy:0,r:3.4*k,fill:'#ffffff'},g);
-    tip.animate([{opacity:0},{opacity:1,offset:.4},{opacity:0}],{duration:1200,fill:'forwards'})}
-   const glow=el('circle',{cx:x,cy:y1,r:26*k,fill:col,opacity:.5},shine);
-   glow.style.transformBox='fill-box';glow.style.transformOrigin='center';
-   glow.animate([{opacity:.6,transform:'scale(.3)'},{opacity:0,transform:'scale(1.4)'}],{duration:450,fill:'forwards'})},delay+600)}
- setTimeout(()=>{shine.innerHTML='';busy=false},n*260+2000)}
-function hearts(st){const E=ends(st);if(!E)return;const {sx,sy,gx,gy,k,G}=E;const sz=Math.max(8,Math.min(G[2],G[3])/12)*k;
- const H=r=>`M0 ${r*.35} C${-r} ${-r*.35} ${-r*.45} ${-r*1.05} 0 ${-r*.45} C${r*.45} ${-r*1.05} ${r} ${-r*.35} 0 ${r*.35}Z`;
- for(let i=0;i<12;i++){const g=el('g',{},shine);el('path',{d:H(sz*(0.8+Math.random()*.5)),fill:['#FF4D6D','#FF85A1',st.goal.fill||'#FF4D6D'][i%3]},g);
-  const tx=gx+(Math.random()-.5)*G[2]*.4,ty=gy+(Math.random()-.5)*G[3]*.3;
-  // salgono ondeggiando e poi scendono nella forma
-  fly(g,[sx+(Math.random()-.5)*40,sy],[tx,ty],260*k+Math.random()*120*k,1300+Math.random()*300,i*90,0,()=>sparkle(tx,ty,'#FF85A1',5,sz*1.6))}}
-function numbers(st,s){const E=ends(st);if(!E||!s)return;const {sx,sy,gx,gy,k,G}=E;
+// ===== motore comune: un solo ciclo di animazione per tutto (più fluido), niente pulizie brusche =====
+const live=new Set();let running=false;
+function add(o){o.t0=null;live.add(o);if(!running){running=true;requestAnimationFrame(loop)}}
+function loop(now){for(const o of live){if(o.t0===null)o.t0=now+(o.delay||0);const t=(now-o.t0)/o.dur;
+  const vis=t<0?'hidden':'';if(o.node)o.node.style.visibility=vis;if(o.extra)o.extra.forEach(x=>x.style.visibility=vis);if(t<0)continue;
+  let r;try{r=o.step(Math.min(1,t),now)}catch(e){r=false}
+  if(t>=1||r===false){o.end&&o.end();o.node&&o.node.remove();o.extra&&o.extra.forEach(x=>x.remove());live.delete(o)}}
+ if(live.size)requestAnimationFrame(loop);else running=false}
+const easeIO=t=>t<.5?4*t*t*t:1-Math.pow(-2*t+2,3)/2, easeOut=t=>1-Math.pow(1-t,3), easeIn=t=>t*t*t;
+const bez=(t,a,c,b)=>[(1-t)*(1-t)*a[0]+2*(1-t)*t*c[0]+t*t*b[0],(1-t)*(1-t)*a[1]+2*(1-t)*t*c[1]+t*t*b[1]];
+const busyNodes=()=>shine.childElementCount>600; // mai troppa roba insieme
+// dove va a finire l'effetto: il punto della forma dove arriva il riempimento adesso
+function geo(st){const R=st.rects||{};if(!R.goal||!R.canvas)return null;view(R);const G=shape(R);
+ const g=st.goal||{},fr=Math.max(0,Math.min(1,(g.value||0)/(g.target||1)));let aim=[G[0]+G[2]/2,G[1]+G[3]/2];
+ const A=R.goalAim;if(A&&A.length>1){const x=fr*(A.length-1),i=Math.min(A.length-2,Math.floor(x)),u=x-i;aim=[A[i][0]+(A[i+1][0]-A[i][0])*u,A[i][1]+(A[i+1][1]-A[i][1])*u]}
+ const U=Math.max(16,Math.min(38,Math.max(Math.min(G[2],G[3])*.14,G[2]*.045)))*parseFloat(st.anim.flowSize||'1');
+ const T=R.timer;const start=T?edgePoint(T,aim[0],aim[1]):[aim[0],G[1]-300];
+ return {R,G,aim,U,start,k:parseFloat(st.anim.flowSize||'1'),col:g.fill||'#FFC83D',fr}}
+// volo ad arco morbido dal timer al punto giusto della forma: entra piccolo, cresce, e si «tuffa» dentro rimpicciolendo
+function flight(node,from,to,o){const dx=to[0]-from[0],dy=to[1]-from[1],dist=Math.hypot(dx,dy)||1;
+ const lift=o.lift??Math.max(120,dist*.35),side=(o.side||0)*dist*.25;
+ let c=[(from[0]+to[0])/2-dy/dist*side,Math.min(from[1],to[1])-lift];
+ // l'arco non deve uscire dalla parte alta della pagina: il punto più alto della curva resta visibile
+ const topOk=VIEW[1]+(o.U||20)*2.5;c[1]=Math.max(c[1],(4*topOk-from[1]-to[1])/2);
+ let trail=null,hist=[];if(o.trail){trail=[];for(let i=0;i<7;i++)trail.push(el('line',{stroke:o.trail,'stroke-linecap':'round','stroke-width':o.tw*(1-i/7),opacity:.55*(1-i/7)},shine));shine.appendChild(node)}
+ add({node,extra:trail,dur:o.dur||1100,delay:o.delay||0,step:t=>{const e=easeIO(t);const [x,y]=bez(e,from,c,to);
+  const sc=t<.15?easeOut(t/.15)*1.0:t>.85?Math.max(.05,1-easeIn((t-.85)/.15)):1;
+  let tr=`translate(${x} ${y})`;if(o.spin)tr+=` rotate(${o.spin*360*e})`;
+  if(o.wob){tr+=` translate(${Math.sin(t*Math.PI*4+o.wob)*o.U*.6} 0)`}
+  tr+=` scale(${sc*(o.flip?Math.max(.12,Math.abs(Math.cos(e*Math.PI*o.flip))):1)} ${sc})`;
+  if(o.beat)tr+=` scale(${1+.12*Math.sin(t*Math.PI*8)})`;
+  node.setAttribute('transform',tr);
+  if(trail){hist.unshift([x,y]);if(hist.length>8)hist.pop();for(let i=0;i<trail.length;i++){const a=hist[Math.min(i,hist.length-1)],b=hist[Math.min(i+1,hist.length-1)];const l=trail[i];l.setAttribute('x1',a[0]);l.setAttribute('y1',a[1]);l.setAttribute('x2',b[0]);l.setAttribute('y2',b[1]);l.setAttribute('opacity',(t>.85?(1-t)/.15:1)*.55*(1-i/7))}}},
+  end:o.arrive})}
+// arrivo: un anello che si allarga e qualche scintilla (al massimo uno ogni 120 ms)
+let lastPulse=0;
+function pulse(p,col,U){const now=performance.now();if(now-lastPulse<120)return;lastPulse=now;
+ const r0=U*.6,ring=el('circle',{cx:p[0],cy:p[1],r:r0,fill:'none',stroke:col,'stroke-width':U*.22},shine);
+ add({node:ring,dur:520,step:t=>{const e=easeOut(t);ring.setAttribute('r',r0+U*1.8*e);ring.setAttribute('opacity',1-t);ring.setAttribute('stroke-width',U*.22*(1-t)+.5)}});
+ sparks(p,col,7,U*1.6)}
+function sparks(p,col,n,d0){for(let i=0;i<n;i++){const a=Math.random()*Math.PI*2,d=d0*(.6+Math.random()*.7),r=Math.max(1.5,d0*.06);
+ const c=el('circle',{cx:p[0],cy:p[1],r,fill:i%3?col:'#ffffff'},shine);
+ add({node:c,dur:450+Math.random()*250,step:t=>{const e=easeOut(t);c.setAttribute('cx',p[0]+Math.cos(a)*d*e);c.setAttribute('cy',p[1]+Math.sin(a)*d*e+d*.3*t*t);c.setAttribute('opacity',1-t)}})}}
+const near=(E,j)=>[E.aim[0]+(Math.random()-.5)*E.U*j,E.aim[1]+(Math.random()-.5)*E.U*j*.5];
+
+// Bolle: salgono ondeggiando dal timer e entrano nel punto della forma dove arriva il riempimento; alcune scoppiano
+function bubbles(st){const E=geo(st);if(!E||busyNodes())return;const {start,aim,U,col}=E;
+ for(let i=0;i<26;i++){const big=Math.random()<.3;const rad=U*(big?.9+Math.random()*.5:.3+Math.random()*.45);
+  const g=el('g',{},shine);el('circle',{r:rad,fill:col,'fill-opacity':.2,stroke:col,'stroke-width':Math.max(1.5,rad*.12)},g);
+  el('circle',{r:rad*.28,cx:-rad*.35,cy:-rad*.35,fill:'#ffffff','fill-opacity':.8},g);
+  const pops=Math.random()<.2,to=near(E,1.2);
+  flight(g,[start[0]+(Math.random()-.5)*U*2,start[1]],to,{dur:1300+Math.random()*700,delay:i*45+Math.random()*200,side:(Math.random()-.5)*1.4,wob:Math.random()*6,U,
+   lift:Math.max(80,Math.hypot(to[0]-start[0],to[1]-start[1])*(.15+Math.random()*.3)),arrive:pops?null:()=>{if(Math.random()<.3)pulse(to,col,U*.7)}});
+  if(pops){const o=[...live].pop();const d=o.dur*(.45+Math.random()*.3);const s0=o.step;o.step=(t,now)=>{if(t*o.dur>=d){const m=g.getAttribute('transform').match(/translate\(([-\d.]+) ([-\d.]+)\)/);if(m)sparks([+m[1],+m[2]],col,6,rad*1.8);return false}return s0(t,now)}}}}
+
+// Monete e gemme: girano su se stesse (come una moneta lanciata) e cadono nel punto giusto, con un tintinnio di luce
+function coins(st){const E=geo(st);if(!E||busyNodes())return;const {start,U,col}=E;const sz=U*.75;
+ for(let i=0;i<14;i++){const g=el('g',{},shine);const gem=i%4===3;
+  if(gem){el('path',{d:`M0 ${-sz} L${sz*.8} ${-sz*.25} L0 ${sz} L${-sz*.8} ${-sz*.25}Z`,fill:'#45D4FF',stroke:'#E8FBFF','stroke-width':sz*.12,'stroke-linejoin':'round'},g);
+   el('path',{d:`M${-sz*.8} ${-sz*.25} L${sz*.8} ${-sz*.25} M0 ${-sz} L${-sz*.3} ${-sz*.25} L0 ${sz} M0 ${-sz} L${sz*.3} ${-sz*.25} L0 ${sz}`,stroke:'#E8FBFF','stroke-width':sz*.07,fill:'none',opacity:.8},g)}
+  else{el('circle',{r:sz,fill:'#F5B82E',stroke:'#A8740B','stroke-width':sz*.16},g);el('circle',{r:sz*.62,fill:'none',stroke:'#FFE48A','stroke-width':sz*.12},g);
+   el('rect',{x:-sz*.12,y:-sz*.42,width:sz*.24,height:sz*.84,rx:sz*.1,fill:'#FFE48A'},g)}
+  const to=near(E,1);flight(g,[start[0]+(Math.random()-.5)*U,start[1]],to,{dur:1050+Math.random()*250,delay:i*80,side:(Math.random()-.5)*.6,flip:gem?0:3+Math.floor(Math.random()*3),spin:gem?1:0,U,
+   arrive:()=>{pulse(to,gem?'#45D4FF':'#FFD24A',U*.8)}})}}
+
+// Stelle cadenti: poche stelle luminose con una scia vera dietro, che piombano sul punto del riempimento
+function stars(st){const E=geo(st);if(!E||busyNodes())return;const {start,aim,U}=E;const sz=U*.8;
+ const star=r=>{let d='';for(let i=0;i<10;i++){const a=-Math.PI/2+i*Math.PI/5,rr=i%2?r*.45:r;d+=(i?'L':'M')+(Math.cos(a)*rr).toFixed(2)+' '+(Math.sin(a)*rr).toFixed(2)}return d+'Z'};
+ for(let i=0;i<7;i++){const g=el('g',{},shine);el('circle',{r:sz*1.4,fill:'#FFE27A',opacity:.25},g);el('path',{d:star(sz),fill:'#FFF6C8',stroke:'#FFC83D','stroke-width':sz*.14,'stroke-linejoin':'round'},g);
+  const to=near(E,1);flight(g,[start[0],start[1]],to,{dur:1000+Math.random()*200,delay:i*130,side:(i%2?1:-1)*(.3+Math.random()*.5),spin:.6,trail:'#FFD24A',tw:sz*.9,
+   lift:Math.max(160,Math.hypot(to[0]-start[0],to[1]-start[1])*.5),U,arrive:()=>pulse(to,'#FFD24A',U)})}}
+
+// Cuoricini: salgono ondeggiando e battendo, poi scendono dentro la forma
+function hearts(st){const E=geo(st);if(!E||busyNodes())return;const {start,U,col}=E;
+ const H=r=>`M0 ${r*.75} C${-r*1.6} ${-r*.2} ${-r*.75} ${-r*1.35} 0 ${-r*.45} C${r*.75} ${-r*1.35} ${r*1.6} ${-r*.2} 0 ${r*.75}Z`;
+ const cols=['#FF4D6D','#FF85A1','#FF2E63',col];
+ for(let i=0;i<12;i++){const g=el('g',{},shine);const r=U*(.45+Math.random()*.3);el('path',{d:H(r),fill:cols[i%cols.length],stroke:'#ffffff','stroke-width':r*.12,'stroke-opacity':.7},g);
+  const to=near(E,1);flight(g,[start[0]+(Math.random()-.5)*U*2,start[1]],to,{dur:1400+Math.random()*400,delay:i*90,side:(Math.random()-.5)*1.2,wob:Math.random()*6,beat:true,U,
+   lift:Math.max(140,Math.hypot(to[0]-start[0],to[1]-start[1])*.45),arrive:()=>pulse(to,'#FF85A1',U*.8)})}}
+
+// Numeri volanti: il tempo aggiunto esce dal timer e vola nella forma
+function numbers(st,s){const E=geo(st);if(!E||!s)return;const {start,aim,U,k}=E;
  const txt=(s>0?'+':'−')+(Math.abs(s)>=3600?Math.round(Math.abs(s)/360)/10+'h':Math.abs(s)>=60?Math.round(Math.abs(s)/6)/10+'m':Math.round(Math.abs(s)*10)/10+'s');
- const g=el('g',{},shine);const t=el('text',{x:0,y:0,'text-anchor':'middle','dominant-baseline':'middle','font-size':Math.max(28,G[3]*.35)*k,'font-weight':900,
-  'font-family':"'Russo One',Arial,sans-serif",fill:s>0?'#3CDC8C':'#FF4D5E',stroke:'#000','stroke-width':4*k,'paint-order':'stroke'},g);t.textContent=txt;
- fly(g,[sx,sy],[gx,gy],180*k,1100,0,0,()=>sparkle(gx,gy,s>0?'#3CDC8C':'#FF4D5E',12,60*k))}
+ const fs=Math.max(34,U*2.4),col=s>0?'#3CDC8C':'#FF4D5E';
+ const g=el('g',{},shine);const t=el('text',{x:0,y:0,'text-anchor':'middle','dominant-baseline':'central','font-size':fs,'font-weight':900,
+  'font-family':"'Russo One',Arial,sans-serif",fill:col,stroke:'#000','stroke-width':fs*.12,'paint-order':'stroke'},g);t.textContent=txt;
+ flight(g,start,aim,{dur:1250,lift:Math.max(140,Math.hypot(aim[0]-start[0],aim[1]-start[1])*.4),U,arrive:()=>{pulse(aim,col,U*1.3);sparks(aim,col,10,U*2.4)}})}
+
+// Fuochi d'artificio: razzi che partono dalla forma, salgono con la scia e scoppiano in scie colorate che ricadono
+function fireworks(st){const E=geo(st);if(!E||busyNodes())return;const {R,G,k,col}=E;
+ const V=R.effetti||[0,0,R.canvas[0],R.canvas[1]];const cols=[col,'#FFC83D','#FF5C8A','#4DA3FF','#3CDC8C','#C77DFF'];
+ const n=Math.max(2,Math.min(5,Math.round(G[2]/230)));const h=Math.min(420,Math.max(220,G[3]*.9+180))*k;
+ for(let i=0;i<n;i++){const x0=G[0]+G[2]*(i+.5)/n+(Math.random()-.5)*G[2]*.08,y0=G[1]+Math.min(G[3]*.15,20);
+  const x1=x0+(Math.random()-.5)*60*k,y1=Math.max(V[1]+90*k,G[1]-h*(.75+Math.random()*.35));const c1=cols[(i+1)%cols.length],c2=cols[(i+3)%cols.length];
+  const head=el('circle',{r:3.5*k,fill:'#FFF6D8'},shine);const tr=[];for(let j=0;j<6;j++)tr.push(el('line',{stroke:'#FFD9A0','stroke-linecap':'round','stroke-width':3*k*(1-j/6),opacity:.7*(1-j/6)},shine));
+  const hist=[];
+  add({node:head,extra:tr,dur:700,delay:i*280+Math.random()*120,step:t=>{const e=easeOut(t);const x=x0+(x1-x0)*e+Math.sin(t*20)*1.5*k,y=y0+(y1-y0)*e;head.setAttribute('cx',x);head.setAttribute('cy',y);
+    hist.unshift([x,y]);if(hist.length>7)hist.pop();tr.forEach((l,j)=>{const a=hist[Math.min(j,hist.length-1)],b=hist[Math.min(j+1,hist.length-1)];l.setAttribute('x1',a[0]);l.setAttribute('y1',a[1]);l.setAttribute('x2',b[0]);l.setAttribute('y2',b[1])})},
+   end:()=>burst(x1,y1,c1,c2,k)})}}
+function burst(x,y,c1,c2,k){const fl=el('circle',{cx:x,cy:y,r:10*k,fill:'#FFFFFF'},shine);
+ add({node:fl,dur:320,step:t=>{fl.setAttribute('r',10*k+40*k*easeOut(t));fl.setAttribute('opacity',(1-t)*.8);fl.setAttribute('fill',t<.3?'#FFFFFF':c1)}});
+ const N=48,sp=(210+Math.random()*70)*k;
+ for(let j=0;j<N;j++){const a=j/N*Math.PI*2+Math.random()*.12,v=sp*(.75+Math.random()*.35);const ln=el('line',{stroke:j%2?c1:c2,'stroke-width':2.8*k,'stroke-linecap':'round'},shine);
+  let px=x,py=y,vx=Math.cos(a)*v,vy=Math.sin(a)*v,last=null;const life=1300+Math.random()*500;
+  add({node:ln,dur:life,step:(t,now)=>{const dt=last===null?0:Math.min(.05,(now-last)/1000);last=now;
+    vx*=Math.pow(.25,dt);vy=vy*Math.pow(.25,dt)+260*k*dt;px+=vx*dt;py+=vy*dt;
+    const L=.07;ln.setAttribute('x1',px-vx*L);ln.setAttribute('y1',py-vy*L);ln.setAttribute('x2',px);ln.setAttribute('y2',py);
+    ln.setAttribute('opacity',t<.7?1:(1-t)/.3*(.6+.4*Math.sin(t*60)))}})}}
+
+// Tifosi: sagome che saltano ed esultano in piedi SULLA forma (sulle gobbe del cuore, sul coperchio della clessidra, lungo la barra)
+function cheer(st){const R=st.rects||{};if(!R.goal||!R.canvas||busy)return;busy=true;view(R);setTimeout(()=>busy=false,2600);
+ const k=parseFloat(st.anim.flowSize||'1');const g=shape(R);
+ let spots=R.goalPerch,size=R.goalPerchSize;
+ if(!spots||!spots.length){const n=Math.max(3,Math.min(8,Math.round(g[2]/95)));spots=[];for(let i=0;i<n;i++)spots.push([g[0]+g[2]*(i+.5)/n,g[1]]);size=Math.min(g[2]/(n+1),180)}
+ size=Math.max(24,size)*k;const C=st.anim.cheerColor||'#FFC83D',OL=st.anim.cheerOutline?(st.anim.cheerOutlineColor||'#000000'):null;
+ const conf=[C,st.goal.fill||'#FFC83D','#FFFFFF'];
+ spots.forEach((p,i)=>{const sc=size/122*(.92+Math.random()*.16);
+  const root=el('g',{transform:`translate(${p[0]} ${p[1]})`},shine);const body=el('g',{transform:`scale(${sc})`},root);
+  const P=(t,a,par)=>el(t,Object.assign({},a,OL?{stroke:OL,'stroke-width':5,'paint-order':'stroke'}:{}),par);
+  P('rect',{x:-14,y:-36,width:11,height:36,rx:5,fill:C},body);P('rect',{x:3,y:-36,width:11,height:36,rx:5,fill:C},body);
+  P('rect',{x:-21,y:-80,width:42,height:50,rx:17,fill:C},body);
+  const arms=[-1,1].map(d=>{const a=el('g',{},body);if(OL)el('line',{x1:17*d,y1:-72,x2:38*d,y2:-114,stroke:OL,'stroke-width':22,'stroke-linecap':'round'},a);
+   el('line',{x1:17*d,y1:-72,x2:38*d,y2:-114,stroke:C,'stroke-width':12,'stroke-linecap':'round'},a);return [a,d]});
+  P('circle',{cx:0,cy:-103,r:20,fill:C},body);
+  const jump=size*(.28+Math.random()*.1),ph=Math.random()*.6,delay=i*90;
+  add({node:root,dur:2300,delay,step:t=>{const fade=t<.1?t/.1:t>.88?(1-t)/.12:1;
+    // tre salti morbidi; i piedi tornano sempre sulla forma
+    const j=Math.abs(Math.sin((t*3+ph*0)*Math.PI))*jump*Math.min(1,t*5)*(t>.85?0:1);
+    root.setAttribute('transform',`translate(${p[0]} ${p[1]-j})`);root.setAttribute('opacity',fade);
+    arms.forEach(([a,d])=>a.setAttribute('transform',`rotate(${d*14*Math.sin(t*Math.PI*12)} ${17*d} -72)`))}});
+  // coriandoli sopra ognuno
+  for(let c=0;c<10;c++){const r=el('rect',{width:7*k,height:12*k,rx:2,fill:conf[c%3]},shine);const x=p[0]+(Math.random()-.5)*size*1.2,y=p[1]-size*1.6;
+   const dx=(Math.random()-.5)*size,dy=size*(1+Math.random()*.9),rot=(Math.random()-.5)*720;
+   add({node:r,dur:1500+Math.random()*700,delay:delay+200+Math.random()*700,step:t=>{const e=easeOut(t);r.setAttribute('transform',`translate(${x+dx*e+Math.sin(t*9)*8} ${y+dy*t} ) rotate(${rot*t})`);r.setAttribute('opacity',t>.7?(1-t)/.3:1)}})}})}
 async function poll(){try{const st=await(await fetch('/state',{cache:'no-store'})).json();
  const dl=st.deltas&&st.deltas.length?st.deltas[st.deltas.length-1]:null;
  const grew=last!==null&&st.goal&&st.goal.value>last;

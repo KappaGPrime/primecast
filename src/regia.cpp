@@ -17,8 +17,11 @@
 #include <plugin-support.h>
 #include <util/platform.h>
 #include <media-io/audio-math.h>
+#include <media-io/video-io.h>
 
 #include <QApplication>
+#include <QBuffer>
+#include <QImage>
 #include <QDir>
 #include <QFile>
 #include <QJsonArray>
@@ -611,12 +614,82 @@ void Regia::applyProp(obs_source_t *src, const QJsonObject &m)
 	obs_log(LOG_INFO, "regia: proprietà %s cambiata", name.constData());
 }
 
+// ---- anteprima per il telefono: un'immagine piccola dell'uscita di OBS circa ogni 0,7 s, solo
+// mentre un telefono la guarda (lo chiede di continuo; se smette, dopo qualche secondo si ferma)
+namespace {
+std::atomic<qint64> previewUntil{0};
+std::atomic<qint64> previewLast{0};
+std::atomic<bool> previewBusy{false};
+bool previewOn = false;
+video_scale_info previewInfo{};
+
+qint64 msNow()
+{
+	return (qint64)(os_gettime_ns() / 1000000);
+}
+
+void previewFrame(void *, struct video_data *frame)
+{
+	qint64 now = msNow();
+	if (now > previewUntil.load() || now - previewLast.load() < 700 || previewBusy.load())
+		return;
+	previewLast = now;
+	previewBusy = true;
+	QImage img(frame->data[0], (int)previewInfo.width, (int)previewInfo.height, (int)frame->linesize[0],
+		   QImage::Format_RGBA8888);
+	QImage copy = img.convertToFormat(QImage::Format_RGB888); // copia: il fotogramma non resta valido
+	QMetaObject::invokeMethod(qApp, [copy]() {
+		QByteArray jpg;
+		QBuffer buf(&jpg);
+		buf.open(QIODevice::WriteOnly);
+		copy.save(&buf, "JPG", 55);
+		Regia::instance().sendRaw(QJsonObject{{"t", "thumb"},
+						      {"w", copy.width()},
+						      {"h", copy.height()},
+						      {"jpg", QString::fromLatin1(jpg.toBase64())}});
+		previewBusy = false;
+	});
+}
+
+void previewRequest()
+{
+	previewUntil = msNow() + 9000;
+	if (previewOn)
+		return;
+	obs_video_info ovi;
+	if (!obs_get_video_info(&ovi) || !ovi.base_width || !ovi.base_height)
+		return;
+	previewInfo = {};
+	previewInfo.format = VIDEO_FORMAT_RGBA;
+	previewInfo.width = 480;
+	previewInfo.height = std::max<uint32_t>(2, (uint32_t)(480.0 * ovi.base_height / ovi.base_width) & ~1u);
+	previewInfo.range = VIDEO_RANGE_FULL;
+	previewInfo.colorspace = VIDEO_CS_DEFAULT;
+	obs_add_raw_video_callback(&previewInfo, previewFrame, nullptr);
+	previewOn = true;
+	// quando nessuno la guarda più, si toglie (niente lavoro inutile per il PC)
+	auto *t = new QTimer(qApp);
+	QObject::connect(t, &QTimer::timeout, [t]() {
+		if (msNow() > previewUntil.load()) {
+			obs_remove_raw_video_callback(previewFrame, nullptr);
+			previewOn = false;
+			t->deleteLater();
+		}
+	});
+	t->start(2000);
+}
+} // namespace
+
 void Regia::runCommand(const QString &json)
 {
 	QJsonObject m = QJsonDocument::fromJson(json.toUtf8()).object();
 	QString t = m.value("t").toString();
 	if (t == "need_state") {
 		publish(true);
+		return;
+	}
+	if (t == "preview") {
+		previewRequest();
 		return;
 	}
 	if (t == "pcs") {

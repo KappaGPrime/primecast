@@ -68,6 +68,11 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
     private val chatScroll: WebView = root.findViewById(R.id.regiaChatScroll)
     private var chatLoaded = ""
     private val feedScroll: View = root.findViewById(R.id.regiaFeedScroll)
+    private val pageScroll: ScrollView? = root.findViewById(R.id.regiaPage)
+    private val programBox: android.widget.FrameLayout = root.findViewById(R.id.regiaProgramBox)
+    private val previewImage = android.widget.ImageView(activity).apply { scaleType = android.widget.ImageView.ScaleType.FIT_CENTER }
+    private var previewAt = 0L
+    private var previewAskAt = 0L
     private val feedBox: LinearLayout = root.findViewById(R.id.regiaFeed)
     private var feedKey = ""
     private val liveRow: View = root.findViewById(R.id.regiaLiveRow)
@@ -120,6 +125,16 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
     private val ticker = object : Runnable {
         override fun run() {
             renderStatus()
+            // anteprima di quello che succede sul PC, anche fuori diretta: si chiede finché la pagina è aperta
+            val now = System.currentTimeMillis()
+            if (visible && connected && obsOnline && now - previewAskAt > 4000) {
+                previewAskAt = now
+                socket?.send("{\"t\":\"preview\"}")
+            }
+            if (previewAt > 0 && now - previewAt > 8000) {
+                previewImage.setImageDrawable(null)
+                previewAt = 0
+            }
             main.postDelayed(this, 1000)
         }
     }
@@ -130,20 +145,20 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         chatScroll.setBackgroundColor(0xFF1F2129.toInt())
         channelButton.setOnClickListener { pickChannel() }
         teamButton.setOnClickListener { openTeam() }
+        // Schede Audio · Fonti · Chat · Attività: si aprono sotto e spingono giù il resto;
+        // ripremendo la scheda aperta (o toccando uno spazio vuoto) si chiudono
         viewGroup.isSingleSelection = true
-        viewGroup.isSelectionRequired = true
-        viewGroup.check(
-            when (prefs.getString("regiaView", "controls")) {
-                "controls" -> R.id.viewControls
-                "chat" -> R.id.viewChat
-                "feed" -> R.id.viewFeed
-                else -> R.id.viewBoth
-            }
-        )
-        viewGroup.addOnButtonCheckedListener { _, id, checked ->
-            if (!checked) return@addOnButtonCheckedListener
+        viewGroup.isSelectionRequired = false
+        when (prefs.getString("regiaView", "none")) {
+            "controls" -> viewGroup.check(R.id.viewControls)
+            "chat" -> viewGroup.check(R.id.viewChat)
+            "feed" -> viewGroup.check(R.id.viewFeed)
+            "both" -> viewGroup.check(R.id.viewBoth)
+        }
+        viewGroup.addOnButtonCheckedListener { group, id, checked ->
+            if (!checked && group.checkedButtonId != View.NO_ID) return@addOnButtonCheckedListener
             prefs.edit().putString(
-                "regiaView", when (id) {
+                "regiaView", if (!checked) "none" else when (id) {
                     R.id.viewControls -> "controls"
                     R.id.viewChat -> "chat"
                     R.id.viewFeed -> "feed"
@@ -151,7 +166,15 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
                 }
             ).apply()
             render()
+            // la pagina scorre fino alla scheda aperta
+            if (checked) pageScroll?.post { pageScroll.smoothScrollTo(0, (viewGroup.top - dp(8)).coerceAtLeast(0)) }
         }
+        (pageScroll?.getChildAt(0))?.setOnClickListener { viewGroup.clearChecked() }
+        // la chat scorre da sola dentro la pagina
+        chatScroll.setOnTouchListener { v, _ -> v.parent?.requestDisallowInterceptTouchEvent(true); false }
+        // anteprima del PC sopra il quadro del programma
+        programBox.addView(previewImage, 0, android.widget.FrameLayout.LayoutParams(
+            android.widget.FrameLayout.LayoutParams.MATCH_PARENT, android.widget.FrameLayout.LayoutParams.MATCH_PARENT))
         streamButton.setOnClickListener {
             val on = !(state?.optBoolean("streaming") ?: false)
             confirm(if (on) "Avviare la diretta su OBS?" else "Fermare la diretta?", if (on) "Avvia" else "Ferma") {
@@ -368,6 +391,17 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
             }
             "props" -> {
                 showProps(m)
+                return
+            }
+            "thumb" -> {
+                val b64 = m.optString("jpg")
+                if (b64.isNotEmpty()) try {
+                    val bytes = android.util.Base64.decode(b64, android.util.Base64.DEFAULT)
+                    android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.let {
+                        previewImage.setImageBitmap(it)
+                        previewAt = System.currentTimeMillis()
+                    }
+                } catch (_: Exception) {}
                 return
             }
             "obs" -> {
@@ -672,8 +706,9 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
             text = t
             setOnClickListener { send(JSONObject().put("cmd", "obs_action").put("action", a)); toast("Fatto") }
         }
-        box.addView(action("Salva il replay (ultimi secondi)", "replay_save"))
-        box.addView(action("Avvia il buffer del replay", "replay_start"))
+        box.addView(label("Replay: OBS tiene in memoria gli ultimi secondi della diretta; quando succede qualcosa di bello lo salvi come video (la durata si sceglie in OBS, Impostazioni › Uscita › Buffer replay)."))
+        box.addView(action("1. Accendi il replay", "replay_start"))
+        box.addView(action("2. Salva gli ultimi secondi in un video", "replay_save"))
         box.addView(action("Foto dello schermo della diretta", "screenshot"))
         val studioOn = st?.optBoolean("studioMode") == true
         box.addView(action(if (studioOn) "Spegni la modalità studio" else "Accendi la modalità studio", if (studioOn) "studio_off" else "studio_on"))
@@ -777,7 +812,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         // Come la bozza: le scene sempre in alto, sotto le schede Audio · Fonti · Chat · Attività
         val showFeed = mode == R.id.viewFeed
         val showChat = chatAllowed && mode == R.id.viewChat
-        val showControls = !showFeed && !showChat
+        val showControls = (mode == R.id.viewControls || mode == R.id.viewBoth)
         feedScroll.visibility = if (showFeed) View.VISIBLE else View.GONE
         controlsScroll.visibility = if (showControls) View.VISIBLE else View.GONE
         chatScroll.visibility = if (showChat) View.VISIBLE else View.GONE
@@ -868,7 +903,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         val passed = (System.currentTimeMillis() - stateAt) / 1000
         val parts = mutableListOf<String>()
         if (st.optBoolean("streaming")) parts += "● OBS IN DIRETTA ${clock(st.optLong("streamSecs") + passed)}"
-        else parts += "OBS non in diretta"
+        else parts += "Non in diretta · anteprima del PC"
         if (st.optBoolean("recording")) parts += "● REC ${clock(st.optLong("recordSecs") + passed)}"
         val dropped = st.optDouble("dropped", 0.0)
         if (st.optBoolean("streaming") && dropped >= 0.5) parts += "frame persi ${"%.1f".format(dropped)}%"

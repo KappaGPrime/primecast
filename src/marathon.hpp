@@ -52,7 +52,12 @@ private:
 	int deltaId = 0;
 	QJsonObject lastSaved; // per «Annulla le modifiche»
 	QJsonArray goalBox; // posizione della forma dentro la pagina della barra
+	QJsonObject goalGeo; // punti della forma per gli effetti (dove arriva il riempimento, dove stanno i tifosi)
 	QJsonObject withShape(QJsonObject r);
 	bool batching = false;
+	// quanto hanno messo le prove (si può togliere col tasto della scheda Prova)
+	bool inTest = false;
+	double testSubs = 0, testBits = 0, testEuro = 0, testSecs = 0;
+	void clearTests(bool alsoTime);
 	double batchSum = 0;
 };

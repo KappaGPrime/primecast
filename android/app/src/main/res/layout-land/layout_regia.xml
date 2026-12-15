@@ -64,10 +64,15 @@
 
     </LinearLayout>
 
-    <LinearLayout
+    <ScrollView
+        android:id="@+id/regiaPage"
         android:layout_width="300dp"
         android:layout_height="match_parent"
         android:layout_marginStart="10dp"
+        android:fillViewport="true">
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
         android:orientation="vertical">
 
         <LinearLayout
@@ -183,11 +188,11 @@
                 android:text="Attività" />
         </com.google.android.material.button.MaterialButtonToggleGroup>
 
-        <ScrollView
-            android:id="@+id/regiaControlsScroll"
-            android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_weight="3">
+        <LinearLayout
+        android:id="@+id/regiaControlsScroll"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical">
 
             <LinearLayout
                 android:id="@+id/regiaControls"
@@ -228,13 +233,13 @@
                     android:paddingRight="8dp"
                     android:orientation="vertical" />
             </LinearLayout>
-        </ScrollView>
+        </LinearLayout>
 
-        <ScrollView
-            android:id="@+id/regiaFeedScroll"
-            android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_weight="5"
+        <LinearLayout
+        android:id="@+id/regiaFeedScroll"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
             android:visibility="gone">
 
             <LinearLayout
@@ -243,13 +248,12 @@
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
                 android:paddingBottom="8dp" />
-        </ScrollView>
+        </LinearLayout>
 
         <WebView
             android:id="@+id/regiaChatScroll"
             android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_weight="2" />
+            android:layout_height="320dp" />
 
                 <LinearLayout
                     android:id="@+id/regiaLiveRow"
@@ -287,4 +291,5 @@
 
                 </LinearLayout>
     </LinearLayout>
+</ScrollView>
 </LinearLayout>
