@@ -1,4 +1,5 @@
 #include "claude_dock.hpp"
+#include "switches.hpp"
 #include "assistant.hpp"
 #include "regia.hpp"
 #include <util/platform.h>
@@ -444,6 +445,10 @@ void ClaudeDock::send(const QString &raw)
 	QString text = raw.trimmed();
 	if (text.isEmpty() || busy)
 		return;
+	if (!switches::assistant) {
+		addLine("Assistente:", QString::fromUtf8("momentaneamente disattivato per manutenzione: riprova più tardi."), "#ffd58a");
+		return;
+	}
 	if (key().isEmpty()) {
 		updateBanner();
 		addLine("Assistente:", QString::fromUtf8("manca la chiave API (tasto «Chiave»)."), "#ffd58a");

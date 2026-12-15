@@ -24,6 +24,31 @@ const SIMPLE_MAX = 95 * 1024 * 1024; // oltre si carica a parti (limite delle ri
 
 const tokenCache = new Map(); // token -> { uid, until }
 
+// Interruttori (vedi /v1/config): tutto acceso finché non lo spegniamo noi
+const SWITCH_DEFAULTS = {
+	features: { relay: true, preview: true, assistant: true, regia: true },
+	min: { android: 0, plugin: '0.0.0' },
+	message: '',
+};
+let switchCache = null;
+async function readSwitches(env) {
+	if (switchCache && switchCache.until > Date.now()) return switchCache.value;
+	let value = SWITCH_DEFAULTS;
+	try {
+		const o = await env.FILES.get('_config/switches.json');
+		if (o) {
+			const j = JSON.parse(await o.text());
+			value = {
+				features: { ...SWITCH_DEFAULTS.features, ...(j.features || {}) },
+				min: { ...SWITCH_DEFAULTS.min, ...(j.min || {}) },
+				message: j.message || '',
+			};
+		}
+	} catch (e) {}
+	switchCache = { value, until: Date.now() + 30_000 };
+	return value;
+}
+
 function json(body, status = 200) {
 	return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 }
@@ -87,6 +112,17 @@ export default {
 		ctx.waitUntil(fetch(`${env.SUPABASE_URL}/rest/v1/regia_access?select=owner_id&limit=1`, {
 			headers: { apikey: env.SUPABASE_KEY },
 		}).catch(() => {}));
+		// segnalazioni dei problemi più vecchie di 90 giorni: si cancellano (come scritto nella privacy)
+		ctx.waitUntil((async () => {
+			const limit = Date.now() - 90 * 24 * 3600 * 1000;
+			let cursor;
+			do {
+				const page = await env.FILES.list({ prefix: '_reports/', cursor, limit: 1000 });
+				const old = page.objects.filter((o) => Number(o.key.split('/')[1].split('_')[0]) < limit).map((o) => o.key);
+				if (old.length) await env.FILES.delete(old);
+				cursor = page.truncated ? page.cursor : undefined;
+			} while (cursor);
+		})().catch(() => {}));
 	},
 	async fetch(request, rawEnv) {
 		const env = { ...DEFAULTS, ...rawEnv };
@@ -102,7 +138,50 @@ export default {
 			return new Response(CHAT_HTML, {
 				headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' },
 			});
-		if (parts[1] === 'config') return json({ twitch_client_id: env.TWITCH_CLIENT_ID || '' });
+		// Impostazioni lette da app e plugin all'avvio, con gli «interruttori» (funzioni spegnibili da noi
+		// in caso di problemi, versione minima, avviso per tutti). Cambiano solo con la chiave admin.
+		if (parts[1] === 'config') {
+			const sw = await readSwitches(env);
+			return json({ twitch_client_id: env.TWITCH_CLIENT_ID || '', ...sw }, 200);
+		}
+		//   POST /v1/admin/switches   intestazione x-admin: <REPORTS_KEY>   corpo: { features, min, message }
+		if (parts[1] === 'admin' && parts[2] === 'switches' && request.method === 'POST') {
+			if (!env.REPORTS_KEY || request.headers.get('x-admin') !== env.REPORTS_KEY) return error(403, 'vietato');
+			const b = await request.json().catch(() => null);
+			if (!b) return error(400, 'non valido');
+			const cur = await readSwitches(env);
+			const next = {
+				features: { ...cur.features, ...(b.features || {}) },
+				min: { ...cur.min, ...(b.min || {}) },
+				message: typeof b.message === 'string' ? b.message.slice(0, 500) : cur.message,
+				updated: new Date().toISOString(),
+			};
+			await env.FILES.put('_config/switches.json', JSON.stringify(next));
+			return json(next);
+		}
+		// Controllo che il servizio sia acceso (per il monitor esterno): prova anche lo spazio file
+		if (parts[1] === 'health') {
+			try {
+				await env.FILES.head('_config/switches.json');
+				return new Response('ok', { headers: { 'content-type': 'text/plain', 'cache-control': 'no-store' } });
+			} catch (e) {
+				return new Response('spazio file non raggiungibile', { status: 503 });
+			}
+		}
+		// Informativa sulla privacy (pagina pubblica, serve al Play Store)
+		if (parts[1] === 'privacy')
+			return new Response(PRIVACY_HTML, { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+		// Segnalazioni dei crash: anche senza accesso (l'app può chiudersi prima del login)
+		if (parts[1] === 'report' && request.method === 'POST') {
+			const uid = (await userId(request, env)) || 'anonimo';
+			const raw = await request.text();
+			if (raw.length > (uid === 'anonimo' ? 200_000 : 4_000_000)) return error(413, 'segnalazione troppo grande');
+			let b;
+			try { b = JSON.parse(raw); } catch { return error(400, 'non valida'); }
+			const key = `_reports/${Date.now()}_${uid}_${Math.random().toString(36).slice(2, 8)}.json`;
+			await env.FILES.put(key, JSON.stringify({ ...b, uid, at: new Date().toISOString() }));
+			return json({ ok: true });
+		}
 
 		// Elenco delle segnalazioni (crash e problemi) per noi: solo con la chiave segreta REPORTS_KEY
 		//   GET /v1/reports?since=<ms>   intestazione x-admin: <chiave>
@@ -148,15 +227,6 @@ export default {
 		}
 		// Segnalazione dal plugin: crash di OBS (inviati da soli) o problema scritto dallo streamer
 		//   POST /v1/report  { kind, text, log, crash, version, pc, login }
-		if (parts[1] === 'report' && request.method === 'POST') {
-			const raw = await request.text();
-			if (raw.length > 4_000_000) return error(413, 'segnalazione troppo grande');
-			let b;
-			try { b = JSON.parse(raw); } catch { return error(400, 'non valida'); }
-			const key = `_reports/${Date.now()}_${uid}_${Math.random().toString(36).slice(2, 8)}.json`;
-			await env.FILES.put(key, JSON.stringify({ ...b, uid, at: new Date().toISOString() }));
-			return json({ ok: true });
-		}
 		// Impostazioni private dell'account, uguali su tutti i PC (per ora: il collegamento a StreamElements).
 		//   GET/PUT/DELETE /v1/secret/<se>   corpo: { value }
 		if (parts[1] === 'secret' && ['se'].includes(parts[2])) {

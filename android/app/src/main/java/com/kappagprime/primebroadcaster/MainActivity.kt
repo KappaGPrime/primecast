@@ -276,6 +276,41 @@ class MainActivity : AppCompatActivity() {
         refresh()
         regia.onStart()
         live.onStart()
+        AppConfig.refresh { checkSwitches() }
+    }
+
+    // Interruttori del server: aggiornamento obbligatorio e avvisi per tutti
+    private var shownMessage = ""
+    private fun checkSwitches() {
+        if (isFinishing) return
+        if (AppConfig.minAndroid > BuildConfig.VERSION_CODE) {
+            val fromPlay = try {
+                @Suppress("DEPRECATION")
+                packageManager.getInstallerPackageName(packageName) == "com.android.vending"
+            } catch (_: Exception) { false }
+            val url = if (fromPlay) "https://play.google.com/store/apps/details?id=$packageName"
+                else "https://github.com/KappaGPrime/primecast/releases/download/ultima/PrimeBroadcaster-Android.apk"
+            androidx.appcompat.app.AlertDialog.Builder(this)
+                .setTitle("Aggiornamento necessario")
+                .setMessage("Questa versione di Prime Broadcaster non funziona più. Installa quella nuova per continuare.")
+                .setCancelable(false)
+                .setPositiveButton("Aggiorna") { _, _ ->
+                    startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url)))
+                    finish()
+                }
+                .show()
+            return
+        }
+        val msg = AppConfig.message
+        if (msg.isNotBlank() && msg != shownMessage && getPreferences(MODE_PRIVATE).getString("lastNotice", "") != msg) {
+            shownMessage = msg
+            getPreferences(MODE_PRIVATE).edit().putString("lastNotice", msg).apply()
+            androidx.appcompat.app.AlertDialog.Builder(this)
+                .setTitle("Avviso")
+                .setMessage(msg)
+                .setPositiveButton("OK", null)
+                .show()
+        }
     }
 
     override fun onStop() {

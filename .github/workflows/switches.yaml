@@ -1,0 +1,47 @@
+name: Interruttori 🔌
+# Accende o spegne le funzioni dell'app e del plugin per tutti, senza pubblicare aggiornamenti.
+# Si avvia a mano: GitHub → Actions → «Interruttori 🔌» → Run workflow.
+# Solo chi ha accesso a questo repository può farlo (serve la chiave segreta REPORTS_KEY).
+on:
+  workflow_dispatch:
+    inputs:
+      ponte:
+        description: 'Ponte via internet (Invia al PC col 5G)'
+        type: boolean
+        default: true
+      anteprima:
+        description: 'Anteprima di OBS nella regia'
+        type: boolean
+        default: true
+      assistente:
+        description: 'Assistente per OBS'
+        type: boolean
+        default: true
+      regia:
+        description: 'Regia dal telefono'
+        type: boolean
+        default: true
+      versione_minima_app:
+        description: 'Versione minima dell app (numero di build, 0 = nessuna)'
+        default: '0'
+      versione_minima_plugin:
+        description: 'Versione minima del plugin (es. 0.3.52, 0.0.0 = nessuna)'
+        default: '0.0.0'
+      messaggio:
+        description: 'Avviso per tutti (vuoto = nessuno)'
+        default: ''
+jobs:
+  imposta:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          KEY: ${{ secrets.REPORTS_KEY }}
+          BODY: >-
+            {"features":{"relay":${{ inputs.ponte }},"preview":${{ inputs.anteprima }},"assistant":${{ inputs.assistente }},"regia":${{ inputs.regia }}},
+            "min":{"android":${{ inputs.versione_minima_app }},"plugin":"${{ inputs.versione_minima_plugin }}"},
+            "message":${{ toJSON(inputs.messaggio) }}}
+        run: |
+          curl -sf -X POST -H "x-admin: $KEY" -H "content-type: application/json" \
+            --data "$BODY" https://prime-broadcaster-files.killitaly.workers.dev/v1/admin/switches
+          echo
+          echo "Fatto: app e plugin lo leggono entro qualche minuto."

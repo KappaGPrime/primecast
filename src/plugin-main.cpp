@@ -43,6 +43,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include "assistant.hpp"
 #include "marathon.hpp"
 #include "reports.hpp"
+#include "switches.hpp"
 #include "voice.hpp"
 #include "twitch_web.hpp"
 #include "feed.hpp"
@@ -318,6 +319,7 @@ bool obs_module_load(void)
 		action->setMenu(menu);
 		action->setIcon(pbLogoIcon());
 	}
+	switches::start();
 	obs_log(LOG_INFO, "plugin caricato (versione %s)", PLUGIN_VERSION);
 	return true;
 }

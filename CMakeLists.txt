@@ -64,6 +64,8 @@ target_sources(
     src/marathon.cpp
     src/reports.cpp
     src/extras.cpp
+    src/switches.cpp
+    src/switches.hpp
     src/extras.hpp
     src/reports.hpp
     src/marathon.hpp

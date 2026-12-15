@@ -141,7 +141,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
             renderStatus()
             // anteprima di quello che succede sul PC, anche fuori diretta: si chiede finché la pagina è aperta
             val now = System.currentTimeMillis()
-            if (visible && connected && obsOnline && now - previewAskAt > 4000) {
+            if (visible && connected && obsOnline && AppConfig.preview && now - previewAskAt > 4000) {
                 previewAskAt = now
                 socket?.send("{\"t\":\"preview\"}")
             }
@@ -330,6 +330,10 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
     private fun connect() {
         val c = channel ?: return
         if (socket != null || connecting) return
+        if (!AppConfig.regia) {
+            statusText.text = "La regia è momentaneamente disattivata per manutenzione. Riprova più tardi."
+            return
+        }
         connecting = true
         val gen = ++generation
         Thread {
@@ -907,7 +911,8 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
     }
 
     private fun ensureAssistantButton() {
-        if (assistantButton != null) return
+        assistantButton?.visibility = if (AppConfig.assistant) View.VISIBLE else View.GONE
+        if (assistantButton != null || !AppConfig.assistant) return
         val parent = liveRow.parent as? LinearLayout ?: return
         val b = MaterialButton(activity, null, com.google.android.material.R.attr.materialButtonOutlinedStyle)
         b.text = "Assistente (problemi di OBS)"

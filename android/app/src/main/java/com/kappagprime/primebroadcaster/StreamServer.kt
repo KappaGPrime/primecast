@@ -327,6 +327,8 @@ class StreamServer(
         Thread({
             var backoff = 2000L
             while (running) {
+                // spento dagli interruttori del server: si riprova più tardi
+                if (!AppConfig.relay) { Thread.sleep(60_000); AppConfig.refresh(); continue }
                 val token = Auth.accessToken()
                 if (token == null) { Thread.sleep(5000); continue }
                 val done = java.util.concurrent.CountDownLatch(1)

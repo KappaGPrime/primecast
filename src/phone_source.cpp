@@ -3,6 +3,7 @@
 #include "config.hpp"
 #include "http.hpp"
 #include "phone_receiver.hpp"
+#include "switches.hpp"
 
 #include <obs-module.h>
 #include <plugin-support.h>
@@ -307,7 +308,7 @@ void workerLoop(PhoneSource *s)
 			std::lock_guard<std::mutex> lock(s->mutex);
 			stopping = s->stop;
 		}
-		if (!connected && !stopping) {
+		if (!connected && !stopping && switches::relay) {
 			QString terr;
 			QString token = Auth::instance().accessToken(terr);
 			if (!token.isEmpty()) {
