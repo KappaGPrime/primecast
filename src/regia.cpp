@@ -14,6 +14,8 @@
 
 #include <obs-frontend-api.h>
 #include <obs-module.h>
+#include <graphics/matrix4.h>
+#include <graphics/vec3.h>
 #include <plugin-support.h>
 #include <util/platform.h>
 #include <media-io/audio-math.h>

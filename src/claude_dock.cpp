@@ -387,8 +387,7 @@ QString ClaudeDock::key() const
 void ClaudeDock::updateBanner()
 {
 	bool has = !key().isEmpty();
-	banner->setText(QString::fromUtf8(has ? "Scrivimi cosa non va in OBS: controllo le tue impostazioni e ti dico come risolvere "
-						"(o lo sistemo io quando posso)."
+	banner->setText(QString::fromUtf8(has ? "Scrivimi cosa non va in OBS."
 					      : "Per usare l'assistente premi «Chiave» e incolla la tua chiave API di Claude.\n") +
 			(has ? QString() : QString::fromUtf8(WARNING)));
 	banner->setStyleSheet(has ? "QLabel { background: #1f3a2a; color: #9ff0bf; border-radius: 8px; padding: 6px; }"
