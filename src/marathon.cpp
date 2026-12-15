@@ -490,6 +490,10 @@ void Marathon::onEvent(const FeedEvent &e)
 		save(); // la barra obiettivo cambia comunque
 }
 
+namespace {
+void addBrowserSource(const QString &name, const QString &url, int w, int h); // più sotto
+}
+
 void Marathon::addSource(const QString &what)
 {
 	if (what == "timer") {
