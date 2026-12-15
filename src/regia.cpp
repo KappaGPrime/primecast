@@ -45,6 +45,7 @@
 #include <thread>
 #include <vector>
 #include <algorithm>
+#include <cstring>
 
 #ifdef _WIN32
 #include <windows.h>
@@ -387,6 +388,21 @@ static bool collectItem(obs_scene_t *, obs_sceneitem_t *item, void *param)
 	float y0 = *std::min_element(ys, ys + 4), y1 = *std::max_element(ys, ys + 4);
 	o["box"] = QJsonArray{std::round(x0), std::round(y0), std::round(x1 - x0), std::round(y1 - y0)};
 	o["locked"] = obs_sceneitem_locked(item);
+	// fonti della maratona (il telefono apre i loro comandi invece delle proprietà)
+	obs_source_t *src = obs_sceneitem_get_source(item);
+	if (strcmp(obs_source_get_id(src), "browser_source") == 0) {
+		obs_data_t *st = obs_source_get_settings(src);
+		QString url = QString::fromUtf8(obs_data_get_string(st, "url"));
+		obs_data_release(st);
+		if (url.contains(":38458/")) {
+			if (url.endsWith("/timer"))
+				o["pb"] = "timer";
+			else if (url.endsWith("/goal"))
+				o["pb"] = "goal";
+			else if (url.endsWith("/effetti"))
+				o["pb"] = "effetti";
+		}
+	}
 	arr->append(o);
 	return true;
 }
@@ -788,6 +804,15 @@ void Regia::runCommand(const QString &json)
 		else
 			ok = false, error = "fonte non trovata";
 		obs_source_release(s);
+	} else if (cmd == "lock") {
+		obs_source_t *s = byName(m.value("scene").toString());
+		obs_sceneitem_t *item = findItem(s ? obs_scene_from_source(s) : nullptr, m);
+		if (item) {
+			obs_sceneitem_set_locked(item, m.value("locked").toBool());
+			publish(true);
+		} else
+			ok = false, error = "fonte non trovata";
+		obs_source_release(s);
 	} else if (cmd == "move" || cmd == "scale" || cmd == "center") {
 		// Posizioni: sposta (dx, dy in pixel della tela), ingrandisce/rimpicciolisce dal centro, mette al centro
 		obs_source_t *s = byName(m.value("scene").toString());
@@ -796,7 +821,7 @@ void Regia::runCommand(const QString &json)
 		if (!item) {
 			ok = false, error = "fonte non trovata";
 		} else if (obs_sceneitem_locked(item)) {
-			ok = false, error = "la fonte è bloccata in OBS (lucchetto)";
+			ok = false, error = "la fonte ha il lucchetto: tienila premuta in Posizioni per sbloccarla";
 		} else {
 			vec2 pos;
 			obs_sceneitem_get_pos(item, &pos);
@@ -942,6 +967,8 @@ void Regia::runCommand(const QString &json)
 			mt.pause(false);
 		else if (a == "start" && sec > 0)
 			mt.begin(sec);
+		else if (a == "add_source")
+			mt.addSource(m.value("what").toString());
 		else
 			ok = false, error = "azione sconosciuta";
 	} else if (cmd == "record") {

@@ -330,6 +330,7 @@ const CMD_PERM = {
 	assistant_ask: 'stream',
 	emergency: 'stream',
 	move: 'sources',
+	lock: 'sources',
 	scale: 'sources',
 	center: 'sources',
 	backup_cam: 'sources',

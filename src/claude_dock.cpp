@@ -129,6 +129,9 @@ QJsonArray tools()
 		tool("set_source_visible", "Mostra o nasconde una fonte in una scena (se la scena manca: quella in onda).",
 		     {{"source", str("nome della fonte")}, {"visible", boolean}, {"scene", str("scena (facoltativa)")}},
 		     {"source", "visible"}),
+		tool("set_lock", "Blocca o sblocca (lucchetto di OBS) una fonte in una scena, così si può spostare o no.",
+		     {{"source", str("nome della fonte")}, {"locked", boolean}, {"scene", str("scena (facoltativa)")}},
+		     {"source", "locked"}),
 		tool("set_mute", "Muta o riattiva l'audio di una fonte.", {{"source", str("nome della fonte audio")}, {"muted", boolean}},
 		     {"source", "muted"}),
 		tool("set_volume", "Imposta il volume di una fonte audio in dB (0 = pieno, -20 = più basso).",
@@ -842,6 +845,18 @@ void ClaudeDock::run()
 							out = "Scena in onda.";
 						} else {
 							out = "Scena non trovata.", isError = true;
+						}
+						obs_source_release(s);
+					} else if (name == "set_lock") {
+						QString sc = in.value("scene").toString();
+						obs_source_t *s = sc.isEmpty() ? obs_frontend_get_current_scene() : byName(sc);
+						obs_sceneitem_t *it = s ? obs_scene_find_source_recursive(obs_scene_from_source(s),
+								in.value("source").toString().toUtf8().constData()) : nullptr;
+						if (it) {
+							obs_sceneitem_set_locked(it, in.value("locked").toBool());
+							out = "Fatto.";
+						} else {
+							out = "Fonte non trovata nella scena.", isError = true;
 						}
 						obs_source_release(s);
 					} else if (name == "set_source_visible") {

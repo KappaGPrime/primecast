@@ -85,6 +85,12 @@
         <item name="android:layout_marginStart">2dp</item>
         <item name="android:layout_marginEnd">2dp</item>
         <item name="android:textSize">13sp</item>
+        <item name="android:paddingStart">2dp</item>
+        <item name="android:paddingEnd">2dp</item>
+        <item name="android:maxLines">1</item>
+        <item name="autoSizeTextType">uniform</item>
+        <item name="autoSizeMinTextSize">9sp</item>
+        <item name="autoSizeMaxTextSize">13sp</item>
         <item name="backgroundTint">@color/regia_tile</item>
         <item name="android:textColor">@color/regia_tile_text</item>
         <item name="cornerRadius">12dp</item>

@@ -490,6 +490,23 @@ void Marathon::onEvent(const FeedEvent &e)
 		save(); // la barra obiettivo cambia comunque
 }
 
+void Marathon::addSource(const QString &what)
+{
+	if (what == "timer") {
+		addBrowserSource(QString::fromUtf8("Timer maratona"), QString("http://localhost:%1/timer").arg(PORT), 1000, 400);
+	} else if (what == "goal") {
+		addBrowserSource(QString::fromUtf8("Barra obiettivo"), QString("http://localhost:%1/goal").arg(PORT), 1000, 300);
+	} else if (what == "effetti") {
+		obs_video_info ovi;
+		int w = 1920, h = 1080;
+		if (obs_get_video_info(&ovi)) {
+			w = (int)ovi.base_width;
+			h = (int)ovi.base_height;
+		}
+		addBrowserSource(QString::fromUtf8("Effetti maratona"), QString("http://localhost:%1/effetti").arg(PORT), w, h);
+	}
+}
+
 void Marathon::clearTests(bool alsoTime)
 {
 	goalSubs = std::max(0.0, goalSubs - testSubs);
@@ -791,7 +808,8 @@ void addBrowserSource(const QString &name, const QString &url, int w, int h)
 	obs_source_t *src = existing ? existing : obs_source_create("browser_source", name.toUtf8().constData(), s, nullptr);
 	if (existing)
 		obs_source_update(existing, s);
-	else
+	// se la fonte c'è già (in un'altra scena) si mette anche in questa
+	if (!obs_scene_find_source(obs_scene_from_source(scene), name.toUtf8().constData()))
 		obs_scene_add(obs_scene_from_source(scene), src);
 	obs_source_release(src);
 	obs_data_release(s);
@@ -871,7 +889,7 @@ void Marathon::openWindow(QWidget *parent)
 	lc->addLayout(srcRow);
 	auto *help = new QLabel(QString::fromUtf8(
 		"Comandi in chat per te e i mod: <b>!timer +10m</b>, <b>!timer -30s</b>, <b>!timer pausa</b>, "
-		"<b>!timer riprendi</b>, <b>!timer avvia 24h</b>. Dal telefono: Regia → Timer maratona."));
+		"<b>!timer riprendi</b>, <b>!timer avvia 24h</b>. Dal telefono: Regia → Fonti → tocca il timer."));
 	help->setWordWrap(true);
 	help->setStyleSheet("color: #8a8d9a;");
 	lc->addWidget(help);

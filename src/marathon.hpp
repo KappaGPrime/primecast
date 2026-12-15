@@ -21,6 +21,7 @@ public:
 	void addSeconds(double s, const QString &why);
 	void pause(bool on);
 	void reset();
+	void addSource(const QString &what); // "timer", "goal" o "effetti" nella scena attuale
 	void onEvent(const FeedEvent &e);     // eventi in arrivo dal feed
 
 	QJsonObject config() const { return cfg; }

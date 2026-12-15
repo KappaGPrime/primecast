@@ -691,7 +691,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         if (items.none { it.optLong("id") == posSelected }) posSelected = items.firstOrNull()?.optLong("id") ?: -1L
         posOverlay.selected = posSelected
         posOverlay.settle()
-        val key = st.optString("current") + items.joinToString { it.optLong("id").toString() + it.optString("name") }
+        val key = st.optString("current") + items.joinToString { it.optLong("id").toString() + it.optString("name") + it.optBoolean("locked") }
         if (key != posKey) { posKey = key; renderPosChips() }
     }
 
@@ -707,7 +707,19 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
                 b.backgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#FFC83D"))
                 b.setTextColor(Color.BLACK)
             }
-            b.setOnClickListener { posSelected = id; posOverlay.selected = id; renderPosChips() }
+            b.setOnClickListener {
+                posSelected = id; posOverlay.selected = id; renderPosChips()
+                if (item.optBoolean("locked")) toast("Ha il lucchetto: tienila premuta per sbloccarla.")
+            }
+            // tenendo premuto si toglie (o si rimette) il lucchetto di OBS
+            b.setOnLongClickListener {
+                val locked = item.optBoolean("locked")
+                posSelected = id; posOverlay.selected = id
+                send(JSONObject().put("cmd", "lock").put("scene", state?.optString("current").orEmpty())
+                    .put("id", id).put("name", item.optString("name")).put("locked", !locked))
+                toast(if (locked) "Sbloccata: ora puoi spostarla." else "Bloccata col lucchetto.")
+                true
+            }
             posChips.addView(b, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6) })
         }
     }
@@ -737,7 +749,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
     private fun buildPosPanel() {
         val box = posPanel
         box.setPadding(dp(4), dp(4), dp(4), dp(8))
-        box.addView(label("Scegli la fonte (o toccala sull'anteprima) e spostala col dito o con le frecce."))
+        box.addView(label("Scegli la fonte (o toccala sull'anteprima) e spostala col dito o con le frecce. Con il lucchetto 🔒: tienila premuta per sbloccarla."))
         box.addView(android.widget.HorizontalScrollView(activity).apply { isHorizontalScrollBarEnabled = false; addView(posChips) })
         // passo delle frecce
         val steps = com.google.android.material.button.MaterialButtonToggleGroup(activity).apply { isSingleSelection = true; isSelectionRequired = true }
@@ -751,7 +763,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         box.addView(steps, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) })
         // frecce: tenendole premute la fonte continua a muoversi
         fun arrow(t: String, dx: Int, dy: Int) = MaterialButton(activity).apply {
-            text = t; textSize = 20f; minWidth = dp(64); minimumHeight = dp(52)
+            text = t; textSize = 20f; minWidth = 0; minimumWidth = 0; insetTop = 0; insetBottom = 0; setPadding(0, 0, 0, 0)
             val rep = object : Runnable {
                 override fun run() {
                     posPendX += dx * posStep; posPendY += dy * posStep
@@ -767,16 +779,16 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
                 true
             }
         }
-        val pad = android.widget.GridLayout(activity).apply { columnCount = 3; rowCount = 3 }
-        fun cell(v: View?, r: Int, c: Int) {
-            val lp = android.widget.GridLayout.LayoutParams(android.widget.GridLayout.spec(r), android.widget.GridLayout.spec(c)).apply { setMargins(dp(3), dp(3), dp(3), dp(3)) }
-            pad.addView(v ?: View(activity).apply { minimumWidth = dp(64) }, lp)
+        // croce di frecce: tre righe da tre caselle della stessa misura
+        val pad = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
+        fun padRow(vararg v: View?) = LinearLayout(activity).apply {
+            gravity = Gravity.CENTER
+            for (x in v) addView(x ?: View(activity), LinearLayout.LayoutParams(dp(76), dp(54)).apply { setMargins(dp(3), dp(3), dp(3), dp(3)) })
         }
-        cell(null, 0, 0); cell(arrow("↑", 0, -1), 0, 1); cell(null, 0, 2)
-        cell(arrow("←", -1, 0), 1, 0); cell(null, 1, 1); cell(arrow("→", 1, 0), 1, 2)
-        cell(null, 2, 0); cell(arrow("↓", 0, 1), 2, 1); cell(null, 2, 2)
-        box.addView(LinearLayout(activity).apply { gravity = Gravity.CENTER; addView(pad) },
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) })
+        pad.addView(padRow(null, arrow("↑", 0, -1), null))
+        pad.addView(padRow(arrow("←", -1, 0), null, arrow("→", 1, 0)))
+        pad.addView(padRow(null, arrow("↓", 0, 1), null))
+        box.addView(pad, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) })
         fun btn(t: String, make: () -> JSONObject?) = MaterialButton(activity, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
             text = t; isAllCaps = false; textSize = 12f
             setOnClickListener { make()?.let { send(it) } }
@@ -1087,7 +1099,6 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         liveRow.visibility = if (ready && (can("stream") || can("record"))) View.VISIBLE else View.GONE
         streamButton.visibility = if (can("stream")) View.VISIBLE else View.GONE
         ensureChannelButton()
-        ensureTimerButton()
         ensureAssistantButton()
         ensureExtrasButton()
         extrasText?.text = pcStatusText()
@@ -1241,9 +1252,28 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
                 pendingUntil["i:$id"] = System.currentTimeMillis() + 2_000
                 send(JSONObject().put("cmd", "item").put("scene", scene).put("id", id).put("name", name).put("visible", on))
             }
-            // Tocco sul nome: le proprietà della fonte, come in OBS
-            if (can("sources")) r.getChildAt(0).setOnClickListener { openProps(name) }
+            // Tocco sul nome: le proprietà della fonte, come in OBS; il timer maratona apre i suoi comandi
+            val pb = it.optString("pb")
+            if (pb == "timer") r.getChildAt(0).setOnClickListener { openTimer() }
+            else if (can("sources")) r.getChildAt(0).setOnClickListener { openProps(name) }
             itemsBox.addView(r)
+        }
+        // aggiungere le fonti della maratona alla scena in onda
+        if (can("sources")) {
+            val add = MaterialButton(activity, null, com.google.android.material.R.attr.materialButtonOutlinedStyle)
+            add.text = "+ Aggiungi una fonte"
+            add.isAllCaps = false
+            add.setOnClickListener {
+                val what = arrayOf("timer", "goal", "effetti")
+                AlertDialog.Builder(activity)
+                    .setTitle("Aggiungi a «$scene»")
+                    .setItems(arrayOf("Timer maratona", "Barra obiettivo", "Effetti della maratona")) { _, i ->
+                        send(JSONObject().put("cmd", "timer").put("action", "add_source").put("what", what[i]))
+                    }
+                    .setNegativeButton("Annulla", null)
+                    .show()
+            }
+            itemsBox.addView(add, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) })
         }
     }
 
