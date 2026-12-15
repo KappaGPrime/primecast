@@ -1,6 +1,7 @@
 #include "regia.hpp"
 #include "twitch.hpp"
 #include "marathon.hpp"
+#include "extras.hpp"
 #include "claude_dock.hpp"
 #include <thread>
 #include <QUrl>
@@ -439,6 +440,11 @@ void Regia::publish(bool force)
 		st["timer"] = QJsonObject{{"active", mt.running()}, {"paused", mt.paused()}, {"remaining", mt.remaining()}};
 	}
 	st["feed"] = Feed::instance().recentJson(25);
+	st["emergency"] = extras::emergencyOn();
+	st["studioMode"] = obs_frontend_preview_program_mode_active();
+	st["backupCam"] = extras::backupCamOn();
+	st["webcamDown"] = extras::webcamDown();
+	st["pc"] = extras::pcStatus();
 
 	// Si manda solo se cambia qualcosa (i secondi li conta il telefono), più un segnale ogni 5 s
 	QJsonObject cmp = st;
@@ -739,6 +745,26 @@ void Regia::runCommand(const QString &json)
 			a->ask(m.value("text").toString());
 		else
 			ok = false, error = "assistente non disponibile";
+	} else if (cmd == "emergency") {
+		extras::emergency(m.value("on").toBool());
+	} else if (cmd == "backup_cam") {
+		extras::backupCam(m.value("on").toBool());
+	} else if (cmd == "obs_action") {
+		QString a = m.value("action").toString();
+		if (a == "studio_on" || a == "studio_off")
+			obs_frontend_set_preview_program_mode(a == "studio_on");
+		else if (a == "replay_save")
+			obs_frontend_replay_buffer_save();
+		else if (a == "replay_start")
+			obs_frontend_replay_buffer_start();
+		else if (a == "screenshot")
+			obs_frontend_take_screenshot();
+		else if (a == "vcam_on")
+			obs_frontend_start_virtualcam();
+		else if (a == "vcam_off")
+			obs_frontend_stop_virtualcam();
+		else
+			ok = false, error = "azione sconosciuta";
 	} else if (cmd == "timer") {
 		Marathon &mt = Marathon::instance();
 		QString a = m.value("action").toString();

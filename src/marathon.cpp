@@ -8,6 +8,7 @@
 #include <obs-module.h>
 #include <graphics/matrix4.h>
 #include <graphics/vec3.h>
+#include <cmath>
 #include <cstring>
 
 #include <QApplication>
@@ -30,6 +31,7 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMessageBox>
+#include <QPlainTextEdit>
 #include <QPointer>
 #include <QPushButton>
 #include <QRegularExpression>
@@ -86,7 +88,8 @@ QJsonObject defaults()
 	QJsonObject goal{{"on", false},         {"source", "subs"},   {"target", 100.0}, {"label", "Obiettivo"},
 			 {"shape", "barra"},    {"fill", "#FFC83D"},  {"empty", "#2A2C36"}, {"text", "#FFFFFF"},
 			 {"manual", 0.0},       {"pos", "sopra"},     {"labelSize", 34},  {"numSize", 26},
-			 {"barLen", 92},        {"barThick", 14}};
+			 {"barLen", 92},        {"barThick", 14},       {"marks", QJsonArray()},
+			 {"markColor", "#FFFFFF"}, {"markText", true},  {"markSize", 18}};
 	return QJsonObject{{"ev", ev},        {"startHours", 24.0}, {"capHours", 0.0}, {"resume", "pause"},
 			   {"look", look},    {"rules", rules},     {"anim", anim},    {"goal", goal},
 			   {"mods", true}};
@@ -544,6 +547,28 @@ QJsonObject Marathon::withShape(QJsonObject r)
 					    goalBox[3].toDouble() * h};
 	}
 	return r;
+}
+
+// «1.000 Nuova webcam» / «2500,5 Qualcosa» → {v, t}; righe senza numero ignorate
+static QJsonArray parseMarks(const QString &text)
+{
+	QJsonArray out;
+	static const QRegularExpression re(QStringLiteral("^\\s*([0-9][0-9.,]*)\\s*[-:]?\\s*(.*)$"));
+	for (const QString &line : text.split('\n')) {
+		auto m = re.match(line);
+		if (!m.hasMatch())
+			continue;
+		QString num = m.captured(1);
+		// punto come separatore delle migliaia (1.000), virgola per i decimali
+		static const QRegularExpression thousands(QStringLiteral("\\.(?=\\d{3}(\\D|$))"));
+		num.remove(thousands);
+		num.replace(',', '.');
+		bool ok = false;
+		double v = num.toDouble(&ok);
+		if (ok && v > 0)
+			out.append(QJsonObject{{"v", v}, {"t", m.captured(2).trimmed()}});
+	}
+	return out;
 }
 
 QJsonObject Marathon::state()
@@ -1073,8 +1098,10 @@ void Marathon::openWindow(QWidget *parent)
 			      QString::fromUtf8("A scatti")},
 			     {"liscia", "liquido", "rimbalzo", "scatti"}, anim.value("goalFill").toString());
 	auto *aFlow = choice({QString::fromUtf8("Nessuno"), QString::fromUtf8("Bolle dal timer alla barra"),
-			      QString::fromUtf8("Tifosi che esultano sopra la barra")},
-			     {"none", "bolle", "tifosi"}, anim.value("flow").toString());
+			      QString::fromUtf8("Tifosi che esultano sopra la barra"), QString::fromUtf8("Monete e gemme che volano nella barra"),
+			      QString::fromUtf8("Stelle cadenti dal timer alla barra"), QString::fromUtf8("Fuochi d'artificio sopra la barra"),
+			      QString::fromUtf8("Cuoricini che volano nella barra"), QString::fromUtf8("Il tempo aggiunto vola nella barra")},
+			     {"none", "bolle", "tifosi", "monete", "stelle", "fuochi", "cuori", "numeri"}, anim.value("flow").toString());
 	auto *aFlowSize = choice({QString::fromUtf8("Molto piccolo"), QString::fromUtf8("Piccolo"), QString::fromUtf8("Normale"),
 				  QString::fromUtf8("Grande")},
 				 {"0.4", "0.65", "1", "1.4"}, anim.value("flowSize").toString("1"));
@@ -1165,6 +1192,27 @@ void Marathon::openWindow(QWidget *parent)
 	gThick->setRange(2, 100);
 	gThick->setSuffix(QString::fromUtf8(" % dell'altezza della fonte"));
 	gThick->setValue(goal.value("barThick").toInt(14));
+	// traguardi intermedi: uno per riga, «numero scritta» (la scritta si può lasciare vuota)
+	auto *gMarks = new QPlainTextEdit();
+	{
+		QStringList lines;
+		for (const QJsonValue &v : goal.value("marks").toArray()) {
+			QJsonObject m = v.toObject();
+			double n = m.value("v").toDouble();
+			QString num = n == std::floor(n) ? QString::number((qint64)n) : QString::number(n, 'f', 2).replace('.', ',');
+			lines << (num + " " + m.value("t").toString()).trimmed();
+		}
+		gMarks->setPlainText(lines.join("\n"));
+	}
+	gMarks->setPlaceholderText(QString::fromUtf8("Uno per riga, prima il numero e poi la scritta:\n1000 Nuova webcam\n2500 Giornata in piscina\n4860 Tatuaggio"));
+	gMarks->setMinimumHeight(110);
+	auto *gMarkColor = colorButton(goal.value("markColor").toString("#FFFFFF"));
+	auto *gMarkText = new QCheckBox(QString::fromUtf8("Mostra la scritta accanto alle tacche"));
+	gMarkText->setChecked(goal.value("markText").toBool(true));
+	auto *gMarkSize = new QSpinBox();
+	gMarkSize->setRange(6, 200);
+	gMarkSize->setSuffix(" px");
+	gMarkSize->setValue(goal.value("markSize").toInt(18));
 	fg->addRow(gOn);
 	fg->addRow(new QLabel(QString::fromUtf8("<b>Cosa conta</b>")));
 	fg->addRow(QString::fromUtf8("Conta"), gSrc);
@@ -1177,6 +1225,19 @@ void Marathon::openWindow(QWidget *parent)
 	fg->addRow(QString::fromUtf8("Colore pieno"), gFill);
 	fg->addRow(QString::fromUtf8("Colore vuoto"), gEmpty);
 	fg->addRow(QString::fromUtf8("Come si riempie"), aGoal);
+	fg->addRow(new QLabel(QString::fromUtf8("<b>Traguardi intermedi</b>")));
+	{
+		auto *h = new QLabel(QString::fromUtf8(
+			"Tacche dentro la forma con la loro scritta (es. su 10000 sub: 1000, 2500, 4860…). "
+			"Quando il riempimento ci arriva, la tacca si illumina."));
+		h->setWordWrap(true);
+		h->setStyleSheet("color: #8a8d9a;");
+		fg->addRow(h);
+	}
+	fg->addRow(gMarks);
+	fg->addRow(gMarkText);
+	fg->addRow(QString::fromUtf8("Colore delle tacche"), gMarkColor);
+	fg->addRow(QString::fromUtf8("Grandezza delle scritte"), gMarkSize);
 	fg->addRow(new QLabel(QString::fromUtf8("<b>Scritta</b>")));
 	fg->addRow(QString::fromUtf8("Testo"), gLabel);
 	fg->addRow(QString::fromUtf8("Posizione"), gPos);
@@ -1247,7 +1308,11 @@ void Marathon::openWindow(QWidget *parent)
 					{"labelSize", gLabelSize->value()},
 					{"numSize", gNumSize->value()},
 					{"barLen", gLen->value()},
-					{"barThick", gThick->value()}};
+					{"barThick", gThick->value()},
+					{"marks", parseMarks(gMarks->toPlainText())},
+					{"markColor", gMarkColor->property("color").toString()},
+					{"markText", gMarkText->isChecked()},
+					{"markSize", gMarkSize->value()}};
 		return n;
 	};
 	auto *saveRow = new QHBoxLayout();
@@ -1284,6 +1349,8 @@ void Marathon::openWindow(QWidget *parent)
 			connect(x, &QComboBox::currentIndexChanged, dlg, kick);
 		else if (auto *x = qobject_cast<QCheckBox *>(w))
 			connect(x, &QCheckBox::toggled, dlg, kick);
+		else if (auto *x = qobject_cast<QPlainTextEdit *>(w))
+			connect(x, &QPlainTextEdit::textChanged, dlg, kick);
 		else if (auto *x = qobject_cast<QLineEdit *>(w)) {
 			if (x != custom && x != testValue && x != ruleSec)
 				connect(x, &QLineEdit::textChanged, dlg, kick);

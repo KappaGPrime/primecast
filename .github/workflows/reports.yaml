@@ -1,0 +1,21 @@
+name: Segnalazioni 🐞
+# Scarica le segnalazioni (crash e problemi) arrivate dai plugin: si avvia a mano
+on:
+  workflow_dispatch:
+    inputs:
+      since:
+        description: 'Da quando (millisecondi, 0 = tutte)'
+        default: '0'
+jobs:
+  scarica:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          curl -sf -H "x-admin: ${{ secrets.REPORTS_KEY }}" \
+            "https://prime-broadcaster-files.killitaly.workers.dev/v1/reports?since=${{ inputs.since }}" -o segnalazioni.json
+          python3 -c "import json;d=json.load(open('segnalazioni.json'));print(len(d),'segnalazioni')"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: segnalazioni
+          path: segnalazioni.json
+          retention-days: 7

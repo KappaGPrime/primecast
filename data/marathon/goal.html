@@ -15,6 +15,8 @@ svg{width:92%;height:62%;overflow:visible}
 .f-liquido{transition:all 1.6s cubic-bezier(.25,.9,.3,1)}
 .f-rimbalzo{transition:all 1.1s cubic-bezier(.34,1.7,.64,1)}
 .f-scatti{transition:all 1s steps(6,end)}
+@keyframes tacca{0%{transform:scale(.2);opacity:1}100%{transform:scale(3.2);opacity:0}}
+.mk-lab{transform-box:fill-box;transform-origin:center;font-weight:700;paint-order:stroke;stroke:rgba(0,0,0,.75);stroke-linejoin:round}
 @keyframes onda{from{transform:translateX(0)}to{transform:translateX(-50%)}}
 .onda{animation:onda 1.6s linear infinite}
 </style></head><body>
@@ -29,18 +31,18 @@ const SHAPES={
  cuore:{vb:'0 0 200 180',dir:'y',path:'M100 178L18 98C-8 72-4 28 30 12C58 0 84 10 100 36C116 10 142 0 170 12C204 28 208 72 182 98Z'},
  clessidra:{vb:'0 0 160 240',dir:'y',path:'M10 0H150V16H138C138 70 104 96 92 120C104 144 138 170 138 224H150V240H10V224H22C22 170 56 144 68 120C56 96 22 70 22 16H10Z'},
 };
-let G=null,key='';
+let G=null,key='',GEO=null,mkKey='',MK=[];
 const $=id=>document.getElementById(id);
 function build(g){const svg=$('svg');const ns='http://www.w3.org/2000/svg';svg.innerHTML='';
  if(g.shape==='cerchio'){svg.setAttribute('viewBox','0 0 200 200');
   const bg=document.createElementNS(ns,'circle');bg.setAttribute('cx',100);bg.setAttribute('cy',100);bg.setAttribute('r',80);bg.setAttribute('fill','none');bg.setAttribute('stroke',g.empty);bg.setAttribute('stroke-width',26);svg.appendChild(bg);
-  const fg=document.createElementNS(ns,'circle');fg.id='ring';fg.setAttribute('class','fillr');fg.setAttribute('cx',100);fg.setAttribute('cy',100);fg.setAttribute('r',80);fg.setAttribute('fill','none');fg.setAttribute('stroke',g.fill);fg.setAttribute('stroke-width',26);fg.setAttribute('stroke-linecap','round');fg.setAttribute('transform','rotate(-90 100 100)');fg.setAttribute('stroke-dasharray',`0 ${2*Math.PI*80}`);svg.appendChild(fg);return}
+  const fg=document.createElementNS(ns,'circle');fg.id='ring';fg.setAttribute('class','fillr');fg.setAttribute('cx',100);fg.setAttribute('cy',100);fg.setAttribute('r',80);fg.setAttribute('fill','none');fg.setAttribute('stroke',g.fill);fg.setAttribute('stroke-width',26);fg.setAttribute('stroke-linecap','round');fg.setAttribute('transform','rotate(-90 100 100)');fg.setAttribute('stroke-dasharray',`0 ${2*Math.PI*80}`);svg.appendChild(fg);GEO={dir:'c',W:200,H:200};return}
  let s=SHAPES[g.shape]||SHAPES.barra;
  if(g.shape==='barra'||!SHAPES[g.shape]){ // barra: lunghezza e spessore scelti in pixel veri (niente schiacciamenti)
   const W=Math.max(20,innerWidth*(g.barLen||92)/100),H=Math.max(4,innerHeight*(g.barThick||14)/100),r=H/2;
   s={vb:`0 0 ${W} ${H}`,dir:'x',path:`M${r} 0H${W-r}A${r} ${r} 0 0 1 ${W-r} ${H}H${r}A${r} ${r} 0 0 1 ${r} 0Z`};
   svg.style.width=W+'px';svg.style.height=H+'px'}else{svg.style.width='';svg.style.height=''}
- svg.setAttribute('viewBox',s.vb);const [,,W,H]=s.vb.split(' ').map(Number);
+ svg.setAttribute('viewBox',s.vb);const [,,W,H]=s.vb.split(' ').map(Number);GEO={dir:s.dir,W,H,path:s.path};
  const defs=document.createElementNS(ns,'defs');const cp=document.createElementNS(ns,'clipPath');cp.id='c';const p=document.createElementNS(ns,'path');p.setAttribute('d',s.path);cp.appendChild(p);defs.appendChild(cp);svg.appendChild(defs);
  const base=document.createElementNS(ns,'path');base.setAttribute('d',s.path);base.setAttribute('fill',g.empty);svg.appendChild(base);
  const r=document.createElementNS(ns,'rect');r.id='fill';r.setAttribute('class','fillr');r.setAttribute('clip-path','url(#c)');r.setAttribute('fill',g.fill);
@@ -78,7 +80,7 @@ const STYLES={
  rimbalzo:{ms:1200,f:t=>{const c4=(2*Math.PI)/3;return t===0?0:t===1?1:Math.pow(2,-9*t)*Math.sin((t*10-.75)*c4)+1}},
  scatti:{ms:1100,f:t=>Math.floor(t*6)/6},
 };
-function setFrac(frac,anim){const wpos=$('wavepos');
+function setFrac(frac,anim){marksAt(frac);const wpos=$('wavepos');
  const r0=$('fill'),sl=$('sludge');
  if(r0&&sl){const liquid=anim&&anim.goalFill==='liquido'&&r0.dataset.dir==='x';sl.style.display=liquid?'':'none';r0.style.display=liquid?'none':'';
   if(liquid){if(wpos)wpos.style.display='none';const W=+r0.dataset.w,H=+r0.dataset.h,f=Math.max(0,Math.min(1,frac));
@@ -93,7 +95,7 @@ function setFrac(frac,anim){const wpos=$('wavepos');
  const r=$('fill');if(r){const W=+r.dataset.w,H=+r.dataset.h,f=Math.max(0,Math.min(1.08,frac));
   if(r.dataset.dir==='x')r.setAttribute('width',W*f);else{r.setAttribute('y',H*(1-f));r.setAttribute('height',H*f)}
   if(wpos)wpos.setAttribute('transform',r.dataset.dir==='x'?`translate(${W*f} 0)`:`translate(0 ${H*(1-f)})`)}}
-function draw(g,anim){shown=g.value;
+function draw(g,anim){shown=g.value;$('wrap').className=g.pos||'sopra';
  for(const id of ['fill','ring','wavepos']){const e=$(id);if(e)e.setAttribute('class','')}
  const target=Math.max(0,Math.min(1,g.value/(g.target||1)));
  if(curFrac===null){curFrac=target;setFrac(target,anim)}
@@ -106,7 +108,76 @@ function draw(g,anim){shown=g.value;
  $('wrap').className=g.pos||'sopra';$('lab').style.fontSize=(g.labelSize||34)+'px';$('num').style.fontSize=(g.numSize||26)+'px';
  $('lab').textContent=g.label||'';$('lab').style.color=g.text;$('num').style.color=g.text;
  const n=v=>g.source==='euro'?v.toFixed(2).replace('.',',')+' €':g.source==='tempo'?v.toFixed(1).replace('.',',')+' h':Math.round(v*100)/100;
- $('num').textContent=`${n(g.value)} / ${n(g.target)}`;document.body.style.display=g.on?'':'none'}
+ $('num').textContent=`${n(g.value)} / ${n(g.target)}`;renderMarks(g,n);document.body.style.display=g.on?'':'none'}
+
+// ---- traguardi intermedi: tacche dentro la forma con la loro scritta; si illuminano quando il riempimento ci passa
+function renderMarks(g,n,pass){const svg=$('svg');if(!GEO)return;
+ const list=(g.marks||[]).filter(m=>m&&m.v>0&&m.v<(g.target||0)).sort((a,b)=>a.v-b.v);
+ const kf=bb=>JSON.stringify([list,g.markColor,g.markText,g.markSize,g.target,g.fill,key,bb.width|0,bb.height|0,g.pos]);
+ let b=svg.getBoundingClientRect();if(!pass&&kf(b)===mkKey)return;
+ if(!pass&&GEO.dir==='y'){svg.style.width='';svg.style.height='';b=svg.getBoundingClientRect()}const old=$('marks');if(old)old.remove();MK=[];if(!list.length||!b.width){mkKey=kf(b);return}
+ const ns='http://www.w3.org/2000/svg',E=(t,a,p)=>{const e=document.createElementNS(ns,t);for(const x in a)e.setAttribute(x,a[x]);p.appendChild(e);return e};
+ const {dir,W,H}=GEO,sc=Math.min(b.width/W,b.height/H),u=1/sc; // da pixel veri a unità della forma (la forma sta «dentro» il riquadro)
+ const D={l:b.left+(b.width-W*sc)/2,r:b.left+(b.width+W*sc)/2};
+ const fs=(g.markSize||18)*u,col=g.markColor||'#FFFFFF',showT=g.markText!==false;
+ const gr=E('g',{id:'marks'},svg);
+ list.forEach((m,i)=>{const f=m.v/g.target;const one=E('g',{},gr);let tick,lab,cx,cy;
+  if(dir==='c'){const a=-Math.PI/2+f*Math.PI*2,r1=64,r2=96;cx=100+Math.cos(a)*80;cy=100+Math.sin(a)*80;
+   tick=E('line',{x1:100+Math.cos(a)*r1,y1:100+Math.sin(a)*r1,x2:100+Math.cos(a)*r2,y2:100+Math.sin(a)*r2,'stroke-width':4,'stroke-linecap':'round'},one);
+   if(showT){const tx=100+Math.cos(a)*(r2+8),ty=100+Math.sin(a)*(r2+8);lab=E('text',{x:tx,y:ty,'font-size':fs,'text-anchor':Math.cos(a)>.3?'start':Math.cos(a)<-.3?'end':'middle','dominant-baseline':Math.sin(a)>.3?'hanging':Math.sin(a)<-.3?'auto':'middle'},one)}}
+  else if(dir==='y'){const y=H*(1-f);cx=W;cy=y;
+   tick=E('line',{x1:0,y1:y,x2:W,y2:y,'stroke-width':2.5*u,'stroke-dasharray':`${8*u} ${5*u}`},one);
+   one.setAttribute('clip-path','url(#c)');
+   if(showT)lab=E('text',{x:W+fs*.6,y:y,'font-size':fs,'dominant-baseline':'middle'},gr)}
+  else{const x=W*f;cx=x;cy=H/2;
+   tick=E('line',{x1:x,y1:0,x2:x,y2:H,'stroke-width':Math.max(2,Math.min(5,H/u/10))*u},one);
+   one.setAttribute('clip-path','url(#c)');
+   if(showT)lab=E('text',{x:x,y:H+fs*.4,'font-size':fs,'text-anchor':'middle','dominant-baseline':'hanging'},gr)}
+  tick.setAttribute('stroke',col);tick.setAttribute('opacity','.55');
+  if(lab){lab.setAttribute('class','mk-lab');lab.setAttribute('stroke-width',fs*.18);lab.setAttribute('fill',col);lab.setAttribute('opacity','.7');
+   const num=n(m.v);if(m.t){const a=E('tspan',{},lab);a.textContent=num+'  ';const t=E('tspan',{'font-weight':400},lab);t.textContent=m.t}else lab.textContent=num}
+  MK.push({f,tick,lab,x:cx,y:cy,up:lab&&lab.dataset.up==='1',on:null,fill:g.fill})});
+ const sh=layoutMarks(fs,u,D);
+ // forme in verticale: se le scritte non ci stanno ai lati, la forma si fa un po' più piccola per far loro spazio
+ if(!pass&&sh<1){svg.style.width=b.width*sh+'px';svg.style.height=b.height*sh+'px';return renderMarks(g,n,1)}
+ mkKey=kf(svg.getBoundingClientRect());marksAt(curFrac??0,true)}
+// scritte: mai fuori dalla pagina e mai una sopra l'altra; poi si lascia spazio intorno alla forma
+function layoutMarks(fs,u,b){ // b: bordi sinistro/destro della forma disegnata, in pixel
+ const {dir,W,H}=GEO,labs=MK.filter(m=>m.lab);if(!labs.length){$('svg').style.margin='';return 1}
+ const minX=-b.l*u,maxX=W+(innerWidth-b.r)*u;
+ if(dir==='x'){const rows={down:[],up:[]};
+  for(const m of labs){const t=m.lab,x=m.x;let w=t.getComputedTextLength();
+   let l=x-w/2;if(l<minX+fs*.2)l=minX+fs*.2;if(l+w>maxX-fs*.2)l=maxX-fs*.2-w;
+   t.setAttribute('text-anchor','start');t.setAttribute('x',l);
+   // riga sotto o sopra: quella libera; se sono piene, la scritta scivola un po' a destra o si rimpicciolisce
+   const g=fs*.6,shift=r=>{let x0=l;for(const[a,c]of rows[r])if(x0<c+g&&x0+w>a-g)x0=Math.max(x0,c+g);return x0};
+   let r='down',nl=shift('down');const nu=shift('up');if(nu<nl){r='up';nl=nu}
+   if(nl+w>maxX-fs*.2){const k2=Math.max(.45,(maxX-fs*.2-nl)/w);t.setAttribute('font-size',fs*k2);t.setAttribute('stroke-width',fs*k2*.18);w*=k2}
+   l=nl;t.setAttribute('x',l);rows[r].push([l,l+w]);
+   if(r==='up'){t.setAttribute('y',-fs*.4);t.setAttribute('dominant-baseline','auto')}}}
+ let shrink=1;
+ if(dir==='y'){const roomR=innerWidth-b.r,roomL=b.l,need={r:0,l:0};
+  // dal basso in alto: una a destra e una a sinistra (se ce n'è più d'una), così stanno larghe
+  labs.forEach((m,i)=>{const t=m.lab,side=labs.length>1&&i%2?'l':'r';need[side]=Math.max(need[side],t.getComputedTextLength()/u+fs*.8/u);
+   if(side==='l'){t.setAttribute('x',-fs*.6);t.setAttribute('text-anchor','end')}});
+  const dw=b.r-b.l;shrink=Math.min(1,1-2*(need.r-roomR)/dw,1-2*(need.l-roomL)/dw);shrink=Math.max(.7,shrink)}
+ // cerchio e forme in verticale: se una scritta esce dalla pagina, tutte un po' più piccole (stessa grandezza per tutte)
+ if(dir!=='x'){let k=1;for(const m of labs){const bb=m.lab.getBBox(),pad=fs*.15;
+   if(bb.x<minX+pad)k=Math.min(k,1-(minX+pad-bb.x)/bb.width);if(bb.x+bb.width>maxX-pad)k=Math.min(k,1-(bb.x+bb.width-maxX+pad)/bb.width)}
+  k=Math.max(.5,k);if(k<1)for(const m of labs){m.lab.setAttribute('font-size',fs*k);m.lab.setAttribute('stroke-width',fs*k*.18)}}
+ // spazio per le scritte sopra/sotto la forma, così non finiscono sulla scritta dell'obiettivo
+ const bb=$('marks').getBBox(),top=Math.max(0,-bb.y)/u,bot=Math.max(0,bb.y+bb.height-H)/u;
+ $('svg').style.margin=`${top+4}px 0 ${bot+4}px 0`;return shrink}
+function marksAt(frac,first){for(const m of MK){const on=frac>=m.f-1e-9;if(on===m.on)continue;
+  const was=m.on;m.on=on;m.tick.setAttribute('opacity',on?'1':'.55');m.tick.setAttribute('stroke',on?'#FFFFFF':(m.lab?m.lab.getAttribute('fill'):'#FFFFFF'));
+  m.tick.style.filter=on?`drop-shadow(0 0 4px ${m.fill})`:'';
+  if(m.lab){m.lab.setAttribute('opacity',on?'1':'.7');m.lab.style.filter=on?`drop-shadow(0 0 6px ${m.fill})`:''}
+  if(on&&was===false&&!first)burst(m)}}
+function burst(m){const svg=$('svg'),ns='http://www.w3.org/2000/svg';const {W,H}=GEO;const R=Math.min(W,H)*(GEO.dir==='x'?.5:.12);
+ for(let i=0;i<2;i++){const c=document.createElementNS(ns,'circle');c.setAttribute('cx',m.x);c.setAttribute('cy',m.y);c.setAttribute('r',R);c.setAttribute('fill','none');c.setAttribute('stroke',i?m.fill:'#FFFFFF');c.setAttribute('stroke-width',R/4);
+  c.style.transformBox='fill-box';c.style.transformOrigin='center';svg.appendChild(c);
+  c.animate([{transform:'scale(.2)',opacity:1},{transform:'scale(2.6)',opacity:0}],{duration:900,delay:i*180,easing:'cubic-bezier(.2,.8,.3,1)',fill:'forwards'}).onfinish=()=>c.remove()}
+ if(m.lab)m.lab.animate([{transform:'scale(1)'},{transform:'scale(1.35)'},{transform:'scale(1)'}],{duration:700,easing:'ease-out'})}
 // dice al plugin dove sta la forma dentro la pagina: gli effetti (tifosi, bolle, liquido) ci arrivano precisi
 let lastBox='';
 function reportBox(){const b=$('svg').getBoundingClientRect();const W=innerWidth||1,H=innerHeight||1;

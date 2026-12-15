@@ -60,7 +60,7 @@ void open(QWidget *parent)
 		  "Timer per le subathon (Strumenti → Timer maratona): sub, sub regalate, bit, donazioni, follow, raid e punti "
 		  "canale aggiungono o tolgono i secondi che scegli tu (anche col segno meno, e può andare in negativo). Tetto "
 		  "massimo, ripresa dopo un crash, aspetto, colori che cambiano, animazioni, barra obiettivo a forme (cuore, "
-		  "clessidra, fucile…) ed effetti (bolle o tifosi che esultano). I mod lo comandano in chat con !timer +10m, !timer -30s, "
+		  "clessidra, fucile…) con traguardi intermedi a tacche, ed effetti (bolle, tifosi, monete, stelle cadenti, fuochi d'artificio, cuoricini, numeri volanti). I mod lo comandano in chat con !timer +10m, !timer -30s, "
 		  "!timer pausa, !timer riprendi.");
 	html += s("Assistente",
 		  "Gli scrivi il problema (es. «la webcam è nera») e lui controlla il tuo OBS e ti dice come risolvere, o lo "

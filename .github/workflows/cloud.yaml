@@ -15,5 +15,7 @@ jobs:
           workingDirectory: cloud
           secrets: |
             GOOGLE_CLIENT_SECRET
+            REPORTS_KEY
         env:
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          REPORTS_KEY: ${{ secrets.REPORTS_KEY }}

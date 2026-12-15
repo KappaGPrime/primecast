@@ -1032,6 +1032,7 @@ class LiveController(
             "Timer maratona (dal PC)",
             "Fonti da OBS",
             "Accendi o spegni le fonti della scena",
+            "Ordine e nomi delle fonti",
         )
         AlertDialog.Builder(activity)
             .setTitle("Aggiungi alla scena «${PhoneScenes.current(prefs)?.name ?: ""}»")
@@ -1056,8 +1057,45 @@ class LiveController(
                         saveSceneSources(phone + chosen)
                     }
                     7 -> toggleOverlays()
+                    8 -> sourcesOrder()
                 }
             }
+            .show()
+    }
+
+    // Elenco delle fonti della scena: avanti/indietro (chi sta sopra), rinomina, togli
+    private fun sourcesOrder() {
+        val sc = PhoneScenes.current(prefs) ?: return
+        val list = sc.sources.toMutableList()
+        if (list.isEmpty()) { toast("La scena non ha fonti."); return }
+        val names = list.mapIndexed { i, s -> "${i + 1}. ${s.name}" }.toTypedArray()
+        AlertDialog.Builder(activity)
+            .setTitle("Fonti di «${sc.name}» (l'ultima sta sopra)")
+            .setItems(names) { _, i ->
+                val src = list[i]
+                AlertDialog.Builder(activity)
+                    .setTitle(src.name)
+                    .setItems(arrayOf("Porta più sopra", "Porta più sotto", "Rinomina", "Togli dalla scena")) { _, a ->
+                        when (a) {
+                            0 -> if (i < list.size - 1) { list.add(i + 1, list.removeAt(i)); saveSceneSources(list) }
+                            1 -> if (i > 0) { list.add(i - 1, list.removeAt(i)); saveSceneSources(list) }
+                            2 -> {
+                                val input = EditText(activity).apply { setText(src.name); setSingleLine(); selectAll() }
+                                val box = LinearLayout(activity).apply { setPadding(dp(20), dp(8), dp(20), 0); addView(input) }
+                                AlertDialog.Builder(activity).setTitle("Nome della fonte").setView(box)
+                                    .setPositiveButton("OK") { _, _ ->
+                                        val n = input.text.toString().trim()
+                                        if (n.isNotEmpty()) {
+                                            list[i] = PcSource(n, src.kind, src.spec, src.collection, url = src.url, w = src.width, h = src.height, scope = src.scope)
+                                            saveSceneSources(list)
+                                        }
+                                    }.setNegativeButton("Annulla", null).show()
+                            }
+                            else -> { list.removeAt(i); saveSceneSources(list) }
+                        }
+                    }.show()
+            }
+            .setNegativeButton("Chiudi", null)
             .show()
     }
 
@@ -1188,13 +1226,27 @@ class LiveController(
     private fun sceneMenu(sc: PhoneScene) {
         AlertDialog.Builder(activity)
             .setTitle(sc.name)
-            .setItems(arrayOf("Rinomina", "Elimina")) { _, i ->
+            .setItems(arrayOf("Rinomina", "Duplica", "Sposta a sinistra", "Sposta a destra", "Elimina")) { _, i ->
                 val all = PhoneScenes.load(prefs)
-                if (i == 0) askName(sc.name) { n ->
-                    all.firstOrNull { it.id == sc.id }?.name = n
-                    PhoneScenes.save(prefs, all)
-                    applyScene()
-                } else confirmDelete(sc, all)
+                val idx = all.indexOfFirst { it.id == sc.id }
+                when (i) {
+                    0 -> askName(sc.name) { n ->
+                        all.firstOrNull { it.id == sc.id }?.name = n
+                        PhoneScenes.save(prefs, all)
+                        applyScene()
+                    }
+                    1 -> addScene(sc.name + " (copia)", sc.sources) // la copia diventa la scena attiva
+                    2, 3 -> {
+                        val to = if (i == 2) idx - 1 else idx + 1
+                        if (idx >= 0 && to in all.indices) {
+                            val x = all.removeAt(idx)
+                            all.add(to, x)
+                            PhoneScenes.save(prefs, all)
+                            applyScene()
+                        }
+                    }
+                    else -> confirmDelete(sc, all)
+                }
             }
             .show()
     }

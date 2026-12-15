@@ -448,7 +448,7 @@ void ClaudeDock::send(const QString &raw)
 		return;
 	}
 	input->clear();
-	addLine("Tu:", text, "#A3A6B4");
+	addLine("Tu:", text, "#FFC83D");
 	history.append(QJsonObject{{"role", "user"}, {"content", text}});
 	while (history.size() > 30) // si tiene solo la parte recente della conversazione
 		history.removeFirst();
@@ -514,7 +514,7 @@ void ClaudeDock::run()
 		for (const QJsonValue &v : content) {
 			QJsonObject b = v.toObject();
 			if (b.value("type") == "text" && !b.value("text").toString().trimmed().isEmpty())
-				say(b.value("text").toString().trimmed(), "#cbb2ff");
+				say(b.value("text").toString().trimmed(), "#D97757");
 			if (b.value("type") != "tool_use")
 				continue;
 			QString name = b.value("name").toString();

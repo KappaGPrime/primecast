@@ -599,7 +599,111 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
     private var assistantLog: TextView? = null
     private var assistantScroll: ScrollView? = null
     private var assistantSend: MaterialButton? = null
-    private val assistantLines = StringBuilder()
+    private val assistantLines = android.text.SpannableStringBuilder()
+
+    // «Tu» in giallo, «Assistente» in arancione (come sul PC)
+    private fun assistantAppend(who: String, text: String) {
+        val start = assistantLines.length
+        assistantLines.append(who).append(": ")
+        val col = if (who == "Tu") Color.parseColor("#FFC83D") else Color.parseColor("#D97757")
+        assistantLines.setSpan(android.text.style.ForegroundColorSpan(col), start, start + who.length + 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        assistantLines.setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), start, start + who.length + 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        assistantLines.append(text).append("\n\n")
+    }
+
+    // --- funzioni speciali: pausa d'emergenza, webcam di riserva, chiudere la diretta, stato del PC
+    private var extrasButton: MaterialButton? = null
+    private var extrasText: TextView? = null
+    private var extrasPause: MaterialSwitch? = null
+    private var extrasCam: MaterialSwitch? = null
+
+    private fun ensureExtrasButton() {
+        if (extrasButton != null) return
+        val parent = liveRow.parent as? LinearLayout ?: return
+        val b = MaterialButton(activity, null, com.google.android.material.R.attr.materialButtonOutlinedStyle)
+        b.text = "Funzioni speciali e stato del PC"
+        b.setOnClickListener { openExtras() }
+        parent.addView(b, parent.indexOfChild(liveRow) + 4,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        extrasButton = b
+    }
+
+    private fun pcStatusText(): String {
+        val st = state ?: return "OBS non è collegato."
+        val pc = st.optJSONObject("pc") ?: return "Stato del PC non disponibile (aggiorna il plugin sul PC)."
+        val lines = mutableListOf<String>()
+        val cpu = pc.optDouble("cpu", -1.0)
+        if (cpu >= 0) lines += "Processore: ${cpu.toInt()}%"
+        if (pc.has("ram_percent")) lines += "Memoria del PC: ${pc.optInt("ram_percent")}% (OBS ${pc.optInt("obs_ram_mb")} MB)"
+        if (pc.has("gpu_temp")) lines += "Scheda video: ${pc.optInt("gpu_temp")} °C, uso ${pc.optInt("gpu_use")}%"
+        else lines += "Scheda video: temperatura non disponibile (solo schede NVIDIA)"
+        lines += "Fotogrammi al secondo: ${"%.0f".format(pc.optDouble("fps"))}"
+        fun pct(a: Int, b: Int) = if (b > 0) " (${"%.1f".format(a * 100.0 / b)}%)" else ""
+        val rl = pc.optInt("render_lagged"); val rt = pc.optInt("render_total")
+        val es = pc.optInt("encoder_skipped"); val et = pc.optInt("encoder_total")
+        lines += "Persi dalla scheda video (troppo carico grafico): $rl${pct(rl, rt)}"
+        lines += "Persi dalla codifica (PC troppo carico): $es${pct(es, et)}"
+        if (pc.has("stream_dropped")) {
+            val d = pc.optInt("stream_dropped"); val t = pc.optInt("stream_total")
+            lines += "Persi dalla connessione: $d${pct(d, t)}"
+        }
+        if (st.optBoolean("webcamDown")) lines += "\n⚠ Una webcam in scena non manda immagine: puoi usare il telefono come webcam di riserva."
+        return lines.joinToString("\n")
+    }
+
+    private fun openExtras() {
+        val box = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; setPadding(48, 16, 48, 0) }
+        val st = state
+        val pause = MaterialSwitch(activity).apply {
+            text = "Pausa d'emergenza (scena «Torno subito» e microfoni spenti)"
+            isChecked = st?.optBoolean("emergency") == true
+            setOnCheckedChangeListener { v, on -> if (v.isPressed) send(JSONObject().put("cmd", "emergency").put("on", on)) }
+        }
+        box.addView(pause)
+        box.addView(label("Quando la togli torna la scena di prima e si riaccendono i microfoni che erano accesi."))
+        val cam = MaterialSwitch(activity).apply {
+            text = "Telefono come webcam di riserva"
+            isChecked = st?.optBoolean("backupCam") == true
+            setOnCheckedChangeListener { v, on -> if (v.isPressed) send(JSONObject().put("cmd", "backup_cam").put("on", on)) }
+        }
+        box.addView(cam)
+        box.addView(label("Il telefono prende il posto della webcam in tutte le scene (stessa posizione e misura). Poi apri «Invia» e manda la fotocamera al PC. Togliendola torna la webcam."))
+        fun action(t: String, a: String) = MaterialButton(activity, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+            text = t
+            setOnClickListener { send(JSONObject().put("cmd", "obs_action").put("action", a)); toast("Fatto") }
+        }
+        box.addView(action("Salva il replay (ultimi secondi)", "replay_save"))
+        box.addView(action("Avvia il buffer del replay", "replay_start"))
+        box.addView(action("Foto dello schermo della diretta", "screenshot"))
+        val studioOn = st?.optBoolean("studioMode") == true
+        box.addView(action(if (studioOn) "Spegni la modalità studio" else "Accendi la modalità studio", if (studioOn) "studio_off" else "studio_on"))
+        box.addView(action("Accendi la fotocamera virtuale", "vcam_on"))
+        box.addView(action("Spegni la fotocamera virtuale", "vcam_off"))
+        val stop = MaterialButton(activity).apply {
+            text = "Chiudi la diretta"
+            setBackgroundColor(ContextCompat.getColor(activity, R.color.pb_live))
+            setOnClickListener {
+                AlertDialog.Builder(activity)
+                    .setMessage("Chiudere la diretta su OBS adesso?")
+                    .setPositiveButton("Chiudi la diretta") { _, _ -> send(JSONObject().put("cmd", "stream").put("on", false)) }
+                    .setNegativeButton("Annulla", null).show()
+            }
+        }
+        box.addView(stop)
+        box.addView(label("Stato del PC"))
+        val info = TextView(activity).apply { setTextColor(ContextCompat.getColor(activity, R.color.pb_text)); textSize = 14f; text = pcStatusText() }
+        box.addView(info)
+        extrasText = info
+        extrasPause = pause
+        extrasCam = cam
+        val dlg = AlertDialog.Builder(activity)
+            .setTitle("Funzioni speciali")
+            .setView(ScrollView(activity).apply { addView(box) })
+            .setNegativeButton("Chiudi", null)
+            .create()
+        dlg.setOnDismissListener { extrasText = null; extrasPause = null; extrasCam = null }
+        dlg.show()
+    }
 
     private fun ensureAssistantButton() {
         if (assistantButton != null) return
@@ -613,7 +717,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
     }
 
     private fun assistantSay(text: String) {
-        assistantLines.append("Assistente: ").append(text).append("\n\n")
+        assistantAppend("Assistente", text)
         assistantLog?.text = assistantLines
         assistantScroll?.post { assistantScroll?.fullScroll(View.FOCUS_DOWN) }
     }
@@ -631,7 +735,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         sendB.setOnClickListener {
             val t = input.text.toString().trim()
             if (t.isEmpty()) return@setOnClickListener
-            assistantLines.append("Tu: ").append(t).append("\n\n")
+            assistantAppend("Tu", t)
             log.text = assistantLines
             input.setText("")
             sendB.isEnabled = false
@@ -804,6 +908,12 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         ensureChannelButton()
         ensureTimerButton()
         ensureAssistantButton()
+        ensureExtrasButton()
+        extrasText?.text = pcStatusText()
+        state?.let { st ->
+            extrasPause?.let { if (it.isChecked != st.optBoolean("emergency")) it.isChecked = st.optBoolean("emergency") }
+            extrasCam?.let { if (it.isChecked != st.optBoolean("backupCam")) it.isChecked = st.optBoolean("backupCam") }
+        }
         assistantButton?.visibility = if (ready && can("stream")) View.VISIBLE else View.GONE
         timerButton?.visibility = if (ready && can("stream")) View.VISIBLE else View.GONE
         infoButton?.visibility = if (ready && can("stream")) View.VISIBLE else View.GONE
