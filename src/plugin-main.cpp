@@ -68,8 +68,23 @@ static void freeObsDocks()
 	auto *main = static_cast<QMainWindow *>(obs_frontend_get_main_window());
 	if (!main)
 		return;
-	if (auto *t = main->findChild<QDockWidget *>("transitionsDock"))
-		t->setFeatures(t->features() | QDockWidget::DockWidgetClosable);
+	// OBS rimette le sue impostazioni ai pannelli (blocco pannelli, ripristino della disposizione):
+	// la X delle Transizioni si rimette ogni volta che gliela tolgono
+	auto fixTrans = [main]() {
+		auto *t = main->findChild<QDockWidget *>("transitionsDock");
+		if (!t)
+			return;
+		if (!(t->features() & QDockWidget::DockWidgetClosable))
+			t->setFeatures(t->features() | QDockWidget::DockWidgetClosable);
+		if (!t->property("pbHooked").toBool()) {
+			t->setProperty("pbHooked", true);
+			QObject::connect(t, &QDockWidget::featuresChanged, t, [t](QDockWidget::DockWidgetFeatures f) {
+				if (!(f & QDockWidget::DockWidgetClosable))
+					QTimer::singleShot(0, t, [t]() { t->setFeatures(t->features() | QDockWidget::DockWidgetClosable); });
+			});
+		}
+	};
+	fixTrans();
 	auto fixStats = [main]() {
 		auto *st = main->findChild<QDockWidget *>("statsDock");
 		if (!st || !st->widget() || qobject_cast<QScrollArea *>(st->widget()))
@@ -86,6 +101,7 @@ static void freeObsDocks()
 	// il pannello Statistiche può nascere dopo: si ricontrolla ogni tanto
 	auto *t = new QTimer(main);
 	QObject::connect(t, &QTimer::timeout, main, fixStats);
+	QObject::connect(t, &QTimer::timeout, main, fixTrans);
 	t->start(3000);
 }
 

@@ -369,8 +369,43 @@ static bool collectItem(obs_scene_t *, obs_sceneitem_t *item, void *param)
 	o["id"] = (double)obs_sceneitem_get_id(item);
 	o["name"] = sourceName(obs_sceneitem_get_source(item));
 	o["visible"] = obs_sceneitem_visible(item);
+	// riquadro della fonte sulla tela (per spostarla dal telefono sopra l'anteprima)
+	matrix4 m;
+	obs_sceneitem_get_box_transform(item, &m);
+	float xs[4], ys[4];
+	const float cx[4] = {0, 1, 0, 1}, cy[4] = {0, 0, 1, 1};
+	for (int i = 0; i < 4; i++) {
+		vec3 p;
+		vec3_set(&p, cx[i], cy[i], 0);
+		vec3_transform(&p, &p, &m);
+		xs[i] = p.x;
+		ys[i] = p.y;
+	}
+	float x0 = *std::min_element(xs, xs + 4), x1 = *std::max_element(xs, xs + 4);
+	float y0 = *std::min_element(ys, ys + 4), y1 = *std::max_element(ys, ys + 4);
+	o["box"] = QJsonArray{std::round(x0), std::round(y0), std::round(x1 - x0), std::round(y1 - y0)};
+	o["locked"] = obs_sceneitem_locked(item);
 	arr->append(o);
 	return true;
+}
+
+// la fonte di una scena: prima col suo numero, poi (se nel frattempo è cambiato) col nome, anche dentro i gruppi
+static obs_sceneitem_t *findItem(obs_scene_t *scene, const QJsonObject &m)
+{
+	if (!scene)
+		return nullptr;
+	obs_sceneitem_t *it = obs_scene_find_sceneitem_by_id(scene, (int64_t)m.value("id").toDouble());
+	QString name = m.value("name").toString();
+	if (!it && !name.isEmpty())
+		it = obs_scene_find_source_recursive(scene, name.toUtf8().constData());
+	return it;
+}
+
+static QJsonArray boxOf(obs_sceneitem_t *item)
+{
+	QJsonArray tmp;
+	collectItem(nullptr, item, &tmp);
+	return tmp[0].toObject().value("box").toArray();
 }
 
 void Regia::publish(bool force)
@@ -404,6 +439,11 @@ void Regia::publish(bool force)
 		obs_source_release(current);
 	}
 	st["items"] = items;
+	{
+		obs_video_info ovi;
+		if (obs_get_video_info(&ovi))
+			st["canvas"] = QJsonArray{(int)ovi.base_width, (int)ovi.base_height};
+	}
 
 	QJsonArray audio;
 	QStringList seen;
@@ -631,7 +671,7 @@ qint64 msNow()
 void previewFrame(void *, struct video_data *frame)
 {
 	qint64 now = msNow();
-	if (now > previewUntil.load() || now - previewLast.load() < 700 || previewBusy.load())
+	if (now > previewUntil.load() || now - previewLast.load() < 80 || previewBusy.load())
 		return;
 	previewLast = now;
 	previewBusy = true;
@@ -642,7 +682,7 @@ void previewFrame(void *, struct video_data *frame)
 		QByteArray jpg;
 		QBuffer buf(&jpg);
 		buf.open(QIODevice::WriteOnly);
-		copy.save(&buf, "JPG", 55);
+		copy.save(&buf, "JPG", 50);
 		Regia::instance().sendRaw(QJsonObject{{"t", "thumb"},
 						      {"w", copy.width()},
 						      {"h", copy.height()},
@@ -661,8 +701,8 @@ void previewRequest()
 		return;
 	previewInfo = {};
 	previewInfo.format = VIDEO_FORMAT_RGBA;
-	previewInfo.width = 480;
-	previewInfo.height = std::max<uint32_t>(2, (uint32_t)(480.0 * ovi.base_height / ovi.base_width) & ~1u);
+	previewInfo.width = 448;
+	previewInfo.height = std::max<uint32_t>(2, (uint32_t)(448.0 * ovi.base_height / ovi.base_width) & ~1u);
 	previewInfo.range = VIDEO_RANGE_FULL;
 	previewInfo.colorspace = VIDEO_CS_DEFAULT;
 	obs_add_raw_video_callback(&previewInfo, previewFrame, nullptr);
@@ -740,12 +780,62 @@ void Regia::runCommand(const QString &json)
 	} else if (cmd == "item") {
 		obs_source_t *s = byName(m.value("scene").toString());
 		obs_scene_t *scene = s ? obs_scene_from_source(s) : nullptr;
-		obs_sceneitem_t *item = scene ? obs_scene_find_sceneitem_by_id(scene, (int64_t)m.value("id").toDouble())
-					      : nullptr;
+		obs_sceneitem_t *item = findItem(scene, m);
 		if (item)
 			obs_sceneitem_set_visible(item, m.value("visible").toBool());
 		else
 			ok = false, error = "fonte non trovata";
+		obs_source_release(s);
+	} else if (cmd == "move" || cmd == "scale" || cmd == "center") {
+		// Posizioni: sposta (dx, dy in pixel della tela), ingrandisce/rimpicciolisce dal centro, mette al centro
+		obs_source_t *s = byName(m.value("scene").toString());
+		obs_scene_t *scene = s ? obs_scene_from_source(s) : nullptr;
+		obs_sceneitem_t *item = findItem(scene, m);
+		if (!item) {
+			ok = false, error = "fonte non trovata";
+		} else if (obs_sceneitem_locked(item)) {
+			ok = false, error = "la fonte è bloccata in OBS (lucchetto)";
+		} else {
+			vec2 pos;
+			obs_sceneitem_get_pos(item, &pos);
+			if (cmd == "move") {
+				pos.x += (float)m.value("dx").toDouble();
+				pos.y += (float)m.value("dy").toDouble();
+				obs_sceneitem_set_pos(item, &pos);
+			} else {
+				QJsonArray b0 = boxOf(item);
+				if (cmd == "scale") {
+					float f = (float)m.value("factor").toDouble(1.0);
+					if (obs_sceneitem_get_bounds_type(item) != OBS_BOUNDS_NONE) {
+						vec2 bd;
+						obs_sceneitem_get_bounds(item, &bd);
+						bd.x *= f;
+						bd.y *= f;
+						obs_sceneitem_set_bounds(item, &bd);
+					} else {
+						vec2 sc;
+						obs_sceneitem_get_scale(item, &sc);
+						sc.x *= f;
+						sc.y *= f;
+						obs_sceneitem_set_scale(item, &sc);
+					}
+					obs_sceneitem_force_update_transform(item);
+				}
+				QJsonArray b1 = boxOf(item);
+				obs_video_info ovi;
+				obs_get_video_info(&ovi);
+				// centro di prima (per la grandezza) o centro della tela (per «al centro»)
+				double wantX = cmd == "scale" ? b0[0].toDouble() + b0[2].toDouble() / 2 : ovi.base_width / 2.0;
+				double wantY = cmd == "scale" ? b0[1].toDouble() + b0[3].toDouble() / 2 : ovi.base_height / 2.0;
+				QString axis = m.value("axis").toString(); // "x", "y" o vuoto (tutti e due)
+				if (cmd == "scale" || axis != "y")
+					pos.x += (float)(wantX - (b1[0].toDouble() + b1[2].toDouble() / 2));
+				if (cmd == "scale" || axis != "x")
+					pos.y += (float)(wantY - (b1[1].toDouble() + b1[3].toDouble() / 2));
+				obs_sceneitem_set_pos(item, &pos);
+			}
+			publish(true);
+		}
 		obs_source_release(s);
 	} else if (cmd == "props" || cmd == "setprop") {
 		obs_source_t *src = byName(m.value("source").toString());

@@ -329,6 +329,9 @@ const CMD_PERM = {
 	timer: 'stream',
 	assistant_ask: 'stream',
 	emergency: 'stream',
+	move: 'sources',
+	scale: 'sources',
+	center: 'sources',
 	backup_cam: 'sources',
 	obs_action: 'stream',
 };
@@ -449,6 +452,15 @@ export class RegiaRoom {
 	}
 
 	// Comandi dai telefoni: solo al PC attivo (quello in diretta), oppure all'unico collegato
+	async isTarget(ws) {
+		const all = this.ctx.getWebSockets('obs');
+		if (all.length <= 1) return true;
+		const active = await this.ctx.storage.get('active');
+		const pc = (ws.deserializeAttachment() || {}).pc;
+		if (all.some((w) => (w.deserializeAttachment() || {}).pc === active)) return pc === active;
+		return ws === all[all.length - 1];
+	}
+
 	async toObs(obj) {
 		const text = JSON.stringify(obj);
 		const all = this.ctx.getWebSockets('obs');
@@ -506,6 +518,11 @@ export class RegiaRoom {
 			if (msg.t === 'pcs') {
 				await this.sendPcs();
 				return;
+			}
+			// con più PC collegati, ai telefoni arriva solo quello che manda il PC che riceve i comandi
+			// (prima gli stati si mescolavano: interruttori di un PC e comandi mandati all'altro)
+			if (msg.t === 'state' || msg.t === 'thumb' || msg.t === 'props' || msg.t === 'event') {
+				if (!(await this.isTarget(ws))) return;
 			}
 			if (msg.t === 'state') this.state = message;
 			if (msg.t === 'result' && this.pending && this.pending.has(msg.id)) {

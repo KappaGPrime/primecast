@@ -9,6 +9,7 @@ import android.text.Spanned
 import android.text.style.ForegroundColorSpan
 import android.text.style.StyleSpan
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.webkit.WebView
 import android.widget.CheckBox
@@ -73,6 +74,19 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
     private val previewImage = android.widget.ImageView(activity).apply { scaleType = android.widget.ImageView.ScaleType.FIT_CENTER }
     private var previewAt = 0L
     private var previewAskAt = 0L
+
+    // --- Posizioni: spostare le fonti della scena (frecce o dito sull'anteprima)
+    private val posOverlay = PosOverlay(activity)
+    private val posPanel = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
+    private var posSelected = -1L
+    private var posKey = ""
+    private var posStep = 10
+    private val posChips = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
+    private var posPendX = 0f
+    private var posPendY = 0f
+    private var posFlushAt = 0L
+    private var lastErr = ""
+    private var lastErrAt = 0L
     private val feedBox: LinearLayout = root.findViewById(R.id.regiaFeed)
     private var feedKey = ""
     private val liveRow: View = root.findViewById(R.id.regiaLiveRow)
@@ -153,6 +167,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
             "controls" -> viewGroup.check(R.id.viewControls)
             "chat" -> viewGroup.check(R.id.viewChat)
             "feed" -> viewGroup.check(R.id.viewFeed)
+            "pos" -> viewGroup.check(R.id.viewPos)
             "both" -> viewGroup.check(R.id.viewBoth)
         }
         viewGroup.addOnButtonCheckedListener { group, id, checked ->
@@ -162,6 +177,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
                     R.id.viewControls -> "controls"
                     R.id.viewChat -> "chat"
                     R.id.viewFeed -> "feed"
+                    R.id.viewPos -> "pos"
                     else -> "both"
                 }
             ).apply()
@@ -175,6 +191,12 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         // anteprima del PC sopra il quadro del programma
         programBox.addView(previewImage, 0, android.widget.FrameLayout.LayoutParams(
             android.widget.FrameLayout.LayoutParams.MATCH_PARENT, android.widget.FrameLayout.LayoutParams.MATCH_PARENT))
+        programBox.addView(posOverlay, android.widget.FrameLayout.LayoutParams(
+            android.widget.FrameLayout.LayoutParams.MATCH_PARENT, android.widget.FrameLayout.LayoutParams.MATCH_PARENT))
+        posOverlay.onPick = { id -> posSelected = id; posOverlay.selected = id; renderPosChips() }
+        posOverlay.onDrag = { dx, dy -> posPendX += dx; posPendY += dy; flushMove(false) }
+        (controlsScroll.parent as? LinearLayout)?.let { it.addView(posPanel, it.indexOfChild(controlsScroll) + 1) }
+        buildPosPanel()
         streamButton.setOnClickListener {
             val on = !(state?.optBoolean("streaming") ?: false)
             confirm(if (on) "Avviare la diretta su OBS?" else "Fermare la diretta?", if (on) "Avvia" else "Ferma") {
@@ -418,7 +440,13 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
                 m.optJSONObject("timer")?.let { WebLayer.timerJson = JSONObject(it.toString()).put("at", stateAt).toString() }
             }
             "result" -> {
-                if (!m.optBoolean("ok", true)) toast("Comando non riuscito: ${m.optString("error")}")
+                if (!m.optBoolean("ok", true)) {
+                    // lo stesso errore una volta sola (spostando col dito arrivano tanti comandi)
+                    val err = m.optString("error")
+                    val now = System.currentTimeMillis()
+                    if (err != lastErr || now - lastErrAt > 4000) toast("Comando non riuscito: $err")
+                    lastErr = err; lastErrAt = now
+                }
                 else if (m.has("assistant")) assistantSay(m.optString("assistant"))
                 else if (m.optBoolean("assistantDone")) assistantSend?.isEnabled = true
                 else if (m.has("title")) fillChannel(m)
@@ -645,6 +673,119 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         assistantLines.append(text).append("\n\n")
     }
 
+    // --- Posizioni ---------------------------------------------------------------------------------
+    private fun posItems(): List<JSONObject> {
+        val arr = state?.optJSONArray("items") ?: return emptyList()
+        return (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }.filter { it.optBoolean("visible") && it.has("box") }
+    }
+
+    private fun renderPos() {
+        val st = state ?: return
+        st.optJSONArray("canvas")?.let { posOverlay.canvasW = it.optDouble(0, 1920.0).toFloat(); posOverlay.canvasH = it.optDouble(1, 1080.0).toFloat() }
+        val items = posItems()
+        posOverlay.boxes = items.map {
+            val b = it.getJSONArray("box")
+            val x = b.optDouble(0).toFloat(); val y = b.optDouble(1).toFloat()
+            PosOverlay.Box(it.optLong("id"), it.optString("name"), android.graphics.RectF(x, y, x + b.optDouble(2).toFloat(), y + b.optDouble(3).toFloat()))
+        }
+        if (items.none { it.optLong("id") == posSelected }) posSelected = items.firstOrNull()?.optLong("id") ?: -1L
+        posOverlay.selected = posSelected
+        posOverlay.settle()
+        val key = st.optString("current") + items.joinToString { it.optLong("id").toString() + it.optString("name") }
+        if (key != posKey) { posKey = key; renderPosChips() }
+    }
+
+    private fun renderPosChips() {
+        posChips.removeAllViews()
+        for (item in posItems()) {
+            val id = item.optLong("id")
+            val b = MaterialButton(activity, null, com.google.android.material.R.attr.materialButtonOutlinedStyle)
+            b.text = item.optString("name") + if (item.optBoolean("locked")) " 🔒" else ""
+            b.isAllCaps = false
+            b.textSize = 12f
+            if (id == posSelected) {
+                b.backgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#FFC83D"))
+                b.setTextColor(Color.BLACK)
+            }
+            b.setOnClickListener { posSelected = id; posOverlay.selected = id; renderPosChips() }
+            posChips.addView(b, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6) })
+        }
+    }
+
+    private fun posCmd(cmd: String): JSONObject? {
+        val item = posItems().firstOrNull { x -> x.optLong("id") == posSelected } ?: run { toast("Scegli prima una fonte."); return null }
+        return JSONObject().put("cmd", cmd).put("scene", state?.optString("current").orEmpty())
+            .put("id", posSelected).put("name", item.optString("name"))
+    }
+
+    // lo spostamento col dito parte a pacchetti (circa 14 al secondo), non a ogni millimetro
+    private fun flushMove(force: Boolean) {
+        val now = System.currentTimeMillis()
+        if (!force && now - posFlushAt < 70) {
+            main.removeCallbacks(flushLater)
+            main.postDelayed(flushLater, 75)
+            return
+        }
+        if (posPendX == 0f && posPendY == 0f) return
+        posFlushAt = now
+        val c = posCmd("move") ?: return
+        send(c.put("dx", Math.round(posPendX)).put("dy", Math.round(posPendY)))
+        posPendX -= Math.round(posPendX); posPendY -= Math.round(posPendY)
+    }
+    private val flushLater = Runnable { flushMove(true) }
+
+    private fun buildPosPanel() {
+        val box = posPanel
+        box.setPadding(dp(4), dp(4), dp(4), dp(8))
+        box.addView(label("Scegli la fonte (o toccala sull'anteprima) e spostala col dito o con le frecce."))
+        box.addView(android.widget.HorizontalScrollView(activity).apply { isHorizontalScrollBarEnabled = false; addView(posChips) })
+        // passo delle frecce
+        val steps = com.google.android.material.button.MaterialButtonToggleGroup(activity).apply { isSingleSelection = true; isSelectionRequired = true }
+        for ((t, v) in listOf("Piano (1 px)" to 1, "Medio (10 px)" to 10, "Veloce (50 px)" to 50)) {
+            val b = MaterialButton(activity, null, com.google.android.material.R.attr.materialButtonOutlinedStyle)
+            b.id = View.generateViewId(); b.text = t; b.isAllCaps = false; b.textSize = 12f; b.tag = v
+            steps.addView(b, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            if (v == posStep) steps.check(b.id)
+        }
+        steps.addOnButtonCheckedListener { g, id, on -> if (on) posStep = (g.findViewById<View>(id).tag as Int) }
+        box.addView(steps, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) })
+        // frecce: tenendole premute la fonte continua a muoversi
+        fun arrow(t: String, dx: Int, dy: Int) = MaterialButton(activity).apply {
+            text = t; textSize = 20f; minWidth = dp(64); minimumHeight = dp(52)
+            val rep = object : Runnable {
+                override fun run() {
+                    posPendX += dx * posStep; posPendY += dy * posStep
+                    flushMove(true)
+                    main.postDelayed(this, 110)
+                }
+            }
+            setOnTouchListener { v, e ->
+                when (e.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> { v.isPressed = true; main.post(rep) }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { v.isPressed = false; main.removeCallbacks(rep) }
+                }
+                true
+            }
+        }
+        val pad = android.widget.GridLayout(activity).apply { columnCount = 3; rowCount = 3 }
+        fun cell(v: View?, r: Int, c: Int) {
+            val lp = android.widget.GridLayout.LayoutParams(android.widget.GridLayout.spec(r), android.widget.GridLayout.spec(c)).apply { setMargins(dp(3), dp(3), dp(3), dp(3)) }
+            pad.addView(v ?: View(activity).apply { minimumWidth = dp(64) }, lp)
+        }
+        cell(null, 0, 0); cell(arrow("↑", 0, -1), 0, 1); cell(null, 0, 2)
+        cell(arrow("←", -1, 0), 1, 0); cell(null, 1, 1); cell(arrow("→", 1, 0), 1, 2)
+        cell(null, 2, 0); cell(arrow("↓", 0, 1), 2, 1); cell(null, 2, 2)
+        box.addView(LinearLayout(activity).apply { gravity = Gravity.CENTER; addView(pad) },
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) })
+        fun btn(t: String, make: () -> JSONObject?) = MaterialButton(activity, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+            text = t; isAllCaps = false; textSize = 12f
+            setOnClickListener { make()?.let { send(it) } }
+        }
+        fun rowOf(vararg v: View) = LinearLayout(activity).apply { for (x in v) addView(x, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(4) }) }
+        box.addView(rowOf(btn("Più grande") { posCmd("scale")?.put("factor", 1.05) }, btn("Più piccola") { posCmd("scale")?.put("factor", 1 / 1.05) }))
+        box.addView(rowOf(btn("Al centro") { posCmd("center") }, btn("Centro ↔") { posCmd("center")?.put("axis", "x") }, btn("Centro ↕") { posCmd("center")?.put("axis", "y") }))
+    }
+
     // --- funzioni speciali: pausa d'emergenza, webcam di riserva, chiudere la diretta, stato del PC
     private var extrasButton: MaterialButton? = null
     private var extrasText: TextView? = null
@@ -813,6 +954,11 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         val showFeed = mode == R.id.viewFeed
         val showChat = chatAllowed && mode == R.id.viewChat
         val showControls = (mode == R.id.viewControls || mode == R.id.viewBoth)
+        val showPos = mode == R.id.viewPos && can("sources")
+        posPanel.visibility = if (showPos) View.VISIBLE else View.GONE
+        posOverlay.active = showPos
+        root.findViewById<View>(R.id.viewPos).visibility = if (can("sources")) View.VISIBLE else View.GONE
+        if (showPos) renderPos()
         feedScroll.visibility = if (showFeed) View.VISIBLE else View.GONE
         controlsScroll.visibility = if (showControls) View.VISIBLE else View.GONE
         chatScroll.visibility = if (showChat) View.VISIBLE else View.GONE
@@ -1093,7 +1239,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
             val r = row("$name  ›", it.optBoolean("visible"), it.optLong("id")) { sw, on ->
                 val id = sw.tag as? Long ?: return@row
                 pendingUntil["i:$id"] = System.currentTimeMillis() + 2_000
-                send(JSONObject().put("cmd", "item").put("scene", scene).put("id", id).put("visible", on))
+                send(JSONObject().put("cmd", "item").put("scene", scene).put("id", id).put("name", name).put("visible", on))
             }
             // Tocco sul nome: le proprietà della fonte, come in OBS
             if (can("sources")) r.getChildAt(0).setOnClickListener { openProps(name) }

@@ -170,6 +170,14 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:text="Attività" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/viewPos"
+            style="@style/PB.RegiaTile"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="Posizioni" />
     </com.google.android.material.button.MaterialButtonToggleGroup>
 
     <LinearLayout
