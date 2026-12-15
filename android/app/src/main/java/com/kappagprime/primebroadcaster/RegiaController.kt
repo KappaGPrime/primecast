@@ -486,7 +486,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         val b = MaterialButton(activity, null, com.google.android.material.R.attr.materialButtonOutlinedStyle)
         b.text = "Titolo, categoria e chat"
         b.setOnClickListener { openChannel() }
-        parent.addView(b, parent.indexOfChild(liveRow) + 1,
+        parent.addView(b, minOf(parent.indexOfChild(liveRow) + 1, parent.childCount),
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         infoButton = b
     }
@@ -547,7 +547,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         val b = MaterialButton(activity, null, com.google.android.material.R.attr.materialButtonOutlinedStyle)
         b.text = "Timer maratona"
         b.setOnClickListener { openTimer() }
-        parent.addView(b, parent.indexOfChild(liveRow) + 2,
+        parent.addView(b, minOf(parent.indexOfChild(liveRow) + 2, parent.childCount),
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         timerButton = b
     }
@@ -810,7 +810,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         val b = MaterialButton(activity, null, com.google.android.material.R.attr.materialButtonOutlinedStyle)
         b.text = "Funzioni speciali e stato del PC"
         b.setOnClickListener { openExtras() }
-        parent.addView(b, parent.indexOfChild(liveRow) + 4,
+        parent.addView(b, minOf(parent.indexOfChild(liveRow) + 4, parent.childCount),
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         extrasButton = b
     }
@@ -899,7 +899,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         val b = MaterialButton(activity, null, com.google.android.material.R.attr.materialButtonOutlinedStyle)
         b.text = "Assistente (problemi di OBS)"
         b.setOnClickListener { openAssistant() }
-        parent.addView(b, parent.indexOfChild(liveRow) + 3,
+        parent.addView(b, minOf(parent.indexOfChild(liveRow) + 3, parent.childCount),
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         assistantButton = b
     }
