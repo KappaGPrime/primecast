@@ -13,6 +13,9 @@ object Config {
     const val CHAT_URL = "https://prime-broadcaster-files.killitaly.workers.dev/v1/chat"
     const val REGIA_URL = "wss://prime-broadcaster-files.killitaly.workers.dev/v1/regia/connect"
 
+    // Assistenza (anche per le richieste sulla privacy e la cancellazione dell'account)
+    const val SUPPORT_EMAIL = "primebroadcaster.app@gmail.com"
+
     // Porte su cui il telefono aspetta OBS (la prima libera).
     const val FIRST_PORT = 9710
     const val LAST_PORT = 9719

@@ -1,7 +1,7 @@
 // Informativa sulla privacy di Prime Broadcaster (pagina pubblica /v1/privacy, richiesta dal Play Store).
 // Quando c'è la mail di assistenza definitiva, cambiare SUPPORT_EMAIL qui sotto.
-const SUPPORT_EMAIL = '';
-const UPDATED = '15 dicembre 2026';
+const SUPPORT_EMAIL = 'primebroadcaster.app@gmail.com';
+const UPDATED = '16 dicembre 2026';
 
 const contact = SUPPORT_EMAIL
 	? `<a href="mailto:${SUPPORT_EMAIL}">${SUPPORT_EMAIL}</a>`

@@ -214,6 +214,8 @@ class MainActivity : AppCompatActivity() {
                         regia.accountChanged()
                     }
                     .setNegativeButton("Annulla", null)
+                    // richiesto da Google Play: la cancellazione dell'account si chiede anche dall'app
+                    .setNeutralButton("Elimina account") { _, _ -> askAccountDeletion() }
                     .show()
             } else {
                 try {
@@ -277,6 +279,26 @@ class MainActivity : AppCompatActivity() {
         regia.onStart()
         live.onStart()
         AppConfig.refresh { checkSwitches() }
+    }
+
+    // Cancellazione dell'account e di tutti i dati: si manda la richiesta all'assistenza (entro 30 giorni)
+    private fun askAccountDeletion() {
+        AlertDialog.Builder(this)
+            .setTitle("Eliminare l'account?")
+            .setMessage("Cancelliamo il tuo account Prime Broadcaster e tutti i dati collegati (file caricati, collegamenti, impostazioni) entro 30 giorni. Si apre una mail già pronta da inviare all'assistenza.")
+            .setPositiveButton("Prepara la mail") { _, _ ->
+                val body = "Chiedo la cancellazione del mio account Prime Broadcaster e di tutti i dati collegati.\n\nAccount Twitch: ${Auth.login}\nID: ${Auth.userId}"
+                val i = Intent(Intent.ACTION_SENDTO, android.net.Uri.parse("mailto:")).apply {
+                    putExtra(Intent.EXTRA_EMAIL, arrayOf(Config.SUPPORT_EMAIL))
+                    putExtra(Intent.EXTRA_SUBJECT, "Cancellazione account Prime Broadcaster")
+                    putExtra(Intent.EXTRA_TEXT, body)
+                }
+                try { startActivity(i) } catch (_: Exception) {
+                    statusText.text = "Scrivi a ${Config.SUPPORT_EMAIL} per chiedere la cancellazione."
+                }
+            }
+            .setNegativeButton("Annulla", null)
+            .show()
     }
 
     // Interruttori del server: aggiornamento obbligatorio e avvisi per tutti
