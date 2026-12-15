@@ -352,6 +352,19 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
                         main.post { if (gen == generation) onRoomMessage(text) }
                     }
 
+                    // anteprima di OBS: immagini binarie («PBTH» + JPEG)
+                    override fun onMessage(webSocket: WebSocket, bytes: okio.ByteString) {
+                        if (bytes.size < 8 || bytes.substring(0, 4).utf8() != "PBTH") return
+                        val data = bytes.substring(4).toByteArray()
+                        val bmp = android.graphics.BitmapFactory.decodeByteArray(data, 0, data.size) ?: return
+                        main.post {
+                            if (gen == generation) {
+                                previewImage.setImageBitmap(bmp)
+                                previewAt = System.currentTimeMillis()
+                            }
+                        }
+                    }
+
                     override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                         val code = response?.code ?: 0
                         main.post { if (gen == generation) lost(code) }

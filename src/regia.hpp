@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QByteArray>
 #include <QJsonObject>
 #include <QJsonValue>
 #include <QObject>
@@ -33,6 +34,7 @@ public:
 	QString pcName() const;         // nome di questo PC
 	void passToPc(const QString &pc); // maschera, stacca la diretta e la fa partire sull'altro PC
 	void sendRaw(const QJsonObject &o);
+	void sendBinary(const QByteArray &data);
 
 signals:
 	void statusChanged();

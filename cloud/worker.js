@@ -465,6 +465,26 @@ export class RegiaRoom {
 		this.ctx = ctx;
 		this.env = env;
 		this.state = null; // ultimo stato di OBS (in memoria; se manca lo si richiede a OBS)
+		this.active = undefined; // PC attivo, tenuto anche in memoria (meno letture = meno CPU)
+	}
+
+	async getActive() {
+		if (this.active === undefined) this.active = (await this.ctx.storage.get('active')) || null;
+		return this.active;
+	}
+
+	async setActive(pc) {
+		this.active = pc;
+		await this.ctx.storage.put('active', pc);
+	}
+
+	// quanti telefoni guardano: OBS manda lo stato solo se c'è qualcuno
+	sendViewers(closing) {
+		const n = this.ctx.getWebSockets('phone').filter((w) => w !== closing).length;
+		const text = JSON.stringify({ t: 'viewers', n });
+		for (const ws of this.ctx.getWebSockets('obs')) {
+			try { ws.send(text); } catch (e) {}
+		}
 	}
 
 	async fetch(request) {
@@ -486,14 +506,16 @@ export class RegiaRoom {
 				const a = ws.deserializeAttachment() || {};
 				if (a.pc === pc) ws.close(4000, 'sostituito');
 			}
-			if (!(await this.ctx.storage.get('active'))) await this.ctx.storage.put('active', pc);
+			if (!(await this.getActive())) await this.setActive(pc);
 			this.broadcast({ t: 'obs', online: true });
 			await this.sendPcs();
+			this.sendViewers();
 		} else {
 			const online = this.ctx.getWebSockets('obs').length > 0;
 			server.send(JSON.stringify({ t: 'hello', perms, obs: online }));
 			// Lo stato in memoria subito (se c'è), poi comunque uno fresco da OBS
 			if (this.state) server.send(this.state);
+			this.sendViewers();
 			this.toObs({ t: 'need_state' });
 		}
 		return new Response(null, { status: 101, webSocket: client });
@@ -532,7 +554,7 @@ export class RegiaRoom {
 	async isTarget(ws) {
 		const all = this.ctx.getWebSockets('obs');
 		if (all.length <= 1) return true;
-		const active = await this.ctx.storage.get('active');
+		const active = await this.getActive();
 		const pc = (ws.deserializeAttachment() || {}).pc;
 		if (all.some((w) => (w.deserializeAttachment() || {}).pc === active)) return pc === active;
 		return ws === all[all.length - 1];
@@ -541,7 +563,7 @@ export class RegiaRoom {
 	async toObs(obj) {
 		const text = JSON.stringify(obj);
 		const all = this.ctx.getWebSockets('obs');
-		const active = await this.ctx.storage.get('active');
+		const active = await this.getActive();
 		let targets = all.filter((w) => (w.deserializeAttachment() || {}).pc === active);
 		if (!targets.length) targets = all.slice(-1);
 		for (const ws of targets) {
@@ -555,7 +577,7 @@ export class RegiaRoom {
 	async sendPcs() {
 		const all = this.ctx.getWebSockets('obs');
 		const list = [...new Set(all.map((w) => (w.deserializeAttachment() || {}).pc))];
-		const active = await this.ctx.storage.get('active');
+		const active = await this.getActive();
 		const text = JSON.stringify({ t: 'pcs', list, active });
 		for (const ws of all) {
 			try {
@@ -565,8 +587,24 @@ export class RegiaRoom {
 	}
 
 	async webSocketMessage(ws, message) {
-		if (typeof message !== 'string' || message.length > 512 * 1024) return;
 		const info = ws.deserializeAttachment() || {};
+		// anteprima di OBS (immagini binarie): passa ai telefoni senza essere letta
+		if (typeof message !== 'string') {
+			if (info.role === 'obs' && message.byteLength < 512 * 1024 && (await this.isTarget(ws))) {
+				for (const p of this.ctx.getWebSockets('phone')) {
+					try { p.send(message); } catch (e) {}
+				}
+			}
+			return;
+		}
+		if (message.length > 512 * 1024) return;
+		// stato di OBS (grande e frequente): riconosciuto dall'inizio, senza leggerlo tutto
+		if (info.role === 'obs' && message.startsWith('{"t":"state"')) {
+			if (!(await this.isTarget(ws))) return;
+			this.state = message;
+			this.broadcast(message);
+			return;
+		}
 		let msg;
 		try {
 			msg = JSON.parse(message);
@@ -581,14 +619,14 @@ export class RegiaRoom {
 					ws.send(JSON.stringify({ t: 'handoff_pc_result', ok: false, error: 'PC non collegato' }));
 					return;
 				}
-				await this.ctx.storage.put('active', msg.to);
+				await this.setActive(msg.to);
 				target.send(JSON.stringify({ t: 'cmd', cmd: 'handoff_to_pc', id: 'pc-' + crypto.randomUUID(), by: info.pc }));
 				ws.send(JSON.stringify({ t: 'handoff_pc_result', ok: true }));
 				await this.sendPcs();
 				return;
 			}
 			if (msg.t === 'active') {
-				await this.ctx.storage.put('active', info.pc); // chi va in diretta diventa il PC attivo
+				await this.setActive(info.pc); // chi va in diretta diventa il PC attivo
 				await this.sendPcs();
 				return;
 			}
@@ -641,6 +679,7 @@ export class RegiaRoom {
 
 	async webSocketClose(ws) {
 		const info = ws.deserializeAttachment() || {};
+		if (info.role === 'phone') this.sendViewers(ws);
 		if (info.role === 'obs' && this.ctx.getWebSockets('obs').filter((w) => w !== ws).length === 0) {
 			this.state = null;
 			this.broadcast({ t: 'obs', online: false });

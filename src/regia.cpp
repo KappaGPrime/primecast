@@ -90,6 +90,8 @@ struct RegiaPrivate {
 	QTimer *timer = nullptr;
 	QString lastState;
 	uint64_t lastSent = 0;
+	// telefoni collegati alla regia (lo dice il cloud); -1 = non si sa: si manda come prima
+	std::atomic<int> viewers{-1};
 	uint64_t streamStart = 0;
 	uint64_t recordStart = 0;
 };
@@ -430,9 +432,11 @@ void Regia::publish(bool force)
 {
 	if (!d || !d->connected)
 		return;
+	// nessun telefono guarda la regia: niente stato (prima partiva 4 volte al secondo sempre)
+	if (!force && d->viewers.load() == 0)
+		return;
 
 	QJsonObject st;
-	st["t"] = "state";
 
 	QJsonArray scenes;
 	struct obs_frontend_source_list list = {};
@@ -520,7 +524,9 @@ void Regia::publish(bool force)
 	d->lastState = key;
 	d->lastSent = now;
 
-	std::string text = QJsonDocument(st).toJson(QJsonDocument::Compact).toStdString();
+	// "t" per primo: il cloud riconosce lo stato senza doverlo leggere tutto
+	QByteArray body = QJsonDocument(st).toJson(QJsonDocument::Compact);
+	std::string text = "{\"t\":\"state\"" + std::string(body.size() > 2 ? "," : "") + body.mid(1).toStdString();
 	std::lock_guard<std::mutex> lock(d->mutex);
 	// Se l'invio non riesce la rete è caduta: si chiude e il thread si ricollega.
 	if (d->ws && !d->ws->send(text))
@@ -701,10 +707,7 @@ void previewFrame(void *, struct video_data *frame)
 		QBuffer buf(&jpg);
 		buf.open(QIODevice::WriteOnly);
 		copy.save(&buf, "JPG", 50);
-		Regia::instance().sendRaw(QJsonObject{{"t", "thumb"},
-						      {"w", copy.width()},
-						      {"h", copy.height()},
-						      {"jpg", QString::fromLatin1(jpg.toBase64())}});
+		Regia::instance().sendBinary(QByteArray("PBTH") + jpg); // binario: niente base64 né JSON da leggere
 		previewBusy = false;
 	});
 }
@@ -742,6 +745,13 @@ void Regia::runCommand(const QString &json)
 {
 	QJsonObject m = QJsonDocument::fromJson(json.toUtf8()).object();
 	QString t = m.value("t").toString();
+	if (t == "viewers") {
+		int n = m.value("n").toInt();
+		int before = d ? d->viewers.exchange(n) : 0;
+		if (n > 0 && before <= 0)
+			publish(true);
+		return;
+	}
 	if (t == "need_state") {
 		publish(true);
 		return;
@@ -1009,6 +1019,15 @@ QString Regia::pcName() const
 QStringList Regia::otherPcs() const
 {
 	return pcList;
+}
+
+void Regia::sendBinary(const QByteArray &data)
+{
+	if (!d)
+		return;
+	std::lock_guard<std::mutex> lock(d->mutex);
+	if (d->ws)
+		d->ws->sendBinary(data.constData(), (size_t)data.size());
 }
 
 void Regia::sendRaw(const QJsonObject &o)
