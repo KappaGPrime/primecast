@@ -294,17 +294,13 @@ class StreamService : Service() {
 
     private fun startMic(micGranted: Boolean) {
         if (!micGranted) throw IllegalStateException("serve il permesso del microfono")
-        // un'immagine fissa piccola (OBS vuole anche il video): nero con la scritta
+        // un'immagine fissa piccola (serve al collegamento; OBS non la mostra)
         val enc = newVideoEncoder(640, 360)
         video = enc
         val draw = Runnable {
             try {
                 val c = enc.inputSurface.lockHardwareCanvas()
-                c.drawColor(android.graphics.Color.BLACK)
-                val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-                    color = android.graphics.Color.WHITE; textSize = 34f; textAlign = android.graphics.Paint.Align.CENTER
-                }
-                c.drawText("Microfono di emergenza", 320f, 190f, p)
+                c.drawColor(android.graphics.Color.BLACK) // OBS non lo mostra: in modalità microfono si usa solo la voce
                 enc.inputSurface.unlockCanvasAndPost(c)
             } catch (e: Exception) {
                 Log.w(TAG, "immagine del microfono: ${e.message}")

@@ -287,10 +287,10 @@ ClaudeDock::ClaudeDock(QWidget *parent) : QWidget(parent)
 	micBtn->setToolTip(QString::fromUtf8("Premi, parla, ripremi: il messaggio parte da solo"));
 	micBtn->setCheckable(true);
 	micBtn->setStyleSheet("QPushButton:checked { background: #E5243B; color: white; }");
-	auto *gear = new QPushButton(QString::fromUtf8("⚙"), this);
+	// (il simbolo ⚙ non si vede con tutti i caratteri di Windows: scritta chiara)
+	auto *gear = new QPushButton(QString::fromUtf8("Chiave"), this);
 	gear->setToolTip(QString::fromUtf8("Chiave API di Claude"));
-	for (QPushButton *b : {micBtn, gear})
-		b->setFixedWidth(34);
+	micBtn->setFixedWidth(34);
 	row->addWidget(input, 1);
 	row->addWidget(sendBtn);
 	micBtn->hide(); // i comandi vocali con Claude sono stati tolti: resta la chat
@@ -329,7 +329,7 @@ void ClaudeDock::updateBanner()
 	bool has = !key().isEmpty();
 	banner->setText(QString::fromUtf8(has ? "Scrivimi cosa non va in OBS: controllo le tue impostazioni e ti dico come risolvere "
 						"(o lo sistemo io quando posso)."
-					      : "Per usare l'assistente premi ⚙ e incolla la tua chiave API di Claude.\n") +
+					      : "Per usare l'assistente premi «Chiave» e incolla la tua chiave API di Claude.\n") +
 			(has ? QString() : QString::fromUtf8(WARNING)));
 	banner->setStyleSheet(has ? "QLabel { background: #1f3a2a; color: #9ff0bf; border-radius: 8px; padding: 6px; }"
 				  : "QLabel { background: #3a2a12; color: #ffd58a; border-radius: 8px; padding: 8px; }");
@@ -380,7 +380,7 @@ void ClaudeDock::send(const QString &raw)
 		return;
 	if (key().isEmpty()) {
 		updateBanner();
-		addLine("Claude:", QString::fromUtf8("manca la chiave API (tasto ⚙)."), "#ffd58a");
+		addLine("Assistente:", QString::fromUtf8("manca la chiave API (tasto «Chiave»)."), "#ffd58a");
 		return;
 	}
 	input->clear();
@@ -429,7 +429,7 @@ void ClaudeDock::run()
 		if (!r.ok()) {
 			QString msg = res.value("error").toObject().value("message").toString();
 			if (r.status == 401)
-				msg = QString::fromUtf8("la chiave API non è valida (tasto ⚙).");
+				msg = QString::fromUtf8("la chiave API non è valida (tasto «Chiave»).");
 			else if (msg.contains("credit", Qt::CaseInsensitive))
 				msg = QString::fromUtf8("sul tuo account Anthropic non c'è credito: va caricato su console.anthropic.com.");
 			else if (msg.isEmpty())

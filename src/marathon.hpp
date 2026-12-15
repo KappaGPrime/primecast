@@ -50,6 +50,9 @@ private:
 	double goalSubs = 0, goalBits = 0, goalEuro = 0, goalExtra = 0;
 	QJsonArray deltas;      // ultimi +/− per le animazioni
 	int deltaId = 0;
+	QJsonObject lastSaved; // per «Annulla le modifiche»
+	QJsonArray goalBox; // posizione della forma dentro la pagina della barra
+	QJsonObject withShape(QJsonObject r);
 	bool batching = false;
 	double batchSum = 0;
 };

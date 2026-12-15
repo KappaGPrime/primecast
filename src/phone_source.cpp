@@ -267,7 +267,12 @@ void workerLoop(PhoneSource *s)
 			obs_log(LOG_INFO, "collegato al telefono %s", phone.name.c_str());
 		};
 		std::string phoneId = phone.id;
-		cb.video = [s, phoneId](struct obs_source_frame *frame) {
+		bool micOnly = phone.mode == "mic"; // microfono di emergenza: solo voce, niente a schermo
+		if (micOnly)
+			obs_source_output_video(s->self, nullptr);
+		cb.video = [s, phoneId, micOnly](struct obs_source_frame *frame) {
+			if (micOnly)
+				return;
 			obs_source_output_video(s->self, frame);
 			std::lock_guard<std::mutex> lock(sourcesMutex);
 			for (PhoneSource *f : sources)

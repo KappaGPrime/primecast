@@ -12,6 +12,7 @@ let last=null,lastDelta=null,busy=false;
 const el=(t,a,p)=>{const e=document.createElementNS(ns,t);for(const k in a)e.setAttribute(k,a[k]);(p||fx).appendChild(e);return e};
 // Liquido vero: tante goccioline che si fondono (filtro «goo»). Partono dal timer, fanno un giro,
 // arrivano sopra la barra e da lì cadono per gravità dentro la forma, con schizzi.
+function shape(R){return R.goalShape||R.goal}
 function view(R){const v=R.effetti||[0,0,R.canvas[0],R.canvas[1]];svg.setAttribute('viewBox',`${v[0]} ${v[1]} ${v[2]} ${v[3]}`)}
 // punto sul bordo del timer verso la barra (così il liquido non copre i numeri)
 function edgePoint(r,tx,ty){const cx=r[0]+r[2]/2,cy=r[1]+r[3]/2,dx=tx-cx,dy=ty-cy;
@@ -25,11 +26,14 @@ function flow(st){const R=st.rects||{};if(!R.timer||!R.goal||!R.canvas||busy)ret
  const r=Math.min(130,Math.max(40,len*.1))*k;const ax=sx+ux*r*1.2,ay=sy+uy*r*1.2;
  const topY=Math.min(R.goal[1]-Math.max(60,R.goal[3]*.5)*k,gTop-90*k);const lipX=gx-Math.sign(dx||1)*w*1.5;
  // percorso del getto fino al bordo da cui si versa
- const d=`M${sx} ${sy} L${ax} ${ay} a${r} ${r} 0 1 1 ${px*2*r} ${py*2*r} a${r} ${r} 0 1 1 ${-px*2*r} ${-py*2*r}`+
-  ` C${ax+ux*len*.35} ${ay+uy*len*.35-140*k} ${lipX-ux*140} ${topY-70*k} ${lipX} ${topY}`;
- const guide=el('path',{d,fill:'none',stroke:'none'});const L=guide.getTotalLength();guide.remove();
+ // arco morbido (senza giri: il giro faceva un «9» brutto) fino sopra la barra, poi cade dentro
+ const midX=(sx+lipX)/2,peakY=Math.min(sy,topY)-Math.max(120,Math.abs(lipX-sx)*.25)*k;
+ const d=`M${sx} ${sy} C${sx+(lipX-sx)*.15} ${peakY} ${lipX-(lipX-sx)*.2} ${peakY} ${lipX} ${topY}`;
+ // il percorso resta nella pagina (invisibile) finché il liquido non è arrivato: staccato, il browser di OBS non sa più calcolarlo
+ const guide=el('path',{d,fill:'none',stroke:'none'},shine);const L=guide.getTotalLength();
  const N=170,spawn=850,ride=950;let alive=0;
- for(let i=0;i<N;i++){const born=i/N*spawn;const edge=Math.min(1,Math.min(i,N-i)/18);const rad=w*(.3+.32*edge+Math.random()*.06);const c=el('circle',{r:rad,fill:col});alive++;
+ setTimeout(()=>{fx.innerHTML='';shine.innerHTML='';busy=false},5000); // in ogni caso non resta niente appeso
+ for(let i=0;i<N;i++){const born=i/N*spawn;const edge=Math.min(1,Math.min(i,N-i)/18);const rad=w*(.22+.2*edge+Math.random()*.04);const c=el('circle',{r:rad,fill:col});alive++;
   const jit=(Math.random()-.5)*w*.25;let t0=null,fall=null;
   const tick=now=>{if(t0===null)t0=now+born;const t=(now-t0)/ride;
    if(t<0){c.setAttribute('cx',-9999);requestAnimationFrame(tick);return}
@@ -39,7 +43,7 @@ function flow(st){const R=st.rects||{};if(!R.timer||!R.goal||!R.canvas||busy)ret
    if(!fall)fall={x:+c.getAttribute('cx'),y:+c.getAttribute('cy'),vx:(gx-lipX)/0.25+(Math.random()-.5)*w*3,vy:-w*2*Math.random(),t:now};
    const tt=(now-fall.t)/1000;const x=fall.x+fall.vx*Math.min(tt,.25)+(tt>.25?(Math.random()-.5)*.5:0),y=fall.y+fall.vy*tt+0.5*2600*k*tt*tt;
    c.setAttribute('cx',x);c.setAttribute('cy',y);
-   if(y>=gIn){splash(x,gIn,w,col);c.remove();if(--alive===0)setTimeout(()=>{fx.innerHTML='';busy=false},450);return}
+   if(y>=gIn){splash(x,gIn,w,col);c.remove();if(--alive===0)setTimeout(()=>{fx.innerHTML='';shine.innerHTML='';busy=false},450);return}
    requestAnimationFrame(tick)};
   requestAnimationFrame(tick)}}
 function splash(x,y,w,col){if(Math.random()>.35)return;for(let i=0;i<3;i++){const a=-Math.PI*(0.15+0.7*Math.random());const dd=w*(1+Math.random()*1.8);
@@ -47,7 +51,7 @@ function splash(x,y,w,col){if(Math.random()>.35)return;for(let i=0;i<3;i++){cons
 // Bolle: tante, grandi e piccole, si intrecciano in volo, alcune scoppiano, le altre entrano nella barra
 function bubbles(st){const R=st.rects||{};if(!R.timer||!R.goal||!R.canvas)return;
  view(R);const k=parseFloat(st.anim.flowSize||'1');const col=st.goal.fill||'#FFC83D';
- const gx=R.goal[0]+R.goal[2]/2,gy=R.goal[1]+R.goal[3]/2;const [sx,sy]=edgePoint(R.timer,gx,gy);
+ const G=shape(R),gx=G[0]+G[2]/2,gy=G[1]+G[3]/2;const [sx,sy]=edgePoint(R.timer,gx,gy);
  const dx=gx-sx,dy=gy-sy,len=Math.hypot(dx,dy)||1,px=-dy/len,py=dx/len;const base=Math.max(3,Math.min(R.goal[2],R.goal[3])/14*k);
  for(let i=0;i<34;i++){const big=Math.random()<.3;const rad=base*(big?1.4+Math.random():.35+Math.random()*.7);
   const g=el('g',{},shine);
@@ -67,11 +71,42 @@ function popRing(g,rad,col){const m=g.getAttribute('transform').match(/translate
  ring.animate([{r:rad,opacity:1},{r:rad*2.2,opacity:0}],{duration:260,fill:'forwards'});setTimeout(()=>ring.remove(),300);
  for(let i=0;i<6;i++){const a=i*Math.PI/3+Math.random()*.4;const d=el('circle',{cx:x,cy:y,r:Math.max(1.5,rad*.12),fill:col},shine);
   d.animate([{transform:'translate(0,0)',opacity:1},{transform:`translate(${Math.cos(a)*rad*1.8}px,${Math.sin(a)*rad*1.8}px)`,opacity:0}],{duration:300,fill:'forwards'});setTimeout(()=>d.remove(),350)}}
+// Tifosi: un gruppetto di omini che salta ed esulta sopra la barra (niente viaggio dal timer)
+function cheer(st){const R=st.rects||{};if(!R.goal||!R.canvas||busy)return;busy=true;view(R);
+ const k=parseFloat(st.anim.flowSize||'1');const g=shape(R);const n=Math.max(4,Math.min(9,Math.round(g[2]/90)));
+ const size=Math.min(g[2]/(n+1),180)*k;const baseY=g[1]+4;
+ const shirts=[st.anim.cheerColor||'#FFC83D',st.goal.fill||'#FFC83D','#FFFFFF'];
+ for(let i=0;i<n;i++){const cx=g[0]+g[2]*(i+1)/(n+1)+(Math.random()-.5)*size*.2;const sc=size/100*(0.85+Math.random()*.3);
+  const root=el('g',{},shine);const body=el('g',{transform:`translate(${cx} ${baseY}) scale(${sc})`},root);
+  // sagome tutte di un colore (scelto dallo streamer), con contorno facoltativo
+  const C=st.anim.cheerColor||'#FFC83D',st2=st.anim.cheerOutline?{stroke:st.anim.cheerOutlineColor||'#000000','stroke-width':5,'paint-order':'stroke'}:{};
+  const P=(t,a,parent)=>el(t,Object.assign({},a,st2),parent);
+  P('rect',{x:-14,y:-34,width:11,height:36,rx:5,fill:C},body);P('rect',{x:3,y:-34,width:11,height:36,rx:5,fill:C},body);
+  P('rect',{x:-21,y:-78,width:42,height:50,rx:17,fill:C},body);
+  const armL=el('g',{},body),armR=el('g',{},body);
+  for(const [g2,dx] of [[armL,-1],[armR,1]]){
+   if(st.anim.cheerOutline)el('line',{x1:17*dx,y1:-70,x2:38*dx,y2:-114,stroke:st.anim.cheerOutlineColor||'#000000','stroke-width':22,'stroke-linecap':'round'},g2);
+   el('line',{x1:17*dx,y1:-70,x2:38*dx,y2:-114,stroke:C,'stroke-width':12,'stroke-linecap':'round'},g2)}
+  P('circle',{cx:0,cy:-101,r:20,fill:C},body);
+  const delay=i*70+Math.random()*80,jump=size*(.25+Math.random()*.15);
+  root.animate([{opacity:0,transform:'translateY(20px)'},{opacity:1,transform:'translateY(0)',offset:.12},{opacity:1,transform:`translateY(${-jump}px)`,offset:.3},
+   {opacity:1,transform:'translateY(0)',offset:.48},{opacity:1,transform:`translateY(${-jump*.8}px)`,offset:.66},{opacity:1,transform:'translateY(0)',offset:.84},{opacity:0,transform:'translateY(10px)'}],
+   {duration:2400,delay,easing:'ease-in-out',fill:'both'});
+  for(const [a,dir] of [[armL,-1],[armR,1]]){a.style.transformBox='fill-box';a.style.transformOrigin=dir<0?'100% 100%':'0% 100%';}
+  for(const [a,dir] of [[armL,-1],[armR,1]])a.animate([{transform:'rotate(0deg)'},{transform:`rotate(${dir*14}deg)`},{transform:'rotate(0deg)'}],
+   {duration:380,iterations:6,delay,easing:'ease-in-out'});
+  }
+ // coriandoli
+ for(let i=0;i<40;i++){const x=g[0]+Math.random()*g[2],c=el('rect',{x,y:baseY-size*1.6,width:8*k,height:14*k,rx:2,fill:shirts[i%shirts.length]},shine);
+  const dx=(Math.random()-.5)*size,dy=size*(.8+Math.random()*1.2),rot=(Math.random()-.5)*720;
+  c.animate([{transform:'translate(0,0) rotate(0deg)',opacity:1},{transform:`translate(${dx}px,${dy}px) rotate(${rot}deg)`,opacity:0}],
+   {duration:1600+Math.random()*700,delay:200+Math.random()*600,easing:'cubic-bezier(.3,0,.7,1)',fill:'both'})}
+ setTimeout(()=>{shine.innerHTML='';busy=false},3200)}
 async function poll(){try{const st=await(await fetch('/state',{cache:'no-store'})).json();
  const dl=st.deltas&&st.deltas.length?st.deltas[st.deltas.length-1]:null;
  const grew=last!==null&&st.goal&&st.goal.value>last;
  const added=lastDelta!==null&&dl&&dl.id>lastDelta&&dl.s>0;
- if(st.goal&&st.goal.on&&(grew||added)){if(st.anim.flow==='liquido')flow(st);else if(st.anim.flow==='bolle')bubbles(st)}
+ if(st.goal&&st.goal.on&&(grew||added)){if(st.anim.flow==='liquido')flow(st);else if(st.anim.flow==='bolle')bubbles(st);else if(st.anim.flow==='tifosi')cheer(st)}
  last=st.goal?st.goal.value:null;lastDelta=dl?dl.id:0}catch(e){}setTimeout(poll,250)}
 poll();
 </script></body></html>
