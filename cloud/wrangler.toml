@@ -13,9 +13,17 @@ bucket_name = "prime-broadcaster-files"
 name = "REGIA"
 class_name = "RegiaRoom"
 
+[[durable_objects.bindings]]
+name = "PIPE"
+class_name = "PhonePipe"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["RegiaRoom"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["PhonePipe"]
 
 [triggers]
 crons = ["17 4 * * *"]

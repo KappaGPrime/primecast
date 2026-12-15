@@ -117,6 +117,15 @@ public:
 					    (DWORD)text.size()) == NO_ERROR;
 	}
 
+	bool sendBinary(const void *data, size_t len)
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		if (!socket || aborted)
+			return false;
+		return WinHttpWebSocketSend(socket, WINHTTP_WEB_SOCKET_BINARY_MESSAGE_BUFFER_TYPE, (PVOID)data, (DWORD)len) ==
+		       NO_ERROR;
+	}
+
 	// Bloccante: un messaggio di testo intero. False se il collegamento si è chiuso.
 	bool receive(std::string &text)
 	{
@@ -208,6 +217,7 @@ public:
 		return false;
 	}
 	bool send(const std::string &) { return false; }
+	bool sendBinary(const void *, size_t) { return false; }
 	bool receive(std::string &) { return false; }
 	void close() {}
 	void abort() {}

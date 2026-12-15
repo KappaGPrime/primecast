@@ -36,6 +36,7 @@ import java.security.SecureRandom
 
 // Stato condiviso con l'interfaccia (aggiornato sempre dal thread principale).
 object StreamState {
+    @Volatile var micMuted = false // «Microfono acceso» spento: a OBS arriva silenzio
     var running = false
     var status = ""
     var pcAddress: String? = null
@@ -180,6 +181,8 @@ class StreamService : Service() {
             return
         }
         server = srv
+        // anche via internet: così OBS riceve il telefono pure se è col 5G o su un'altra rete
+        srv.startRelay(Presence.deviceId(this))
 
         try {
             naturalAudio = intent.getBooleanExtra(EXTRA_NATURAL, true)
@@ -483,7 +486,10 @@ class StreamService : Service() {
 
     private fun startAudio(record: AudioRecord) {
         val srv = server ?: return
-        val cap = AudioCapture(record) { pcm, ptsNs, channels -> srv.sendAudio(pcm, ptsNs / 1000, channels) }
+        val cap = AudioCapture(record) { pcm, ptsNs, channels ->
+            if (StreamState.micMuted) java.util.Arrays.fill(pcm, 0.toByte())
+            srv.sendAudio(pcm, ptsNs / 1000, channels)
+        }
         cap.start()
         audio = cap
     }

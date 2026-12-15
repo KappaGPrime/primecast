@@ -23,11 +23,18 @@ public:
 	bool run(const std::vector<std::string> &ips, int port, const std::string &passphrase,
 		 const ReceiverCallbacks &cb, std::string &error);
 
+	// Come run(), ma passando da internet (ponte del cloud): serve quando il telefono non è sulla
+	// stessa rete del PC (es. in giro col 5G). url = indirizzo wss del ponte, auth = "Bearer ...".
+	bool runRelay(const std::string &url, const std::string &auth, const std::string &passphrase,
+		      const ReceiverCallbacks &cb, std::string &error);
+
 	// Da un altro thread: chiude subito la connessione in corso.
 	void abort();
 	void reset() { aborted = false; }
 
 private:
+	bool session(struct Link &link, const std::string &passphrase, const ReceiverCallbacks &cb, std::string &error);
 	std::atomic<uintptr_t> sock{~(uintptr_t)0};
+	std::atomic<void *> relay{nullptr}; // pbws::WebSocket in uso (per abort)
 	std::atomic<bool> aborted{false};
 };

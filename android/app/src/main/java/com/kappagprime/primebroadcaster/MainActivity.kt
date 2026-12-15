@@ -132,6 +132,7 @@ class MainActivity : AppCompatActivity() {
         startButton = findViewById(R.id.startButton)
         switchButton = findViewById(R.id.switchButton)
         statusText = findViewById(R.id.statusText)
+        setupSendExtras()
         previewBox = findViewById(R.id.previewBox)
         preview = findViewById(R.id.preview)
 
@@ -456,5 +457,60 @@ class MainActivity : AppCompatActivity() {
             statusText.text = "Trasmissione fermata."
         }
         wasRunning = running
+    }
+
+    // «Invia al PC» usato come diretta dal telefono (es. ti allontani e OBS continua la live):
+    // microfono da accendere/spegnere al volo e la chat da leggere sotto.
+    private fun setupSendExtras() {
+        val parent = statusText.parent as? android.widget.LinearLayout ?: return
+        val d = resources.displayMetrics.density
+        fun dp(v: Int) = (v * d).toInt()
+        val box = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            setPadding(dp(16), dp(6), dp(12), dp(6))
+            setBackgroundResource(R.drawable.card)
+        }
+        val mic = MaterialSwitch(this).apply {
+            text = "Microfono acceso"
+            textSize = 14f
+            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.pb_text))
+            isChecked = !StreamState.micMuted
+            setOnCheckedChangeListener { _, on ->
+                StreamState.micMuted = !on
+                text = if (on) "Microfono acceso" else "Microfono spento (su OBS arriva silenzio)"
+            }
+        }
+        val chatSwitch = MaterialSwitch(this).apply {
+            text = "Mostra la chat"
+            textSize = 14f
+            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.pb_text))
+        }
+        val web = android.webkit.WebView(this).apply {
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            setBackgroundColor(android.graphics.Color.TRANSPARENT)
+            visibility = View.GONE
+            // la chat scorre da sola dentro la pagina
+            setOnTouchListener { v, _ -> v.parent?.requestDisallowInterceptTouchEvent(true); false }
+        }
+        chatSwitch.setOnCheckedChangeListener { _, on ->
+            getPreferences(MODE_PRIVATE).edit().putBoolean("sendChat", on).apply()
+            if (on) {
+                val login = Auth.login
+                if (login.isNullOrEmpty()) {
+                    statusText.text = "Entra con Twitch per vedere la chat."
+                    chatSwitch.isChecked = false
+                    return@setOnCheckedChangeListener
+                }
+                if (web.url == null) web.loadUrl("${Config.CHAT_URL}?ro=1&channel=${java.net.URLEncoder.encode(login, "UTF-8")}")
+                web.visibility = View.VISIBLE
+            } else web.visibility = View.GONE
+        }
+        box.addView(mic)
+        box.addView(chatSwitch)
+        box.addView(web, android.widget.LinearLayout.LayoutParams(android.widget.LinearLayout.LayoutParams.MATCH_PARENT, dp(360)).apply { topMargin = dp(6) })
+        parent.addView(box, parent.indexOfChild(statusText), android.widget.LinearLayout.LayoutParams(
+            android.widget.LinearLayout.LayoutParams.MATCH_PARENT, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
+        if (getPreferences(MODE_PRIVATE).getBoolean("sendChat", false)) chatSwitch.isChecked = true
     }
 }

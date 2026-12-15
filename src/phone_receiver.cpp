@@ -10,6 +10,7 @@
 #include <ws2tcpip.h>
 #include <windows.h>
 #include <bcrypt.h>
+#include "websocket.hpp"
 #include <mfapi.h>
 #include <mferror.h>
 #include <mfidl.h>
@@ -478,12 +479,90 @@ private:
 
 } // namespace
 
+// Il canale con il telefono: sulla rete locale (TCP) o attraverso il ponte del cloud (WebSocket).
+// Il contenuto è identico e cifrato dall'inizio alla fine: il ponte non può leggerlo.
+struct Link {
+	virtual ~Link() {}
+	virtual bool recvAll(uint8_t *buf, size_t len, const std::atomic<bool> &aborted) = 0;
+	virtual bool sendAll(const uint8_t *buf, size_t len) = 0;
+};
+
+namespace {
+struct TcpLink : Link {
+	SOCKET s;
+	explicit TcpLink(SOCKET x) : s(x) {}
+	bool recvAll(uint8_t *buf, size_t len, const std::atomic<bool> &aborted) override
+	{
+		return ::recvAll(s, buf, len, aborted);
+	}
+	bool sendAll(const uint8_t *buf, size_t len) override { return ::sendAll(s, buf, len); }
+};
+
+struct RelayLink : Link {
+	pbws::WebSocket &ws;
+	std::string in;
+	size_t pos = 0;
+	std::vector<uint8_t> out; // i pezzi piccoli (lunghezza + dati) partono insieme
+	explicit RelayLink(pbws::WebSocket &w) : ws(w) {}
+	bool recvAll(uint8_t *buf, size_t len, const std::atomic<bool> &aborted) override
+	{
+		while (in.size() - pos < len) {
+			if (aborted)
+				return false;
+			if (pos > 0) {
+				in.erase(0, pos);
+				pos = 0;
+			}
+			std::string m;
+			if (!ws.receive(m))
+				return false;
+			if (m == "end")
+				return false; // il telefono ha chiuso
+			in += m;
+		}
+		memcpy(buf, in.data() + pos, len);
+		pos += len;
+		return true;
+	}
+	bool sendAll(const uint8_t *buf, size_t len) override { return ws.sendBinary(buf, len); }
+};
+} // namespace
+
 void PhoneReceiver::abort()
 {
 	aborted = true;
 	uintptr_t s = sock.load();
 	if (s != ~(uintptr_t)0)
 		shutdown((SOCKET)s, SD_BOTH);
+	if (void *w = relay.load())
+		static_cast<pbws::WebSocket *>(w)->abort();
+}
+
+bool PhoneReceiver::runRelay(const std::string &url, const std::string &auth, const std::string &passphrase,
+			     const ReceiverCallbacks &cb, std::string &error)
+{
+	startupOnce();
+	pbws::WebSocket ws;
+	relay = &ws;
+	if (aborted) {
+		relay = nullptr;
+		error = "interrotto";
+		return false;
+	}
+	bool ok = false;
+	if (!ws.open(url, auth, error)) {
+		if (error.empty())
+			error = "ponte via internet non raggiungibile";
+	} else {
+		RelayLink link(ws);
+		HRESULT coHr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+		ok = session(link, passphrase, cb, error);
+		if (SUCCEEDED(coHr))
+			CoUninitialize();
+	}
+	relay = nullptr;
+	ws.abort();
+	return ok;
 }
 
 bool PhoneReceiver::run(const std::vector<std::string> &ips, int port, const std::string &passphrase,
@@ -512,12 +591,22 @@ bool PhoneReceiver::run(const std::vector<std::string> &ips, int port, const std
 	}
 
 	HRESULT coHr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-	bool connectedOk = false;
+	TcpLink link(s);
+	bool connectedOk = session(link, passphrase, cb, error);
+	sock = ~(uintptr_t)0;
+	closesocket(s);
+	if (SUCCEEDED(coHr))
+		CoUninitialize();
+	return connectedOk;
+}
 
+bool PhoneReceiver::session(Link &link, const std::string &passphrase, const ReceiverCallbacks &cb, std::string &error)
+{
+	bool connectedOk = false;
 	do {
 		// Saluto: "PBR2" + 16 byte del telefono
 		uint8_t hello[20];
-		if (!recvAll(s, hello, sizeof(hello), aborted) || memcmp(hello, "PBR2", 4) != 0) {
+		if (!link.recvAll(hello, sizeof(hello), aborted) || memcmp(hello, "PBR2", 4) != 0) {
 			error = "risposta del telefono non valida (aggiorna l'app)";
 			break;
 		}
@@ -541,7 +630,7 @@ bool PhoneReceiver::run(const std::vector<std::string> &ips, int port, const std
 		memcpy(first.data(), nonceC, 16);
 		writeU32(first.data() + 16, (uint32_t)sealed.size());
 		first.insert(first.end(), sealed.begin(), sealed.end());
-		if (!sendAll(s, first.data(), first.size())) {
+		if (!link.sendAll(first.data(), first.size())) {
 			error = "collegamento interrotto";
 			break;
 		}
@@ -573,18 +662,18 @@ bool PhoneReceiver::run(const std::vector<std::string> &ips, int port, const std
 				return;
 			uint8_t l[4];
 			writeU32(l, (uint32_t)out.size());
-			sendAll(s, l, 4);
-			sendAll(s, out.data(), out.size());
+			link.sendAll(l, 4);
+			link.sendAll(out.data(), out.size());
 		};
 
 		while (!aborted) {
-			if (!recvAll(s, lenBuf, 4, aborted))
+			if (!link.recvAll(lenBuf, 4, aborted))
 				break;
 			uint32_t len = readU32(lenBuf);
 			if (len < 16 || len > MAX_MESSAGE)
 				break;
 			cipher.resize(len);
-			if (!recvAll(s, cipher.data(), len, aborted))
+			if (!link.recvAll(cipher.data(), len, aborted))
 				break;
 			if (!gcm.open(1, rx++, cipher.data(), len, plain) || plain.size() < 12)
 				break;
@@ -608,11 +697,6 @@ bool PhoneReceiver::run(const std::vector<std::string> &ips, int port, const std
 			}
 		}
 	} while (false);
-
-	sock = ~(uintptr_t)0;
-	closesocket(s);
-	if (SUCCEEDED(coHr))
-		CoUninitialize();
 	if (!connectedOk && error.empty())
 		error = "collegamento non riuscito";
 	return connectedOk;
@@ -627,6 +711,13 @@ void PhoneReceiver::abort()
 
 bool PhoneReceiver::run(const std::vector<std::string> &, int, const std::string &, const ReceiverCallbacks &,
 			std::string &error)
+{
+	error = "disponibile solo su Windows";
+	return false;
+}
+
+bool PhoneReceiver::runRelay(const std::string &, const std::string &, const std::string &, const ReceiverCallbacks &,
+			     std::string &error)
 {
 	error = "disponibile solo su Windows";
 	return false;

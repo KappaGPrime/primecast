@@ -1,6 +1,18 @@
 package com.kappagprime.primebroadcaster
 
 import android.util.Log
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
+import okio.ByteString
+import okio.ByteString.Companion.toByteString
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
+import java.io.OutputStream
+import java.net.URLEncoder
+import java.util.concurrent.LinkedBlockingQueue
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.IOException
@@ -89,8 +101,17 @@ class StreamServer(
             socket.tcpNoDelay = true
             socket.sendBufferSize = 2 * 1024 * 1024
             socket.soTimeout = 5000
-            val input = DataInputStream(socket.getInputStream())
-            val output = DataOutputStream(socket.getOutputStream())
+        } catch (_: Exception) {
+        }
+        handshake(socket.getInputStream(), socket.getOutputStream(), socket.inetAddress?.hostAddress,
+            ready = { try { socket.soTimeout = 0 } catch (_: Exception) {} },
+            closer = { try { socket.close() } catch (_: Exception) {} })
+    }
+
+    private fun handshake(rawIn: InputStream, rawOut: OutputStream, address: String?, ready: () -> Unit, closer: () -> Unit) {
+        try {
+            val input = DataInputStream(rawIn)
+            val output = DataOutputStream(rawOut)
             val nonceP = ByteArray(16).also { SecureRandom().nextBytes(it) }
             output.write(MAGIC)
             output.write(nonceP)
@@ -112,26 +133,23 @@ class StreamServer(
             val hello = open(key, 2, 0, sealed) ?: throw IOException("chiave sbagliata")
             if (!hello.contentEquals(HELLO)) throw IOException("saluto non valido")
 
-            socket.soTimeout = 0
-            val newSession = Session(socket, input, output, key)
+            ready()
+            val newSession = Session(closer, input, output, key)
             val old = session
             session = newSession
             old?.close()
-            Log.i(TAG, "OBS collegato da ${socket.inetAddress?.hostAddress}")
-            onClient(true, socket.inetAddress?.hostAddress)
+            Log.i(TAG, "OBS collegato da $address")
+            onClient(true, address)
             onKeyFrameNeeded()
             newSession.start()
         } catch (e: Exception) {
             Log.w(TAG, "collegamento rifiutato: ${e.message}")
-            try {
-                socket.close()
-            } catch (_: Exception) {
-            }
+            closer()
         }
     }
 
     private inner class Session(
-        val socket: Socket,
+        val closer: () -> Unit,
         val input: DataInputStream,
         val output: DataOutputStream,
         val key: ByteArray,
@@ -221,10 +239,7 @@ class StreamServer(
         fun close() {
             closed = true
             queue.clear()
-            try {
-                socket.close()
-            } catch (_: Exception) {
-            }
+            closer()
         }
     }
 
@@ -254,8 +269,102 @@ class StreamServer(
         null
     }
 
+    // ---- ponte via internet: quando OBS non è sulla stessa rete (telefono col 5G / 4G) -----------
+    // Il telefono resta collegato al ponte del cloud; quando OBS lo chiama da lì, il ponte manda
+    // «start» e parte lo stesso saluto cifrato della rete di casa. Il ponte vede solo byte cifrati.
+    private val http = OkHttpClient.Builder().pingInterval(15, TimeUnit.SECONDS).build()
+    @Volatile private var relaySocket: WebSocket? = null
+    @Volatile private var relayConn: RelayConn? = null
+    @Volatile var relayOnline = false
+        private set
+
+    private inner class RelayConn(val ws: WebSocket) {
+        private val incoming = LinkedBlockingQueue<ByteArray>()
+        @Volatile var closed = false
+        private val EOF = ByteArray(0)
+        fun feed(b: ByteArray) { if (!closed) incoming.offer(b) }
+        fun finish() { incoming.offer(EOF) }
+        val input = object : InputStream() {
+            private var cur: ByteArray? = null
+            private var pos = 0
+            private fun fill(): Boolean {
+                while (cur == null || pos >= cur!!.size) {
+                    if (closed) return false
+                    val n = incoming.poll(500, TimeUnit.MILLISECONDS) ?: continue
+                    if (n === EOF) { closed = true; return false }
+                    cur = n; pos = 0
+                }
+                return true
+            }
+            override fun read(): Int = if (!fill()) -1 else (cur!![pos++].toInt() and 0xff)
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                if (len == 0) return 0
+                if (!fill()) return -1
+                val n = minOf(len, cur!!.size - pos)
+                System.arraycopy(cur!!, pos, b, off, n)
+                pos += n
+                return n
+            }
+        }
+        val output = object : OutputStream() {
+            private val buf = ByteArrayOutputStream(64 * 1024)
+            override fun write(b: Int) { buf.write(b); if (buf.size() >= 256 * 1024) flush() }
+            override fun write(b: ByteArray, off: Int, len: Int) { buf.write(b, off, len); if (buf.size() >= 256 * 1024) flush() }
+            override fun flush() {
+                if (buf.size() == 0) return
+                if (closed) throw IOException("ponte chiuso")
+                if (!ws.send(buf.toByteArray().toByteString())) throw IOException("ponte chiuso")
+                buf.reset()
+                // la rete del telefono non tiene il passo: si aspetta (e la coda di prima butta il video vecchio)
+                var waited = 0
+                while (ws.queueSize() > 1_500_000 && !closed && waited < 3000) { Thread.sleep(10); waited += 10 }
+            }
+        }
+        fun close() { closed = true; incoming.offer(EOF) }
+    }
+
+    fun startRelay(deviceId: String) {
+        Thread({
+            var backoff = 2000L
+            while (running) {
+                val token = Auth.accessToken()
+                if (token == null) { Thread.sleep(5000); continue }
+                val done = java.util.concurrent.CountDownLatch(1)
+                val req = Request.Builder()
+                    .url(Config.FILES_URL.replace("https://", "wss://") + "/v1/pipe?role=phone&dev=" + URLEncoder.encode(deviceId, "UTF-8"))
+                    .header("Authorization", "Bearer $token")
+                    .build()
+                relaySocket = http.newWebSocket(req, object : WebSocketListener() {
+                    override fun onOpen(webSocket: WebSocket, response: Response) { relayOnline = true; backoff = 2000L }
+                    override fun onMessage(webSocket: WebSocket, text: String) {
+                        when (text) {
+                            "start" -> {
+                                relayConn?.close()
+                                val c = RelayConn(webSocket)
+                                relayConn = c
+                                Thread({
+                                    handshake(c.input, c.output, "internet", ready = {}, closer = { c.close() })
+                                }, "pb-relay-handshake").start()
+                            }
+                            "end" -> relayConn?.finish()
+                        }
+                    }
+                    override fun onMessage(webSocket: WebSocket, bytes: ByteString) { relayConn?.feed(bytes.toByteArray()) }
+                    override fun onClosed(webSocket: WebSocket, code: Int, reason: String) { relayConn?.close(); done.countDown() }
+                    override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) { relayConn?.close(); done.countDown() }
+                })
+                done.await()
+                relayOnline = false
+                relaySocket = null
+                if (running) { Thread.sleep(backoff); backoff = minOf(backoff * 2, 30_000L) }
+            }
+        }, "pb-relay").apply { isDaemon = true; start() }
+    }
+
     fun stop() {
         running = false
+        relayConn?.close()
+        relaySocket?.close(1000, null)
         session?.close()
         session = null
         try {

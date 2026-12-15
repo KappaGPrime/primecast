@@ -13,6 +13,7 @@
 #include <QJsonObject>
 #include <QNetworkInterface>
 #include <QString>
+#include <QUrl>
 
 #include <atomic>
 #include <chrono>
@@ -38,7 +39,8 @@ struct Phone {
 	double age = 1e9; // secondi dall'ultimo segnale
 
 	// Il telefono manda un segnale ogni 10 secondi mentre trasmette.
-	bool online() const { return streaming && age < 30.0 && port > 0 && !ips.empty() && !pass.empty(); }
+	// (anche senza indirizzi sulla rete locale: in giro col 5G si passa dal ponte via internet)
+	bool online() const { return streaming && age < 30.0 && !pass.empty(); }
 };
 
 // Ultimo elenco letto (serve alle proprietà, che non possono aspettare la rete).
@@ -120,8 +122,10 @@ std::vector<Phone> fetchPhones(bool &ok, std::string &error)
 }
 
 // Fra gli indirizzi del telefono sceglie quello sulla stessa rete di questo PC.
-std::string chooseIp(const std::vector<std::string> &ips)
+std::string chooseIp(const std::vector<std::string> &ips, bool *same = nullptr)
 {
+	if (same)
+		*same = false;
 	const QList<QNetworkInterface> ifaces = QNetworkInterface::allInterfaces();
 	for (const std::string &candidate : ips) {
 		QHostAddress phone(QString::fromStdString(candidate));
@@ -137,8 +141,11 @@ std::string chooseIp(const std::vector<std::string> &ips)
 				int prefix = entry.prefixLength();
 				if (prefix <= 0 || prefix > 32)
 					continue;
-				if (phone.isInSubnet(entry.ip(), prefix))
+				if (phone.isInSubnet(entry.ip(), prefix)) {
+					if (same)
+						*same = true;
 					return candidate;
+				}
 			}
 		}
 	}
@@ -254,8 +261,10 @@ void workerLoop(PhoneSource *s)
 		// Prima l'indirizzo sulla stessa rete del PC, poi gli altri.
 		Phone phone = *chosen;
 		std::vector<std::string> ips;
-		std::string best = chooseIp(phone.ips);
-		ips.push_back(best);
+		bool sameNet = false;
+		std::string best = chooseIp(phone.ips, &sameNet);
+		if (!best.empty())
+			ips.push_back(best);
 		for (const std::string &ip : phone.ips)
 			if (ip != best)
 				ips.push_back(ip);
@@ -288,7 +297,29 @@ void workerLoop(PhoneSource *s)
 		};
 
 		std::string runError;
-		bool connected = s->receiver.run(ips, phone.port, phone.pass, cb, runError);
+		bool connected = false;
+		// Sulla stessa rete: collegamento diretto (il più veloce). Altrimenti, o se non risponde,
+		// attraverso il ponte via internet (telefono col 5G / 4G o su un'altra rete).
+		if (sameNet && phone.port > 0)
+			connected = s->receiver.run(ips, phone.port, phone.pass, cb, runError);
+		bool stopping;
+		{
+			std::lock_guard<std::mutex> lock(s->mutex);
+			stopping = s->stop;
+		}
+		if (!connected && !stopping) {
+			QString terr;
+			QString token = Auth::instance().accessToken(terr);
+			if (!token.isEmpty()) {
+				setStatus(s, std::string(T("Phone.Status.Connecting")) + " " + phone.name + " (via internet)…");
+				std::string relayError;
+				std::string url = std::string(PRIMECAST_FILES_URL) + "/v1/pipe?role=pc&dev=" +
+						  QUrl::toPercentEncoding(QString::fromStdString(phone.id)).toStdString();
+				connected = s->receiver.runRelay(url, "Bearer " + token.toStdString(), phone.pass, cb, relayError);
+				if (!connected)
+					runError = runError.empty() ? relayError : runError + " / " + relayError;
+			}
+		}
 		// Il telefono si è fermato o la rete è caduta: l'immagine si toglie e si riprova.
 		obs_source_output_video(s->self, nullptr);
 		{

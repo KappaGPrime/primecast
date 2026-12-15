@@ -95,6 +95,7 @@ export default {
 		if (parts[0] !== 'v1') return error(404, 'non trovato');
 		if (parts[1] === 'regia' && parts[2] === 'cmd') return regiaCmd(request, env, url);
 		if (parts[1] === 'regia') return regiaConnect(request, env, url);
+		if (parts[1] === 'pipe') return pipeConnect(request, env, url);
 		// Impostazioni pubbliche per il plugin e l'app (cambiano senza aggiornarli)
 		// Pagina della chat con tutte le emote (pannello «Chat Prime Broadcaster»)
 		if (parts[1] === 'chat')
@@ -382,6 +383,81 @@ async function regiaConnect(request, env, url) {
 	headers.set('x-pb-perms', JSON.stringify(perms));
 	headers.set('x-pb-user', uid);
 	return env.REGIA.get(id).fetch(new Request(request.url, { headers }));
+}
+
+// Ponte via internet fra il telefono («Invia al PC») e OBS, quando non sono sulla stessa rete
+// (es. telefono col 5G). Passa solo byte già cifrati dal telefono: il ponte non può leggerli.
+//   GET /v1/pipe?role=phone|pc&dev=<id del telefono>   (WebSocket, stesso account)
+async function pipeConnect(request, env, url) {
+	if (request.headers.get('upgrade') !== 'websocket') return error(426, 'serve WebSocket');
+	const uid = await userId(request, env);
+	if (!uid) return error(401, 'accesso non valido');
+	const dev = (url.searchParams.get('dev') || '').slice(0, 80);
+	if (!dev) return error(400, 'telefono mancante');
+	const role = url.searchParams.get('role') === 'pc' ? 'pc' : 'phone';
+	const id = env.PIPE.idFromName(`${uid}:${dev}`);
+	const headers = new Headers(request.headers);
+	headers.set('x-pb-role', role);
+	return env.PIPE.get(id).fetch(new Request(request.url, { headers }));
+}
+
+export class PhonePipe {
+	constructor(ctx, env) {
+		this.ctx = ctx;
+	}
+
+	async fetch(request) {
+		const role = request.headers.get('x-pb-role') === 'pc' ? 'pc' : 'phone';
+		const pair = new WebSocketPair();
+		const [client, server] = Object.values(pair);
+		// un solo telefono e un solo PC alla volta: il nuovo prende il posto del vecchio
+		for (const old of this.ctx.getWebSockets(role)) {
+			try { old.close(1000, 'sostituito'); } catch {}
+		}
+		if (role === 'phone') {
+			// il PC che aspettava il vecchio collegamento si ricollega da capo
+			for (const pc of this.ctx.getWebSockets('pc')) {
+				try { pc.close(1000, 'telefono ricollegato'); } catch {}
+			}
+		}
+		this.ctx.acceptWebSocket(server, [role]);
+		if (role === 'pc') {
+			// il telefono comincia il saluto cifrato, come quando OBS lo chiama sulla rete di casa
+			for (const ph of this.ctx.getWebSockets('phone')) {
+				try { ph.send('start'); } catch {}
+			}
+			if (!this.ctx.getWebSockets('phone').length) {
+				try { server.close(1011, 'il telefono non è collegato al ponte'); } catch {}
+			}
+		}
+		return new Response(null, { status: 101, webSocket: client });
+	}
+
+	webSocketMessage(ws, message) {
+		if (typeof message === 'string') return; // messaggi di servizio
+		const role = this.ctx.getTags(ws)[0];
+		const other = role === 'pc' ? 'phone' : 'pc';
+		for (const o of this.ctx.getWebSockets(other)) {
+			try { o.send(message); } catch {}
+		}
+	}
+
+	webSocketClose(ws) {
+		const role = this.ctx.getTags(ws)[0];
+		if (role === 'pc') {
+			for (const ph of this.ctx.getWebSockets('phone')) {
+				try { ph.send('end'); } catch {}
+			}
+		} else {
+			for (const pc of this.ctx.getWebSockets('pc')) {
+				try { pc.close(1000, 'telefono scollegato'); } catch {}
+			}
+		}
+	}
+
+	webSocketError(ws) {
+		this.webSocketClose(ws);
+	}
 }
 
 export class RegiaRoom {
