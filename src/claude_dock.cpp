@@ -8,6 +8,8 @@
 #include <QDialog>
 #include <QDockWidget>
 #include <QMap>
+#include <QTimer>
+#include <QRegularExpression>
 #include <QPointer>
 
 #include "http.hpp"
@@ -156,6 +158,45 @@ QJsonArray tools()
 		     {"source"}),
 		tool("remove_source", "Toglie una fonte da una scena (la fonte resta nelle altre scene).",
 		     {{"scene", str("scena (vuota = quella in onda)")}, {"source", str("nome della fonte")}}, {"source"}),
+		tool("delete_scene", "Elimina una scena (chiede conferma allo streamer).", {{"scene", str("nome della scena")}}, {"scene"}),
+		tool("delete_source", "Elimina una fonte da tutte le scene (chiede conferma).", {{"source", str("nome della fonte")}}, {"source"}),
+		tool("rename", "Rinomina una scena o una fonte.", {{"old", str("nome attuale")}, {"new", str("nome nuovo")}}, {"old", "new"}),
+		tool("duplicate_scene", "Copia una scena con tutte le sue fonti.", {{"scene", str("scena da copiare")}, {"name", str("nome della copia")}},
+		     {"scene", "name"}),
+		tool("add_filter",
+		     "Aggiunge un filtro a una fonte. kind: noise_suppress, noise_gate, gain, compressor, limiter, expander, color_correction, "
+		     "chroma_key, color_key, crop, sharpen, scroll, scale, mask, delay (ritardo audio/video).",
+		     {{"source", str("nome della fonte")}, {"kind", str("tipo di filtro")}, {"name", str("nome del filtro")},
+		      {"settings", QJsonObject{{"type", "object"}}}},
+		     {"source", "kind", "name"}),
+		tool("set_filter", "Cambia le impostazioni o accende/spegne un filtro.",
+		     {{"source", str("fonte")}, {"name", str("nome del filtro")}, {"enabled", boolean},
+		      {"settings", QJsonObject{{"type", "object"}}}},
+		     {"source", "name"}),
+		tool("remove_filter", "Toglie un filtro da una fonte.", {{"source", str("fonte")}, {"name", str("nome del filtro")}},
+		     {"source", "name"}),
+		tool("list_filters", "Filtri di una fonte con impostazioni.", {{"source", str("fonte")}}, {"source"}),
+		tool("get_obs_settings",
+		     "Legge impostazioni di OBS dal profilo: section e key (es. SimpleOutput/VBitrate, SimpleOutput/StreamEncoder, "
+		     "AdvOut/Encoder, Video/BaseCX, Video/BaseCY, Video/OutputCX, Video/OutputCY, Video/FPSCommon, Audio/SampleRate, "
+		     "Output/Mode, SimpleOutput/RecFormat2, SimpleOutput/FilePath).",
+		     {{"keys", QJsonObject{{"type", "array"}, {"items", QJsonObject{{"type", "string"}}}, {"description", "elenco section/key"}}}},
+		     {"keys"}),
+		tool("set_obs_setting",
+		     "Cambia un'impostazione di OBS nel profilo (chiede conferma). Le impostazioni video valgono dopo il riavvio di OBS; "
+		     "quelle di uscita alla prossima diretta/registrazione. Non si cambiano mentre si è in diretta.",
+		     {{"section", str("es. SimpleOutput")}, {"key", str("es. VBitrate")}, {"value", str("valore nuovo")}},
+		     {"section", "key", "value"}),
+		tool("set_transition", "Sceglie la transizione tra scene e la sua durata in ms.",
+		     {{"name", str("nome della transizione (es. Dissolvenza, Taglio)")}, {"duration", QJsonObject{{"type", "number"}}}}, {}),
+		tool("studio_mode", "Accende o spegne la modalità studio.", {{"on", boolean}}, {"on"}),
+		tool("virtual_cam", "Accende o spegne la fotocamera virtuale.", {{"on", boolean}}, {"on"}),
+		tool("replay_buffer", "Buffer del replay: start, stop o save (salva gli ultimi secondi).", {{"action", str("start, stop o save")}},
+		     {"action"}),
+		tool("screenshot", "Salva uno screenshot dell'uscita di OBS.", {}, {}),
+		tool("switch_profile", "Passa a un altro profilo di OBS (chiede conferma).", {{"name", str("nome del profilo")}}, {"name"}),
+		tool("switch_collection", "Passa a un'altra raccolta di scene (chiede conferma).", {{"name", str("nome della raccolta")}},
+		     {"name"}),
 		tool("use_expert", "Passa al modello più bravo (Sonnet) per il resto della conversazione, quando il problema è complicato o non sei riuscito a risolverlo.", {}, {}),
 	};
 }
@@ -387,8 +428,12 @@ void ClaudeDock::openSettings()
 
 void ClaudeDock::addLine(const QString &who, const QString &text, const QString &color)
 {
-	log->append(QString("<p style=\"margin:4px 0\"><b style=\"color:%1\">%2</b> %3</p>")
-			    .arg(color, who.toHtmlEscaped(), text.toHtmlEscaped().replace("\n", "<br>")));
+	// grassetto (**testo**) e codice (`testo`) come li scrive l'assistente, senza asterischi in vista
+	QString h = text.toHtmlEscaped();
+	h.replace(QRegularExpression("\\*\\*(.+?)\\*\\*"), "<b>\\1</b>");
+	h.replace(QRegularExpression("`([^`]+)`"), "<span style=\"background:#2a2c36\">\\1</span>");
+	h.replace("\n", "<br>");
+	log->append(QString("<p style=\"margin:4px 0\"><b style=\"color:%1\">%2</b> %3</p>").arg(color, who.toHtmlEscaped(), h));
 	log->verticalScrollBar()->setValue(log->verticalScrollBar()->maximum());
 }
 
@@ -432,7 +477,10 @@ void ClaudeDock::run()
 		"Rispondi sempre in italiano, chiaro e breve, con passi numerati quando servono e dicendo dove cliccare in OBS "
 		"(i menu di OBS sono in italiano). Prima di rispondere a un problema GUARDA davvero: usa obs_diagnosis, "
 		"e se serve source_settings e obs_log. Se puoi sistemare tu (mostrare/nascondere fonti, audio, scene) fallo. "
-		"Puoi anche creare scene e aggiungere, sistemare o togliere fonti (create_scene, add_source, set_transform, "
+		"Puoi fare quasi tutto in OBS: eliminare/rinominare/copiare scene e fonti, filtri, impostazioni del profilo, "
+		"transizioni, modalità studio, fotocamera virtuale, buffer replay, screenshot, profili e raccolte. Le azioni "
+		"pericolose chiedono conferma con una finestra: tu chiama lo strumento. Non dire mai che non puoi fare una cosa "
+		"se c'è uno strumento adatto. Puoi anche creare scene e aggiungere, sistemare o togliere fonti (create_scene, add_source, set_transform, "
 		"set_source_settings, remove_source): per le fonti chiedi solo ciò che serve davvero (es. quale finestra o link). "
 		"Non inventare impostazioni che non hai visto. Se il problema è complicato o la tua prima soluzione non ha "
 		"funzionato, chiama use_expert. Avviare o terminare diretta e registrazione lo conferma lo streamer con una "
@@ -495,6 +543,10 @@ void ClaudeDock::run()
 			} else {
 				ui([&]() {
 					auto byName = [](const QString &n) { return obs_get_source_by_name(n.toUtf8().constData()); };
+					auto ask = [this](const QString &q) {
+						return QMessageBox::question(this, QString::fromUtf8("L'assistente chiede conferma"), q,
+									     QMessageBox::Yes | QMessageBox::No, QMessageBox::No) == QMessageBox::Yes;
+					};
 					if (name == "obs_state") {
 						QJsonObject st;
 						QJsonArray scenes;
@@ -617,6 +669,170 @@ void ClaudeDock::run()
 						}
 						obs_data_release(settings);
 						obs_source_release(scSrc);
+					} else if (name == "delete_scene" || name == "delete_source") {
+						QString n = in.value(name == "delete_scene" ? "scene" : "source").toString();
+						obs_source_t *src = byName(n);
+						if (!src) {
+							out = "Non trovata.", isError = true;
+						} else if (ask(QString::fromUtf8("Eliminare «%1»? Non si può annullare.").arg(n))) {
+							obs_source_remove(src);
+							out = "Eliminata.";
+						} else
+							out = "Lo streamer ha detto di no.";
+						obs_source_release(src);
+					} else if (name == "rename") {
+						obs_source_t *src = byName(in.value("old").toString());
+						if (src) {
+							obs_source_set_name(src, in.value("new").toString().toUtf8().constData());
+							out = "Rinominata.";
+						} else
+							out = "Non trovata.", isError = true;
+						obs_source_release(src);
+					} else if (name == "duplicate_scene") {
+						obs_source_t *src = byName(in.value("scene").toString());
+						obs_scene_t *sc = src ? obs_scene_from_source(src) : nullptr;
+						if (sc) {
+							obs_scene_t *copy = obs_scene_duplicate(sc, in.value("name").toString().toUtf8().constData(), OBS_SCENE_DUP_REFS);
+							obs_scene_release(copy);
+							out = "Scena copiata.";
+						} else
+							out = "Scena non trovata.", isError = true;
+						obs_source_release(src);
+					} else if (name == "add_filter" || name == "set_filter" || name == "remove_filter" || name == "list_filters") {
+						obs_source_t *src = byName(in.value("source").toString());
+						if (!src) {
+							out = "Fonte non trovata.", isError = true;
+						} else if (name == "list_filters") {
+							QJsonArray arr;
+							obs_source_enum_filters(
+								src,
+								[](obs_source_t *, obs_source_t *f, void *p) {
+									obs_data_t *d = obs_source_get_settings(f);
+									static_cast<QJsonArray *>(p)->append(QJsonObject{
+										{"name", QString::fromUtf8(obs_source_get_name(f))},
+										{"id", QString::fromUtf8(obs_source_get_id(f))},
+										{"enabled", obs_source_enabled(f)},
+										{"settings", QJsonDocument::fromJson(obs_data_get_json(d)).object()}});
+									obs_data_release(d);
+								},
+								&arr);
+							out = QString::fromUtf8(QJsonDocument(arr).toJson(QJsonDocument::Compact));
+						} else {
+							QString fname = in.value("name").toString();
+							obs_source_t *f = obs_source_get_filter_by_name(src, fname.toUtf8().constData());
+							obs_data_t *settings = obs_data_create_from_json(
+								QJsonDocument(in.value("settings").toObject()).toJson(QJsonDocument::Compact).constData());
+							if (name == "add_filter") {
+								static const QMap<QString, QString> ids{
+									{"noise_suppress", "noise_suppress_filter_v2"}, {"noise_gate", "noise_gate_filter"},
+									{"gain", "gain_filter"},       {"compressor", "compressor_filter"},
+									{"limiter", "limiter_filter"}, {"expander", "expander_filter"},
+									{"color_correction", "color_filter_v2"}, {"chroma_key", "chroma_key_filter_v2"},
+									{"color_key", "color_key_filter_v2"}, {"crop", "crop_filter"},
+									{"sharpen", "sharpness_filter_v2"}, {"scroll", "scroll_filter"},
+									{"scale", "scale_filter"},     {"mask", "mask_filter_v2"},
+									{"delay", "async_delay_filter"}};
+								QString kind = in.value("kind").toString();
+								if (f) {
+									out = "C'è già un filtro con questo nome.", isError = true;
+								} else if (!ids.contains(kind)) {
+									out = "Tipo di filtro sconosciuto.", isError = true;
+								} else {
+									obs_source_t *nf = obs_source_create_private(ids.value(kind).toUtf8().constData(),
+														     fname.toUtf8().constData(), settings);
+									obs_source_filter_add(src, nf);
+									obs_source_release(nf);
+									out = "Filtro aggiunto.";
+								}
+							} else if (!f) {
+								out = "Filtro non trovato.", isError = true;
+							} else if (name == "remove_filter") {
+								obs_source_filter_remove(src, f);
+								out = "Filtro tolto.";
+							} else {
+								if (in.contains("settings"))
+									obs_source_update(f, settings);
+								if (in.contains("enabled"))
+									obs_source_set_enabled(f, in.value("enabled").toBool());
+								out = "Filtro cambiato.";
+							}
+							obs_data_release(settings);
+							obs_source_release(f);
+						}
+						obs_source_release(src);
+					} else if (name == "get_obs_settings" || name == "set_obs_setting") {
+						config_t *prof = obs_frontend_get_profile_config();
+						if (!prof) {
+							out = "Profilo non disponibile.", isError = true;
+						} else if (name == "get_obs_settings") {
+							QJsonObject o;
+							for (const QJsonValue &k : in.value("keys").toArray()) {
+								QStringList sk = k.toString().split('/');
+								if (sk.size() == 2)
+									o[k.toString()] = QString::fromUtf8(config_get_string(prof, sk[0].toUtf8().constData(),
+																sk[1].toUtf8().constData()));
+							}
+							out = QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact));
+						} else if (obs_frontend_streaming_active() || obs_frontend_recording_active()) {
+							out = "Non si cambiano le impostazioni durante diretta o registrazione.", isError = true;
+						} else {
+							QString sec = in.value("section").toString(), key = in.value("key").toString(),
+								val = in.value("value").toString();
+							QString old = QString::fromUtf8(config_get_string(prof, sec.toUtf8().constData(), key.toUtf8().constData()));
+							if (ask(QString::fromUtf8("Cambiare l'impostazione %1/%2 da «%3» a «%4»?").arg(sec, key, old, val))) {
+								config_set_string(prof, sec.toUtf8().constData(), key.toUtf8().constData(), val.toUtf8().constData());
+								config_save_safe(prof, "tmp", nullptr);
+								out = "Fatto (prima era " + old + ").";
+							} else
+								out = "Lo streamer ha detto di no.";
+						}
+					} else if (name == "set_transition") {
+						if (in.contains("name")) {
+							obs_frontend_source_list list = {};
+							obs_frontend_get_transitions(&list);
+							bool found = false;
+							for (size_t i = 0; i < list.sources.num; i++)
+								if (QString::fromUtf8(obs_source_get_name(list.sources.array[i])) == in.value("name").toString()) {
+									obs_frontend_set_current_transition(list.sources.array[i]);
+									found = true;
+								}
+							obs_frontend_source_list_free(&list);
+							if (!found)
+								out = "Transizione non trovata. ", isError = true;
+						}
+						if (in.contains("duration"))
+							obs_frontend_set_transition_duration((int)in.value("duration").toDouble());
+						if (out.isEmpty())
+							out = "Fatto.";
+					} else if (name == "studio_mode") {
+						obs_frontend_set_preview_program_mode(in.value("on").toBool());
+						out = "Fatto.";
+					} else if (name == "virtual_cam") {
+						in.value("on").toBool() ? obs_frontend_start_virtualcam() : obs_frontend_stop_virtualcam();
+						out = "Fatto.";
+					} else if (name == "replay_buffer") {
+						QString a = in.value("action").toString();
+						if (a == "start")
+							obs_frontend_replay_buffer_start();
+						else if (a == "stop")
+							obs_frontend_replay_buffer_stop();
+						else
+							obs_frontend_replay_buffer_save();
+						out = "Fatto.";
+					} else if (name == "screenshot") {
+						obs_frontend_take_screenshot();
+						out = "Screenshot salvato nella cartella delle registrazioni.";
+					} else if (name == "switch_profile" || name == "switch_collection") {
+						QString n = in.value("name").toString();
+						if (ask(QString::fromUtf8(name == "switch_profile" ? "Passare al profilo «%1»?" : "Passare alla raccolta di scene «%1»?").arg(n))) {
+							std::string nn = n.toStdString();
+							QTimer::singleShot(0, [name, nn]() {
+								name == "switch_profile" ? obs_frontend_set_current_profile(nn.c_str())
+											 : obs_frontend_set_current_scene_collection(nn.c_str());
+							});
+							out = "Fatto.";
+						} else
+							out = "Lo streamer ha detto di no.";
 					} else if (name == "use_expert") {
 						expert = true;
 						out = "Da ora risponde il modello più bravo.";
@@ -658,8 +874,8 @@ void ClaudeDock::run()
 						bool isStream = name == "stream";
 						QString what = isStream ? (on ? "Avviare la diretta?" : "Terminare la diretta?")
 									: (on ? "Avviare la registrazione?" : "Fermare la registrazione?");
-						auto ans = QMessageBox::question(this, QString::fromUtf8("Claude chiede conferma"),
-										 QString::fromUtf8("Claude vuole fare questo: ") + what,
+						auto ans = QMessageBox::question(this, QString::fromUtf8("L'assistente chiede conferma"),
+										 QString::fromUtf8("L'assistente vuole fare questo: ") + what,
 										 QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
 						if (ans != QMessageBox::Yes) {
 							out = "Lo streamer ha detto di no.";
