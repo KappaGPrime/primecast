@@ -33,6 +33,8 @@ const tokenCache = new Map(); // token -> { uid, until }
 const SWITCH_DEFAULTS = {
 	features: { relay: true, preview: true, assistant: true, regia: true },
 	min: { android: 0, plugin: '0.0.0' },
+	// spazio per i file grandi di ogni utente (byte); si cambia con gli Interruttori senza aggiornare niente
+	limits: { user: 3 * 1024 * 1024 * 1024 },
 	message: '',
 };
 let switchCache = null;
@@ -46,6 +48,7 @@ async function readSwitches(env) {
 			value = {
 				features: { ...SWITCH_DEFAULTS.features, ...(j.features || {}) },
 				min: { ...SWITCH_DEFAULTS.min, ...(j.min || {}) },
+				limits: { ...SWITCH_DEFAULTS.limits, ...(j.limits || {}) },
 				message: j.message || '',
 			};
 		}
@@ -101,7 +104,15 @@ async function userUsed(env, uid) {
 	return total;
 }
 
-async function checkSpace(env, size) {
+async function checkSpace(env, size, uid) {
+	// prima il limite di ognuno: così pochi utenti non possono riempire lo spazio di tutti
+	const sw = await readSwitches(env);
+	const perUser = Number((sw.limits || {}).user || 0);
+	if (perUser && uid) {
+		const mine = await userUsed(env, uid);
+		if (mine + size > perUser)
+			return error(507, `hai finito il tuo spazio nel cloud (${(perUser / 1073741824).toFixed(1)} GB): cancella qualche file vecchio`);
+	}
 	const limit = Number(env.TOTAL_LIMIT || 0);
 	if (!limit) return null;
 	const used = await totalUsed(env);
@@ -165,11 +176,51 @@ export default {
 			const next = {
 				features: { ...cur.features, ...(b.features || {}) },
 				min: { ...cur.min, ...(b.min || {}) },
+				limits: { ...cur.limits, ...(b.limits || {}) },
 				message: typeof b.message === 'string' ? b.message.slice(0, 500) : cur.message,
 				updated: new Date().toISOString(),
 			};
 			await env.FILES.put('_config/switches.json', JSON.stringify(next));
 			return json(next);
+		}
+		// Consumo del ponte del telefono, giorno per giorno (per noi: chiave admin)
+		//   GET /v1/admin/relay?days=30   intestazione x-admin: <REPORTS_KEY>
+		if (parts[1] === 'admin' && parts[2] === 'relay' && request.method === 'GET') {
+			if (!env.REPORTS_KEY || request.headers.get('x-admin') !== env.REPORTS_KEY) return error(403, 'vietato');
+			const days = Math.min(Number(url.searchParams.get('days') || 30), 90);
+			const from = new Date(Date.now() - days * 86400000).toISOString().slice(0, 10);
+			const byDay = {};
+			let cursor;
+			do {
+				const page = await env.FILES.list({ prefix: '_stats/relay/', cursor, limit: 1000 });
+				for (const o of page.objects) {
+					const day = o.key.split('/')[2];
+					if (day < from) continue;
+					const body = await env.FILES.get(o.key);
+					if (!body) continue;
+					const r = JSON.parse(await body.text());
+					const d = (byDay[day] = byDay[day] || { collegamenti: 0, ore: 0, gb: 0, messaggi: 0, utenti: new Set() });
+					d.collegamenti++;
+					d.ore += r.seconds / 3600;
+					d.gb += r.bytes / 1e9;
+					d.messaggi += r.msgs;
+					d.utenti.add(r.uid);
+				}
+				cursor = page.truncated ? page.cursor : undefined;
+			} while (cursor);
+			const out = Object.entries(byDay)
+				.sort()
+				.map(([giorno, d]) => ({
+					giorno,
+					collegamenti: d.collegamenti,
+					utenti: d.utenti.size,
+					ore: +d.ore.toFixed(2),
+					gb: +d.gb.toFixed(2),
+					messaggi: d.messaggi,
+					// richieste contate da Cloudflare: 1 per collegamento + 1 ogni 20 messaggi in arrivo
+					richieste_stimate: d.collegamenti + Math.ceil(d.messaggi / 20),
+				}));
+			return json(out);
 		}
 		// Controllo che il servizio sia acceso (per il monitor esterno): prova anche lo spazio file
 		if (parts[1] === 'health') {
@@ -347,7 +398,7 @@ export default {
 				const size = Number(request.headers.get('content-length') || 0);
 				if (!size) return error(411, 'manca la misura del file');
 				if (size > SIMPLE_MAX) return error(413, 'file troppo grande: caricalo a parti');
-				const full = await checkSpace(env, size);
+				const full = await checkSpace(env, size, uid);
 				if (full) return full;
 				await env.FILES.put(key, request.body);
 				return json({ ok: true, size });
@@ -368,7 +419,7 @@ export default {
 			if (request.method === 'POST' && !uploadId) {
 				const size = Number(request.headers.get('x-file-size') || 0);
 				if (!size) return error(411, 'manca la misura del file');
-				const full = await checkSpace(env, size);
+				const full = await checkSpace(env, size, uid);
 				if (full) return full;
 				const mp = await env.FILES.createMultipartUpload(key);
 				return json({ uploadId: mp.uploadId });
@@ -501,12 +552,29 @@ async function pipeConnect(request, env, url) {
 	const id = env.PIPE.idFromName(`${uid}:${dev}`);
 	const headers = new Headers(request.headers);
 	headers.set('x-pb-role', role);
+	headers.set('x-pb-user', uid);
 	return env.PIPE.get(id).fetch(new Request(request.url, { headers }));
 }
 
 export class PhonePipe {
 	constructor(ctx, env) {
 		this.ctx = ctx;
+		this.env = env;
+		this.session = null; // { uid, start, bytes, msgs } mentre il video passa dal ponte
+	}
+
+	// Consumo del ponte: una riga per collegamento (ore, dati, messaggi), letta con /v1/admin/relay
+	async saveSession() {
+		const s = this.session;
+		this.session = null;
+		if (!s || !this.env || !this.env.FILES) return;
+		const seconds = Math.round((Date.now() - s.start) / 1000);
+		if (seconds < 5 && !s.bytes) return;
+		const day = new Date(s.start).toISOString().slice(0, 10);
+		const key = `_stats/relay/${day}/${s.start}_${Math.random().toString(36).slice(2, 8)}.json`;
+		try {
+			await this.env.FILES.put(key, JSON.stringify({ uid: s.uid, start: s.start, seconds, bytes: s.bytes, msgs: s.msgs }));
+		} catch (e) {}
 	}
 
 	async fetch(request) {
@@ -525,6 +593,9 @@ export class PhonePipe {
 		}
 		this.ctx.acceptWebSocket(server, [role]);
 		if (role === 'pc') {
+			// comincia un collegamento del ponte (si conta finché il PC resta collegato)
+			await this.saveSession();
+			this.session = { uid: request.headers.get('x-pb-user') || '', start: Date.now(), bytes: 0, msgs: 0 };
 			// il telefono comincia il saluto cifrato, come quando OBS lo chiama sulla rete di casa
 			for (const ph of this.ctx.getWebSockets('phone')) {
 				try { ph.send('start'); } catch {}
@@ -540,13 +611,18 @@ export class PhonePipe {
 		if (typeof message === 'string') return; // messaggi di servizio
 		const role = this.ctx.getTags(ws)[0];
 		const other = role === 'pc' ? 'phone' : 'pc';
+		if (this.session) {
+			this.session.msgs++;
+			this.session.bytes += message.byteLength || 0;
+		}
 		for (const o of this.ctx.getWebSockets(other)) {
 			try { o.send(message); } catch {}
 		}
 	}
 
-	webSocketClose(ws) {
+	async webSocketClose(ws) {
 		const role = this.ctx.getTags(ws)[0];
+		await this.saveSession();
 		if (role === 'pc') {
 			for (const ph of this.ctx.getWebSockets('phone')) {
 				try { ph.send('end'); } catch {}
