@@ -219,6 +219,42 @@
                         android:textSize="12sp" />
                 </RadioGroup>
 
+                <TextView
+                    style="@style/PB.Upper"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:layout_marginBottom="6dp"
+                    android:text="Rete"
+                    android:textSize="11sp" />
+
+                <RadioGroup
+                    android:id="@+id/netGroup"
+                    style="@style/PB.SegGroup">
+
+                    <RadioButton
+                        android:id="@+id/netHome"
+                        style="@style/PB.Seg"
+                        android:layout_height="34dp"
+                        android:text="Casa"
+                        android:textSize="12sp" />
+
+                    <RadioButton
+                        android:id="@+id/netIrl"
+                        style="@style/PB.Seg"
+                        android:layout_height="34dp"
+                        android:text="IRL (SRT)"
+                        android:textSize="12sp" />
+                </RadioGroup>
+
+                <TextView
+                    android:id="@+id/netHint"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:textColor="#7C7C8C"
+                    android:textSize="11sp" />
+
                 <com.google.android.material.materialswitch.MaterialSwitch
                     android:id="@+id/naturalSwitch"
                     android:layout_width="match_parent"

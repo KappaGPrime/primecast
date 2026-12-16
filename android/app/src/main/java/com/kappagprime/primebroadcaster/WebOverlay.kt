@@ -625,16 +625,38 @@ class WebLayer(private val context: Context, val source: PcSource) {
 class PhoneScene(val id: String, var name: String, var sources: List<PcSource>, var camera: String = "none")
 
 object PhoneScenes {
+    // «Scena base»: c'è sempre, è la prima e ha la fotocamera accesa (con la chat), così chi apre
+    // la Diretta vede subito l'anteprima e può partire senza preparare niente. Non si elimina.
+    const val BASE_ID = "base"
+    const val BASE_NAME = "Scena base"
+
+    fun isBase(sc: PhoneScene?) = sc?.id == BASE_ID
+
+    private fun withBase(prefs: android.content.SharedPreferences, list: MutableList<PhoneScene>): MutableList<PhoneScene> {
+        val i = list.indexOfFirst { it.id == BASE_ID }
+        var changed = false
+        if (i < 0) {
+            list.add(0, PhoneScene(BASE_ID, BASE_NAME, emptyList(), "back"))
+            changed = true
+        } else {
+            val b = list[i]
+            if (i != 0) { list.removeAt(i); list.add(0, b); changed = true }
+            if (b.camera == "none") { b.camera = "back"; changed = true }
+            if (b.name != BASE_NAME) { b.name = BASE_NAME; changed = true }
+        }
+        if (changed) save(prefs, list)
+        return list
+    }
+
     fun load(prefs: android.content.SharedPreferences): MutableList<PhoneScene> {
         val raw = prefs.getString("phone_scenes", null)
         if (raw == null) {
-            // dalla versione di prima: le fonti scelte diventano la prima scena
+            // dalla versione di prima: le fonti scelte diventano la prima scena dopo quella base
             val old = PcSource.listFromJson(prefs.getString("web_sources", null))
-            val first = PhoneScene("s1", "Scena 1", old)
-            prefs.edit().putBoolean("cam_neutral_v1", true).apply()
-            save(prefs, listOf(first))
-            prefs.edit().putString("scene_current", first.id).apply()
-            return mutableListOf(first)
+            val list = mutableListOf<PhoneScene>()
+            if (old.isNotEmpty()) list += PhoneScene("s1", "Scena 1", old)
+            prefs.edit().putBoolean("cam_neutral_v1", true).putString("scene_current", BASE_ID).apply()
+            return withBase(prefs, list)
         }
         // Una volta sola: le scene partono neutre, la fotocamera si aggiunge da «Fonti»
         if (!prefs.getBoolean("cam_neutral_v1", false)) {
@@ -647,7 +669,7 @@ object PhoneScenes {
             prefs.edit().putString("phone_scenes", fixed).apply()
             return load(prefs)
         }
-        return try {
+        val list = try {
             val a = JSONArray(raw)
             (0 until a.length()).mapNotNull { i ->
                 val o = a.optJSONObject(i) ?: return@mapNotNull null
@@ -657,6 +679,7 @@ object PhoneScenes {
         } catch (_: Exception) {
             mutableListOf()
         }
+        return withBase(prefs, list)
     }
 
     fun save(prefs: android.content.SharedPreferences, list: List<PhoneScene>) {

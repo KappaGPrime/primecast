@@ -1166,6 +1166,10 @@ class LiveController(
 
     private fun setSceneCamera(mode: String) {
         val sc = PhoneScenes.current(prefs) ?: return
+        if (PhoneScenes.isBase(sc) && mode == "none") {
+            toast("Nella «${PhoneScenes.BASE_NAME}» la fotocamera resta sempre: per una scena senza, creane una nuova col +.")
+            return
+        }
         val all = PhoneScenes.load(prefs)
         all.firstOrNull { it.id == sc.id }?.camera = mode
         PhoneScenes.save(prefs, all)
@@ -1272,6 +1276,10 @@ class LiveController(
     }
 
     private fun sceneMenu(sc: PhoneScene) {
+        if (PhoneScenes.isBase(sc)) {
+            toast("«${PhoneScenes.BASE_NAME}» è fissa: fotocamera e chat già pronte. Le tue scene le crei col +.")
+            return
+        }
         AlertDialog.Builder(activity)
             .setTitle(sc.name)
             .setItems(arrayOf("Rinomina", "Duplica", "Sposta a sinistra", "Sposta a destra", "Elimina")) { _, i ->
@@ -1286,7 +1294,8 @@ class LiveController(
                     1 -> addScene(sc.name + " (copia)", sc.sources) // la copia diventa la scena attiva
                     2, 3 -> {
                         val to = if (i == 2) idx - 1 else idx + 1
-                        if (idx >= 0 && to in all.indices) {
+                        // la scena base resta sempre la prima
+                        if (idx >= 0 && to in all.indices && !PhoneScenes.isBase(all[to])) {
                             val x = all.removeAt(idx)
                             all.add(to, x)
                             PhoneScenes.save(prefs, all)

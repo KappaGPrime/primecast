@@ -199,6 +199,9 @@ class MainActivity : AppCompatActivity() {
             Live.phase != Live.Phase.OFF && Live.phase != Live.Phase.PREVIEW -> "live"
             else -> "home"
         }
+        // all'apertura la Diretta parte dalla «Scena base» (fotocamera e chat pronte)
+        if (savedInstanceState == null && savedPage == "home")
+            getSharedPreferences("live", MODE_PRIVATE).edit().putString("scene_current", PhoneScenes.BASE_ID).apply()
         nav.selectedItemId = when (savedPage) {
             "regia" -> R.id.navRegia
             "live" -> R.id.navLive
