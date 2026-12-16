@@ -2,6 +2,7 @@ name: Prova Discord 🎥
 
 on:
   push:
+    branches: [main]
     paths: ['tools/discord-prova/**', '.github/workflows/discord-prova.yaml']
   workflow_dispatch:
 
