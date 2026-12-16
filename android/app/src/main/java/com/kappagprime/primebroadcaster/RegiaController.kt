@@ -187,6 +187,26 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         }
     }
 
+    // Dichiarate PRIMA di init: init disegna già la regia, e in Kotlin una proprietà dichiarata dopo
+    // vale ancora «null» in quel momento (era la causa dell'app che si chiudeva all'avvio).
+    private var precheckButton: MaterialButton? = null
+    private var lastPrecheck: JSONArray? = null
+    private var replayButton: MaterialButton? = null
+    private var icDevices = JSONArray()
+    private var icMe = ""
+    private var icTarget = "all"
+    private var icBox: LinearLayout? = null
+    private var icTargetButton: MaterialButton? = null
+    private var icPtt: MaterialButton? = null
+    private var icListen: com.google.android.material.materialswitch.MaterialSwitch? = null
+    private val icClear = Runnable { renderIntercom() }
+    private var layouts = JSONObject()
+    private var arrangeButton: MaterialButton? = null
+    private val SCENE_COLORS = listOf(
+        "" to "Normale", "#FF4D6A" to "Rosso", "#FF9F1A" to "Arancione", "#FFC83D" to "Giallo",
+        "#3CDC8C" to "Verde", "#4DA3FF" to "Azzurro", "#B07CFF" to "Viola"
+    )
+
     init {
         chatScroll.settings.javaScriptEnabled = true
         chatScroll.settings.domStorageEnabled = true
@@ -909,8 +929,6 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
     private var extrasCam: MaterialSwitch? = null
 
     // «Controlla se sono pronto per andare in live»: i controlli li fa il plugin sul PC (gratis)
-    private var precheckButton: MaterialButton? = null
-    private var lastPrecheck: JSONArray? = null
 
     private fun ensurePrecheckButton() {
         if (precheckButton != null) return
@@ -927,7 +945,6 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
     }
 
     // --- Replay istantanei: salva gli ultimi secondi e rimandali in onda (buffer replay di OBS) ---
-    private var replayButton: MaterialButton? = null
 
     private fun ensureReplayButton() {
         if (replayButton != null) return
@@ -993,14 +1010,6 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
     }
 
     // --- Interfono: tieni premuto per parlare allo streamer (o agli altri registi) ---------------------
-    private var icDevices = JSONArray()
-    private var icMe = ""
-    private var icTarget = "all"
-    private var icBox: LinearLayout? = null
-    private var icTargetButton: MaterialButton? = null
-    private var icPtt: MaterialButton? = null
-    private var icListen: com.google.android.material.materialswitch.MaterialSwitch? = null
-    private val icClear = Runnable { renderIntercom() }
 
     private fun icAnnounce() {
         val want = icListen?.isChecked == true
@@ -1542,8 +1551,6 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
 
     // --- disposizione della regia: ordine, scene e fonti nascoste, colori, grandezza dei tasti ---
     // Una per raccolta di scene di OBS, salvata nella stanza della regia: la vedono uguale tutti i registi.
-    private var layouts = JSONObject()
-    private var arrangeButton: MaterialButton? = null
 
     private fun currentLayout(): JSONObject =
         layouts.optJSONObject(state?.optString("collection").orEmpty()) ?: JSONObject()
@@ -1560,10 +1567,6 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         return all.sortedBy { pos[it.first] ?: (10_000 + all.indexOf(it)) }
     }
 
-    private val SCENE_COLORS = listOf(
-        "" to "Normale", "#FF4D6A" to "Rosso", "#FF9F1A" to "Arancione", "#FFC83D" to "Giallo",
-        "#3CDC8C" to "Verde", "#4DA3FF" to "Azzurro", "#B07CFF" to "Viola"
-    )
 
     private fun ensureArrangeButton() {
         if (arrangeButton != null) return
