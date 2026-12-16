@@ -86,6 +86,60 @@ namespace ProvaDiscord
         public string Name = ""; // nome letto sotto il riquadro
         public string Person = ""; // persona configurata riconosciuta
         public double Score;
+        public string Source = ""; // "nome" (letto), "accessibilità", "seguito" (inseguimento)
+        public float[] Thumb;      // miniatura 8×8 a colori del riquadro (solo per riconoscerlo quando si sposta)
+    }
+
+    // Una persona riconosciuta almeno una volta: dove sta e com'è il suo riquadro (miniatura dei colori,
+    // non la faccia: nessun riconoscimento facciale). Serve a seguirla quando il nome sparisce.
+    class Track
+    {
+        public string Person;
+        public Rectangle R;
+        public float[] Thumb;
+        public DateTime Seen;
+    }
+
+    static class Thumbs
+    {
+        public static float[] Of(Bitmap src, Rectangle r)
+        {
+            var c = Rectangle.Intersect(r, new Rectangle(0, 0, src.Width, src.Height));
+            if (c.Width < 8 || c.Height < 8) return null;
+            // si tiene la parte centrale (i bordi cambiano quando qualcuno parla o col mouse sopra)
+            c.Inflate(-c.Width / 8, -c.Height / 6);
+            using var t = new Bitmap(8, 8);
+            using (var g = Graphics.FromImage(t))
+            {
+                g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBilinear;
+                g.DrawImage(src, new Rectangle(0, 0, 8, 8), c, GraphicsUnit.Pixel);
+            }
+            var v = new float[8 * 8 * 3];
+            for (int y = 0; y < 8; y++)
+                for (int x = 0; x < 8; x++)
+                {
+                    var p = t.GetPixel(x, y);
+                    int i = (y * 8 + x) * 3;
+                    v[i] = p.R; v[i + 1] = p.G; v[i + 2] = p.B;
+                }
+            return v;
+        }
+
+        public static double Dist(float[] a, float[] b)
+        {
+            if (a == null || b == null) return double.MaxValue;
+            double s = 0;
+            for (int i = 0; i < a.Length; i++) { double d = a[i] - b[i]; s += d * d; }
+            return Math.Sqrt(s / a.Length);
+        }
+
+        public static double Overlap(Rectangle a, Rectangle b)
+        {
+            var i = Rectangle.Intersect(a, b);
+            if (i.IsEmpty) return 0;
+            double inter = i.Width * (double)i.Height;
+            return inter / (a.Width * (double)a.Height + b.Width * (double)b.Height - inter);
+        }
     }
 
     static class Detector
@@ -252,10 +306,20 @@ namespace ProvaDiscord
         double totalMs;
         DateTime started;
         string uiaReport = "(non provata)";
+        readonly Dictionary<string, Track> tracks = new Dictionary<string, Track>();
+        readonly Dictionary<string, int> personTracked = new Dictionary<string, int>();
+        readonly Dictionary<string, int> personUia = new Dictionary<string, int>();
+        int trackErrors; // l'inseguimento diceva una persona, il nome letto un'altra
+        readonly List<string> errorLog = new List<string>();
+        // accessibilità: nomi e rettangoli che Discord dice ai lettori di schermo (aggiornati in sottofondo)
+        List<(string name, Rectangle r)> uiaItems = new List<(string, Rectangle)>();
+        DateTime uiaAt = DateTime.MinValue;
+        bool uiaBusy;
+        int uiaRuns, uiaUseful;
 
         public MainForm()
         {
-            Text = "Prova Discord · Prime Broadcaster";
+            Text = "Prova Discord 2 · Prime Broadcaster";
             Width = 1280; Height = 800;
             BackColor = Color.FromArgb(22, 23, 29); ForeColor = Color.FromArgb(230, 231, 238);
             var top = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(6) };
@@ -330,14 +394,66 @@ namespace ProvaDiscord
                     var best = ppl.Select(p => (p, s: Detector.Similar(p, t.Name))).OrderByDescending(x => x.s).FirstOrDefault();
                     if (best.p != null && best.s >= 0.7) { t.Person = best.p; t.Score = best.s; }
                 }
+                // accessibilità: si rilegge in sottofondo ogni 15 secondi (e subito la prima volta)
+                if (!uiaBusy && DateTime.Now - uiaAt > TimeSpan.FromSeconds(15)) _ = RefreshUia(h);
+                var items = uiaItems;
+                foreach (var t in tiles)
+                {
+                    if (t.Person.Length > 0) { t.Source = "nome"; continue; }
+                    foreach (var (name, r) in items)
+                    {
+                        if (!t.R.Contains(new Point(r.X + r.Width / 2, r.Y + r.Height / 2))) continue;
+                        var best = ppl.Select(p => (p, s: Detector.Similar(p, name))).OrderByDescending(x => x.s).FirstOrDefault();
+                        if (best.p != null && best.s >= 0.7) { t.Person = best.p; t.Score = best.s; t.Source = "accessibilità"; break; }
+                    }
+                }
+                // inseguimento: i riquadri senza nome prendono la persona che era lì (stesso posto)
+                // o che è stata spostata (stessa miniatura dei colori), solo se non ci sono dubbi
+                foreach (var t in tiles) t.Thumb = Thumbs.Of(bmp, t.R);
+                foreach (var t in tiles.Where(t => t.Person.Length > 0))
+                {
+                    if (tracks.ContainsKey(t.Person) && t.Source == "nome")
+                    {
+                        // controllo: la persona che l'inseguimento metteva in questo riquadro è quella giusta?
+                        var claimed = tracks.Values.FirstOrDefault(k => k.Person != t.Person && Thumbs.Overlap(k.R, t.R) > 0.6 && (DateTime.Now - k.Seen).TotalSeconds < 3);
+                        if (claimed != null && lastTiles.Any(lt => lt.Source == "seguito" && lt.Person == claimed.Person && Thumbs.Overlap(lt.R, t.R) > 0.6))
+                        {
+                            trackErrors++;
+                            errorLog.Add($"{DateTime.Now:HH:mm:ss}  l'inseguimento diceva {claimed.Person}, il nome letto è {t.Person}");
+                        }
+                    }
+                    tracks[t.Person] = new Track { Person = t.Person, R = t.R, Thumb = t.Thumb, Seen = DateTime.Now };
+                }
+                var free = tracks.Values.Where(k => !tiles.Any(t => t.Person == k.Person)).ToList();
+                foreach (var t in tiles.Where(t => t.Person.Length == 0))
+                {
+                    // 1) stesso posto e miniatura simile
+                    var same = free.Where(k => Thumbs.Overlap(k.R, t.R) > 0.6 && Thumbs.Dist(k.Thumb, t.Thumb) < 40).ToList();
+                    Track pick = same.Count == 1 ? same[0] : null;
+                    if (pick == null)
+                    {
+                        // 2) spostato: la miniatura più simile, solo se è chiaramente la più simile
+                        var c = free.Select(k => (k, d: Thumbs.Dist(k.Thumb, t.Thumb))).OrderBy(x => x.d).ToList();
+                        if (c.Count > 0 && c[0].d < 28 && (c.Count == 1 || c[1].d > c[0].d * 1.6)) pick = c[0].k;
+                    }
+                    if (pick == null) continue;
+                    t.Person = pick.Person; t.Source = "seguito";
+                    free.Remove(pick);
+                    tracks[pick.Person] = new Track { Person = pick.Person, R = t.R, Thumb = t.Thumb, Seen = DateTime.Now };
+                }
+                foreach (var t in tiles.Where(t => t.Person.Length > 0))
+                {
+                    var dict = t.Source == "seguito" ? personTracked : t.Source == "accessibilità" ? personUia : null;
+                    if (dict != null) dict[t.Person] = dict.TryGetValue(t.Person, out int v0) ? v0 + 1 : 1;
+                }
                 if (tiles.Count > 0) framesWithTiles++;
-                foreach (var g in tiles.Where(t => t.Person.Length > 0).GroupBy(t => t.Person))
+                foreach (var g in tiles.Where(t => t.Person.Length > 0 && t.Source == "nome").GroupBy(t => t.Person))
                 {
                     personSeen[g.Key] = personSeen.TryGetValue(g.Key, out int c) ? c + 1 : 1;
                     if (g.Count() > 1) personTwice[g.Key] = personTwice.TryGetValue(g.Key, out int c2) ? c2 + 1 : 1;
                 }
                 // la griglia di Discord è cambiata?
-                string key = string.Join("|", tiles.OrderBy(t => t.R.Y / 40).ThenBy(t => t.R.X).Select(t => $"{t.Person}@{t.R.X / 40},{t.R.Y / 40}"));
+                string key = string.Join("|", tiles.OrderBy(t => t.R.Y / 40).ThenBy(t => t.R.X).Select(t => $"{t.R.X / 40},{t.R.Y / 40},{t.R.Width / 40}"));
                 if (key != lastLayoutKey)
                 {
                     if (lastLayoutKey.Length > 0) { layoutChanges++; events.Add($"{DateTime.Now:HH:mm:ss}  griglia cambiata: {tiles.Count} riquadri · " + string.Join(", ", tiles.Select(t => t.Person.Length > 0 ? t.Person : (t.Name.Length > 0 ? "?" + t.Name : "?")))); }
@@ -374,10 +490,12 @@ namespace ProvaDiscord
             foreach (var t in tiles)
             {
                 bool ok = t.Person.Length > 0;
-                using var pen = new Pen(ok ? Color.FromArgb(60, 220, 140) : Color.FromArgb(255, 200, 61), Math.Max(3, src.Width / 400f));
+                var col = !ok ? Color.FromArgb(255, 200, 61) : t.Source == "seguito" ? Color.FromArgb(77, 163, 255) : Color.FromArgb(60, 220, 140);
+                using var pen = new Pen(col, Math.Max(3, src.Width / 400f));
                 g.DrawRectangle(pen, t.R);
                 int pos = ok ? ppl.IndexOf(t.Person) + 1 : 0;
-                string label = ok ? $"Posizione {pos} · {t.Person}" : (t.Name.Length > 0 ? $"? «{t.Name}»" : "? nome non letto");
+                string how = t.Source == "seguito" ? " (seguito)" : t.Source == "accessibilità" ? " (accessibilità)" : "";
+                string label = ok ? $"Posizione {pos} · {t.Person}{how}" : (t.Name.Length > 0 ? $"? «{t.Name}»" : "? nome non letto");
                 var size = g.MeasureString(label, font);
                 g.FillRectangle(new SolidBrush(Color.FromArgb(200, 0, 0, 0)), t.R.X + 6, t.R.Y + 6, size.Width + 8, size.Height + 4);
                 g.DrawString(label, font, ok ? Brushes.LightGreen : Brushes.Gold, t.R.X + 10, t.R.Y + 8);
@@ -391,7 +509,7 @@ namespace ProvaDiscord
             sb.AppendLine($"Riquadri trovati: {tiles.Count}   (scritte lette: {ocrLines}, {ms:0} ms)");
             int i = 1;
             foreach (var t in tiles.OrderBy(t => t.R.Y / 40).ThenBy(t => t.R.X))
-                sb.AppendLine($"  {i++}. {(t.Person.Length > 0 ? t.Person + $"  ({t.Score:P0})" : "?")}   letto: «{t.Name}»");
+                sb.AppendLine($"  {i++}. {(t.Person.Length > 0 ? t.Person + $"  [{t.Source}]" : "?")}   letto: «{t.Name}»");
             sb.AppendLine();
             sb.AppendLine("Posizioni assegnate:");
             int n = 1;
@@ -402,9 +520,58 @@ namespace ProvaDiscord
             }
             sb.AppendLine();
             sb.AppendLine($"Durata della prova: {(DateTime.Now - started):hh\\:mm\\:ss} · fotogrammi analizzati: {frames}");
-            sb.AppendLine($"Cambi della griglia visti: {layoutChanges}");
+            sb.AppendLine($"Cambi della griglia visti: {layoutChanges} · errori dell'inseguimento: {trackErrors}");
+            sb.AppendLine($"Accessibilità: {uiaRuns} letture, {uiaUseful} con nomi utili ({uiaItems.Count} scritte ora)");
             foreach (var e in events.Skip(Math.Max(0, events.Count - 8))) sb.AppendLine("  " + e);
             info.Text = sb.ToString();
+        }
+
+        // Lettura in sottofondo di quello che Discord dice ai lettori di schermo: scritte con il loro rettangolo
+        async Task RefreshUia(IntPtr h)
+        {
+            uiaBusy = true;
+            try
+            {
+                Win.GetWindowRect(h, out Win.RECT wr);
+                var ppl = People();
+                var list = await Task.Run(() =>
+                {
+                    var outL = new List<(string, Rectangle)>();
+                    try
+                    {
+                        var root = System.Windows.Automation.AutomationElement.FromHandle(h);
+                        var walker = System.Windows.Automation.TreeWalker.RawViewWalker;
+                        var stack = new Stack<(System.Windows.Automation.AutomationElement, int)>();
+                        stack.Push((root, 0));
+                        int count = 0;
+                        var swt = Stopwatch.StartNew();
+                        while (stack.Count > 0 && count < 8000 && swt.ElapsedMilliseconds < 8000)
+                        {
+                            var (el, depth) = stack.Pop();
+                            count++;
+                            try
+                            {
+                                string name = el.Current.Name;
+                                var r = el.Current.BoundingRectangle;
+                                if (!string.IsNullOrWhiteSpace(name) && r.Width > 0 && !double.IsInfinity(r.Width))
+                                    outL.Add((name, new Rectangle((int)r.X - wr.L, (int)r.Y - wr.T, (int)r.Width, (int)r.Height)));
+                            }
+                            catch { }
+                            if (depth > 45) continue;
+                            var child = walker.GetFirstChild(el);
+                            while (child != null) { stack.Push((child, depth + 1)); child = walker.GetNextSibling(child); }
+                        }
+                    }
+                    catch { }
+                    return outL;
+                });
+                uiaRuns++;
+                if (list.Any(x => ppl.Any(p => Detector.Similar(p, x.Item1) >= 0.7))) uiaUseful++;
+                uiaItems = list;
+                uiaReport = $"{uiaRuns} letture, {uiaUseful} con nomi delle persone. Ultima: {list.Count} scritte; con nomi delle persone:\r\n" +
+                    string.Join("\r\n", list.Where(x => ppl.Any(p => Detector.Similar(p, x.Item1) >= 0.7)).Take(40).Select(x => $"  «{x.Item1}» {x.Item2}"));
+            }
+            finally { uiaAt = DateTime.Now; uiaBusy = false; }
         }
 
         async Task TryAccessibility()
@@ -464,7 +631,11 @@ namespace ProvaDiscord
             sb.AppendLine();
             sb.AppendLine("Persone (fotogrammi in cui è stata riconosciuta / dubbi = trovata in due riquadri):");
             foreach (var p in People())
-                sb.AppendLine($"  {p}: {(personSeen.TryGetValue(p, out int c) ? c : 0)} su {frames} · dubbi: {(personTwice.TryGetValue(p, out int d) ? d : 0)}");
+                sb.AppendLine($"  {p}: nome letto {(personSeen.TryGetValue(p, out int c) ? c : 0)} · accessibilità {(personUia.TryGetValue(p, out int u) ? u : 0)} · seguito {(personTracked.TryGetValue(p, out int tr) ? tr : 0)} · su {frames} · dubbi: {(personTwice.TryGetValue(p, out int d) ? d : 0)}");
+            sb.AppendLine();
+            sb.AppendLine($"Errori dell'inseguimento (persona sbagliata): {trackErrors}");
+            foreach (var e in errorLog) sb.AppendLine("  " + e);
+            sb.AppendLine($"Accessibilità: {uiaRuns} letture, {uiaUseful} con nomi delle persone");
             sb.AppendLine();
             sb.AppendLine("Ultimo fotogramma:");
             foreach (var t in lastTiles) sb.AppendLine($"  {t.R}  letto «{t.Name}» → {(t.Person.Length > 0 ? t.Person : "?")}");
