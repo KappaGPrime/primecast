@@ -147,7 +147,7 @@ void startUpload(const QString &path, QPointer<QPushButton> btn)
 				QJsonObject st = load();
 				QJsonObject up = st.value("uploaded").toObject();
 				up[QFileInfo(path).fileName()] = QJsonObject{{"at", (double)QDateTime::currentSecsSinceEpoch()}, {"service", dest}, {"id", *fileId},
-					{"keep", st.value("uploaded").toObject().value(QFileInfo(path).fileName()).toObject().value("keep").toBool()}};
+					{"remove", st.value("uploaded").toObject().value(QFileInfo(path).fileName()).toObject().value("remove").toBool()}};
 				st["uploaded"] = up;
 				QJsonObject q = st.value("queue").toObject();
 				q.remove(QFileInfo(path).fileName());
@@ -180,8 +180,9 @@ QWidget *section(QWidget *parent)
 	QJsonObject st = load();
 
 	auto *hint = new QLabel(QString::fromUtf8(
-		"Le registrazioni vanno nel cloud che scegli. Dopo il caricamento restano sul PC ancora 3 giorni, poi "
-		"si cancellano da sole per liberare spazio."));
+		"Le registrazioni vanno nel cloud che scegli e restano anche sul PC. Dal PC non si cancella mai niente "
+		"da solo: solo se spunti «Cancella dal PC» su una registrazione, quella si toglie dal PC 3 giorni dopo "
+		"il caricamento (e solo se nel cloud c'è davvero)."));
 	hint->setWordWrap(true);
 	hint->setStyleSheet("color: #8a8d9a;");
 	lay->addWidget(hint);
@@ -291,7 +292,7 @@ QWidget *section(QWidget *parent)
 			mark->setToolTip(QString::fromUtf8("Ultimo controllo: ") + info.value("check").toString());
 		mark->setFixedWidth(18);
 		QString when;
-		if (ok && info.value("keep").toBool())
+		if (ok && !info.value("remove").toBool())
 			when = QString::fromUtf8(" · <span style='color:#3cdc8c'>nel cloud, resta anche sul PC</span>");
 		else if (ok) {
 			// il giorno in cui verrà tolto dal PC (3 giorni dopo il caricamento)
@@ -319,16 +320,19 @@ QWidget *section(QWidget *parent)
 		col->addWidget(bar);
 		row->addLayout(col, 1);
 		if (ok) {
-			// spunta per tenere questo file sul PC anche dopo i 3 giorni
-			auto *keep = new QCheckBox(QString::fromUtf8("Non cancellare dal PC"));
-			keep->setChecked(info.value("keep").toBool());
+			// Sicurezza: di base dal PC non si cancella niente; la spunta va messa apposta
+			auto *keep = new QCheckBox(QString::fromUtf8("Cancella dal PC dopo 3 giorni"));
+			keep->setToolTip(QString::fromUtf8("Toglie la registrazione dal PC 3 giorni dopo il caricamento, "
+							   "solo se nel cloud c'è davvero"));
+			keep->setChecked(info.value("remove").toBool());
 			QString fname = fi.fileName();
 			QPointer<QLabel> nameGuard(name);
 			QObject::connect(keep, &QCheckBox::toggled, box, [fname](bool on) {
 				QJsonObject st = load();
 				QJsonObject up = st.value("uploaded").toObject();
 				QJsonObject u = up.value(fname).toObject();
-				u["keep"] = on;
+				u["remove"] = on;
+				u.remove("keep");
 				up[fname] = u;
 				st["uploaded"] = up;
 				save(st);
@@ -485,7 +489,8 @@ void cleanup()
 	bool changed = false;
 	for (auto it = uploaded.begin(); it != uploaded.end(); ++it) {
 		QJsonObject u = it.value().toObject();
-		if (u.value("deleted").toBool() || u.value("keep").toBool() || u.value("gone").toBool())
+		// dal PC si cancella SOLO quello che hai spuntato tu («Cancella dal PC dopo 3 giorni»)
+		if (u.value("deleted").toBool() || !u.value("remove").toBool() || u.value("gone").toBool())
 			continue;
 		if (now - (qint64)u.value("at").toDouble() >= 3 * 24 * 3600 && u.value("verified").toDouble() > now - 6 * 3600) {
 			QFile::remove(dir.filePath(it.key()));
