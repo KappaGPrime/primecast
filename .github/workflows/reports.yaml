@@ -24,6 +24,7 @@ jobs:
           python3 - <<'PY'
           import json
           d = json.load(open('segnalazioni.json'))
+          print('::notice title=Totale::' + str(len(d)) + ' segnalazioni; ultime: ' + ', '.join(str(r.get('at', '')) for r in d[-5:]))
           for r in d[-10:]:
               t = r.get('stack') or r.get('trace') or r.get('error') or r.get('message') or ''
               head = ' | '.join(str(r.get(k, '')) for k in ('at', 'app', 'version', 'device', 'kind', 'type'))
