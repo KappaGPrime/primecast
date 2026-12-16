@@ -1,6 +1,9 @@
 import { CHAT_HTML } from './chat.js';
 import { PRIVACY_HTML } from './privacy.js';
 import { loginRoute, kickRefresh, cleanLogins } from './login.js';
+import { kickRoute, ensureKickSubscriptions, KickRoom } from './kick.js';
+import { KICK_CHAT_HTML } from './kick_chat.js';
+export { KickRoom };
 // Prime Broadcaster - custode dei file grandi su Cloudflare R2 (pubblicato da Workers Builds).
 //
 // Il plugin non ha nessuna chiave di R2: manda il token dell'accesso con Twitch (Supabase),
@@ -137,12 +140,14 @@ export default {
 		if (parts[1] === 'regia' && parts[2] === 'status') return regiaStatus(request, env, url);
 		// Accesso con Kick e YouTube (vedi login.js)
 		if (parts[1] === 'login') return loginRoute(request, env, url, parts, { json, error });
+		// Kick: webhook degli eventi, chat ed eventi in tempo reale, invio messaggi (vedi kick.js)
+		if (parts[1] === 'kick') return kickRoute(request, env, url, parts, { json, error });
 		if (parts[1] === 'regia') return regiaConnect(request, env, url);
 		if (parts[1] === 'pipe') return pipeConnect(request, env, url);
 		// Impostazioni pubbliche per il plugin e l'app (cambiano senza aggiornarli)
 		// Pagina della chat con tutte le emote (pannello «Chat Prime Broadcaster»)
 		if (parts[1] === 'chat')
-			return new Response(CHAT_HTML, {
+			return new Response(url.searchParams.get('platform') === 'kick' ? KICK_CHAT_HTML : CHAT_HTML, {
 				headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' },
 			});
 		// Impostazioni lette da app e plugin all'avvio, con gli «interruttori» (funzioni spegnibili da noi

@@ -17,6 +17,10 @@ class_name = "RegiaRoom"
 name = "PIPE"
 class_name = "PhonePipe"
 
+[[durable_objects.bindings]]
+name = "KICK"
+class_name = "KickRoom"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["RegiaRoom"]
@@ -24,6 +28,10 @@ new_sqlite_classes = ["RegiaRoom"]
 [[migrations]]
 tag = "v2"
 new_sqlite_classes = ["PhonePipe"]
+
+[[migrations]]
+tag = "v3"
+new_sqlite_classes = ["KickRoom"]
 
 [triggers]
 crons = ["17 4 * * *"]

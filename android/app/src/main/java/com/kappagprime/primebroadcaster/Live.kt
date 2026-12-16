@@ -86,6 +86,7 @@ object Live {
     private var projection: android.media.projection.MediaProjection? = null
     @Volatile private var overlayAudio: OverlayAudio? = null
     private var events: TwitchEvents? = null
+    private var kickChat: KickChat? = null
 
     @Volatile private var publishing = false
     @Volatile private var waitKey = true
@@ -183,7 +184,14 @@ object Live {
     }
 
     private fun startChatAndEvents() {
-        // Chat e avvisi di Kick/YouTube arrivano con i prossimi aggiornamenti: qui solo Twitch
+        // Kick: chat e avvisi insieme, dal nostro server (webhook di Kick)
+        if (Auth.loggedIn && Auth.platform == Platform.KICK) {
+            val ov = overlay ?: return
+            kickChat = KickChat({ ov.addChat(it) }, { ov.pushAlert(it) }, { ok -> eventsConnected = ok; notifyChanged() })
+                .also { it.start(Auth.platformChannelId) }
+            return
+        }
+        // YouTube: col prossimo aggiornamento
         if (Auth.loggedIn && Auth.platform != Platform.TWITCH) return
         val login = TwitchApi.login.ifEmpty { Auth.login }
         val ov = overlay ?: return
@@ -220,11 +228,11 @@ object Live {
         phase = Phase.STARTING
         error = null
         userStopped = false
-        status = "Chiedo la chiave della diretta a Twitch…"
+        status = "Chiedo la chiave della diretta a ${Auth.platformLabel}…"
         notifyChanged()
         Thread {
             val key = try {
-                TwitchApi.streamKey()
+                PlatformApi.ingestUrl()
             } catch (e: Exception) {
                 null
             }
@@ -232,12 +240,12 @@ object Live {
                 if (phase != Phase.STARTING) return@post
                 if (key == null) {
                     fail(
-                        if (!TwitchApi.hasTokens) "Manca il permesso di Twitch per la diretta: esci e rientra con Twitch (dalla pagina «Invia al PC»)."
-                        else "Twitch non mi ha dato la chiave della diretta. Controlla la connessione e riprova."
+                        if (!PlatformApi.hasTokens) "Manca il permesso di ${Auth.platformLabel} per la diretta: esci e rientra con ${Auth.platformLabel} (toccando il tuo nome)."
+                        else "${Auth.platformLabel} non mi ha dato la chiave della diretta (${PlatformApi.lastError}). Controlla la connessione e riprova."
                     )
                     return@post
                 }
-                url = Config.TWITCH_INGEST + key
+                url = key
                 startEncoders()
             }
         }.start()
@@ -245,7 +253,7 @@ object Live {
 
     private fun startEncoders() {
         val cam = camera ?: return fail("Fotocamera non pronta.")
-        status = "Collegamento a Twitch…"
+        status = "Collegamento a ${Auth.platformLabel}…"
         notifyChanged()
         sps = null
         publishing = false
@@ -443,7 +451,7 @@ object Live {
             }
             if (ticks++ % 15 == 0) Thread {
                 val v = try {
-                    TwitchApi.viewers()
+                    PlatformApi.viewers()
                 } catch (_: Exception) {
                     null
                 }
@@ -669,6 +677,8 @@ object Live {
         orientationListener = null
         chat?.stop()
         chat = null
+        kickChat?.stop()
+        kickChat = null
         events?.stop()
         events = null
         val cam = camera
@@ -692,7 +702,7 @@ object Live {
     fun sendChat(text: String, done: (String?) -> Unit) {
         Thread {
             val err = try {
-                TwitchApi.sendChat(text)
+                PlatformApi.sendChat(text)
             } catch (e: Exception) {
                 e.message ?: "errore"
             }

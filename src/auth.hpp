@@ -23,8 +23,10 @@ public:
 	// Piattaforma dell'account: "twitch", "kick" o "youtube"
 	QString platform();
 	static QString platformLabel(const QString &p);
-	// Token di Kick/YouTube ricevuti all'accesso (per diretta, chat e titolo: prossimi passi)
+	// Token di Kick/YouTube ricevuti all'accesso; dal thread di lavoro (lo rinnova se scade)
 	QString platformAccessToken();
+	// ID del canale sulla piattaforma (Kick: broadcaster_user_id)
+	QString platformChannelId();
 
 	// Dal thread di lavoro: restituisce un token valido (lo rinnova se scaduto). Vuoto se non collegato.
 	QString accessToken(QString &error);
@@ -58,6 +60,7 @@ private:
 	QString pAccess;
 	QString pRefresh;
 	qint64 pExpiresAt = 0;
+	QString pChannel;
 	QString loginPlatform;
 
 	QTcpServer *server = nullptr;

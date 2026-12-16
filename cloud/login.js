@@ -1,3 +1,4 @@
+import { ensureKickSubscriptions } from './kick.js';
 // Accesso con Kick e YouTube (Twitch passa direttamente da Supabase).
 //
 // Supabase non ha Kick e per YouTube servono i permessi del canale, quindi l'accesso passa da qui:
@@ -278,6 +279,9 @@ export async function loginRoute(request, env, url, parts, deps) {
 			if (!tr.ok || !tj.access_token) throw new Error(`token ${p.name}: ${tr.status} ${JSON.stringify(tj).slice(0, 200)}`);
 			const profile = platform === 'kick' ? await kickProfile(tj.access_token) : await youtubeProfile(tj.access_token);
 			const session = await supabaseSession(env, platform, profile);
+			// Kick: iscrizione subito a chat ed eventi del canale (se non va, si riprova quando si apre la chat)
+			if (platform === 'kick')
+				await ensureKickSubscriptions(env, profile.channelId).catch(() => {});
 			const pbcode = randomString(32);
 			await env.FILES.put(
 				`_login/${pbcode}.json`,

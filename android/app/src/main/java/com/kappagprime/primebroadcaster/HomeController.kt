@@ -310,6 +310,7 @@ class HomeController(
 // Novità dell'app mostrate nella Home (le più recenti in alto)
 object News {
     val items = listOf(
+        "Diretta su Kick" to "Chi entra con Kick va in diretta dal telefono su Kick, con chat, avvisi (follow, sub, KICKs), titolo e categoria.",
         "Entra con Twitch, Kick o YouTube" to "Alla prima apertura scegli dove fai le dirette: l'app si adatta a quella piattaforma.",
         "Nuova Home" to "Da qui vedi il tuo account, se il PC e OBS sono collegati e se sei in diretta, e vai subito alla funzione che ti serve.",
     )

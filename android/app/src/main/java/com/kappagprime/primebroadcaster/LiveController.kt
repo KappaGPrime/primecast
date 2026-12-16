@@ -537,8 +537,8 @@ class LiveController(
 
     private fun proceedGo() {
         if (Live.phase != Live.Phase.PREVIEW) return
-        // Kick e YouTube: la diretta dal telefono arriva con i prossimi aggiornamenti
-        if (!Demo.on && Auth.platform != Platform.TWITCH) {
+        // YouTube: la diretta dal telefono arriva col prossimo aggiornamento
+        if (!Demo.on && Auth.loggedIn && Auth.platform == Platform.YOUTUBE) {
             AlertDialog.Builder(activity)
                 .setMessage("La diretta dal telefono su ${Auth.platformLabel} arriva con il prossimo aggiornamento. Per ora puoi preparare scene e fonti.")
                 .setPositiveButton("Ok", null)
@@ -592,12 +592,12 @@ class LiveController(
         val g = gameId
         Thread {
             val ok = try {
-                TwitchApi.updateChannel(t, g)
+                PlatformApi.updateChannel(t, g)
             } catch (_: Exception) {
                 false
             }
             main.post {
-                if (!ok) toast("Non sono riuscito a cambiare titolo o categoria su Twitch: ${TwitchApi.lastError}")
+                if (!ok) toast("Non sono riuscito a cambiare titolo o categoria su ${Auth.platformLabel}: ${PlatformApi.lastError}")
                 else {
                     if (t != null) currentTitle = t
                     gameName?.let { currentGame = it }
@@ -617,11 +617,11 @@ class LiveController(
     }
 
     private fun loadChannel() {
-        if (channelLoaded || !TwitchApi.hasTokens) return
+        if (channelLoaded || !PlatformApi.hasTokens) return
         channelLoaded = true
         Thread {
             val info = try {
-                TwitchApi.channelInfo()
+                PlatformApi.channelInfo()
             } catch (_: Exception) {
                 null
             }
@@ -676,9 +676,9 @@ class LiveController(
                 category.text = "Categoria: ${c.name}"
             }
         }
-        if (!TwitchApi.hasTokens) {
+        if (!PlatformApi.hasTokens) {
             v.findViewById<TextView>(R.id.liveChannelHint).text =
-                "Per titolo, categoria, alert e diretta serve il permesso di Twitch: esci e rientra con Twitch dalla pagina «Invia al PC»."
+                "Per titolo, categoria, alert e diretta serve il permesso di ${Auth.platformLabel}: esci e rientra con ${Auth.platformLabel} toccando il tuo nome."
         }
 
         val orient = v.findViewById<MaterialButtonToggleGroup>(R.id.liveOrient)
@@ -740,9 +740,10 @@ class LiveController(
         v.findViewById<View>(R.id.liveTestAlert).setOnClickListener { Live.testAlert() }
         v.findViewById<View>(R.id.liveResetPos).setOnClickListener { Live.overlay?.resetPositions(); edit.invalidate() }
         v.findViewById<TextView>(R.id.liveEventsHint).text = when {
-            !TwitchApi.hasTokens -> "Alert dell'app: arrivano dalla chat (sub, bit, raid). Per i follow serve rifare l'accesso con Twitch."
+            !PlatformApi.hasTokens -> "Alert dell'app: arrivano dalla chat (sub, bit, raid). Per i follow serve rifare l'accesso con Twitch."
+            Auth.platform == Platform.KICK && Live.eventsConnected -> "Alert dell'app collegati a Kick: follow, sub, sub regalate e KICKs."
             Live.eventsConnected -> "Alert dell'app collegati a Twitch: follow, sub, sub regalate, bit e raid."
-            else -> "Alert dell'app: collegamento a Twitch in corso…"
+            else -> "Alert dell'app: collegamento a ${Auth.platformLabel} in corso…"
         }
 
         v.findViewById<View>(R.id.liveCancel).setOnClickListener { dialog.dismiss() }
@@ -848,7 +849,7 @@ class LiveController(
 
     private fun pickCategory(onPick: (TwitchApi.Category) -> Unit) {
         val input = EditText(activity).apply {
-            hint = "Cerca (es. Just Chatting, Minecraft)"
+            hint = if (Auth.platform == Platform.KICK) "Cerca, almeno 3 lettere (es. Just Chatting)" else "Cerca (es. Just Chatting, Minecraft)"
             setSingleLine()
         }
         val box = LinearLayout(activity).apply {
@@ -864,7 +865,7 @@ class LiveController(
                 Thread {
                     var err: String? = null
                     val list = try {
-                        TwitchApi.searchCategories(q)
+                        PlatformApi.searchCategories(q)
                     } catch (e: Exception) {
                         err = e.message
                         emptyList()

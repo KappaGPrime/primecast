@@ -629,6 +629,13 @@ class MainActivity : AppCompatActivity() {
             getPreferences(MODE_PRIVATE).edit().putBoolean("sendChat", on).apply()
             if (on) {
                 val login = Auth.login
+                if (!Demo.on && Auth.platform == Platform.KICK) {
+                    // Kick: la nostra pagina della chat di Kick, in sola lettura
+                    if (web.url == null) web.loadUrl("${Config.CHAT_URL}?platform=kick&ro=1&channel=" +
+                        java.net.URLEncoder.encode(Auth.platformChannelId, "UTF-8") + "&name=" + java.net.URLEncoder.encode(Auth.login, "UTF-8"))
+                    web.visibility = View.VISIBLE
+                    return@setOnCheckedChangeListener
+                }
                 if (!Demo.on && Auth.platform != Platform.TWITCH) {
                     statusText.text = "La chat di ${Auth.platformLabel} qui arriva con il prossimo aggiornamento."
                     chatSwitch.isChecked = false

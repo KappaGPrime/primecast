@@ -149,6 +149,14 @@ object Auth {
         }
     }
 
+    // C'è un token di Kick/YouTube salvato (senza rinnovarlo: si può chiamare dall'interfaccia)
+    val hasPlatformTokens: Boolean
+        get() = platform != Platform.TWITCH && (prefs.getString("p_refresh", "").orEmpty().isNotEmpty() ||
+            prefs.getString("p_access", "").orEmpty().isNotEmpty())
+
+    // ID del canale sulla piattaforma (Kick: broadcaster_user_id; YouTube: id del canale)
+    val platformChannelId: String get() = prefs.getString("p_channel", "").orEmpty()
+
     // Token di Kick o YouTube (per diretta, chat, titolo...), rinnovato dal nostro server se scade.
     // Bloccante. Null se l'account non è Kick/YouTube o se va rifatto l'accesso.
     fun platformToken(): String? {

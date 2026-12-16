@@ -803,7 +803,7 @@ class LiveOverlay(private val context: android.content.Context) : GlOverlay {
     }
 }
 
-// Immagini delle emote di Twitch (scaricate una volta e tenute in memoria).
+// Immagini delle emote di Twitch e Kick (scaricate una volta e tenute in memoria).
 object Emotes {
     private val cache = LruCache<String, Bitmap>(300)
     private val loading = ConcurrentHashMap.newKeySet<String>()
@@ -815,7 +815,9 @@ object Emotes {
         if (!loading.add(id)) return null
         Thread {
             try {
-                val url = "https://static-cdn.jtvnw.net/emoticons/v2/$id/static/dark/3.0"
+                // emote di Kick: "kick:<id>"; le altre sono di Twitch
+                val url = if (id.startsWith("kick:")) "https://files.kick.com/emotes/${id.removePrefix("kick:")}/fullsize"
+                else "https://static-cdn.jtvnw.net/emoticons/v2/$id/static/dark/3.0"
                 client.newCall(Request.Builder().url(url).build()).execute().use { res ->
                     val bytes = res.body?.bytes()
                     val bmp = if (res.isSuccessful && bytes != null) BitmapFactory.decodeByteArray(bytes, 0, bytes.size) else null

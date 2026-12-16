@@ -146,6 +146,7 @@ void Auth::load()
 	pAccess = o.value("p_access").toString();
 	pRefresh = o.value("p_refresh").toString();
 	pExpiresAt = (qint64)o.value("p_expires_at").toDouble();
+	pChannel = o.value("p_channel").toString();
 }
 
 void Auth::save()
@@ -162,6 +163,7 @@ void Auth::save()
 		o["p_access"] = pAccess;
 		o["p_refresh"] = pRefresh;
 		o["p_expires_at"] = (double)pExpiresAt;
+		o["p_channel"] = pChannel;
 	}
 	QFile f(configFile("session.dat"));
 	if (f.open(QIODevice::WriteOnly | QIODevice::Truncate))
@@ -181,6 +183,7 @@ void Auth::clear()
 		pAccess.clear();
 		pRefresh.clear();
 		pExpiresAt = 0;
+		pChannel.clear();
 	}
 	QFile::remove(configFile("session.dat"));
 }
@@ -218,10 +221,52 @@ QString Auth::platformLabel(const QString &p)
 	return "Twitch";
 }
 
-QString Auth::platformAccessToken()
+QString Auth::platformChannelId()
 {
 	std::lock_guard<std::mutex> lock(mutex);
-	return pAccess;
+	return pChannel;
+}
+
+QString Auth::platformAccessToken()
+{
+	QString p, currentRefresh;
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		if (!pAccess.isEmpty() && pExpiresAt - 120 > QDateTime::currentSecsSinceEpoch())
+			return pAccess;
+		p = plat;
+		currentRefresh = pRefresh;
+	}
+	if (currentRefresh.isEmpty() || (p != "kick" && p != "youtube"))
+		return QString();
+	// Rinnovo dal nostro server (il segreto di Kick/Google resta lì)
+	QString err;
+	QString session = accessToken(err);
+	if (session.isEmpty())
+		return QString();
+	QJsonObject req;
+	req["refresh_token"] = currentRefresh;
+	std::string path = p == "kick" ? "/v1/oauth/kick/token" : "/v1/oauth/google/token";
+	HttpResponse res = http_request("POST", std::string(PRIMECAST_FILES_URL) + path,
+					{{"Content-Type", "application/json"},
+					 {"Authorization", "Bearer " + session.toStdString()}},
+					QJsonDocument(req).toJson(QJsonDocument::Compact).toStdString());
+	if (!res.ok())
+		return QString();
+	QJsonObject o = QJsonDocument::fromJson(QByteArray::fromStdString(res.body)).object();
+	QString a = o.value("access_token").toString();
+	if (a.isEmpty())
+		return QString();
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		pAccess = a;
+		pExpiresAt = QDateTime::currentSecsSinceEpoch() + o.value("expires_in").toInt(3600);
+		QString r = o.value("refresh_token").toString();
+		if (!r.isEmpty())
+			pRefresh = r;
+	}
+	save();
+	return a;
 }
 
 bool Auth::applyTokenResponse(const std::string &body, QString &error)
@@ -259,6 +304,8 @@ bool Auth::applyTokenResponse(const std::string &body, QString &error)
 			pAccess = t.value("access_token").toString();
 			pRefresh = t.value("refresh_token").toString();
 			pExpiresAt = (qint64)t.value("expires_at").toDouble();
+			QJsonValue cid = o.value("platform_profile").toObject().value("channelId");
+			pChannel = cid.isString() ? cid.toString() : QString::number((qint64)cid.toDouble());
 		}
 		save();
 		return true;

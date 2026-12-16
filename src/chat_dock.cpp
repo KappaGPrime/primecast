@@ -43,9 +43,29 @@ ChatDock::ChatDock(QWidget *parent) : QWidget(parent)
 
 void ChatDock::sendAuth()
 {
-	if (!browser || !Twitch::instance().linked())
+	if (!browser)
 		return;
 	QPointer<ChatDock> self(this);
+	// Kick: alla pagina basta il token di Kick e l'ID del canale
+	if (Auth::instance().platform() == "kick") {
+		std::thread([self]() {
+			QJsonObject a;
+			a["token"] = Auth::instance().platformAccessToken();
+			a["broadcasterId"] = Auth::instance().platformChannelId();
+			if (a["token"].toString().isEmpty())
+				return;
+			QString js = "window.pbAuthData=" +
+				     QString::fromUtf8(QJsonDocument(a).toJson(QJsonDocument::Compact)) +
+				     ";if(window.pbAuth)window.pbAuth(window.pbAuthData);";
+			QMetaObject::invokeMethod(qApp, [self, js]() {
+				if (self && self->browser)
+					twitchweb::runScript(self->browser, js);
+			});
+		}).detach();
+		return;
+	}
+	if (!Twitch::instance().linked())
+		return;
 	std::thread([self]() {
 		QJsonObject a;
 		a["token"] = Twitch::instance().wsToken();
@@ -65,6 +85,11 @@ void ChatDock::sendAuth()
 
 QString ChatDock::channel() const
 {
+	// Kick: la chat si apre con l'ID del canale
+	if (Auth::instance().platform() == "kick") {
+		QString id = Auth::instance().platformChannelId();
+		return id.isEmpty() ? QString() : "kick:" + id;
+	}
 	QString c = Twitch::instance().login();
 	if (c.isEmpty())
 		c = Auth::instance().displayName();
@@ -85,8 +110,11 @@ void ChatDock::load()
 	hint->setVisible(c.isEmpty());
 	if (c.isEmpty() || c == loaded)
 		return;
-	QString url = QString(PRIMECAST_FILES_URL) + "/v1/chat?channel=" + QUrl::toPercentEncoding(c) +
-		      "&v=" + QString::number(QDateTime::currentSecsSinceEpoch()); // sempre la pagina nuova, mai quella vecchia salvata
+	QString url = c.startsWith("kick:")
+			      ? QString(PRIMECAST_FILES_URL) + "/v1/chat?platform=kick&channel=" + c.mid(5) +
+					"&name=" + QUrl::toPercentEncoding(Auth::instance().displayName())
+			      : QString(PRIMECAST_FILES_URL) + "/v1/chat?channel=" + QUrl::toPercentEncoding(c);
+	url += "&v=" + QString::number(QDateTime::currentSecsSinceEpoch()); // sempre la pagina nuova, mai quella vecchia salvata
 	if (!browser) {
 		browser = twitchweb::createBrowser(this, url);
 		if (!browser) {
