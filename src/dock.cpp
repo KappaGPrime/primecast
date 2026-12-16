@@ -38,6 +38,12 @@
 #include <QStringList>
 #include <QPointer>
 #include <QPushButton>
+#include <QIcon>
+#include <QSizePolicy>
+#include <QFontMetrics>
+#include <QPolygonF>
+#include <QPixmap>
+#include <QPainter>
 #include <QEvent>
 #include <QRegularExpression>
 #include <QProgressBar>
@@ -1107,13 +1113,43 @@ void PrimeCastDock::installPauseButton()
 	pause->setMinimumHeight(stream->minimumHeight());
 	pause->setToolTip(QString::fromUtf8("Mette «Torno subito» e spegne tutto l'audio; la diretta resta collegata. "
 					    "«Riprendi» rimette la scena e l'audio di prima."));
-	box->insertWidget(box->indexOf(stream) + 1, pause);
-	auto paint = [pause]() {
+	// stretto: lo spazio resta ad «Avvia la trasmissione»
+	pause->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Preferred);
+	pause->setIconSize(QSize(12, 12));
+	box->insertWidget(box->indexOf(stream) + 1, pause, 0);
+	// simbolo disegnato (due barre per la pausa, triangolo per riprendere): uguale su ogni Windows
+	auto icon = [](bool play, const QColor &c) {
+		qreal dpr = 2.0;
+		QPixmap pm(QSize(12, 12) * dpr);
+		pm.setDevicePixelRatio(dpr);
+		pm.fill(Qt::transparent);
+		QPainter p(&pm);
+		p.setRenderHint(QPainter::Antialiasing);
+		p.setPen(Qt::NoPen);
+		p.setBrush(c);
+		if (play) {
+			QPolygonF tri;
+			tri << QPointF(2.5, 1.5) << QPointF(10.5, 6.0) << QPointF(2.5, 10.5);
+			p.drawPolygon(tri);
+		} else {
+			p.drawRoundedRect(QRectF(2.0, 1.5, 3.0, 9.0), 1.0, 1.0);
+			p.drawRoundedRect(QRectF(7.0, 1.5, 3.0, 9.0), 1.0, 1.0);
+		}
+		return QIcon(pm);
+	};
+	auto paint = [pause, icon]() {
 		bool on = extras::emergencyOn();
+		QColor fg = on ? QColor(0x14, 0x11, 0x0a) : pause->palette().color(QPalette::ButtonText);
+		pause->setIcon(icon(on, fg));
 		pause->setText(on ? QString::fromUtf8("Riprendi") : QString::fromUtf8("Pausa"));
 		pause->setStyleSheet(on ? "QPushButton { background-color: #ff9f1a; color: #14110a; font-weight: bold;"
 					  " border: none; border-radius: 4px; padding: 4px 8px; }"
-					: QString());
+					: QString("QPushButton { padding: 4px 8px; }"));
+		// larghezza giusta per la scritta più lunga, così non salta passando da Pausa a Riprendi
+		QFont f = pause->font();
+		f.setBold(true);
+		int w = QFontMetrics(f).horizontalAdvance(QString::fromUtf8("Riprendi")) + 12 + 6 + 20;
+		pause->setFixedWidth(w);
 	};
 	connect(pause, &QPushButton::clicked, pause, [paint]() {
 		extras::emergency(!extras::emergencyOn());
