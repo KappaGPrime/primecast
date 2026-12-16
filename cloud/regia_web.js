@@ -301,7 +301,7 @@ function logout() { saveSession(null); if (ws) ws.close(); location.href = '/reg
 
 // ---------------------------------------------------------------- stato
 let channels = [], channel = null, ws = null, perms = {}, st = null, obsOnline = false, connected = false;
-let layouts = {}, previewUrl = null, previewAt = 0, previewOn = true, backoff = 1000, gen = 0, pending = new Map(), reqId = 0;
+let layouts = {}, previewUrl = null, previewAt = 0, previewOn = true, backoff = 1000, gen = 0, pending = new Map(), chatReq = new Set(), reqId = 0;
 const can = (p) => !!perms[p];
 
 async function loadChannels() {
@@ -370,6 +370,7 @@ function onMessage(m) {
 		case 'props': showProps(m); return;
 		case 'result': {
 			const done = pending.get(m.id); if (done) { pending.delete(m.id); done(m); }
+			if (chatReq.delete(m.id)) return; // risposte alla chat: le mostra la chat stessa
 			if (!m.ok) toast('Comando non riuscito: ' + (m.error || ''));
 			else if (m.precheck) showPrecheck(m.precheck);
 			else if (m.chatSent) toast('Messaggio inviato in chat');
@@ -709,7 +710,7 @@ function openTimer() {
 		$('#tgo', d).onclick = () => { const v = parseDur($('#tstart', d).value); if (v == null || v <= 0) return toast('Scrivi la durata, es. 24h'); if (confirm('Ripartire il timer da ' + fmtTime(v) + '?')) send({ cmd: 'timer', action: 'start', seconds: v }); };
 	});
 }
-const TEAM_PERMS = [['scenes', 'Cambiare scena'], ['audio', 'Audio (togliere e rimettere)'], ['sources', 'Mostrare, nascondere e modificare le fonti'], ['stream', 'Avviare e fermare la diretta'], ['pause', 'Pausa e muto'], ['intercom', 'Interfono'], ['record', 'Avviare e fermare la registrazione'], ['chat', 'Vedere la chat'], ['preview', 'Anteprima']];
+const TEAM_PERMS = [['scenes', 'Cambiare scena'], ['audio', 'Audio (togliere e rimettere)'], ['sources', 'Mostrare, nascondere e modificare le fonti'], ['stream', 'Avviare e fermare la diretta'], ['pause', 'Pausa e muto'], ['intercom', 'Interfono'], ['record', 'Avviare e fermare la registrazione'], ['chat', 'Vedere la chat'], ['chatmod', 'Sospendere e bannare in chat'], ['preview', 'Anteprima']];
 async function teamReq(method, path, body) {
 	const t = await token();
 	if (!t) return null;
@@ -887,7 +888,13 @@ function render() {
 	let cFeed = '';
 	if ((st.feed || []).length) {
 		cFeed = '<div class="card feed" style="margin-top:12px"><h3>Attività</h3>';
-		for (const e of st.feed.slice().reverse().slice(0, 12)) cFeed += '<div class="ev"><b>' + esc(e.name) + '</b> ' + esc(e.what) + (e.msg ? ' <span class="dim">· ' + esc(e.msg) + '</span>' : '') + '</div>';
+		// il plugin manda i più recenti per primi, con nomi corti: n chi, w cosa, m messaggio, at quando
+		for (const e of st.feed.slice(0, 20)) {
+			const at = Number(e.at) || 0, d = at ? new Date(at < 1e12 ? at * 1000 : at) : null;
+			const when = d ? '<span class="dim small">' + d.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' }) + '</span> ' : '';
+			const msg = e.m || e.msg || '';
+			cFeed += '<div class="ev">' + when + '<b>' + esc(String(e.n || e.name || '')) + '</b> ' + esc(String(e.w || e.what || '')) + (msg ? ' <span class="dim">· ' + esc(String(msg)) + '</span>' : '') + '</div>';
+		}
 		cFeed += '</div>';
 	}
 	let cPc = '';
@@ -970,12 +977,25 @@ function chatCard(login) {
 	if (login === chatLogin) return;
 	chatLogin = login;
 	if (!login) { box.innerHTML = ''; return; }
-	box.innerHTML = '<div class="card" style="margin-top:12px"><h3>Chat</h3><iframe class="chat" src="/v1/chat?ro=1&channel=' + encodeURIComponent(login) + '"></iframe>' +
-		'<div class="row" style="margin-top:8px"><input id="chatin" placeholder="Scrivi in chat…" style="flex:3;font:inherit;background:var(--card2);color:var(--text);border:1px solid var(--line);border-radius:12px;padding:10px"><button id="chatgo" class="main">Invia</button></div></div>';
-	const go = () => { const i = $('#chatin'); if (i.value.trim()) { send({ cmd: 'chat_send', text: i.value.trim() }); i.value = ''; } };
-	$('#chatgo').onclick = go;
-	$('#chatin').onkeydown = (e) => { if (e.key === 'Enter') go(); };
+	// La chat scrive e modera passando da OBS (il permesso di Twitch resta sul PC, mai nel browser)
+	box.innerHTML = '<div class="card" style="margin-top:12px"><h3>Chat</h3><iframe class="chat" id="chatframe" src="/v1/chat?regia=1&channel=' + encodeURIComponent(login) + '"></iframe></div>';
 }
+
+// Richieste della pagina della chat (stesso sito): messaggi e tasti da moderatore vanno a OBS
+window.addEventListener('message', (e) => {
+	const f = $('#chatframe');
+	const d = e.data;
+	if (!f || e.source !== f.contentWindow || e.origin !== location.origin || !d || d.pb !== 'chat') return;
+	const reply = (r) => f.contentWindow.postMessage({ pb: 'chat_r', id: d.id, ok: !!r.ok, error: r.error || '', text: r.chatMod || '' }, location.origin);
+	if (d.cmd === 'hello') { reply({ ok: true }); return; }
+	if (!ws || ws.readyState !== 1) { reply({ ok: false, error: 'regia non collegata' }); return; }
+	const id = 'w' + ++reqId;
+	pending.set(id, reply);
+	chatReq.add(id);
+	const c = d.cmd === 'chat_send' ? { cmd: 'chat_send', text: String(d.text || '').slice(0, 500) }
+		: { cmd: 'chat_mod', action: d.action, login: String(d.login || ''), seconds: d.seconds | 0 };
+	ws.send(JSON.stringify({ t: 'cmd', id, ...c }));
+});
 
 function bindHeader() {
 	const m = $('#menu');

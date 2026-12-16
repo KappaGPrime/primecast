@@ -544,7 +544,7 @@ export default {
 // proprietario (Durable Object). OBS manda lo stato, i telefoni mandano comandi; la stanza
 // controlla i permessi di ogni regista prima di passare un comando a OBS.
 
-const ALL_PERMS = { scenes: true, audio: true, sources: true, stream: true, pause: true, intercom: true, record: true, chat: true, preview: true };
+const ALL_PERMS = { scenes: true, audio: true, sources: true, stream: true, pause: true, intercom: true, record: true, chat: true, chatmod: true, preview: true };
 
 // Permessi nuovi (pausa e muto, interfono): chi aveva già «Diretta» li riceve finché il proprietario non li cambia
 function fullPerms(p) {
@@ -570,6 +570,7 @@ const CMD_PERM = {
 	channel_get: 'stream',
 	channel_set: 'stream',
 	chat_send: 'chat',
+	chat_mod: 'chatmod',
 	timer: 'stream',
 	assistant_ask: 'stream',
 	emergency: 'pause',

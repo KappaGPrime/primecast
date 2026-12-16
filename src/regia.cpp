@@ -1098,7 +1098,7 @@ void Regia::runCommand(const QString &json)
 		ok = handoff::toPc(&error);
 	} else if (cmd == "handoff_to_phone") {
 		ok = handoff::toPhone(&error);
-	} else if (cmd == "channel_get" || cmd == "channel_set" || cmd == "chat_send") {
+	} else if (cmd == "channel_get" || cmd == "channel_set" || cmd == "chat_send" || cmd == "chat_mod") {
 		// Twitch passa dalla rete: si risponde dopo, da un thread
 		QJsonValue id = m.value("id");
 		std::thread([cmd, m, id]() {
@@ -1127,16 +1127,61 @@ void Regia::runCommand(const QString &json)
 				r["channelSaved"] = ok;
 				if (!ok && !r.contains("error"))
 					r["error"] = QString::fromUtf8("Twitch non ha accettato la modifica");
+			} else if (cmd == "chat_mod") {
+				// Tasti da moderatore della chat nella regia: sospendi, banna, togli ban
+				QString me = tw.broadcasterId();
+				QString login = m.value("login").toString().trimmed().toLower();
+				if (login.startsWith('@'))
+					login.remove(0, 1);
+				QString action = m.value("action").toString();
+				QJsonObject u;
+				bool ok = !me.isEmpty() && !login.isEmpty() &&
+					  tw.helix("GET", "users?login=" + QString::fromUtf8(QUrl::toPercentEncoding(login)), {}, &u);
+				QJsonObject user = u.value("data").toArray().first().toObject();
+				QString uid = user.value("id").toString(), name = user.value("display_name").toString(login);
+				if (!ok || uid.isEmpty()) {
+					r["ok"] = false;
+					r["error"] = QString::fromUtf8("utente non trovato: ") + login;
+				} else {
+					QString q = "moderation/bans?broadcaster_id=" + me + "&moderator_id=" + me;
+					QJsonObject out;
+					QString done;
+					if (action == "unban") {
+						ok = tw.helix("DELETE", q + "&user_id=" + uid, {}, &out);
+						done = name + QString::fromUtf8(" non è più sospeso o bannato");
+					} else if (action == "ban") {
+						ok = tw.helix("POST", q, QJsonObject{{"data", QJsonObject{{"user_id", uid}}}}, &out);
+						done = name + QString::fromUtf8(" bannato");
+					} else {
+						int secs = std::clamp(m.value("seconds").toInt(600), 1, 1209600);
+						ok = tw.helix("POST", q,
+							      QJsonObject{{"data", QJsonObject{{"user_id", uid}, {"duration", secs}}}}, &out);
+						done = name + QString::fromUtf8(" sospeso per ") +
+						       (secs % 60 == 0 ? QString::number(secs / 60) + " min" : QString::number(secs) + " s");
+					}
+					r["ok"] = ok;
+					if (ok)
+						r["chatMod"] = done;
+					else
+						r["error"] = out.value("message").toString(QString::fromUtf8("Twitch ha rifiutato il comando"));
+				}
 			} else {
 				QString bid = tw.broadcasterId();
 				QJsonObject out;
-				bool ok = tw.helix("POST", "/chat/messages",
+				// (il percorso va senza «/» davanti: con la barra Twitch rispondeva «non trovato»)
+				bool ok = tw.helix("POST", "chat/messages",
 						   QJsonObject{{"broadcaster_id", bid}, {"sender_id", bid}, {"message", m.value("text").toString()}},
 						   &out);
+				QJsonObject sent = out.value("data").toArray().first().toObject();
+				if (ok && sent.contains("is_sent") && !sent.value("is_sent").toBool()) {
+					ok = false;
+					r["error"] = QString::fromUtf8("Twitch l'ha bloccato: ") +
+						     sent.value("drop_reason").toObject().value("message").toString();
+				}
 				r["ok"] = ok;
 				r["chatSent"] = ok;
-				if (!ok)
-					r["error"] = QString::fromUtf8("messaggio non inviato");
+				if (!ok && !r.contains("error"))
+					r["error"] = out.value("message").toString(QString::fromUtf8("messaggio non inviato"));
 			}
 			std::lock_guard<std::mutex> lock(d->mutex);
 			if (d->ws)

@@ -115,7 +115,7 @@ menu.onclick=e=>{const a=e.target.dataset.a;menu.style.display='none';if(a==='in
 document.addEventListener('wheel',e=>{if(e.ctrlKey){e.preventDefault();zoom=Math.min(3,Math.max(0.5,+(zoom+(e.deltaY<0?0.1:-0.1)).toFixed(2)));applyZoom()}},{passive:false});
 // --- scrivere e moderare (permessi dati dal plugin, mai nell'indirizzo) ---
 let A=null;const input=document.getElementById('text');
-async function helix(method,path,body){if(!A)return null;const r=await fetch('https://api.twitch.tv/helix/'+path,{method,headers:{'Authorization':'Bearer '+A.token,'Client-Id':A.clientId,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});
+async function helix(method,path,body){if(!A)return null;if(A.remote){add('Dalla regia nel browser si possono scrivere messaggi, sospendere e bannare. Il resto si fa dal pannello in OBS.','sys');return null}const r=await fetch('https://api.twitch.tv/helix/'+path,{method,headers:{'Authorization':'Bearer '+A.token,'Client-Id':A.clientId,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});
  if(r.status===204)return {};let j=null;try{j=await r.json()}catch(e){}if(!r.ok){const msg=(j&&j.message)||('Errore '+r.status);
  if(/scope/i.test(msg)){if(!window.__pbScope){window.__pbScope=1;add('⚠ Mancano dei permessi di Twitch: nel pannello Prime Broadcaster premi il tasto di Twitch in basso («Scollega») e poi «Collega», oppure esci e rientra.','sys')}}
  else add('⚠ '+esc(msg),'sys');return null}return j}
@@ -139,7 +139,7 @@ function openTwitch(u){document.title='pbopen:'+u;setTimeout(()=>{document.title
 // Scheda utente (clic sul nome), come su Twitch
 const card=document.createElement('div');card.id='card';document.body.appendChild(card);
 document.addEventListener('click',e=>{if(card.style.display==='block'&&!card.contains(e.target)&&!(e.target.closest&&e.target.closest('.n')))card.style.display='none'});
-async function showCard(login){if(!A){add('Accedi dal pannello Prime Broadcaster per vedere le informazioni.','sys');return}
+async function showCard(login){if(A&&A.remote){remoteCard(login);return}if(!A){add('Accedi dal pannello Prime Broadcaster per vedere le informazioni.','sys');return}
  card.innerHTML='<button class="x">×</button><h3>'+esc(login)+'</h3><div class="i">Carico…</div>';card.style.display='block';card.querySelector('.x').onclick=()=>card.style.display='none';
  const u=await userId(login);if(!u){card.style.display='none';return}
  const d=x=>new Date(x).toLocaleDateString('it-IT',{day:'numeric',month:'long',year:'numeric'});
@@ -212,6 +212,28 @@ Object.assign(CMD,{annuncio:CMD.announce,annuncia:CMD.announce,sospendi:CMD.time
  block:async a=>{const u=await userId(a[0]);if(u&&await helix('PUT','users/blocks?target_user_id='+u.id))ok(u.display_name+' bloccato')},
  unblock:async a=>{const u=await userId(a[0]);if(u&&await helix('DELETE','users/blocks?target_user_id='+u.id))ok(u.display_name+' sbloccato')}});
 CMD.utente=CMD.user;CMD.avverti=CMD.warn;
+// --- Regia nel browser: messaggi e tasti da moderatore passano da OBS (il permesso di Twitch resta sul PC) ---
+const REGIA=P.get('regia')==='1'&&window.parent!==window;
+const rqWait=new Map();let rqN=0;
+function rq(o){return new Promise(res=>{const id=++rqN;rqWait.set(id,res);parent.postMessage(Object.assign({pb:'chat',id},o),location.origin);setTimeout(()=>{if(rqWait.delete(id))res({ok:false,error:'OBS non risponde'})},15000)})}
+window.addEventListener('message',e=>{const d=e.data;if(e.origin!==location.origin||!d||d.pb!=='chat_r')return;const r=rqWait.get(d.id);if(r){rqWait.delete(d.id);r(d)}});
+async function remoteMod(action,login,seconds){login=(login||'').replace(/^@/,'');if(!login){add('⚠ Scrivi il nome: es. /timeout nome 10m','sys');return}
+ const r=await rq({cmd:'chat_mod',action,login,seconds});if(r.ok)ok(r.text||'Fatto');else add('⚠ '+esc(r.error||'comando non riuscito'),'sys')}
+function remoteCard(login){card.innerHTML='<button class="x">×</button><h3>'+esc(login)+'</h3><div class="i">Messaggi visti in questa chat:</div>'
+  +'<div style="max-height:160px;overflow:auto;font-size:12px;line-height:1.5;background:#1e2028;border-radius:6px;padding:6px 8px;margin-top:4px">'
+  +((HIST[login.toLowerCase()]||[]).slice().reverse().map(([t,m])=>'<div><span style="color:#8a8d9a">'+new Date(t).toLocaleTimeString('it-IT',{hour:'2-digit',minute:'2-digit'})+'</span> '+esc(m)+'</div>').join('')||'<div style="color:#8a8d9a">Nessun messaggio.</div>')+'</div>'
+  +'<div class="bt"><button data-c="60">Sospendi 1 min</button><button data-c="600">Sospendi 10 min</button><button class="r" data-c="ban">Banna</button><button data-c="unban">Togli ban/timeout</button></div>';
+ card.style.display='block';card.querySelector('.x').onclick=()=>card.style.display='none';
+ card.querySelector('.bt').onclick=async e=>{const c=e.target.dataset&&e.target.dataset.c;if(!c)return;
+  if(c==='ban'){if(!confirm('Bannare '+login+'?'))return;await remoteMod('ban',login)}else if(c==='unban')await remoteMod('unban',login);else await remoteMod('timeout',login,+c);
+  card.style.display='none'}}
+if(REGIA){
+ Object.assign(CMD,{timeout:a=>remoteMod('timeout',a[0],dur(a[1])),ban:a=>remoteMod('ban',a[0]),unban:a=>remoteMod('unban',a[0]),
+  help:async()=>add('Dalla regia: /timeout nome 10m · /ban nome · /unban nome (anche /sospendi, /banna, /sbanna). Oppure i tasti accanto ai nomi.','sys')});
+ Object.assign(CMD,{to:CMD.timeout,sospendi:CMD.timeout,banna:CMD.ban,sbanna:CMD.unban,untimeout:CMD.unban,comandi:CMD.help});
+ A={remote:true};input.disabled=false;input.placeholder='Scrivi in chat… (/help per i comandi)';
+}
+
 // Cronologia: freccia su = messaggi vecchi, freccia giù = più recenti (come su Twitch)
 const hist=JSON.parse(localStorage.getItem('pbHist')||'[]');let hi=-1,draft='';
 input.addEventListener('keydown',e=>{if(e.key==='ArrowUp'&&hist.length){if(hi===-1)draft=input.value;hi=Math.min(hist.length-1,hi+1);input.value=hist[hist.length-1-hi];e.preventDefault()}
@@ -220,6 +242,7 @@ async function send(){if(!input.value.trim()||!A)return;const m=input.value;inpu
  hi=-1;if(hist[hist.length-1]!==m){hist.push(m);if(hist.length>100)hist.shift();localStorage.setItem('pbHist',JSON.stringify(hist))}
  if(m.startsWith('/')){const parts=m.slice(1).trim().split(/\\s+/);const c=CMD[(parts.shift()||'').toLowerCase()];
   if(c){try{await c(parts)}catch(e){add('⚠ '+esc(String(e)),'sys')}}else add('⚠ Comando «/'+esc(m.slice(1).split(/\\s+/)[0])+'» non esiste. Scrivi /help per la lista.','sys');return}
+ if(A.remote){const r=await rq({cmd:'chat_send',text:m});if(!r.ok){add('⚠ Messaggio non inviato: '+esc(r.error||''),'sys');input.value=m}return}
  const j=await helix('POST','chat/messages',{broadcaster_id:A.broadcasterId,sender_id:A.userId,message:m});
  if(j&&j.data&&j.data[0]&&!j.data[0].is_sent)add('⚠ Messaggio non inviato: '+esc((j.data[0].drop_reason||{}).message||''),'sys')}
 input.addEventListener('keydown',e=>{if(e.key==='Enter')send()});document.getElementById('bSend').onclick=send;
@@ -232,10 +255,11 @@ document.getElementById('bEm').onclick=()=>{const p=pops[0];if(!toggle(p))return
  const sec=(t,list)=>list.length?'<h4>'+t+'</h4><div class="grid">'+list.map(([n,u])=>'<img src="'+esc(u)+'" title="'+esc(n)+'" data-n="'+esc(n)+'">').join('')+'</div>':'';
  const third=[...emotes.entries()].map(([n,v])=>[n,v.u]);p.innerHTML=sec('Twitch',myEmotes)+sec('7TV · BetterTTV · FrankerFaceZ',third)||'Nessuna emote';
  p.onclick=e=>{const n=e.target.dataset&&e.target.dataset.n;if(n){input.value+=(input.value&&!input.value.endsWith(' ')?' ':'')+n+' ';input.focus()}}};
-document.getElementById('bUs').onclick=async()=>{const p=pops[1];if(!toggle(p))return;if(!A){p.textContent='Accedi dal pannello Prime Broadcaster.';return}
+document.getElementById('bUs').onclick=async()=>{const p=pops[1];if(!toggle(p))return;if(A&&A.remote){p.textContent='Gli utenti in chat si vedono dal pannello in OBS.';return}if(!A){p.textContent='Accedi dal pannello Prime Broadcaster.';return}
  p.textContent='Carico…';const names=[];let cur='';for(let i=0;i<10;i++){const j=await helix('GET','chat/chatters?broadcaster_id='+A.broadcasterId+'&moderator_id='+A.userId+'&first=1000'+(cur?'&after='+cur:''));if(!j)break;for(const u of j.data||[])names.push(u.user_name);cur=j.pagination&&j.pagination.cursor;if(!cur)break}
  names.sort((a,b)=>a.localeCompare(b));p.innerHTML='<h4>Utenti in chat ('+names.length+')</h4>'+names.map(n=>'<div>'+esc(n)+'</div>').join('')};
-document.getElementById('bSet').onclick=async()=>{const p=pops[2];if(!toggle(p))return;if(!A){p.textContent='Accedi dal pannello Prime Broadcaster.';return}
+document.getElementById('bSet').onclick=async()=>{const p=pops[2];if(!toggle(p))return;if(A&&A.remote){p.innerHTML='<h4>Impostazioni della chat</h4><div class="row"><span>Tasti da moderatore (⏱ 10 min, ⛔ ban)</span><button data-k="modb">'+(MODB?'Attiva':'Spenta')+'</button></div>';
+  p.onclick=e=>{if(!(e.target.dataset&&e.target.dataset.k==='modb'))return;MODB=!MODB;document.body.classList.toggle('modb',MODB);localStorage.setItem('pbModButtons',MODB?'1':'0');e.target.textContent=MODB?'Attiva':'Spenta'};return}if(!A){p.textContent='Accedi dal pannello Prime Broadcaster.';return}
  const [cs,sh]=await Promise.all([helix('GET','chat/settings?broadcaster_id='+A.broadcasterId+'&moderator_id='+A.userId),helix('GET','moderation/shield_mode?broadcaster_id='+A.broadcasterId+'&moderator_id='+A.userId)]);
  const c=(cs&&cs.data&&cs.data[0])||{};const shield=!!(sh&&sh.data&&sh.data[0]&&sh.data[0].is_active);
  const opts=[['emote_mode','Solo emote'],['follower_mode','Solo follower'],['subscriber_mode','Solo abbonati'],['slow_mode','Modalità lenta'],['unique_chat_mode','Chat unica']];
@@ -245,5 +269,5 @@ document.getElementById('bSet').onclick=async()=>{const p=pops[2];if(!toggle(p))
   const ok=k==='shield'?await helix('PUT','moderation/shield_mode?broadcaster_id='+A.broadcasterId+'&moderator_id='+A.userId,{is_active:on})
    :await helix('PATCH','chat/settings?broadcaster_id='+A.broadcasterId+'&moderator_id='+A.userId,{[k]:on});if(ok)e.target.classList.toggle('on',on)}};
 if(RO){document.getElementById('bar').style.display='none';log.style.bottom='0'}
-if(CH){document.getElementById('chName').textContent='Chat di '+CH;connect()}else add('Nessun canale','sys');
+if(CH){document.getElementById('chName').textContent='Chat di '+CH;add('Chat di '+esc(CH)+' collegata: i messaggi nuovi compaiono qui.','sys');connect()}else add('Nessun canale','sys');
 </script></body></html>`;
