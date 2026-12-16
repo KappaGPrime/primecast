@@ -418,7 +418,7 @@ class LiveController(
 
     private fun startPreviewIfReady() {
         if (!visible || !started) return
-        if (!Auth.loggedIn) {
+        if (!Demo.usable) {
             statusText.visibility = View.VISIBLE
             statusText.text = "Prima accedi con Twitch (pagina «Invia al PC»)."
             return
@@ -485,6 +485,15 @@ class LiveController(
     }
 
     private fun onGo() {
+        if (Demo.on && !isLive()) {
+            AlertDialog.Builder(activity)
+                .setTitle("Stai provando l'app")
+                .setMessage("Nella prova non si va in diretta. Entra con Twitch per andare in diretta sul tuo canale.")
+                .setPositiveButton("Accedi con Twitch") { _, _ -> activity.findViewById<View>(R.id.loginButton)?.performClick() }
+                .setNegativeButton("Chiudi", null)
+                .show()
+            return
+        }
         if (isLive()) {
             AlertDialog.Builder(activity)
                 .setTitle("Diretta in corso")

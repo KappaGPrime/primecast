@@ -127,6 +127,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
     private fun chatStart(login: String) {
         if (login == chatLoaded) return
         chatLoaded = login
+        if (Demo.on) { chatScroll.loadDataWithBaseURL(null, Demo.chatHtml(), "text/html", "utf-8", null); return }
         chatScroll.loadUrl("${Config.CHAT_URL}?ro=1&channel=${enc(login)}")
     }
 
@@ -138,6 +139,12 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
 
     private val ticker = object : Runnable {
         override fun run() {
+            if (Demo.on) {
+                // regia di prova: livelli audio e tempo che si muovono, anteprima sempre presente
+                demoRefresh()
+                main.postDelayed(this, 1000)
+                return
+            }
             renderStatus()
             // anteprima di quello che succede sul PC, anche fuori diretta: si chiede finché la pagina è aperta
             val now = System.currentTimeMillis()
@@ -239,7 +246,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
 
     // Collegati solo mentre la sezione è aperta e l'app è davanti (niente consumo inutile).
     private fun update() {
-        val active = started && visible && Auth.loggedIn
+        val active = started && visible && Demo.usable
         main.removeCallbacks(ticker)
         if (!active) {
             disconnect()
@@ -248,6 +255,17 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
             return
         }
         main.post(ticker)
+        if (Demo.on) {
+            if (channel?.ownerId != "demo") {
+                channels = listOf(RegiaChannel("demo", "prova", "Canale di prova", true))
+                channel = channels[0]
+            }
+            connected = true
+            obsOnline = true
+            perms = Demo.perms()
+            demoRefresh()
+            return
+        }
         if (channels.isEmpty()) loadChannels() else connect()
         render()
     }
@@ -301,7 +319,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
     private fun pickChannel() {
         val logout = { activity.findViewById<View>(R.id.loginButton)?.performClick(); Unit }
         if (!Auth.loggedIn) {
-            logout() // da disconnessi lo stesso tasto fa entrare con Twitch
+            logout() // da disconnessi (anche nella prova) lo stesso tasto fa entrare con Twitch
             return
         }
         loadChannels {
@@ -380,6 +398,14 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
                 })
             }
         }.start()
+    }
+
+    private fun demoRefresh() {
+        state = Demo.state()
+        stateAt = System.currentTimeMillis()
+        previewImage.setImageBitmap(Demo.preview())
+        previewAt = stateAt
+        render()
     }
 
     private fun disconnect() {
@@ -477,6 +503,11 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
     }
 
     private fun send(cmd: JSONObject) {
+        if (Demo.on) {
+            Demo.handle(cmd)?.let { msg -> if (msg != lastErr || System.currentTimeMillis() - lastErrAt > 4000) toast(msg); lastErr = msg; lastErrAt = System.currentTimeMillis() }
+            demoRefresh()
+            return
+        }
         val s = socket
         if (s == null || !connected) {
             toast("La regia non è collegata.")
@@ -971,12 +1002,13 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
     private fun render() {
         val c = channel
         channelButton.text = when {
+            Demo.on -> "Prova · accedi ▾"
             !Auth.loggedIn -> "Accedi con Twitch"
             c == null -> "Canale"
             c.own -> "${c.name} ▾"
             else -> "${c.name} ▾"
         }
-        teamButton.visibility = if (c?.own == true) View.VISIBLE else View.GONE
+        teamButton.visibility = if (c?.own == true && !Demo.on) View.VISIBLE else View.GONE
 
         val mode = viewGroup.checkedButtonId
         val chatAllowed = c != null && (c.own || can("chat")) && c.login.isNotEmpty()
@@ -1061,7 +1093,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
 
     private fun renderStatus() {
         val st = state
-        if (!Auth.loggedIn) {
+        if (!Demo.usable) {
             statusText.text = "Accedi con Twitch per usare la regia."
             return
         }

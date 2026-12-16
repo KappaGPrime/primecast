@@ -94,6 +94,16 @@
                 android:text="Usiamo il tuo account Twitch solo per la tua diretta."
                 android:textColor="@color/pb_text_dim"
                 android:textSize="12sp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/welcomeDemo"
+                style="@style/Widget.Material3.Button.TextButton"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:layout_marginTop="8dp"
+                android:text="Prova senza account"
+                android:textColor="@color/pb_text"
+                android:textSize="15sp" />
         </LinearLayout>
     </FrameLayout>
 

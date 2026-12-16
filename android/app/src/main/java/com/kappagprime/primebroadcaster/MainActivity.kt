@@ -107,6 +107,7 @@ class MainActivity : AppCompatActivity() {
             previous?.uncaughtException(t, e)
         }
         Auth.init(this)
+        Demo.init(this)
         setContentView(R.layout.activity_main)
         crashPrefs.getString("last", null)?.let { trace ->
             crashPrefs.edit().remove("last").apply()
@@ -202,6 +203,12 @@ class MainActivity : AppCompatActivity() {
         hevcSwitch.setOnCheckedChangeListener { _, _ -> saveSettings() }
 
         findViewById<View>(R.id.welcomeLogin).setOnClickListener { loginButton.performClick() }
+        // Prova senza account: regia e diretta di esempio, senza Twitch
+        findViewById<View>(R.id.welcomeDemo).setOnClickListener {
+            Demo.set(this, true)
+            refresh()
+            regia.accountChanged()
+        }
         loginButton.setOnClickListener {
             if (Auth.loggedIn) {
                 AlertDialog.Builder(this)
@@ -279,6 +286,22 @@ class MainActivity : AppCompatActivity() {
         regia.onStart()
         live.onStart()
         AppConfig.refresh { checkSwitches() }
+    }
+
+    private fun demoMenu() {
+        AlertDialog.Builder(this)
+            .setTitle("Stai provando l'app")
+            .setMessage("Nella prova la regia e la chat sono di esempio e non si va in diretta. Entra con Twitch per usare il tuo canale.")
+            .setPositiveButton("Accedi con Twitch") { _, _ -> loginButton.performClick() }
+            .setNeutralButton("Esci dalla prova") { _, _ ->
+                if (StreamState.running) StreamService.stop(this)
+                Live.stopAll()
+                Demo.set(this, false)
+                refresh()
+                regia.accountChanged()
+            }
+            .setNegativeButton("Chiudi", null)
+            .show()
     }
 
     private fun accountMenu() {
@@ -364,7 +387,7 @@ class MainActivity : AppCompatActivity() {
             runOnUiThread {
                 loggingIn = false
                 if (error != null) showError("Accesso non riuscito: $error")
-                else statusText.text = "Accesso completato."
+                else { statusText.text = "Accesso completato."; Demo.set(this, false) }
                 refresh()
                 regia.accountChanged()
             }
@@ -392,7 +415,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun begin() {
-        if (!Auth.loggedIn) {
+        if (!Demo.usable) {
             showError("Prima accedi con Twitch: serve per far trovare il telefono a OBS.")
             return
         }
@@ -452,18 +475,18 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun refresh() {
-        val logged = Auth.loggedIn
+        val logged = Demo.usable
         accountText.text = if (logged) "● Collegato" else "Non collegato"
-        findViewById<TextView>(R.id.accountName).text = if (logged) Auth.displayName else "Prime Broadcaster"
+        findViewById<TextView>(R.id.accountName).text = if (Demo.on) "Prova" else if (logged) Auth.displayName else "Prime Broadcaster"
         // account collegato visibile anche su Invia al PC e Diretta (in Regia c'è già)
-        val who = if (logged) "● " + Auth.displayName + "  ▾" else ""
-        // toccando il nome dell'account: Esci o Elimina account
+        val who = if (Demo.on) "● Prova  ▾" else if (logged) "● " + Auth.displayName + "  ▾" else ""
+        // toccando il nome dell'account: Esci o Elimina account (nella prova: entra o esci dalla prova)
         for (id in listOf(R.id.sendAccount, R.id.liveAccount)) findViewById<TextView?>(id)?.apply {
             text = who
-            setOnClickListener { if (Auth.loggedIn) accountMenu() }
+            setOnClickListener { if (Demo.on) demoMenu() else if (Auth.loggedIn) accountMenu() }
         }
-        findViewById<TextView>(R.id.accountAvatar).text = if (logged) Auth.displayName.take(1).uppercase() else "?"
-        loginButton.text = if (logged) "Esci" else "Accedi con Twitch"
+        findViewById<TextView>(R.id.accountAvatar).text = if (Demo.on) "P" else if (logged) Auth.displayName.take(1).uppercase() else "?"
+        loginButton.text = if (Auth.loggedIn) "Esci" else "Accedi con Twitch"
         // Schermata di benvenuto col logo finché non si entra; niente barra in basso
         findViewById<View>(R.id.welcome).visibility = if (logged) View.GONE else View.VISIBLE
         findViewById<View>(R.id.bottomNav).visibility = if (logged) View.VISIBLE else View.GONE
