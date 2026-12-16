@@ -13,6 +13,8 @@ on:
       - 'cloud/**'
       - '.github/workflows/android.yaml'
       - '.github/workflows/whisper.yaml'
+      - 'tools/**'
+      - '.github/workflows/discord-prova.yaml'
 permissions:
   contents: write
 jobs:
