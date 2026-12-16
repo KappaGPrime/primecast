@@ -244,6 +244,10 @@ struct Hub {
 				d.keyFrom[*key] = fromFrame;
 		} else {
 			d.allFrom = std::min(d.allFrom, fromFrame);
+			// da qui si confronta con la griglia nuova: si segnala solo un ALTRO cambio (altrimenti ogni
+			// fotogramma rifarebbe scadere la lettura in corso e il dubbio non finirebbe mai)
+			for (auto &r : refs)
+				r.second.have = false;
 		}
 		lastEventMs = nowMs();
 		requestRead(true);
