@@ -573,6 +573,7 @@ const CMD_PERM = {
 	assistant_ask: 'stream',
 	emergency: 'pause',
 	mic_main: 'pause',
+	ic_output: 'intercom',
 	move: 'sources',
 	lock: 'sources',
 	scale: 'sources',

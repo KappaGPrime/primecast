@@ -5,6 +5,8 @@
 #include <util/config-file.h>
 
 #include <QComboBox>
+#include <QDateTime>
+#include <QJsonArray>
 #include <QDialog>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -358,6 +360,56 @@ void settings(QWidget *parent)
 	QObject::connect(close, &QPushButton::clicked, dlg, &QDialog::close);
 	dlg->resize(520, 260);
 	dlg->show();
+}
+
+QJsonObject stateJson()
+{
+	QJsonObject o;
+	QString why;
+	o["canHear"] = canHear(why);
+	o["why"] = why;
+	o["chosen"] = chosenDevice();
+#ifdef _WIN32
+	// l'elenco delle uscite si rilegge al massimo ogni 5 secondi (cuffie Bluetooth accese o spente comprese)
+	static qint64 at = 0;
+	static std::vector<Device> cache;
+	qint64 now = QDateTime::currentMSecsSinceEpoch();
+	if (now - at > 5000) {
+		cache = outputs();
+		at = now;
+	}
+	QString def = defaultOutput();
+	QJsonArray list;
+	for (const Device &d : cache)
+		list.append(QJsonObject{{"id", d.id}, {"name", d.name.isEmpty() ? d.id : d.name}, {"live", capturedByObs(d.id, def)}});
+	o["outputs"] = list;
+#endif
+	return o;
+}
+
+bool choose(const QString &id, QString &error)
+{
+#ifdef _WIN32
+	if (!id.isEmpty()) {
+		bool exists = false;
+		for (const Device &d : outputs())
+			exists = exists || d.id == id;
+		if (!exists) {
+			error = QString::fromUtf8("quell'uscita non è più collegata al PC");
+			return false;
+		}
+		if (capturedByObs(id, defaultOutput())) {
+			error = QString::fromUtf8("quell'uscita è catturata da OBS: la voce andrebbe in diretta");
+			return false;
+		}
+	}
+	setChosen(id);
+	return true;
+#else
+	(void)id;
+	error = QString::fromUtf8("solo su Windows");
+	return false;
+#endif
 }
 
 } // namespace intercom

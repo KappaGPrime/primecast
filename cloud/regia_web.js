@@ -429,6 +429,16 @@ function scenesOrdered() {
 }
 function fmtTime(s) { s = Math.max(0, Math.round(s)); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(x).padStart(2, '0'); }
 
+// Uscita dell'interfono sul PC dello streamer, scelta da qui (cuffie, auricolari Bluetooth collegati al PC...)
+function icOutputSelect() {
+	const ic = st && st.intercom;
+	if (!ic || !ic.outputs) return '';
+	let h = '<div class="small dim" style="margin:8px 0 4px">Dove lo streamer sente la voce (uscita del PC):</div><select id="icout"><option value="">— nessuna (interfono spento) —</option>';
+	for (const o of ic.outputs) h += '<option value="' + esc(o.id) + '"' + (o.id === ic.chosen ? ' selected' : '') + (o.live && o.id !== ic.chosen ? ' disabled' : '') + '>' + esc(o.name) + (o.live ? ' · va in diretta, non si può' : '') + '</option>';
+	h += '</select>';
+	if (!ic.canHear && ic.why) h += '<div class="small" style="color:var(--orange);margin-top:4px">Interfono spento sul PC: ' + esc(ic.why) + '</div>';
+	return h;
+}
 function sceneButtons() {
 	const L = layout();
 	let h = '';
@@ -496,6 +506,7 @@ function render() {
 		const hearing = others.filter((d) => d.canHear);
 		cInter = '<div class="card" style="margin-top:12px"><h3>Interfono<span class="sp"></span>' + (icFrom && Date.now() - icFromAt < 1500 ? '<span class="badge ok">' + esc(icFrom) + ' parla</span>' : '') + '</h3>' +
 			'<select id="ictgt"><option value="all">' + (wide ? 'Tutti' : 'Tutti quelli che ascoltano') + ' (' + hearing.length + ')</option>' + others.map((d) => '<option value="' + esc(d.id) + '"' + (d.id === icTarget ? ' selected' : '') + (d.canHear ? '' : ' disabled') + '>' + esc(d.label) + (d.canHear ? '' : ' · ' + esc(d.why || 'non ascolta')) + '</option>').join('') + '</select>' +
+			icOutputSelect() +
 			'<button id="ptt" class="' + (icTalking ? 'live' : 'main') + '" style="width:100%;margin-top:8px;min-height:64px;font-size:17px;user-select:none;-webkit-user-select:none;touch-action:none">' + (icTalking ? '● Stai parlando…' : 'Tieni premuto per parlare') + '</button>' +
 			'<label style="display:flex;gap:8px;align-items:center;margin-top:10px" class="small"><input type="checkbox" id="iclisten"' + (icListen ? ' checked' : '') + '> ' + (wide ? 'Ascolto qui (con le cuffie)' : 'Ascolta l\\'interfono qui: ho le cuffie (con l\\'altoparlante la voce finirebbe nei microfoni)') + '</label></div>';
 	}
@@ -565,7 +576,7 @@ function render() {
 		sideBox('');
 	}
 	// non ricostruire mentre si trascina un volume
-	if (document.activeElement && document.activeElement.dataset && document.activeElement.dataset.vol) return;
+	if (document.activeElement && document.activeElement.dataset && (document.activeElement.dataset.vol || document.activeElement.tagName === 'SELECT')) return;
 	if (icTalking && $('#ptt')) return; // mentre parli la pagina non si ridisegna (il dito resta sul tasto)
 	// Si ridisegna solo se è cambiato qualcosa di vero (scene, fonti, tasti...): i numeri che si muovono
 	// (livelli audio, timer, stato del PC) si aggiornano al loro posto. Così i clic non vanno persi.
@@ -645,6 +656,8 @@ function bind() {
 	}
 	const tg = $('#ictgt');
 	if (tg) { tg.value = icDevices.some((d) => d.id === icTarget) ? icTarget : 'all'; tg.onchange = () => { icTarget = tg.value; store('pb_ic_target', icTarget); }; }
+	const io = $('#icout');
+	if (io) io.onchange = () => send({ cmd: 'ic_output', id: io.value });
 	const il = $('#iclisten');
 	if (il) il.onchange = () => { icListen = il.checked; store('pb_ic_listen', icListen); if (icListen) icAudio(); icReady(); };
 	on('pre', () => { toast('Controllo in corso sul PC…'); send({ cmd: 'precheck' }); });

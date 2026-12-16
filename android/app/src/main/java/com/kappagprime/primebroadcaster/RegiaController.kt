@@ -198,6 +198,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
     private var icTargetButton: MaterialButton? = null
     private var icPtt: MaterialButton? = null
     private var icListen: com.google.android.material.materialswitch.MaterialSwitch? = null
+    private var icOutButton: MaterialButton? = null
     private val icClear = Runnable { renderIntercom() }
     private var layouts = JSONObject()
     private var arrangeButton: MaterialButton? = null
@@ -985,12 +986,17 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
             text = "Ascolta l'interfono qui (solo in cuffia)"
             setOnCheckedChangeListener { _, _ -> icAnnounce() }
         }
+        // uscita del PC dove lo streamer sente la voce (si sceglie anche da qui, non solo da OBS)
+        val out = MaterialButton(activity, null, com.google.android.material.R.attr.materialButtonOutlinedStyle)
+        out.isAllCaps = false
+        out.setOnClickListener { chooseIcOutput() }
         box.addView(tgt, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        box.addView(out, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         box.addView(ptt, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(60)))
         box.addView(listen)
         parent.addView(box, minOf(parent.indexOfChild(pauseRow) + 1, parent.childCount),
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-        icBox = box; icTargetButton = tgt; icPtt = ptt; icListen = listen
+        icBox = box; icTargetButton = tgt; icPtt = ptt; icListen = listen; icOutButton = out
         renderIntercom()
     }
 
@@ -1012,6 +1018,27 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
             .show()
     }
 
+    private fun chooseIcOutput() {
+        val ic = state?.optJSONObject("intercom")
+        val outs = ic?.optJSONArray("outputs")
+        if (ic == null || outs == null) {
+            toast("Aggiorna il plugin sul PC per scegliere l'uscita da qui.")
+            return
+        }
+        val list = (0 until outs.length()).mapNotNull { outs.optJSONObject(it) }
+        val labels = listOf("Nessuna (interfono spento)") + list.map {
+            it.optString("name") + if (it.optBoolean("live")) " · va in diretta, non si può" else ""
+        }
+        AlertDialog.Builder(activity)
+            .setTitle("Dove lo streamer sente la voce")
+            .setItems(labels.toTypedArray()) { _, i ->
+                val o = if (i == 0) null else list[i - 1]
+                if (o != null && o.optBoolean("live")) toast("Quell'uscita è catturata da OBS: la voce andrebbe in diretta.")
+                else send(JSONObject().put("cmd", "ic_output").put("id", o?.optString("id") ?: ""))
+            }
+            .show()
+    }
+
     private fun renderIntercom() {
         val box = icBox ?: return
         val st = state
@@ -1021,6 +1048,15 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         val name = if (icTarget == "all") "Tutti quelli che ascoltano (${others.count { it.optBoolean("canHear") }})"
         else others.first { it.optString("id") == icTarget }.optString("label")
         icTargetButton?.text = "Interfono → $name"
+        val ic = st?.optJSONObject("intercom")
+        icOutButton?.visibility = if (ic?.optJSONArray("outputs") != null) View.VISIBLE else View.GONE
+        if (ic != null) {
+            val chosen = ic.optString("chosen")
+            val outs = ic.optJSONArray("outputs")
+            val outName = (0 until (outs?.length() ?: 0)).mapNotNull { outs?.optJSONObject(it) }
+                .firstOrNull { it.optString("id") == chosen }?.optString("name")
+            icOutButton?.text = "Uscita sul PC: " + (outName ?: "nessuna") + if (!ic.optBoolean("canHear")) " (spento)" else ""
+        }
         val talking = Intercom.isTalking
         val hearing = System.currentTimeMillis() - Intercom.lastAt < 1_500
         icPtt?.text = when {

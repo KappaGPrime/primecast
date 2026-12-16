@@ -109,3 +109,18 @@ jobs:
               --notes "Versione di prova compilata dall'ultimo aggiornamento del ramo main." --target main
           fi
           gh release upload ultima PrimeBroadcaster-Android.apk PrimeBroadcaster-Android.aab --clobber
+
+      - name: Versione di prova nella release "prova" 🧪
+        # dai rami di lavoro: APK da provare, separato da «ultima» (l'app pubblicata non lo vede)
+        if: github.ref != 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -e
+          cp PrimeBroadcaster-Android.apk PrimeBroadcaster-Android-prova.apk
+          if ! gh release view prova > /dev/null 2>&1; then
+            gh release create prova --prerelease --title "Prime Broadcaster - versione di prova" \
+              --notes "Versione di PROVA dal ramo ${GITHUB_REF_NAME}. Non è la versione pubblicata." --target "${GITHUB_SHA}"
+          fi
+          gh release upload prova PrimeBroadcaster-Android-prova.apk --clobber

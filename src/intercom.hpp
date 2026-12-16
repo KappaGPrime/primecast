@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QByteArray>
+#include <QJsonObject>
 #include <QString>
 
 class QWidget;
@@ -12,4 +13,7 @@ void settings(QWidget *parent);     // finestra: scelta dell'uscita e stato
 bool canHear(QString &why);         // true se si può ascoltare in privato; altrimenti il motivo
 void play(const QByteArray &pcm16); // pezzo di voce da suonare
 void stop();
+// Per la regia (telefono e browser): uscite del PC, quella scelta e se ognuna andrebbe in diretta
+QJsonObject stateJson();
+bool choose(const QString &id, QString &error); // sceglie l'uscita dalla regia (rifiuta quelle che vanno in diretta)
 }

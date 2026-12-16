@@ -527,6 +527,7 @@ void Regia::publish(bool force)
 	}
 	st["feed"] = Feed::instance().recentJson(25);
 	st["emergency"] = extras::emergencyOn();
+	st["intercom"] = intercom::stateJson();
 	{
 		QString mic = extras::mainMic();
 		bool micMuted = false;
@@ -1012,6 +1013,13 @@ void Regia::runCommand(const QString &json)
 			a->ask(m.value("text").toString());
 		else
 			ok = false, error = "assistente non disponibile";
+	} else if (cmd == "ic_output") {
+		// uscita dell'interfono scelta dalla regia (telefono o browser)
+		QString e;
+		if (!intercom::choose(m.value("id").toString(), e))
+			ok = false, error = e;
+		announceIntercom(true);
+		publish(true);
 	} else if (cmd == "emergency") {
 		extras::emergency(m.value("on").toBool());
 	} else if (cmd == "precheck") {
