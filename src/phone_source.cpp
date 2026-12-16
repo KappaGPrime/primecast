@@ -1,4 +1,10 @@
 #include "phone_source.hpp"
+#include <algorithm>
+#include <util/platform.h>
+#include <QColor>
+#include <QFont>
+#include <QPainter>
+#include <QImage>
 #include "auth.hpp"
 #include "config.hpp"
 #include "http.hpp"
@@ -74,7 +80,47 @@ struct PhoneSource {
 	std::string following; // telefono ricevuto tramite un'altra fonte (sotto sourcesMutex)
 
 	std::thread worker;
+	std::atomic<uint32_t> lastW{0}, lastH{0}; // misura dell'ultima immagine ricevuta
+	std::atomic<uint64_t> lostAt{0};          // quando è comparso «Segnale perso» (0 = non c'è)
 };
+
+// Il segnale del telefono è caduto per un problema di rete: al posto dell'immagine ferma o del vuoto
+// si mostra un riquadro «Segnale perso, mi ricollego…» della stessa misura, finché l'immagine non torna.
+void showLost(PhoneSource *s, const std::string &phoneName)
+{
+	uint32_t w = s->lastW.load(), h = s->lastH.load();
+	if (!w || !h) {
+		obs_source_output_video(s->self, nullptr);
+		return;
+	}
+	QImage img((int)w, (int)h, QImage::Format_ARGB32);
+	img.fill(QColor(11, 15, 20));
+	{
+		QPainter p(&img);
+		p.setRenderHint(QPainter::Antialiasing);
+		QFont f("Segoe UI");
+		f.setBold(true);
+		f.setPixelSize(std::max(18, (int)std::min(w, h) / 11));
+		p.setFont(f);
+		p.setPen(QColor(255, 200, 61));
+		p.drawText(img.rect().adjusted(0, -(int)h / 10, 0, 0), Qt::AlignCenter, QString::fromUtf8("Segnale perso"));
+		f.setBold(false);
+		f.setPixelSize(std::max(14, (int)std::min(w, h) / 22));
+		p.setFont(f);
+		p.setPen(QColor(230, 231, 238));
+		p.drawText(img.rect().adjusted(0, (int)h / 8, 0, 0), Qt::AlignCenter,
+			   QString::fromUtf8("%1 si sta ricollegando…").arg(QString::fromStdString(phoneName)));
+	}
+	struct obs_source_frame frame = {};
+	frame.format = VIDEO_FORMAT_BGRA;
+	frame.width = w;
+	frame.height = h;
+	frame.data[0] = img.bits();
+	frame.linesize[0] = (uint32_t)img.bytesPerLine();
+	frame.timestamp = os_gettime_ns();
+	frame.full_range = true;
+	obs_source_output_video(s->self, &frame);
+}
 
 std::vector<Phone> fetchPhones(bool &ok, std::string &error)
 {
@@ -182,6 +228,12 @@ void outputAudio(PhoneSource *s, const uint8_t *pcm, uint32_t frames, int channe
 void workerLoop(PhoneSource *s)
 {
 	while (true) {
+		// «Segnale perso» resta al massimo 15 secondi: se il telefono non torna, la fonte si svuota
+		// (vuol dire che la trasmissione è stata fermata, non che la rete ha avuto un singhiozzo)
+		if (s->lostAt && os_gettime_ns() - s->lostAt > 15000000000ULL) {
+			s->lostAt = 0;
+			obs_source_output_video(s->self, nullptr);
+		}
 		std::string wanted;
 		{
 			// Controllo e azzeramento insieme: phone_destroy imposta stop e interrompe sotto lo
@@ -283,6 +335,9 @@ void workerLoop(PhoneSource *s)
 		cb.video = [s, phoneId, micOnly](struct obs_source_frame *frame) {
 			if (micOnly)
 				return;
+			s->lostAt = 0;
+			s->lastW = frame->width;
+			s->lastH = frame->height;
 			obs_source_output_video(s->self, frame);
 			std::lock_guard<std::mutex> lock(sourcesMutex);
 			for (PhoneSource *f : sources)
@@ -321,8 +376,19 @@ void workerLoop(PhoneSource *s)
 					runError = runError.empty() ? relayError : runError + " / " + relayError;
 			}
 		}
-		// Il telefono si è fermato o la rete è caduta: l'immagine si toglie e si riprova.
-		obs_source_output_video(s->self, nullptr);
+		// Il telefono si è fermato: l'immagine si toglie. Se invece la rete è caduta a metà, si mostra
+		// «Segnale perso» finché non torna (meglio di un'immagine bloccata o di un buco nella scena).
+		bool stoppedNow;
+		{
+			std::lock_guard<std::mutex> lock(s->mutex);
+			stoppedNow = s->stop;
+		}
+		if (connected && !stoppedNow && !micOnly) {
+			showLost(s, phone.name);
+			s->lostAt = os_gettime_ns();
+		} else {
+			obs_source_output_video(s->self, nullptr);
+		}
 		{
 			// Si lascia il telefono: le fonti che lo ricevevano da qui se lo riprendono da sole.
 			std::lock_guard<std::mutex> lock(sourcesMutex);

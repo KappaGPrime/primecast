@@ -415,6 +415,7 @@ object Live {
                 phase = Phase.LIVE
                 // interfono della propria regia: si ascolta in cuffia mentre si è in diretta
                 Intercom.Listener.start(app)
+                watchNetwork()
                 status = ""
                 notifyChanged()
                 main.removeCallbacks(tick)
@@ -429,11 +430,11 @@ object Live {
                 if (userStopped) return@post
                 if (client.shouldRetry(reason)) {
                     phase = Phase.RECONNECTING
-                    status = "Rete persa, mi ricollego a Twitch…"
+                    status = "Rete persa, mi ricollego a ${Auth.platformLabel}…"
                     notifyChanged()
                     client.reConnect(3_000)
                 } else {
-                    fail("Collegamento a Twitch perso: $reason")
+                    fail("Collegamento a ${Auth.platformLabel} perso: $reason")
                 }
             }
         }
@@ -443,7 +444,7 @@ object Live {
         }
 
         override fun onAuthError() {
-            main.post { fail("Twitch ha rifiutato la chiave della diretta.") }
+            main.post { fail("${Auth.platformLabel} ha rifiutato la chiave della diretta.") }
         }
 
         override fun onAuthSuccess() {}
@@ -457,32 +458,124 @@ object Live {
         }
     }
 
-    // Ogni 2 secondi: bitrate che si adatta alla rete, spettatori ogni 30 secondi.
+    // ---------------------------------------------------------------- motore di rete
+    // Ogni secondo: bitrate che segue la rete (scende subito se la coda d'invio si riempie, risale piano
+    // dopo 6 secondi tranquilli), qualità della connessione per l'indicatore, temperatura e batteria.
+    enum class Quality { GOOD, FAIR, BAD }
+    var quality = Quality.GOOD
+        private set
+    var warning: String? = null // avviso da mostrare (caldo, batteria, cambio rete)
+        private set
     private var ticks = 0
     private var calm = 0
+    private var thermalCap = 1.0 // il caldo abbassa il tetto del bitrate
+    private var netNote: String? = null
+    private var netNoteUntil = 0L
+
+    private fun applyBitrate(b: Int, why: String) {
+        val nb = b.coerceIn(minBitrate, (targetBitrate * thermalCap).toInt().coerceAtLeast(minBitrate))
+        if (nb == currentBitrate) return
+        currentBitrate = nb
+        video?.setBitrate(nb)
+        Log.i(TAG, "$why: bitrate ${nb / 1000} kbps")
+    }
+
+    private fun adaptBitrate() {
+        val client = rtmp ?: return
+        val severe = try { client.hasCongestion(50f) } catch (_: Exception) { false }
+        val mild = severe || try { client.hasCongestion(20f) } catch (_: Exception) { false }
+        when {
+            severe -> { calm = 0; applyBitrate(currentBitrate * 6 / 10, "rete intasata") }
+            mild -> { calm = 0; applyBitrate(currentBitrate * 85 / 100, "rete lenta") }
+            ++calm >= 6 -> { calm = 3; applyBitrate(currentBitrate * 108 / 100, "rete tranquilla") }
+        }
+        val cap = (targetBitrate * thermalCap).toInt()
+        quality = when {
+            phase == Phase.RECONNECTING || severe || currentBitrate < cap * 45 / 100 -> Quality.BAD
+            mild || currentBitrate < cap * 80 / 100 -> Quality.FAIR
+            else -> Quality.GOOD
+        }
+    }
+
+    // Temperatura (Android 10+) e batteria: avvisi chiari, e col caldo forte si abbassa la qualità
+    private fun checkDevice() {
+        val pm = app.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager
+        val t = pm.currentThermalStatus
+        thermalCap = when {
+            t >= android.os.PowerManager.THERMAL_STATUS_CRITICAL -> 0.5
+            t >= android.os.PowerManager.THERMAL_STATUS_SEVERE -> 0.7
+            else -> 1.0
+        }
+        if (currentBitrate > targetBitrate * thermalCap) applyBitrate(currentBitrate, "telefono caldo")
+        val bat = app.registerReceiver(null, android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED))
+        val level = bat?.let { it.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1) * 100 / maxOf(1, it.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, 100)) } ?: -1
+        val plugged = (bat?.getIntExtra(android.os.BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0
+        warning = when {
+            t >= android.os.PowerManager.THERMAL_STATUS_CRITICAL -> "🔥 Telefono bollente: qualità al minimo. Toglilo dal sole e dalla cover, o rischia di spegnersi."
+            t >= android.os.PowerManager.THERMAL_STATUS_SEVERE -> "🔥 Telefono molto caldo: ho abbassato la qualità per non farlo spegnere."
+            netNote != null && System.currentTimeMillis() < netNoteUntil -> netNote
+            level in 0..10 && !plugged -> "🔋 Batteria al $level%: collega il caricatore."
+            t >= android.os.PowerManager.THERMAL_STATUS_MODERATE -> "🌡 Il telefono si sta scaldando."
+            level in 0..20 && !plugged -> "🔋 Batteria al $level%."
+            else -> null
+        }
+    }
+
+    // Cambio di rete (Wi-Fi ↔ 4G/5G): ci si ricollega subito sulla rete nuova, invece di aspettare che
+    // il collegamento vecchio scada da solo (decine di secondi di diretta ferma).
+    private var netCallback: android.net.ConnectivityManager.NetworkCallback? = null
+    private var currentNet: android.net.Network? = null
+
+    private fun watchNetwork() {
+        if (netCallback != null) return
+        val cm = app.getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+        currentNet = cm.activeNetwork
+        val cb = object : android.net.ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: android.net.Network) {
+                main.post {
+                    val old = currentNet
+                    currentNet = network
+                    if (old == null || old == network || phase != Phase.LIVE) return@post
+                    val caps = cm.getNetworkCapabilities(network)
+                    val name = when {
+                        caps?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) == true -> "Wi-Fi"
+                        caps?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR) == true -> "rete mobile"
+                        else -> "rete nuova"
+                    }
+                    netNote = "📶 Passata a $name: mi ricollego subito."
+                    netNoteUntil = System.currentTimeMillis() + 8_000
+                    phase = Phase.RECONNECTING
+                    status = "Cambio rete: mi ricollego su $name…"
+                    applyBitrate(currentBitrate * 7 / 10, "cambio rete")
+                    notifyChanged()
+                    try { rtmp?.reConnect(300) } catch (e: Exception) { Log.w(TAG, "ricollegamento: ${e.message}") }
+                }
+            }
+
+            override fun onLost(network: android.net.Network) {
+                main.post { if (network == currentNet) currentNet = null }
+            }
+        }
+        try {
+            cm.registerDefaultNetworkCallback(cb, main)
+            netCallback = cb
+        } catch (e: Exception) {
+            Log.w(TAG, "controllo della rete: ${e.message}")
+        }
+    }
+
+    private fun unwatchNetwork() {
+        val cb = netCallback ?: return
+        netCallback = null
+        try { (app.getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager).unregisterNetworkCallback(cb) } catch (_: Exception) {}
+    }
+
     private val tick = object : Runnable {
         override fun run() {
             if (phase != Phase.LIVE && phase != Phase.RECONNECTING) return
-            val client = rtmp
-            val congested = try {
-                client?.hasCongestion() == true
-            } catch (_: Exception) {
-                false
-            }
-            if (congested) {
-                calm = 0
-                val nb = maxOf(minBitrate, currentBitrate * 3 / 4)
-                if (nb != currentBitrate) {
-                    currentBitrate = nb
-                    video?.setBitrate(nb)
-                    Log.i(TAG, "rete lenta: bitrate ${nb / 1000} kbps")
-                }
-            } else if (++calm >= 5 && currentBitrate < targetBitrate) {
-                calm = 0
-                currentBitrate = minOf(targetBitrate, currentBitrate * 11 / 10)
-                video?.setBitrate(currentBitrate)
-            }
-            if (ticks++ % 15 == 0) Thread {
+            adaptBitrate()
+            if (ticks % 5 == 0) checkDevice()
+            if (ticks++ % 30 == 0) Thread {
                 val v = try {
                     PlatformApi.viewers()
                 } catch (_: Exception) {
@@ -491,7 +584,7 @@ object Live {
                 main.post { viewers = v; notifyChanged() }
             }.start()
             notifyChanged()
-            main.postDelayed(this, 2_000)
+            main.postDelayed(this, 1_000)
         }
     }
 
@@ -587,6 +680,9 @@ object Live {
     private fun endLive() {
         main.removeCallbacks(tick)
         Intercom.Listener.stop()
+        unwatchNetwork()
+        warning = null
+        quality = Quality.GOOD
         if (paused) setPaused(false)
         publishing = false
         val client = rtmp

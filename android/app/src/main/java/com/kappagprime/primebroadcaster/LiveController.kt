@@ -929,7 +929,9 @@ class LiveController(
                 val secs = (System.currentTimeMillis() - Live.liveSinceMs) / 1000
                 val parts = mutableListOf("● LIVE " + clockText(secs))
                 Live.viewers?.let { parts += "$it spettatori" }
-                if (Live.kbps > 0) parts += "${Live.kbps} kbps"
+                // qualità della connessione: pallino verde, giallo o rosso accanto al bitrate
+                val dot = when (Live.quality) { Live.Quality.GOOD -> "🟢"; Live.Quality.FAIR -> "🟡"; Live.Quality.BAD -> "🔴" }
+                if (Live.kbps > 0) parts += "$dot ${Live.kbps} kbps"
                 parts.joinToString(" · ")
             }
             Live.Phase.STARTING -> "Avvio…"
@@ -958,6 +960,11 @@ class LiveController(
             statusText.visibility = View.GONE
         }
 
+        // avvisi del motore di rete: caldo, batteria, cambio di rete
+        if (msg.isEmpty() && Live.warning != null && (phase == Live.Phase.LIVE || phase == Live.Phase.RECONNECTING)) {
+            statusText.visibility = View.VISIBLE
+            statusText.text = Live.warning
+        }
         if (System.currentTimeMillis() - Intercom.lastAt < 1_500) {
             statusText.visibility = View.VISIBLE
             statusText.text = if (Intercom.headphones(activity)) "🎧 ${Intercom.lastFrom} ti parla"
