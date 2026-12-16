@@ -10,7 +10,9 @@
 #include <QDateTime>
 #include <QFileInfo>
 #include <QJsonArray>
+#include <QMainWindow>
 #include <QMessageBox>
+#include <QPushButton>
 #include <QMetaObject>
 #include <QStringList>
 #include <QTimer>
@@ -48,6 +50,31 @@ bool bufferConfigured(int &seconds)
 	const char *sec = advancedOutput(prof) ? "AdvOut" : "SimpleOutput";
 	seconds = (int)config_get_int(prof, sec, "RecRBTime");
 	return config_get_bool(prof, sec, "RecRB");
+}
+
+// Il tasto di OBS «Avvia il buffer di replay» con un nome che si capisce (OBS rimette il suo a ogni cambio)
+void relabelButton()
+{
+	auto *main = static_cast<QMainWindow *>(obs_frontend_get_main_window());
+	QPushButton *b = main ? main->findChild<QPushButton *>("replayBufferButton") : nullptr;
+	if (!b)
+		return;
+	int seconds = 0;
+	bufferConfigured(seconds);
+	QString secs = seconds > 0 ? QString::fromUtf8(" (ultimi %1 s)").arg(seconds) : QString();
+	QString text = (obs_frontend_replay_buffer_active() ? QString::fromUtf8("Replay attivo") : QString::fromUtf8("Replay")) + secs;
+	if (b->text() == text)
+		return;
+	b->setText(text);
+	b->setToolTip(QString::fromUtf8("Tiene in memoria gli ultimi secondi della diretta per i replay della regia e "
+					"dell'app. Si accende da solo quando avvii la diretta: non serve premerlo."));
+}
+
+void relabelSoon()
+{
+	// dopo che OBS ha messo la sua scritta
+	QTimer::singleShot(0, [] { relabelButton(); });
+	QTimer::singleShot(400, [] { relabelButton(); });
 }
 
 obs_source_t *getScene()
@@ -181,7 +208,25 @@ bool setup(QWidget *parent)
 void onEvent(enum obs_frontend_event event)
 {
 	switch (event) {
+	case OBS_FRONTEND_EVENT_REPLAY_BUFFER_STARTING:
+	case OBS_FRONTEND_EVENT_REPLAY_BUFFER_STARTED:
+	case OBS_FRONTEND_EVENT_REPLAY_BUFFER_STOPPING:
+	case OBS_FRONTEND_EVENT_REPLAY_BUFFER_STOPPED:
+	case OBS_FRONTEND_EVENT_PROFILE_CHANGED:
+		relabelSoon();
+		break;
+	default:
+		break;
+	}
+	switch (event) {
 	case OBS_FRONTEND_EVENT_FINISHED_LOADING: {
+		relabelSoon();
+		{
+			// OBS rimette la sua scritta anche dopo le Impostazioni: si ricontrolla ogni 2 secondi
+			auto *t = new QTimer(static_cast<QWidget *>(obs_frontend_get_main_window()));
+			QObject::connect(t, &QTimer::timeout, [] { relabelButton(); });
+			t->start(2000);
+		}
 		// la prima volta (per profilo di OBS) si chiede se impostare il buffer a 60 s, a OBS aperto e fuori diretta
 		config_t *prof = obs_frontend_get_profile_config();
 		if (prof && !config_get_bool(prof, "PrimeBroadcaster", "ReplayAsked")) {
