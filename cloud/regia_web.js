@@ -157,6 +157,9 @@ body.wide #chatbox .card{margin-top:0!important}
 .pbox:hover span,.pbox.sel span{display:block}
 .pbox.sel{border:2px solid var(--yellow);background:rgba(255,200,61,.10);cursor:move}
 .pbox.lk{border-color:rgba(255,128,152,.7);cursor:not-allowed}
+.card h3.ondah{display:grid;grid-template-columns:1fr auto 1fr;align-items:center}
+.ondah .ondar{display:flex;gap:8px;justify-content:flex-end}
+.card h3 .chbtn{border-color:rgba(255,200,61,.5);color:var(--yellow);font-weight:700;padding:4px 16px}
 .postools{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:10px}
 .postools button{min-height:34px;padding:4px 10px;font-size:13px}
 .postools .sp{flex:1}
@@ -810,7 +813,7 @@ function render() {
 		bindHeader(); lastHtml = ''; chatCard(''); sideBox(''); return;
 	}
 	// --- i riquadri (si mettono insieme sotto, in colonna sul telefono o come in OBS sul PC)
-	let cOnda = '<div class="card"><h3>In onda<span class="sp"></span>' + '<button id="pvq" title="Qualità dell\\'anteprima">⚙</button><button id="pvt">' + (previewOn ? 'Nascondi anteprima' : 'Mostra anteprima') + '</button><button id="fs">Schermo intero</button></h3>';
+	let cOnda = '<div class="card"><h3 class="ondah"><span>In onda</span>' + (can('stream') ? '<button id="mch" class="chbtn">✎ Titolo e categoria</button>' : '<span></span>') + '<span class="ondar"><button id="pvq" title="Qualità dell\\'anteprima">⚙</button><button id="pvt">' + (previewOn ? 'Nascondi anteprima' : 'Mostra anteprima') + '</button><button id="fs">Schermo intero</button></span></h3>';
 	if (previewOn) cOnda += '<div class="preview" id="pvslot"><span>Anteprima in arrivo…</span></div>';
 	if (posMode && previewOn) cOnda += posTools();
 	cOnda += controlsRow();
@@ -966,6 +969,7 @@ function bind() {
 		if (posMode && sl && !fsMode) { const r = sl.getBoundingClientRect(); if (r.top < 0 || r.bottom > innerHeight) sl.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
 	});
 	on('tmore', openTimer);
+	on('mch', openChannel);
 	document.querySelectorAll('[data-pos]').forEach((b) => (b.onclick = () => posAction(b.dataset.pos)));
 	document.querySelectorAll('[data-props]').forEach((b) => (b.onclick = () => openProps(b.dataset.props)));
 	document.querySelectorAll('[data-lockid]').forEach((b) => (b.onclick = () => send({ cmd: 'lock', scene: st.current, id: Number(b.dataset.lockid), name: b.dataset.lname, locked: b.dataset.locked !== '1' })));
@@ -1011,7 +1015,7 @@ function openMenu() {
 	let h = '<h3 style="margin-top:0">Account</h3><div class="acct">' + (mePic() ? '<img src="' + esc(mePic()) + '" alt="">' : '') +
 		'<div style="flex:1;min-width:0">Sei entrato come <b>' + esc(meName() || '?') + '</b><div class="dim small">con ' + esc(platName()) + '</div></div></div>' +
 		'<button id="swap" style="width:100%;margin-bottom:14px">Cambia account</button>' +
-		(st && obsOnline ? '<h3>Comandi</h3>' + (can('stream') ? '<button id="mch" style="width:100%;margin-bottom:6px">Titolo e categoria</button><button id="mas" style="width:100%;margin-bottom:6px">Assistente</button>' : '') +
+		(st && obsOnline ? '<h3>Comandi</h3>' + (can('stream') ? '<button id="mas" style="width:100%;margin-bottom:6px">Assistente</button>' : '') +
 			'<button id="mex" style="width:100%;margin-bottom:6px">Funzioni speciali</button>' : '') +
 		(channel && channel.own ? '<button id="mteam" style="width:100%;margin-bottom:14px">Registi del mio canale</button>' : '') + '<h3>Regie</h3>';
 	for (const c of channels) h += '<button data-ch="' + esc(c.owner) + '" style="width:100%;margin-bottom:6px;text-align:left' + (channel && c.owner === channel.owner ? ';border-color:var(--yellow)' : '') + '">' + esc(c.name) + ' <span class="dim small">· ' + (c.own ? 'il tuo canale' : 'sei regista') + '</span></button>';
@@ -1021,7 +1025,7 @@ function openMenu() {
 		$('#out', d).onclick = logout;
 		$('#swap', d).onclick = logout;
 		const mb = (id, f) => { const e = $('#' + id, d); if (e) e.onclick = f; };
-		mb('mch', openChannel); mb('mas', openAssistant); mb('mex', openExtras); mb('mteam', openTeam); // si torna alla scelta: Twitch mostra l'account e «Non sei tu?»
+		mb('mas', openAssistant); mb('mex', openExtras); mb('mteam', openTeam); // si torna alla scelta: Twitch mostra l'account e «Non sei tu?»
 	});
 }
 function showPrecheck(items) {
