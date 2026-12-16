@@ -13,8 +13,13 @@
         android:layout_weight="1">
 
         <include
+            android:id="@+id/pageHome"
+            layout="@layout/layout_home" />
+
+        <include
             android:id="@+id/pageSend"
-            layout="@layout/layout_send" />
+            layout="@layout/layout_send"
+            android:visibility="gone" />
 
         <include
             android:id="@+id/pageLive"
@@ -26,18 +31,24 @@
             layout="@layout/layout_regia"
             android:visibility="gone" />
 
-        <!-- Benvenuto: si vede finché non si entra con Twitch -->
-        <LinearLayout
+        <!-- Benvenuto: si vede finché non si entra. Si sceglie la piattaforma e l'app si adatta a quella. -->
+        <ScrollView
             android:id="@+id/welcome"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:background="@drawable/welcome_bg"
             android:clickable="true"
+            android:fillViewport="true"
+            android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
             android:orientation="vertical"
             android:paddingLeft="28dp"
+            android:paddingTop="24dp"
             android:paddingRight="28dp"
-            android:paddingBottom="28dp"
-            android:visibility="gone">
+            android:paddingBottom="24dp">
 
             <View
                 android:layout_width="match_parent"
@@ -45,15 +56,15 @@
                 android:layout_weight="1" />
 
             <ImageView
-                android:layout_width="104dp"
-                android:layout_height="104dp"
+                android:layout_width="96dp"
+                android:layout_height="96dp"
                 android:contentDescription="Prime Broadcaster"
                 android:src="@drawable/pb_logo" />
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="28dp"
+                android:layout_marginTop="24dp"
                 android:fontFamily="sans-serif-black"
                 android:lineSpacingMultiplier="0.95"
                 android:text="Prime\nBroadcaster"
@@ -72,26 +83,64 @@
             <View
                 android:layout_width="match_parent"
                 android:layout_height="0dp"
-                android:layout_weight="1" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/welcomeLogin"
-                android:layout_width="match_parent"
-                android:layout_height="56dp"
-                android:insetTop="0dp"
-                android:insetBottom="0dp"
-                android:text="Accedi con Twitch"
-                android:textSize="16sp"
-                android:textStyle="bold"
-                app:backgroundTint="@color/pb_purple"
-                app:cornerRadius="20dp" />
+                android:layout_weight="1"
+                android:minHeight="24dp" />
 
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
+                android:layout_marginBottom="10dp"
+                android:text="Dove fai le dirette?"
+                android:textColor="@color/pb_text"
+                android:textSize="15sp"
+                android:textStyle="bold" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/welcomeTwitch"
+                android:layout_width="match_parent"
+                android:layout_height="54dp"
+                android:layout_marginTop="0dp"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:text="Accedi con Twitch"
+                android:textColor="#FFFFFF"
+                android:textSize="16sp"
+                android:textStyle="bold"
+                app:backgroundTint="#9146FF"
+                app:cornerRadius="18dp" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/welcomeKick"
+                android:layout_width="match_parent"
+                android:layout_height="54dp"
+                android:layout_marginTop="10dp"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:text="Accedi con Kick"
+                android:textColor="#0B0B0B"
+                android:textSize="16sp"
+                android:textStyle="bold"
+                app:backgroundTint="#53FC18"
+                app:cornerRadius="18dp" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/welcomeYoutube"
+                android:layout_width="match_parent"
+                android:layout_height="54dp"
+                android:layout_marginTop="10dp"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:text="Accedi con YouTube"
+                android:textColor="#FFFFFF"
+                android:textSize="16sp"
+                android:textStyle="bold"
+                app:backgroundTint="#FF0033"
+                app:cornerRadius="18dp" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
                 android:gravity="center"
-                android:text="Usiamo il tuo account Twitch solo per la tua diretta."
+                android:text="L'app si adatta alla piattaforma che scegli. Usiamo il tuo account solo per la tua diretta."
                 android:textColor="@color/pb_text_dim"
                 android:textSize="12sp" />
 
@@ -100,11 +149,12 @@
                 style="@style/Widget.Material3.Button.TextButton"
                 android:layout_width="match_parent"
                 android:layout_height="48dp"
-                android:layout_marginTop="8dp"
+                android:layout_marginTop="4dp"
                 android:text="Prova senza account"
                 android:textColor="@color/pb_text"
                 android:textSize="15sp" />
         </LinearLayout>
+        </ScrollView>
     </FrameLayout>
 
     <com.google.android.material.bottomnavigation.BottomNavigationView

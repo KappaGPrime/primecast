@@ -8,7 +8,31 @@ import org.json.JSONObject
 import java.security.MessageDigest
 import java.security.SecureRandom
 
-// Sessione dell'utente: accesso con Twitch tramite Supabase (OAuth con PKCE), come nel plugin OBS.
+// Piattaforme con cui si entra. Alla prima apertura si sceglie e l'app si adatta a quella.
+object Platform {
+    const val TWITCH = "twitch"
+    const val KICK = "kick"
+    const val YOUTUBE = "youtube"
+    val ALL = listOf(TWITCH, KICK, YOUTUBE)
+
+    fun label(p: String) = when (p) {
+        KICK -> "Kick"
+        YOUTUBE -> "YouTube"
+        else -> "Twitch"
+    }
+
+    fun color(p: String) = when (p) {
+        KICK -> 0xFF53FC18.toInt()
+        YOUTUBE -> 0xFFFF0033.toInt()
+        else -> 0xFF9146FF.toInt()
+    }
+
+    // testo sopra il colore della piattaforma
+    fun onColor(p: String) = if (p == KICK) 0xFF0B0B0B.toInt() else 0xFFFFFFFF.toInt()
+}
+
+// Sessione dell'utente: accesso con Twitch tramite Supabase (OAuth con PKCE), come nel plugin OBS;
+// con Kick e YouTube l'accesso passa dal nostro server (Supabase non li ha), con lo stesso PKCE.
 object Auth {
     private lateinit var prefs: SharedPreferences
     private val lock = Any()
@@ -24,6 +48,11 @@ object Auth {
         get() = prefs.getString("refresh", "").orEmpty().isNotEmpty() && userId.isNotEmpty()
 
     val userId: String get() = prefs.getString("uid", "").orEmpty()
+
+    // Piattaforma dell'account (chi era già entrato prima: Twitch)
+    val platform: String get() = prefs.getString("platform", Platform.TWITCH) ?: Platform.TWITCH
+    val platformLabel: String get() = Platform.label(platform)
+    val avatarUrl: String get() = prefs.getString("avatar", "").orEmpty()
     val displayName: String get() = prefs.getString("name", "").orEmpty()
 
     // Nome utente Twitch (minuscolo): serve per la chat e per i permessi della regia.
@@ -44,12 +73,18 @@ object Auth {
         return login
     }
 
-    // Indirizzo da aprire nel browser per accedere con Twitch.
-    fun loginUrl(): Uri {
+    // Indirizzo da aprire nel browser per accedere con Twitch, Kick o YouTube.
+    fun loginUrl(platform: String = Platform.TWITCH): Uri {
         val verifier = randomVerifier()
-        prefs.edit().putString("verifier", verifier).apply()
+        prefs.edit().putString("verifier", verifier).putString("login_platform", platform).apply()
         val digest = MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray(Charsets.US_ASCII))
         val challenge = Base64.encodeToString(digest, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)
+        if (platform == Platform.KICK || platform == Platform.YOUTUBE) {
+            return Uri.parse("${Config.FILES_URL}/v1/login/$platform/start").buildUpon()
+                .appendQueryParameter("challenge", challenge)
+                .appendQueryParameter("redirect", Config.LOGIN_REDIRECT)
+                .build()
+        }
         return Uri.parse("${Config.SUPABASE_URL}/auth/v1/authorize").buildUpon()
             .appendQueryParameter("provider", "twitch")
             .appendQueryParameter("redirect_to", Config.LOGIN_REDIRECT)
@@ -64,11 +99,39 @@ object Auth {
 
     // Ritorno dal browser (com.kappagprime.primebroadcaster://login?code=...). Bloccante.
     fun completeLogin(uri: Uri): String? {
+        val verifier = prefs.getString("verifier", "").orEmpty()
+        // Kick / YouTube: il nostro server ci dà un codice monouso da scambiare con la sessione
+        val pbcode = uri.getQueryParameter("pbcode")
+        if (!pbcode.isNullOrEmpty()) {
+            if (verifier.isEmpty()) return "Accesso scaduto: riprova."
+            val body = JSONObject().put("code", pbcode).put("verifier", verifier).toString()
+            return try {
+                val res = Http.request("POST", "${Config.FILES_URL}/v1/login/finish", mapOf("Content-Type" to "application/json"), body)
+                if (!res.ok) serverMessage(res.body)
+                else if (!applyTokenResponse(res.body)) "Risposta del server non valida."
+                else {
+                    val o = JSONObject(res.body)
+                    val p = o.optString("platform", prefs.getString("login_platform", "") ?: "")
+                    val e = prefs.edit().remove("verifier").putString("platform", p)
+                    o.optJSONObject("platform_tokens")?.let { t ->
+                        e.putString("p_access", t.optString("access_token"))
+                            .putString("p_refresh", t.optString("refresh_token"))
+                            .putLong("p_exp", t.optLong("expires_at"))
+                    }
+                    o.optJSONObject("platform_profile")?.let { pr ->
+                        e.putString("p_channel", pr.optString("channelId"))
+                    }
+                    e.commit()
+                    null
+                }
+            } catch (e: Exception) {
+                "Connessione non riuscita: ${e.message}"
+            }
+        }
         val code = uri.getQueryParameter("code")
         if (code.isNullOrEmpty()) {
             return uri.getQueryParameter("error_description") ?: "Accesso annullato."
         }
-        val verifier = prefs.getString("verifier", "").orEmpty()
         if (verifier.isEmpty()) return "Accesso scaduto: riprova."
         val body = JSONObject().put("auth_code", code).put("code_verifier", verifier).toString()
         return try {
@@ -78,11 +141,44 @@ object Auth {
             if (!res.ok) serverMessage(res.body)
             else if (!applyTokenResponse(res.body)) "Risposta del server non valida."
             else {
-                prefs.edit().remove("verifier").apply()
+                prefs.edit().remove("verifier").putString("platform", Platform.TWITCH).apply()
                 null
             }
         } catch (e: Exception) {
             "Connessione non riuscita: ${e.message}"
+        }
+    }
+
+    // Token di Kick o YouTube (per diretta, chat, titolo...), rinnovato dal nostro server se scade.
+    // Bloccante. Null se l'account non è Kick/YouTube o se va rifatto l'accesso.
+    fun platformToken(): String? {
+        synchronized(lock) {
+            if (platform == Platform.TWITCH) return null
+            val access = prefs.getString("p_access", "").orEmpty()
+            if (access.isNotEmpty() && prefs.getLong("p_exp", 0) - 120 > System.currentTimeMillis() / 1000) return access
+            val refresh = prefs.getString("p_refresh", "").orEmpty()
+            if (refresh.isEmpty()) return null
+        }
+        val pb = accessToken() ?: return null
+        val path = if (platform == Platform.KICK) "kick" else "google"
+        val refresh = prefs.getString("p_refresh", "").orEmpty()
+        return try {
+            val res = Http.request(
+                "POST", "${Config.FILES_URL}/v1/oauth/$path/token",
+                mapOf("Content-Type" to "application/json", "Authorization" to "Bearer $pb"),
+                JSONObject().put("refresh_token", refresh).toString()
+            )
+            if (!res.ok) return null
+            val o = JSONObject(res.body)
+            val a = o.optString("access_token")
+            if (a.isEmpty()) return null
+            val e = prefs.edit().putString("p_access", a)
+                .putLong("p_exp", System.currentTimeMillis() / 1000 + o.optLong("expires_in", 3600))
+            o.optString("refresh_token").takeIf { it.isNotEmpty() }?.let { e.putString("p_refresh", it) }
+            e.apply()
+            a
+        } catch (_: Exception) {
+            null
         }
     }
 
@@ -127,7 +223,8 @@ object Auth {
     }
 
     private fun clear() {
-        prefs.edit().remove("access").remove("refresh").remove("expires_at").remove("uid").remove("name").remove("login").apply()
+        prefs.edit().remove("access").remove("refresh").remove("expires_at").remove("uid").remove("name").remove("login")
+            .remove("platform").remove("avatar").remove("p_access").remove("p_refresh").remove("p_exp").remove("p_channel").apply()
         TwitchApi.clear()
     }
 
@@ -148,6 +245,7 @@ object Auth {
             edit.putString("uid", user.optString("id"))
             edit.putString("name", pickName(user))
             edit.putString("login", pickLogin(user))
+            edit.putString("avatar", user.optJSONObject("user_metadata")?.optString("avatar_url").orEmpty())
         }
         edit.commit()
         val pAccess = o.optString("provider_token")
@@ -171,7 +269,8 @@ object Auth {
         val meta = user.optJSONObject("user_metadata") ?: return ""
         for (key in listOf("name", "preferred_username", "user_name", "slug")) {
             val v = meta.optString(key).trim().lowercase()
-            if (v.matches(Regex("[a-z0-9_]{2,25}"))) return v
+            // Twitch: lettere, numeri e _; Kick e YouTube anche - e .
+            if (v.matches(Regex("[a-z0-9_.-]{2,40}"))) return v
         }
         return ""
     }

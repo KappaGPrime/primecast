@@ -20,12 +20,17 @@ public:
 	bool loggedIn();
 	QString displayName();
 	QString userId();
+	// Piattaforma dell'account: "twitch", "kick" o "youtube"
+	QString platform();
+	static QString platformLabel(const QString &p);
+	// Token di Kick/YouTube ricevuti all'accesso (per diretta, chat e titolo: prossimi passi)
+	QString platformAccessToken();
 
 	// Dal thread di lavoro: restituisce un token valido (lo rinnova se scaduto). Vuoto se non collegato.
 	QString accessToken(QString &error);
 
-	// Dal thread dell'interfaccia: apre il browser per l'accesso con Twitch.
-	void startLogin(std::function<void(bool ok, QString error)> done);
+	// Dal thread dell'interfaccia: apre il browser per l'accesso con Twitch, Kick o YouTube.
+	void startLogin(const QString &platform, std::function<void(bool ok, QString error)> done);
 	void cancelLogin();
 	void logout();
 
@@ -49,6 +54,11 @@ private:
 	qint64 expiresAt = 0;
 	QString uid;
 	QString name;
+	QString plat;
+	QString pAccess;
+	QString pRefresh;
+	qint64 pExpiresAt = 0;
+	QString loginPlatform;
 
 	QTcpServer *server = nullptr;
 	QTimer *timeout = nullptr;

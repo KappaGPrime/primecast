@@ -142,6 +142,10 @@ void Auth::load()
 	expiresAt = (qint64)o.value("expires_at").toDouble();
 	uid = o.value("uid").toString();
 	name = o.value("name").toString();
+	plat = o.value("platform").toString("twitch");
+	pAccess = o.value("p_access").toString();
+	pRefresh = o.value("p_refresh").toString();
+	pExpiresAt = (qint64)o.value("p_expires_at").toDouble();
 }
 
 void Auth::save()
@@ -154,6 +158,10 @@ void Auth::save()
 		o["expires_at"] = (double)expiresAt;
 		o["uid"] = uid;
 		o["name"] = name;
+		o["platform"] = plat.isEmpty() ? QString("twitch") : plat;
+		o["p_access"] = pAccess;
+		o["p_refresh"] = pRefresh;
+		o["p_expires_at"] = (double)pExpiresAt;
 	}
 	QFile f(configFile("session.dat"));
 	if (f.open(QIODevice::WriteOnly | QIODevice::Truncate))
@@ -169,6 +177,10 @@ void Auth::clear()
 		expiresAt = 0;
 		uid.clear();
 		name.clear();
+		plat.clear();
+		pAccess.clear();
+		pRefresh.clear();
+		pExpiresAt = 0;
 	}
 	QFile::remove(configFile("session.dat"));
 }
@@ -189,6 +201,27 @@ QString Auth::userId()
 {
 	std::lock_guard<std::mutex> lock(mutex);
 	return uid;
+}
+
+QString Auth::platform()
+{
+	std::lock_guard<std::mutex> lock(mutex);
+	return plat.isEmpty() ? QString("twitch") : plat;
+}
+
+QString Auth::platformLabel(const QString &p)
+{
+	if (p == "kick")
+		return "Kick";
+	if (p == "youtube")
+		return "YouTube";
+	return "Twitch";
+}
+
+QString Auth::platformAccessToken()
+{
+	std::lock_guard<std::mutex> lock(mutex);
+	return pAccess;
 }
 
 bool Auth::applyTokenResponse(const std::string &body, QString &error)
@@ -216,6 +249,20 @@ bool Auth::applyTokenResponse(const std::string &body, QString &error)
 		}
 	}
 	save();
+	// Accesso con Kick/YouTube (dal nostro server): piattaforma e token della piattaforma
+	QString newPlatform = o.value("platform").toString();
+	if (!newPlatform.isEmpty()) {
+		QJsonObject t = o.value("platform_tokens").toObject();
+		{
+			std::lock_guard<std::mutex> lock(mutex);
+			plat = newPlatform;
+			pAccess = t.value("access_token").toString();
+			pRefresh = t.value("refresh_token").toString();
+			pExpiresAt = (qint64)t.value("expires_at").toDouble();
+		}
+		save();
+		return true;
+	}
 	// Con l'accesso arriva anche il permesso di Twitch per categoria e titolo (un solo passaggio)
 	QString providerAccess = o.value("provider_token").toString();
 	QString providerRefresh = o.value("provider_refresh_token").toString();
@@ -312,10 +359,11 @@ void Auth::logout()
 	}
 }
 
-void Auth::startLogin(std::function<void(bool, QString)> done)
+void Auth::startLogin(const QString &platformName, std::function<void(bool, QString)> done)
 {
 	cancelLogin();
 	loginDone = std::move(done);
+	loginPlatform = platformName;
 
 	server = new QTcpServer(this);
 	if (!server->listen(QHostAddress::LocalHost, PRIMECAST_OAUTH_PORT)) {
@@ -350,7 +398,9 @@ void Auth::startLogin(std::function<void(bool, QString)> done)
 				}
 
 				QUrlQuery query(url);
-				QString code = query.queryItemValue("code");
+				// Kick / YouTube: il nostro server rimanda qui con un codice monouso
+				QString pbcode = query.queryItemValue("pbcode");
+				QString code = pbcode.isEmpty() ? query.queryItemValue("code") : pbcode;
 				QString err = query.queryItemValue("error_description", QUrl::FullyDecoded);
 
 				QByteArray page = code.isEmpty() ? PAGE_ERR : PAGE_OK;
@@ -375,16 +425,28 @@ void Auth::startLogin(std::function<void(bool, QString)> done)
 
 				QString v = verifier;
 				QPointer<Auth> self(this);
-				std::thread([self, code, v]() {
+				bool viaServer = !pbcode.isEmpty();
+				std::thread([self, code, v, viaServer]() {
 					QJsonObject req;
-					req["auth_code"] = code;
-					req["code_verifier"] = v;
-					HttpResponse res = http_request(
-						"POST",
-						std::string(PRIMECAST_SUPABASE_URL) + "/auth/v1/token?grant_type=pkce",
-						{{"apikey", PRIMECAST_SUPABASE_KEY},
-						 {"Content-Type", "application/json"}},
-						QJsonDocument(req).toJson(QJsonDocument::Compact).toStdString());
+					HttpResponse res;
+					if (viaServer) {
+						req["code"] = code;
+						req["verifier"] = v;
+						res = http_request(
+							"POST", std::string(PRIMECAST_FILES_URL) + "/v1/login/finish",
+							{{"Content-Type", "application/json"}},
+							QJsonDocument(req).toJson(QJsonDocument::Compact).toStdString());
+					} else {
+						req["auth_code"] = code;
+						req["code_verifier"] = v;
+						res = http_request(
+							"POST",
+							std::string(PRIMECAST_SUPABASE_URL) +
+								"/auth/v1/token?grant_type=pkce",
+							{{"apikey", PRIMECAST_SUPABASE_KEY},
+							 {"Content-Type", "application/json"}},
+							QJsonDocument(req).toJson(QJsonDocument::Compact).toStdString());
+					}
 					if (!self)
 						return;
 					QMetaObject::invokeMethod(
@@ -418,6 +480,18 @@ void Auth::startLogin(std::function<void(bool, QString)> done)
 	verifier = randomVerifier();
 	QByteArray challenge = QCryptographicHash::hash(verifier.toUtf8(), QCryptographicHash::Sha256)
 				       .toBase64(QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals);
+
+	// Kick e YouTube: l'accesso passa dal nostro server, nel browser del PC (Google non permette
+	// l'accesso dentro le finestre dei programmi)
+	if (loginPlatform == "kick" || loginPlatform == "youtube") {
+		QUrl start(QString(PRIMECAST_FILES_URL) + "/v1/login/" + loginPlatform + "/start");
+		QUrlQuery sq;
+		sq.addQueryItem("challenge", QString::fromLatin1(challenge));
+		sq.addQueryItem("redirect", PRIMECAST_OAUTH_REDIRECT);
+		start.setQuery(sq);
+		QDesktopServices::openUrl(start);
+		return;
+	}
 
 	QUrl url(QString(PRIMECAST_SUPABASE_URL) + "/auth/v1/authorize");
 	QUrlQuery q;

@@ -537,6 +537,14 @@ class LiveController(
 
     private fun proceedGo() {
         if (Live.phase != Live.Phase.PREVIEW) return
+        // Kick e YouTube: la diretta dal telefono arriva con i prossimi aggiornamenti
+        if (!Demo.on && Auth.platform != Platform.TWITCH) {
+            AlertDialog.Builder(activity)
+                .setMessage("La diretta dal telefono su ${Auth.platformLabel} arriva con il prossimo aggiornamento. Per ora puoi preparare scene e fonti.")
+                .setPositiveButton("Ok", null)
+                .show()
+            return
+        }
         val web = Live.overlay?.webLayers.orEmpty()
         if (web.isNotEmpty() && prefs.getBoolean("web_sound", true) && !Live.hasProjection) {
             // Android chiede il permesso per prendere i suoni degli overlay

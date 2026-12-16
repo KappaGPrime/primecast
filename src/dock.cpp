@@ -499,7 +499,7 @@ void PrimeCastDock::refreshAccount()
 		account->setText(T("Account.Waiting"));
 		loginButton->setText(T("Account.Cancel"));
 	} else if (auth.loggedIn()) {
-		account->setText(T("Account.Logged").arg(auth.displayName()));
+		account->setText(T("Account.Logged").arg(auth.displayName()) + " · " + Auth::platformLabel(auth.platform()));
 		loginButton->setText(T("Account.Logout"));
 	} else {
 		account->setText(T("Account.NotLogged"));
@@ -564,11 +564,33 @@ void PrimeCastDock::onLoginClicked()
 		return;
 	}
 
+	// Si sceglie la piattaforma con cui si fanno le dirette (Twitch, Kick o YouTube)
+	QMessageBox choose(this);
+	choose.setWindowTitle(T("Dock.Title"));
+	choose.setText(T("Account.Choose"));
+	QPushButton *bTwitch = choose.addButton("Twitch", QMessageBox::AcceptRole);
+	QPushButton *bKick = choose.addButton("Kick", QMessageBox::AcceptRole);
+	QPushButton *bYoutube = choose.addButton("YouTube", QMessageBox::AcceptRole);
+	choose.addButton(T("Account.ChooseCancel"), QMessageBox::RejectRole);
+	bTwitch->setStyleSheet("QPushButton{background:#9146FF;color:white;font-weight:bold;padding:6px 14px;}");
+	bKick->setStyleSheet("QPushButton{background:#53FC18;color:#0B0B0B;font-weight:bold;padding:6px 14px;}");
+	bYoutube->setStyleSheet("QPushButton{background:#FF0033;color:white;font-weight:bold;padding:6px 14px;}");
+	choose.exec();
+	QString platform;
+	if (choose.clickedButton() == bTwitch)
+		platform = "twitch";
+	else if (choose.clickedButton() == bKick)
+		platform = "kick";
+	else if (choose.clickedButton() == bYoutube)
+		platform = "youtube";
+	if (platform.isEmpty())
+		return;
+
 	loggingIn = true;
 	refreshAccount();
 	setStatus(T("Account.BrowserOpened"));
 	QPointer<PrimeCastDock> self(this);
-	auth.startLogin([self](bool ok, QString error) {
+	auth.startLogin(platform, [self](bool ok, QString error) {
 		if (!self)
 			return;
 		self->loggingIn = false;

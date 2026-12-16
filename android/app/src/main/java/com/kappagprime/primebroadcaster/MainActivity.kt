@@ -59,6 +59,7 @@ class MainActivity : AppCompatActivity() {
     private val stateListener: () -> Unit = { refresh() }
     private lateinit var regia: RegiaController
     private lateinit var live: LiveController
+    private lateinit var home: HomeController
     private var onAir = false
     private var navInset = 0
 
@@ -100,7 +101,7 @@ class MainActivity : AppCompatActivity() {
                 val sw = java.io.StringWriter()
                 e.printStackTrace(java.io.PrintWriter(sw))
                 crashPrefs.edit().putString("last", sw.toString().take(6000)).commit()
-                getSharedPreferences("settings", MODE_PRIVATE).edit().putString("page", "send").commit()
+                getSharedPreferences("settings", MODE_PRIVATE).edit().putString("page", "home").commit()
                 getSharedPreferences("live", MODE_PRIVATE).edit().putBoolean("landscape", false).commit()
             } catch (_: Throwable) {
             }
@@ -147,8 +148,9 @@ class MainActivity : AppCompatActivity() {
             insets
         }
 
-        // Sezioni: "Invia al PC", "Diretta" e "Regia"
+        // Sezioni: "Home", "Invia al PC", "Diretta" e "Regia"
         regia = RegiaController(this, findViewById(R.id.pageRegia))
+        val pageHome = findViewById<View>(R.id.pageHome)
         val pageSend = findViewById<View>(R.id.pageSend)
         val pageLive = findViewById<View>(R.id.pageLive)
         val pageRegia = findViewById<View>(R.id.pageRegia)
@@ -159,12 +161,21 @@ class MainActivity : AppCompatActivity() {
             nav.visibility = if (air) View.GONE else View.VISIBLE
             pages.setPadding(pages.paddingLeft, pages.paddingTop, pages.paddingRight, if (air) navInset else 0)
         }
+        home = HomeController(this, pageHome, { page ->
+            nav.selectedItemId = when (page) {
+                "regia" -> R.id.navRegia
+                "live" -> R.id.navLive
+                else -> R.id.navSend
+            }
+        }) { if (Demo.on) demoMenu() else if (Auth.loggedIn) accountMenu() }
         nav.setOnItemSelectedListener { item ->
             val page = when (item.itemId) {
                 R.id.navRegia -> "regia"
                 R.id.navLive -> "live"
-                else -> "send"
+                R.id.navSend -> "send"
+                else -> "home"
             }
+            pageHome.visibility = if (page == "home") View.VISIBLE else View.GONE
             pageSend.visibility = if (page == "send") View.VISIBLE else View.GONE
             pageLive.visibility = if (page == "live") View.VISIBLE else View.GONE
             pageRegia.visibility = if (page == "regia") View.VISIBLE else View.GONE
@@ -172,12 +183,16 @@ class MainActivity : AppCompatActivity() {
             // in Diretta la Regia resta collegata: serve al timer maratona (e agli avvisi del PC)
             regia.setVisible(page == "regia" || page == "live")
             live.setVisible(page == "live")
+            home.setVisible(page == "home")
             true
         }
-        val savedPage = prefs.getString("page", null) ?: if (prefs.getBoolean("onRegia", false)) "regia" else "send"
-        when (savedPage) {
-            "regia" -> nav.selectedItemId = R.id.navRegia
-            "live" -> nav.selectedItemId = R.id.navLive
+        // Si riparte dalla pagina dove si era; la prima volta dalla Home
+        val savedPage = prefs.getString("page", null) ?: "home"
+        nav.selectedItemId = when (savedPage) {
+            "regia" -> R.id.navRegia
+            "live" -> R.id.navLive
+            "send" -> R.id.navSend
+            else -> R.id.navHome
         }
 
         modeGroup.check(when (prefs.getString("mode", "screen")) { "camera" -> R.id.modeCamera; "mic" -> R.id.modeMic; else -> R.id.modeScreen })
@@ -202,7 +217,10 @@ class MainActivity : AppCompatActivity() {
         naturalSwitch.setOnCheckedChangeListener { _, _ -> saveSettings() }
         hevcSwitch.setOnCheckedChangeListener { _, _ -> saveSettings() }
 
-        findViewById<View>(R.id.welcomeLogin).setOnClickListener { loginButton.performClick() }
+        // Benvenuto: si sceglie la piattaforma (Twitch, Kick o YouTube) e si entra con quella
+        findViewById<View>(R.id.welcomeTwitch).setOnClickListener { startLogin(Platform.TWITCH) }
+        findViewById<View>(R.id.welcomeKick).setOnClickListener { startLogin(Platform.KICK) }
+        findViewById<View>(R.id.welcomeYoutube).setOnClickListener { startLogin(Platform.YOUTUBE) }
         // Prova senza account: regia e diretta di esempio, senza Twitch
         findViewById<View>(R.id.welcomeDemo).setOnClickListener {
             Demo.set(this, true)
@@ -219,19 +237,13 @@ class MainActivity : AppCompatActivity() {
                         Auth.logout()
                         refresh()
                         regia.accountChanged()
+                        home.accountChanged()
                     }
                     .setNegativeButton("Annulla", null)
                     // richiesto da Google Play: la cancellazione dell'account si chiede anche dall'app
                     .setNeutralButton("Elimina account") { _, _ -> askAccountDeletion() }
                     .show()
-            } else {
-                try {
-                    startActivity(Intent(Intent.ACTION_VIEW, Auth.loginUrl()))
-                    statusText.text = "Accedi con Twitch nel browser: poi si torna qui da solo."
-                } catch (e: Exception) {
-                    showError("Non trovo un browser per l'accesso.")
-                }
-            }
+            } else startLogin(Platform.TWITCH)
         }
 
         startButton.setOnClickListener {
@@ -285,14 +297,20 @@ class MainActivity : AppCompatActivity() {
         refresh()
         regia.onStart()
         live.onStart()
+        if (prefs.getString("page", "home") == "home") home.setVisible(true)
         AppConfig.refresh { checkSwitches() }
     }
 
     private fun demoMenu() {
         AlertDialog.Builder(this)
             .setTitle("Stai provando l'app")
-            .setMessage("Nella prova la regia e la chat sono di esempio e non si va in diretta. Entra con Twitch per usare il tuo canale.")
-            .setPositiveButton("Accedi con Twitch") { _, _ -> loginButton.performClick() }
+            .setMessage("Nella prova la regia e la chat sono di esempio e non si va in diretta. Entra con Twitch, Kick o YouTube per usare il tuo canale.")
+            .setPositiveButton("Accedi") { _, _ ->
+                Demo.set(this, false)
+                refresh()
+                regia.accountChanged()
+                home.accountChanged()
+            }
             .setNeutralButton("Esci dalla prova") { _, _ ->
                 if (StreamState.running) StreamService.stop(this)
                 Live.stopAll()
@@ -320,7 +338,7 @@ class MainActivity : AppCompatActivity() {
             .setTitle("Eliminare l'account?")
             .setMessage("Cancelliamo il tuo account Prime Broadcaster e tutti i dati collegati (file caricati, collegamenti, impostazioni) entro 30 giorni. Si apre una mail già pronta da inviare all'assistenza.")
             .setPositiveButton("Prepara la mail") { _, _ ->
-                val body = "Chiedo la cancellazione del mio account Prime Broadcaster e di tutti i dati collegati.\n\nAccount Twitch: ${Auth.login}\nID: ${Auth.userId}"
+                val body = "Chiedo la cancellazione del mio account Prime Broadcaster e di tutti i dati collegati.\n\nAccount ${Auth.platformLabel}: ${Auth.login}\nID: ${Auth.userId}"
                 val i = Intent(Intent.ACTION_SENDTO, android.net.Uri.parse("mailto:")).apply {
                     putExtra(Intent.EXTRA_EMAIL, arrayOf(Config.SUPPORT_EMAIL))
                     putExtra(Intent.EXTRA_SUBJECT, "Cancellazione account Prime Broadcaster")
@@ -368,7 +386,18 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    // Apre il browser per entrare con la piattaforma scelta; si torna qui da soli
+    private fun startLogin(platform: String) {
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Auth.loginUrl(platform)))
+            statusText.text = "Accedi con ${Platform.label(platform)} nel browser: poi si torna qui da solo."
+        } catch (e: Exception) {
+            Toast.makeText(this, "Non trovo un browser per l'accesso.", Toast.LENGTH_LONG).show()
+        }
+    }
+
     override fun onStop() {
+        home.onStop()
         live.onStop()
         regia.onStop()
         StreamState.unlisten(stateListener)
@@ -390,6 +419,7 @@ class MainActivity : AppCompatActivity() {
                 else { statusText.text = "Accesso completato."; Demo.set(this, false) }
                 refresh()
                 regia.accountChanged()
+                home.accountChanged()
             }
         }.start()
     }
@@ -416,7 +446,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun begin() {
         if (!Demo.usable) {
-            showError("Prima accedi con Twitch: serve per far trovare il telefono a OBS.")
+            showError("Prima accedi: serve per far trovare il telefono a OBS.")
             return
         }
         if (Live.phase != Live.Phase.OFF && Live.phase != Live.Phase.PREVIEW) {
@@ -486,10 +516,11 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener { if (Demo.on) demoMenu() else if (Auth.loggedIn) accountMenu() }
         }
         findViewById<TextView>(R.id.accountAvatar).text = if (Demo.on) "P" else if (logged) Auth.displayName.take(1).uppercase() else "?"
-        loginButton.text = if (Auth.loggedIn) "Esci" else "Accedi con Twitch"
+        loginButton.text = if (Auth.loggedIn) "Esci" else "Accedi"
         // Schermata di benvenuto col logo finché non si entra; niente barra in basso
         findViewById<View>(R.id.welcome).visibility = if (logged) View.GONE else View.VISIBLE
         findViewById<View>(R.id.bottomNav).visibility = if (logged) View.VISIBLE else View.GONE
+        if (::home.isInitialized) home.render()
 
         val running = StreamState.running
         val camera = isCamera()
@@ -590,8 +621,13 @@ class MainActivity : AppCompatActivity() {
             getPreferences(MODE_PRIVATE).edit().putBoolean("sendChat", on).apply()
             if (on) {
                 val login = Auth.login
+                if (!Demo.on && Auth.platform != Platform.TWITCH) {
+                    statusText.text = "La chat di ${Auth.platformLabel} qui arriva con il prossimo aggiornamento."
+                    chatSwitch.isChecked = false
+                    return@setOnCheckedChangeListener
+                }
                 if (login.isNullOrEmpty()) {
-                    statusText.text = "Entra con Twitch per vedere la chat."
+                    statusText.text = "Entra per vedere la chat."
                     chatSwitch.isChecked = false
                     return@setOnCheckedChangeListener
                 }

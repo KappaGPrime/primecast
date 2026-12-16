@@ -183,6 +183,8 @@ object Live {
     }
 
     private fun startChatAndEvents() {
+        // Chat e avvisi di Kick/YouTube arrivano con i prossimi aggiornamenti: qui solo Twitch
+        if (Auth.loggedIn && Auth.platform != Platform.TWITCH) return
         val login = TwitchApi.login.ifEmpty { Auth.login }
         val ov = overlay ?: return
         chat = TwitchChat({ line ->

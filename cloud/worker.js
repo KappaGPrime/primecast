@@ -1,5 +1,6 @@
 import { CHAT_HTML } from './chat.js';
 import { PRIVACY_HTML } from './privacy.js';
+import { loginRoute, kickRefresh, cleanLogins } from './login.js';
 // Prime Broadcaster - custode dei file grandi su Cloudflare R2 (pubblicato da Workers Builds).
 //
 // Il plugin non ha nessuna chiave di R2: manda il token dell'accesso con Twitch (Supabase),
@@ -113,6 +114,8 @@ export default {
 		ctx.waitUntil(fetch(`${env.SUPABASE_URL}/rest/v1/regia_access?select=owner_id&limit=1`, {
 			headers: { apikey: env.SUPABASE_KEY },
 		}).catch(() => {}));
+		// codici d'accesso (Kick/YouTube) mai usati
+		ctx.waitUntil(cleanLogins(env).catch(() => {}));
 		// segnalazioni dei problemi più vecchie di 90 giorni: si cancellano (come scritto nella privacy)
 		ctx.waitUntil((async () => {
 			const limit = Date.now() - 90 * 24 * 3600 * 1000;
@@ -131,6 +134,9 @@ export default {
 		const parts = url.pathname.split('/').filter(Boolean); // v1, files|uploads|usage|regia, ...
 		if (parts[0] !== 'v1') return error(404, 'non trovato');
 		if (parts[1] === 'regia' && parts[2] === 'cmd') return regiaCmd(request, env, url);
+		if (parts[1] === 'regia' && parts[2] === 'status') return regiaStatus(request, env, url);
+		// Accesso con Kick e YouTube (vedi login.js)
+		if (parts[1] === 'login') return loginRoute(request, env, url, parts, { json, error });
 		if (parts[1] === 'regia') return regiaConnect(request, env, url);
 		if (parts[1] === 'pipe') return pipeConnect(request, env, url);
 		// Impostazioni pubbliche per il plugin e l'app (cambiano senza aggiornarli)
@@ -207,6 +213,9 @@ export default {
 		const uid = await userId(request, env);
 		if (!uid) return error(401, 'accesso non valido');
 
+		// Rinnovo dei token di Kick (il segreto di Kick resta qui sul server)
+		if (parts[1] === 'oauth' && parts[2] === 'kick' && parts[3] === 'token' && request.method === 'POST')
+			return kickRefresh(request, env, { error });
 		// Collegamento a Google (Drive e YouTube per i VOD): il segreto di Google resta qui sul server
 		//   POST /v1/oauth/google/token  { code, verifier, redirect_uri }  oppure  { refresh_token }
 		if (parts[1] === 'oauth' && parts[2] === 'google' && parts[3] === 'token' && request.method === 'POST') {
@@ -422,6 +431,18 @@ async function regiaCmd(request, env, url) {
 	return env.REGIA.get(id).fetch(new Request(request.url, { method: 'POST', headers: { 'x-pb-http': '1', 'x-pb-user': uid }, body }));
 }
 
+// Stato veloce per la Home dell'app: PC collegati, OBS acceso, diretta e registrazione
+//   GET /v1/regia/status?owner=<id>   (solo il proprietario)
+async function regiaStatus(request, env, url) {
+	const owner = url.searchParams.get('owner') || '';
+	if (!/^[0-9a-f-]{36}$/.test(owner)) return error(400, 'proprietario non valido');
+	const uid = await userId(request, env);
+	if (!uid) return error(401, 'accesso non valido');
+	if (uid !== owner) return error(403, 'solo il proprietario');
+	const id = env.REGIA.idFromName(owner);
+	return env.REGIA.get(id).fetch(new Request(request.url, { method: 'GET', headers: { 'x-pb-status': '1' } }));
+}
+
 async function regiaConnect(request, env, url) {
 	if (request.headers.get('upgrade') !== 'websocket') return error(426, 'serve WebSocket');
 	const owner = url.searchParams.get('owner') || '';
@@ -560,6 +581,19 @@ export class RegiaRoom {
 
 	async fetch(request) {
 		if (request.headers.get('x-pb-http') === '1') return this.httpCmd(request);
+		if (request.headers.get('x-pb-status') === '1') {
+			const obs = this.ctx.getWebSockets('obs');
+			let st = {};
+			try { st = this.state ? JSON.parse(this.state) : {}; } catch (e) {}
+			const pcs = obs.map((ws) => (ws.deserializeAttachment() || {}).pc || 'PC');
+			return json({
+				obs: obs.length > 0,
+				pcs,
+				active: (await this.getActive()) || '',
+				streaming: obs.length > 0 && !!st.streaming,
+				recording: obs.length > 0 && !!st.recording,
+			});
+		}
 		const role = request.headers.get('x-pb-role');
 		const perms = JSON.parse(request.headers.get('x-pb-perms') || '{}');
 		const user = request.headers.get('x-pb-user') || '';
