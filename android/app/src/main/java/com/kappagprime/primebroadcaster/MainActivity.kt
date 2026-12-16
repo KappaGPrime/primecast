@@ -58,7 +58,7 @@ class MainActivity : AppCompatActivity() {
     private var started = false
     // Anteprima della fotocamera prima di inviare (così si vede cosa si sta inquadrando)
     private var idleCam: CameraCapture? = null
-    private var wasRunning = false
+    private var idleWasRunning = false
     private var idleNotBefore = 0L // appena fermato l'invio, la fotocamera si sta ancora chiudendo
     private var wasRunning = false
     private val stateListener: () -> Unit = { refresh() }
@@ -638,11 +638,11 @@ class MainActivity : AppCompatActivity() {
         switchButton.text = if ((if (running) StreamService.camera?.front else null) ?: frontSwitch.isChecked) "Passa a posteriore" else "Passa a frontale"
         if (!running || StreamState.mode != "camera") frontSwitch.isChecked = prefs.getBoolean("front", false)
         if (running && StreamState.mode == "camera") attachPreview()
-        if (wasRunning && !running) {
+        if (idleWasRunning && !running) {
             idleNotBefore = System.currentTimeMillis() + 1500
             preview.postDelayed({ refresh() }, 1600)
         }
-        wasRunning = running
+        idleWasRunning = running
         updateIdlePreview()
         if (!running && idleCam != null)
             findViewById<TextView>(R.id.previewLabel).text = "Anteprima · non stai ancora inviando"
