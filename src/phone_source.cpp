@@ -233,8 +233,28 @@ struct PhoneSource {
 	std::string srtPass;        // parola d'ordine SRT (nuova a ogni avvio di OBS)
 	int srtPort = 0;            // porta su cui si ascolta (la prima libera da 9710)
 	std::atomic<uint32_t> lastW{0}, lastH{0}; // misura dell'ultima immagine ricevuta
+	std::atomic<uint32_t> savedW{0}, savedH{0}; // misura del riquadro vuoto nelle impostazioni
+	std::atomic<bool> receiving{false};         // l'immagine del telefono sta arrivando
 	std::atomic<uint64_t> lostAt{0};          // quando è comparso «Segnale perso» (0 = non c'è)
 };
+
+// Senza telefono la fonte non resta «vuota» (in OBS sarebbe un puntino rosso che non si può
+// spostare né ridimensionare): mostra un riquadro trasparente della misura dell'ultima immagine
+// (o di quella scelta nelle proprietà). In diretta non si vede niente.
+void showEmpty(PhoneSource *s)
+{
+	uint32_t w = std::clamp<uint32_t>(s->lastW.load(), 16, 7680), h = std::clamp<uint32_t>(s->lastH.load(), 16, 7680);
+	std::vector<uint8_t> zeros((size_t)w * h * 4, 0);
+	struct obs_source_frame frame = {};
+	frame.format = VIDEO_FORMAT_BGRA;
+	frame.width = w;
+	frame.height = h;
+	frame.data[0] = zeros.data();
+	frame.linesize[0] = w * 4;
+	frame.timestamp = os_gettime_ns();
+	frame.full_range = true;
+	obs_source_output_video(s->self, &frame);
+}
 
 // Il segnale del telefono è caduto per un problema di rete: al posto dell'immagine ferma o del vuoto
 // si mostra un riquadro «Segnale perso, mi ricollego…» della stessa misura, finché l'immagine non torna.
@@ -242,7 +262,7 @@ void showLost(PhoneSource *s, const std::string &phoneName)
 {
 	uint32_t w = s->lastW.load(), h = s->lastH.load();
 	if (!w || !h) {
-		obs_source_output_video(s->self, nullptr);
+		showEmpty(s);
 		return;
 	}
 	QImage img((int)w, (int)h, QImage::Format_ARGB32);
@@ -385,7 +405,7 @@ void workerLoop(PhoneSource *s)
 		// (vuol dire che la trasmissione è stata fermata, non che la rete ha avuto un singhiozzo)
 		if (s->lostAt && os_gettime_ns() - s->lostAt > 15000000000ULL) {
 			s->lostAt = 0;
-			obs_source_output_video(s->self, nullptr);
+			showEmpty(s);
 		}
 		std::string wanted;
 		{
@@ -486,11 +506,12 @@ void workerLoop(PhoneSource *s)
 		std::string phoneId = phone.id;
 		bool micOnly = phone.mode == "mic" || phone.mode == "mic:srt"; // microfono di emergenza: solo voce, niente a schermo
 		if (micOnly)
-			obs_source_output_video(s->self, nullptr);
+			showEmpty(s);
 		cb.video = [s, phoneId, micOnly](struct obs_source_frame *frame) {
 			if (micOnly)
 				return;
 			s->lostAt = 0;
+			s->receiving = true;
 			s->lastW = frame->width;
 			s->lastH = frame->height;
 			obs_source_output_video(s->self, frame);
@@ -567,11 +588,12 @@ void workerLoop(PhoneSource *s)
 			std::lock_guard<std::mutex> lock(s->mutex);
 			stoppedNow = s->stop;
 		}
+		s->receiving = false;
 		if (connected && !stoppedNow && !micOnly) {
 			showLost(s, phone.name);
 			s->lostAt = os_gettime_ns();
 		} else {
-			obs_source_output_video(s->self, nullptr);
+			showEmpty(s);
 		}
 		{
 			// Si lascia il telefono: le fonti che lo ricevevano da qui se lo riprendono da sole.
@@ -624,6 +646,17 @@ void phone_update(void *data, obs_data_t *settings)
 		changed = w != s->wanted;
 		s->wanted = w;
 	}
+	// misura scelta a mano: vale finché il telefono non manda la sua immagine
+	uint32_t ew = (uint32_t)obs_data_get_int(settings, "empty_w"), eh = (uint32_t)obs_data_get_int(settings, "empty_h");
+	if (ew && eh && (ew != s->savedW || eh != s->savedH)) {
+		s->savedW = ew;
+		s->savedH = eh;
+		if (!s->receiving) {
+			s->lastW = ew;
+			s->lastH = eh;
+			showEmpty(s);
+		}
+	}
 	if (changed) {
 		std::lock_guard<std::mutex> lock(s->mutex);
 		s->receiver.abort(); // si ricollega al telefono scelto
@@ -641,6 +674,9 @@ void *phone_create(obs_data_t *settings, obs_source_t *source)
 		std::lock_guard<std::mutex> lock(s->mutex);
 		s->wanted = obs_data_get_string(settings, "phone");
 	}
+	s->lastW = (uint32_t)obs_data_get_int(settings, "empty_w");
+	s->lastH = (uint32_t)obs_data_get_int(settings, "empty_h");
+	showEmpty(s); // la fonte ha subito la sua misura, anche prima che il telefono si colleghi
 	{
 		std::lock_guard<std::mutex> lock(sourcesMutex);
 		sources.insert(s);
@@ -669,9 +705,24 @@ void phone_destroy(void *data)
 	delete s;
 }
 
+// Al salvataggio la misura dell'ultima immagine del telefono diventa quella del riquadro vuoto
+void phone_save(void *data, obs_data_t *settings)
+{
+	auto *s = static_cast<PhoneSource *>(data);
+	uint32_t w = s->lastW.load(), h = s->lastH.load();
+	if (w >= 16 && h >= 16) {
+		obs_data_set_int(settings, "empty_w", w);
+		obs_data_set_int(settings, "empty_h", h);
+		s->savedW = w;
+		s->savedH = h;
+	}
+}
+
 void phone_defaults(obs_data_t *settings)
 {
 	obs_data_set_default_string(settings, "phone", "");
+	obs_data_set_default_int(settings, "empty_w", 1920);
+	obs_data_set_default_int(settings, "empty_h", 1080);
 }
 
 bool phone_refresh_clicked(obs_properties_t *, obs_property_t *, void *data)
@@ -729,6 +780,8 @@ obs_properties_t *phone_properties(void *data)
 
 	obs_properties_add_button(props, "refresh", T("Phone.Refresh"), phone_refresh_clicked);
 	obs_properties_add_button(props, "avsync", T("Phone.Sync"), phone_sync_clicked);
+	obs_properties_add_int(props, "empty_w", T("Phone.EmptyW"), 16, 7680, 1);
+	obs_properties_add_int(props, "empty_h", T("Phone.EmptyH"), 16, 7680, 1);
 
 	obs_property_t *help = obs_properties_add_text(props, "help", T("Phone.Help"), OBS_TEXT_INFO);
 	obs_property_text_set_info_word_wrap(help, true);
@@ -756,6 +809,7 @@ void register_phone_source()
 	info.destroy = phone_destroy;
 	info.update = phone_update;
 	info.get_defaults = phone_defaults;
+	info.save = phone_save;
 	info.get_properties = phone_properties;
 	obs_register_source(&info);
 }
