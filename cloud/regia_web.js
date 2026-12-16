@@ -84,7 +84,7 @@ header .title span{color:var(--dim);font-size:13px}
 .preview img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;display:block;background:#000}
 .scenes{display:grid;gap:8px;grid-template-columns:repeat(3,1fr)}
 .scenes.s{grid-template-columns:repeat(4,1fr)}.scenes.l{grid-template-columns:repeat(2,1fr)}
-.scenes button{min-height:52px;font-size:14px;word-break:break-word}.scenes.s button{min-height:42px;font-size:13px}.scenes.l button{min-height:72px;font-size:16px}
+.scenes button{min-height:52px;font-size:14px;word-break:normal;overflow-wrap:break-word;hyphens:auto}.scenes.s button{min-height:42px;font-size:13px}.scenes.l button{min-height:72px;font-size:16px}
 .scenes button.air{border:2px solid var(--red);background:rgba(255,59,92,.12)}
 .list .it{display:flex;align-items:center;gap:10px;padding:8px 2px;border-bottom:1px solid var(--line)}
 .list .it:last-child{border-bottom:0}
@@ -112,12 +112,31 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
 .dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:8px}
 .chk{display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-bottom:1px solid var(--line)}
 #shell{display:block}
-body.wide #shell{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:12px;max-width:1920px;margin:0 auto;padding:12px}
+body.wide #shell{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:12px;max-width:2400px;margin:0 auto;padding:12px;align-items:start}
+body.wide #shell{grid-template-rows:auto 1fr}
+body.wide #app{grid-column:1;grid-row:1 / span 2}
+body.wide #chatbox{grid-column:2;grid-row:1}
+body.wide #side{grid-column:2;grid-row:2;max-width:none;margin:0;padding:0}
+body.wide #side .feed{max-height:32vh;overflow:auto}
+body.wide iframe.chat{height:calc(62vh - 120px)}
+@media(min-width:1750px){
+body.wide #shell{grid-template-columns:minmax(0,1fr) 380px 320px}
+body.wide #side{grid-column:3;grid-row:1;position:sticky;top:12px}
+body.wide #side .feed{max-height:calc(100vh - 24px);min-height:calc(100vh - 24px)}
+body.wide iframe.chat{height:calc(100vh - 150px)}
+}
+#side .card{margin-top:0!important}
+.pair{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));align-items:start;margin-top:12px}
+.wgrid .pair .card,.a-left>.card+.card{margin-top:12px}
+.a-left .pair .card{margin-top:0!important}
+.a-left #ptt{min-height:48px!important;font-size:15px!important}
+.a-left .tleft{font-size:26px!important}
+.a-left .tbtn{display:grid;grid-template-columns:1fr 1fr;gap:6px}
 body.wide #app,body.wide #chatbox{max-width:none;margin:0;padding:0}
 body.wide #chatbox{position:sticky;top:12px;align-self:start}
 body.wide #chatbox .card{margin-top:0!important}
-body.wide iframe.chat{height:calc(100vh - 150px)}
-.wgrid{display:grid;gap:12px;grid-template-columns:auto minmax(0,1fr) minmax(0,1fr);grid-template-areas:"audio onda onda" "audio scene fonti" "audio extra extra";align-items:start}
+.wgrid{display:grid;gap:12px;grid-template-columns:auto minmax(0,1fr) minmax(0,1fr);grid-template-areas:"audio onda onda" "audio left fonti";align-items:start}
+.a-left{grid-area:left}
 .wgrid .card{margin-top:0!important}
 .a-audio{grid-area:audio;align-self:stretch}.a-audio .card{height:100%}
 .a-onda{grid-area:onda}.a-scene{grid-area:scene}.a-fonti{grid-area:fonti}
@@ -152,7 +171,8 @@ select{font:inherit;background:var(--card2);color:var(--text);border:1px solid v
 </head>
 <body>
 <div id="shell"><div id="app" class="wrap"></div>
-<div id="chatbox" class="wrap" style="padding-top:0"></div></div>
+<div id="chatbox" class="wrap" style="padding-top:0"></div>
+<div id="side" class="wrap" style="padding-top:0"></div></div>
 <div id="toast" class="toast"></div>
 <dialog id="dlg"></dialog>
 <script>
@@ -463,7 +483,7 @@ function render() {
 	if (!ready) {
 		app.innerHTML = h + '<div class="card"><p class="dim">' + (connected ? 'Aspetto OBS: quando il PC apre OBS col plugin, qui compare la regia.' : 'Mi collego alla regia di ' + esc(channel ? channel.name : '') + '…') + '</p>' +
 			'<p class="dim small">Sei entrato come <b>' + esc(meName() || '?') + '</b> con ' + esc(platName()) + '. OBS deve avere il plugin collegato allo stesso account' + (channels.length > 1 ? '; i canali dove sei regista li scegli dal menu ☰' : '') + '.</p></div>';
-		bindHeader(); lastHtml = ''; chatCard(''); return;
+		bindHeader(); lastHtml = ''; chatCard(''); sideBox(''); return;
 	}
 	// --- i riquadri (si mettono insieme sotto, in colonna sul telefono o come in OBS sul PC)
 	let cOnda = '<div class="card"><h3>In onda<span class="sp"></span><button id="pvq" title="Qualità dell\\'anteprima">⚙</button><button id="pvt">' + (previewOn ? 'Nascondi anteprima' : 'Mostra anteprima') + '</button><button id="fs">Schermo intero</button></h3>';
@@ -475,9 +495,9 @@ function render() {
 		const others = icDevices.filter((d) => d.id !== icMe);
 		const hearing = others.filter((d) => d.canHear);
 		cInter = '<div class="card" style="margin-top:12px"><h3>Interfono<span class="sp"></span>' + (icFrom && Date.now() - icFromAt < 1500 ? '<span class="badge ok">' + esc(icFrom) + ' parla</span>' : '') + '</h3>' +
-			'<select id="ictgt"><option value="all">Tutti quelli che ascoltano (' + hearing.length + ')</option>' + others.map((d) => '<option value="' + esc(d.id) + '"' + (d.id === icTarget ? ' selected' : '') + (d.canHear ? '' : ' disabled') + '>' + esc(d.label) + (d.canHear ? '' : ' · ' + esc(d.why || 'non ascolta')) + '</option>').join('') + '</select>' +
+			'<select id="ictgt"><option value="all">' + (wide ? 'Tutti' : 'Tutti quelli che ascoltano') + ' (' + hearing.length + ')</option>' + others.map((d) => '<option value="' + esc(d.id) + '"' + (d.id === icTarget ? ' selected' : '') + (d.canHear ? '' : ' disabled') + '>' + esc(d.label) + (d.canHear ? '' : ' · ' + esc(d.why || 'non ascolta')) + '</option>').join('') + '</select>' +
 			'<button id="ptt" class="' + (icTalking ? 'live' : 'main') + '" style="width:100%;margin-top:8px;min-height:64px;font-size:17px;user-select:none;-webkit-user-select:none;touch-action:none">' + (icTalking ? '● Stai parlando…' : 'Tieni premuto per parlare') + '</button>' +
-			'<label style="display:flex;gap:8px;align-items:center;margin-top:10px" class="small"><input type="checkbox" id="iclisten"' + (icListen ? ' checked' : '') + '> Ascolta l\\'interfono qui: ho le cuffie (con l\\'altoparlante la voce finirebbe nei microfoni)</label></div>';
+			'<label style="display:flex;gap:8px;align-items:center;margin-top:10px" class="small"><input type="checkbox" id="iclisten"' + (icListen ? ' checked' : '') + '> ' + (wide ? 'Ascolto qui (con le cuffie)' : 'Ascolta l\\'interfono qui: ho le cuffie (con l\\'altoparlante la voce finirebbe nei microfoni)') + '</label></div>';
 	}
 	let cScene = '';
 	if (can('scenes')) {
@@ -514,8 +534,8 @@ function render() {
 		cFonti = '<div class="card" style="margin-top:12px"><h3>Fonti · ' + esc(st.current) + '</h3><div class="list">' + sourceToggles() + '</div></div>';
 	let cTimer = '';
 	if (can('stream') && st.timer && st.timer.active) {
-		cTimer = '<div class="card" style="margin-top:12px"><h3>Timer maratona</h3><div id="tleft" style="font-size:32px;font-weight:800;color:var(--yellow)"></div>' +
-			'<div class="row" style="margin-top:8px"><button data-tadd="60">+1 min</button><button data-tadd="300">+5 min</button><button data-tadd="-60">−1 min</button><button id="tpause">' + (st.timer.paused ? 'Riprendi' : 'Pausa') + '</button></div></div>';
+		cTimer = '<div class="card" style="margin-top:12px"><h3>Timer maratona</h3><div id="tleft" class="tleft" style="font-size:32px;font-weight:800;color:var(--yellow)"></div>' +
+			'<div class="row tbtn" style="margin-top:8px"><button data-tadd="60">+1 min</button><button data-tadd="300">+5 min</button><button data-tadd="-60">−1 min</button><button id="tpause">' + (st.timer.paused ? 'Riprendi' : 'Pausa') + '</button></div></div>';
 	}
 	let cFeed = '';
 	if ((st.feed || []).length) {
@@ -535,10 +555,14 @@ function render() {
 		if (can('sources') && (st.items || []).length) h += '<div class="ov fsside"><div class="dim small" style="margin-bottom:6px">Fonti · ' + esc(st.current) + '</div><div class="list">' + sourceToggles() + '</div></div>';
 		h += '<div class="ov fsbottom">' + (can('scenes') ? '<div class="fsscenes">' + sceneButtons() + '</div>' : '') + controlsRow(true) + '</div></div>';
 	} else if (wide) {
-		h += '<div class="wgrid"><div class="a-audio">' + cAudio + '</div><div class="a-onda">' + cOnda + '</div><div class="a-scene">' + cScene + '</div><div class="a-fonti">' + cFonti + '</div>' +
-			'<div class="a-extra">' + cInter + cTimer + cFeed + cPc + '</div></div>';
+		// sotto le scene: interfono e timer affiancati, sotto il PC; le attività nella colonna accanto alla chat
+		h += '<div class="wgrid"><div class="a-audio">' + cAudio + '</div><div class="a-onda">' + cOnda + '</div>' +
+			'<div class="a-left">' + cScene + (cInter || cTimer ? '<div class="pair">' + cInter + cTimer + '</div>' : '') + cPc + '</div>' +
+			'<div class="a-fonti">' + cFonti + '</div></div>';
+		sideBox(cFeed || '<div class="card feed"><h3>Attività</h3><p class="dim small">Ancora niente: qui compaiono sub, follow, donazioni e raid.</p></div>');
 	} else {
 		h += cOnda + cInter + cScene + cAudio + cFonti + cTimer + cFeed + cPc;
+		sideBox('');
 	}
 	// non ricostruire mentre si trascina un volume
 	if (document.activeElement && document.activeElement.dataset && document.activeElement.dataset.vol) return;
@@ -576,6 +600,13 @@ function live2() {
 		pt.textContent = (pc.cpu >= 0 ? 'Processore ' + Math.round(pc.cpu) + '% · ' : '') + (pc.ram_percent != null ? 'Memoria ' + pc.ram_percent + '% · ' : '') +
 			(pc.gpu_temp != null ? 'Scheda video ' + pc.gpu_temp + ' °C, ' + pc.gpu_use + '% · ' : '') + Math.round(pc.fps || 0) + ' FPS';
 	}
+}
+// Attività accanto alla chat (sul PC largo): si ridisegna solo se cambia
+let sideHtml = null;
+function sideBox(html) {
+	if (html === sideHtml) return;
+	sideHtml = html;
+	$('#side').innerHTML = html;
 }
 // Chat: una scheda fuori dalla parte che si ridisegna, così la pagina della chat non si ricarica mai
 let chatLogin = null;
