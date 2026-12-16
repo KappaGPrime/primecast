@@ -557,6 +557,7 @@ function fullPerms(p) {
 // Quale permesso serve per ogni comando
 const CMD_PERM = {
 	scene: 'scenes',
+	transition: 'scenes',
 	mute: 'audio',
 	volume: 'audio',
 	item: 'sources',

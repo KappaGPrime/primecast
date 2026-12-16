@@ -161,6 +161,10 @@ body.wide #chatbox .card{margin-top:0!important}
 .ondah .ondar{display:flex;gap:8px;justify-content:flex-end}
 .card h3 .chbtn{border-color:rgba(255,200,61,.5);color:var(--yellow);font-weight:700;padding:4px 16px}
 .xrow button{font-size:13px}
+.studio2{display:grid;grid-template-columns:1fr auto 1fr;gap:10px;align-items:center}
+.trcol{display:flex;align-items:center}
+.trcol button{min-height:60px;padding:8px 14px;font-weight:700}
+.scenes button.next{border:2px solid var(--green);background:rgba(60,220,140,.12)}
 .postools{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:10px}
 .postools button{min-height:34px;padding:4px 10px;font-size:13px}
 .postools .sp{flex:1}
@@ -342,7 +346,14 @@ async function connect() {
 }
 function onBinary(buf) {
 	const b = new Uint8Array(buf);
-	if (b.length < 8 || String.fromCharCode(b[0], b[1], b[2], b[3]) !== 'PBTH') return;
+	const tag = b.length < 8 ? '' : String.fromCharCode(b[0], b[1], b[2], b[3]);
+	if (tag === 'PBTP') {
+		const u2 = URL.createObjectURL(new Blob([b.subarray(4)], { type: 'image/jpeg' }));
+		const old = studioImg.src; studioImg.src = u2; studioImg.style.display = 'block';
+		if (old && old.startsWith('blob:')) URL.revokeObjectURL(old);
+		return;
+	}
+	if (tag !== 'PBTH') return;
 	const url = URL.createObjectURL(new Blob([b.subarray(4)], { type: 'image/jpeg' }));
 	pvImg.src = url; pvImg.style.display = 'block';
 	if (previewUrl) URL.revokeObjectURL(previewUrl);
@@ -483,12 +494,15 @@ function icOutputSelect() {
 }
 // ---------------------------------------------------------------- posizioni: spostare le fonti sull'anteprima (come nell'app)
 let posMode = false, posSel = null, posDrag = null, posGhost = null, posPend = { dx: 0, dy: 0 }, posFlushAt = 0, posFlushT = 0, posWheelAt = 0;
-function posItems() { return ((st && st.items) || []).filter((i) => i.visible && i.box); }
+function isStudio() { return !!(st && st.studioMode && st.previewScene); }
+function editScene() { return isStudio() ? st.previewScene : st.current; }
+function editItems() { return (st && (isStudio() ? st.previewItems : st.items)) || []; }
+function posItems() { return editItems().filter((i) => i.visible && i.box); }
 function posItem() { return posItems().find((i) => i.id === posSel) || null; }
 function posCmd(cmd, extra) {
 	const it = posItem();
 	if (!it) { toast("Scegli prima una fonte: cliccala sull'anteprima."); return; }
-	send(Object.assign({ cmd: cmd, scene: st.current, id: it.id, name: it.name }, extra || {}));
+	send(Object.assign({ cmd: cmd, scene: editScene(), id: it.id, name: it.name }, extra || {}));
 }
 function posFlush(force) {
 	const now = Date.now();
@@ -509,7 +523,7 @@ function posGeom() {
 function posDraw() {
 	const slot = $('#pvslot');
 	let ov = $('#posov');
-	if (!posMode || !st || !slot) { if (ov) ov.remove(); return; }
+	if (!posMode || !st || !slot || (fsMode && isStudio())) { if (ov) ov.remove(); return; }
 	if (!ov || ov.parentNode !== slot) { if (ov) ov.remove(); ov = document.createElement('div'); ov.id = 'posov'; ov.className = 'posov'; slot.appendChild(ov); posBind(ov); }
 	const g = posGeom();
 	if (!g) return;
@@ -579,7 +593,7 @@ document.addEventListener('keydown', (e) => {
 	posPend.dx += d[0]; posPend.dy += d[1]; posFlush(false);
 });
 function posButton() {
-	if (!can('sources')) return '';
+	if (!can('sources') || (fsMode && isStudio())) return '';
 	return '<button id="posb" class="' + (posMode ? 'on-orange' : '') + '" style="min-height:30px;padding:4px 10px;font-size:12px;text-transform:none;letter-spacing:0">✥ ' + (posMode ? 'Fine posizioni' : 'Posiziona') + '</button>';
 }
 function posTools() {
@@ -591,7 +605,7 @@ function posTools() {
 function posAction(a) {
 	const it = posItem();
 	if (a === 'props') { if (it) openProps(it.name); else toast("Scegli prima una fonte: cliccala sull'anteprima."); return; }
-	if (a === 'lock') { if (it) send({ cmd: 'lock', scene: st.current, id: it.id, name: it.name, locked: !it.locked }); else toast("Scegli prima una fonte: cliccala sull'anteprima."); return; }
+	if (a === 'lock') { if (it) send({ cmd: 'lock', scene: editScene(), id: it.id, name: it.name, locked: !it.locked }); else toast("Scegli prima una fonte: cliccala sull'anteprima."); return; }
 	if (a === 'bigger') posCmd('scale', { factor: 1.05 });
 	else if (a === 'smaller') posCmd('scale', { factor: 1 / 1.05 });
 	else if (a === 'center') posCmd('center');
@@ -751,14 +765,14 @@ function sceneButtons() {
 	let h = '';
 	for (const sc of scenesOrdered()) {
 		const col = (L.colors || {})[sc.id];
-		h += '<button data-scene="' + esc(sc.name) + '" class="' + (sc.name === st.current ? 'air' : '') + '"' + (col ? ' style="color:' + esc(col) + '"' : '') + '>' + esc(sc.name) + '</button>';
+		h += '<button data-scene="' + esc(sc.name) + '" class="' + (sc.name === st.current ? 'air' : '') + (isStudio() && sc.name === st.previewScene ? ' next' : '') + '"' + (col ? ' style="color:' + esc(col) + '"' : '') + '>' + esc(sc.name) + '</button>';
 	}
 	return h;
 }
 function sourceToggles() {
 	const hid = layout().hiddenItems || [];
 	let h = '';
-	for (const it of st.items || []) {
+	for (const it of editItems()) {
 		if (hid.includes(it.name)) continue;
 		h += '<div class="it"><div class="n">' + esc(it.name) + '</div><button class="mini' + (it.locked ? ' on-red' : '') + '" title="' + (it.locked ? 'Bloccata: clicca per sbloccare' : 'Clicca per bloccare') + '" data-lockid="' + it.id + '" data-lname="' + esc(it.name) + '" data-locked="' + (it.locked ? 1 : 0) + '">' + (it.locked ? '🔒' : '🔓') + '</button><button class="mini" title="Proprietà" data-props="' + esc(it.name) + '">⚙</button><label class="sw"><input type="checkbox" data-item="' + it.id + '" data-iname="' + esc(it.name) + '"' + (it.visible ? ' checked' : '') + '><span></span></label></div>';
 	}
@@ -814,7 +828,11 @@ function render() {
 	}
 	// --- i riquadri (si mettono insieme sotto, in colonna sul telefono o come in OBS sul PC)
 	let cOnda = '<div class="card"><h3 class="ondah"><span>In onda</span>' + (can('stream') ? '<button id="mch" class="chbtn">✎ Titolo e categoria</button>' : '<span></span>') + '<span class="ondar"><button id="pvq" title="Qualità dell\\'anteprima">⚙</button><button id="pvt">' + (previewOn ? 'Nascondi anteprima' : 'Mostra anteprima') + '</button><button id="fs">Schermo intero</button></span></h3>';
-	if (previewOn) cOnda += '<div class="preview" id="pvslot"><span>Anteprima in arrivo…</span></div>';
+	if (previewOn && isStudio())
+		cOnda += '<div class="studio2"><div><div class="small dim" style="margin-bottom:4px">Prossima · <b style="color:var(--green)">' + esc(st.previewScene) + '</b></div><div class="preview" id="pvslot"><span>Anteprima in arrivo…</span></div></div>' +
+			'<div class="trcol"><button id="trans" class="main">Transizione ➜</button></div>' +
+			'<div><div class="small dim" style="margin-bottom:4px">In onda · <b style="color:var(--red)">' + esc(st.current) + '</b></div><div class="preview" id="pgslot"><span>Anteprima in arrivo…</span></div></div></div>';
+	else if (previewOn) cOnda += '<div class="preview" id="pvslot"><span>Anteprima in arrivo…</span></div>';
 	if (posMode && previewOn) cOnda += posTools();
 	cOnda += controlsRow();
 	cOnda += '</div>';
@@ -859,8 +877,8 @@ function render() {
 		cAudio += '</div>';
 	}
 	let cFonti = '';
-	if (can('sources') && (st.items || []).length)
-		cFonti = '<div class="card" style="margin-top:12px"><h3>Fonti · ' + esc(st.current) + '<span class="sp"></span>' + posButton() + '</h3><div class="list">' + sourceToggles() + '</div></div>';
+	if (can('sources') && editItems().length)
+		cFonti = '<div class="card" style="margin-top:12px"><h3>Fonti · ' + esc(editScene()) + (isStudio() ? ' <span class="badge ok">prossima</span>' : '') + '<span class="sp"></span>' + posButton() + '</h3><div class="list">' + sourceToggles() + '</div></div>';
 	let cTimer = '';
 	if (can('stream') && st.timer && st.timer.active) {
 		cTimer = '<div class="card" style="margin-top:12px"><h3>Timer maratona<span class="sp"></span><button id="tmore">Altro…</button></h3><div id="tleft" class="tleft" style="font-size:32px;font-weight:800;color:var(--yellow)"></div>' +
@@ -911,9 +929,15 @@ let lastHtml = '';
 // anteprima: un'unica immagine che resta sempre la stessa (si sposta nel suo posto, non si ricrea)
 const pvImg = document.createElement('img');
 pvImg.id = 'pv'; pvImg.alt = ''; pvImg.style.display = 'none';
+const studioImg = document.createElement('img');
+studioImg.alt = ''; studioImg.style.display = 'none';
 function live2() {
-	const slot = $('#pvslot');
-	if (slot && pvImg.parentNode !== slot) slot.prepend(pvImg);
+	const slot = $('#pvslot'), pg = $('#pgslot');
+	if (pg) {
+		// modalità studio: a sinistra la prossima (si modifica), a destra quella in onda
+		if (pvImg.parentNode !== pg) pg.prepend(pvImg);
+		if (slot && studioImg.parentNode !== slot) slot.prepend(studioImg);
+	} else if (slot && pvImg.parentNode !== slot) slot.prepend(pvImg);
 	posDraw();
 	if (!st) return;
 	for (const a of st.audio || []) {
@@ -978,7 +1002,7 @@ function bind() {
 	});
 	document.querySelectorAll('[data-pos]').forEach((b) => (b.onclick = () => posAction(b.dataset.pos)));
 	document.querySelectorAll('[data-props]').forEach((b) => (b.onclick = () => openProps(b.dataset.props)));
-	document.querySelectorAll('[data-lockid]').forEach((b) => (b.onclick = () => send({ cmd: 'lock', scene: st.current, id: Number(b.dataset.lockid), name: b.dataset.lname, locked: b.dataset.locked !== '1' })));
+	document.querySelectorAll('[data-lockid]').forEach((b) => (b.onclick = () => send({ cmd: 'lock', scene: editScene(), id: Number(b.dataset.lockid), name: b.dataset.lname, locked: b.dataset.locked !== '1' })));
 	on('go', () => { const live = st.streaming; if (confirm(live ? 'Fermare la diretta?' : 'Avviare la diretta?')) send({ cmd: 'stream', on: !live }); });
 	on('rec', () => send({ cmd: 'record', on: !st.recording }));
 	on('pause', () => send({ cmd: 'emergency', on: !st.emergency }));
@@ -998,10 +1022,11 @@ function bind() {
 	if (il) il.onchange = () => { icListen = il.checked; store('pb_ic_listen', icListen); if (icListen) icAudio(); icReady(); };
 	on('pre', () => { toast('Controllo in corso sul PC…'); send({ cmd: 'precheck' }); });
 	on('tpause', () => send({ cmd: 'timer', action: st.timer.paused ? 'resume' : 'pause' }));
-	document.querySelectorAll('[data-scene]').forEach((b) => (b.onclick = () => send({ cmd: 'scene', name: b.dataset.scene })));
+	document.querySelectorAll('[data-scene]').forEach((b) => (b.onclick = () => send(isStudio() && !fsMode ? { cmd: 'scene', name: b.dataset.scene, preview: true } : { cmd: 'scene', name: b.dataset.scene })));
+	on('trans', () => send({ cmd: 'transition' }));
 	document.querySelectorAll('[data-tadd]').forEach((b) => (b.onclick = () => send({ cmd: 'timer', action: 'add', seconds: Number(b.dataset.tadd) })));
 	document.querySelectorAll('[data-mute]').forEach((c) => (c.onchange = () => send({ cmd: 'mute', source: c.dataset.mute, muted: !c.checked })));
-	document.querySelectorAll('[data-item]').forEach((c) => (c.onchange = () => send({ cmd: 'item', scene: st.current, id: Number(c.dataset.item), name: c.dataset.iname, visible: c.checked })));
+	document.querySelectorAll('[data-item]').forEach((c) => (c.onchange = () => send({ cmd: 'item', scene: editScene(), id: Number(c.dataset.item), name: c.dataset.iname, visible: c.checked })));
 	document.querySelectorAll('[data-vol]').forEach((r) => {
 		let t = 0;
 		r.oninput = () => { if (Date.now() - t > 120) { t = Date.now(); send({ cmd: 'volume', source: r.dataset.vol, db: Number(r.value) }); } };

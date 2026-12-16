@@ -34,6 +34,8 @@
 #include <QStringList>
 #include <QMetaObject>
 #include <QTimer>
+#include <graphics/graphics.h>
+#include <graphics/vec4.h>
 #include "handoff.hpp"
 #include <map>
 #include <mutex>
@@ -160,6 +162,11 @@ static void frontendEvent(enum obs_frontend_event event, void *)
 	Regia::instance().publish(true);
 }
 
+// modalità studio: immagine della scena «prossima» (anteprima di OBS) per la regia
+static void studioSetScene(obs_source_t *scene);
+static void studioRendered(void *);
+static std::atomic<bool> studioOn{false};
+
 void Regia::start()
 {
 	if (d)
@@ -176,6 +183,7 @@ void Regia::start()
 	if (obs_frontend_recording_active())
 		d->recordStart = os_gettime_ns();
 	obs_frontend_add_event_callback(frontendEvent, nullptr);
+	obs_add_main_rendered_callback(studioRendered, nullptr);
 
 	// Lo stato si raccoglie nel thread dell'interfaccia (le API di OBS lo vogliono lì)
 	d->timer = new QTimer(this);
@@ -308,6 +316,8 @@ void Regia::shutdown()
 
 void Regia::unload()
 {
+	obs_remove_main_rendered_callback(studioRendered, nullptr);
+	studioSetScene(nullptr);
 	shutdown();
 	obs_frontend_remove_event_callback(frontendEvent, nullptr);
 }
@@ -489,6 +499,23 @@ void Regia::publish(bool force)
 		obs_source_release(current);
 	}
 	st["items"] = items;
+	// modalità studio: la scena «prossima» (anteprima di OBS) e le sue fonti, che si modificano prima di mandarle in onda
+	{
+		bool studio = obs_frontend_preview_program_mode_active();
+		obs_source_t *pv = studio ? obs_frontend_get_current_preview_scene() : nullptr;
+		if (pv) {
+			st["previewScene"] = sourceName(pv);
+			QJsonArray pitems, tmp;
+			if (obs_scene_t *ps = obs_scene_from_source(pv))
+				obs_scene_enum_items(ps, collectItem, &tmp);
+			for (int i = (int)tmp.size() - 1; i >= 0; i--)
+				pitems.append(tmp[i]);
+			st["previewItems"] = pitems;
+		}
+		studioSetScene(pv);
+		studioOn = pv != nullptr;
+		obs_source_release(pv);
+	}
 	{
 		obs_video_info ovi;
 		if (obs_get_video_info(&ovi))
@@ -808,6 +835,98 @@ void previewRequest(int w)
 }
 } // namespace
 
+// --- modalità studio: la scena «prossima» si disegna in piccolo e va alla regia come immagine «PBTP»
+static std::mutex studioMx;
+static obs_weak_source_t *studioScene = nullptr; // scena in anteprima (aggiornata dal thread dell'interfaccia)
+static gs_texrender_t *studioTr = nullptr;
+static gs_stagesurf_t *studioStage = nullptr;
+static uint32_t studioW = 0, studioH = 0;
+static bool studioStaged = false;
+static qint64 studioLast = 0;
+static std::atomic<bool> studioBusy{false};
+
+static void studioSetScene(obs_source_t *scene)
+{
+	std::lock_guard<std::mutex> l(studioMx);
+	if (scene && studioScene && obs_weak_source_references_source(studioScene, scene))
+		return;
+	obs_weak_source_release(studioScene);
+	studioScene = scene ? obs_source_get_weak_source(scene) : nullptr;
+}
+
+// thread grafico, dopo ogni fotogramma di OBS: solo in modalità studio e mentre qualcuno guarda la regia
+static void studioRendered(void *)
+{
+	if (studioStaged) {
+		studioStaged = false;
+		uint8_t *data = nullptr;
+		uint32_t ls = 0;
+		if (!studioBusy.load() && gs_stagesurface_map(studioStage, &data, &ls)) {
+			QImage img((int)studioW, (int)studioH, QImage::Format_RGB888);
+			for (uint32_t y = 0; y < studioH; y++) {
+				const uint8_t *src = data + (size_t)y * ls;
+				uchar *dst = img.scanLine((int)y);
+				for (uint32_t x = 0; x < studioW; x++) {
+					dst[x * 3] = src[x * 4];
+					dst[x * 3 + 1] = src[x * 4 + 1];
+					dst[x * 3 + 2] = src[x * 4 + 2];
+				}
+			}
+			gs_stagesurface_unmap(studioStage);
+			studioBusy = true;
+			int quality = previewQuality.load();
+			QMetaObject::invokeMethod(qApp, [img, quality]() {
+				QByteArray jpg;
+				QBuffer buf(&jpg);
+				buf.open(QIODevice::WriteOnly);
+				img.save(&buf, "JPG", quality);
+				Regia::instance().sendBinary(QByteArray("PBTP") + jpg);
+				studioBusy = false;
+			});
+		}
+	}
+	qint64 now = msNow();
+	if (!studioOn.load() || now > previewUntil.load() || now - studioLast < previewInterval.load())
+		return;
+	obs_source_t *sc = nullptr;
+	{
+		std::lock_guard<std::mutex> l(studioMx);
+		sc = studioScene ? obs_weak_source_get_source(studioScene) : nullptr;
+	}
+	if (!sc)
+		return;
+	studioLast = now;
+	obs_video_info ovi;
+	if (obs_get_video_info(&ovi) && ovi.base_width && ovi.base_height) {
+		uint32_t w = std::min<uint32_t>(previewInfo.width ? previewInfo.width : 448, ovi.base_width) & ~1u;
+		uint32_t h = std::max<uint32_t>(2, (uint32_t)((double)w * ovi.base_height / ovi.base_width) & ~1u);
+		if (!studioTr)
+			studioTr = gs_texrender_create(GS_RGBA, GS_ZS_NONE);
+		gs_texrender_reset(studioTr);
+		if (gs_texrender_begin_with_color_space(studioTr, w, h, GS_CS_SRGB)) {
+			struct vec4 clear;
+			vec4_set(&clear, 0.0f, 0.0f, 0.0f, 1.0f);
+			gs_clear(GS_CLEAR_COLOR, &clear, 0.0f, 0);
+			gs_ortho(0.0f, (float)ovi.base_width, 0.0f, (float)ovi.base_height, -100.0f, 100.0f);
+			gs_blend_state_push();
+			gs_reset_blend_state();
+			obs_source_video_render(sc);
+			gs_blend_state_pop();
+			gs_texrender_end(studioTr);
+			if (!studioStage || studioW != w || studioH != h) {
+				if (studioStage)
+					gs_stagesurface_destroy(studioStage);
+				studioStage = gs_stagesurface_create(w, h, GS_RGBA);
+				studioW = w;
+				studioH = h;
+			}
+			gs_stage_texture(studioStage, gs_texrender_get_texture(studioTr));
+			studioStaged = true;
+		}
+	}
+	obs_source_release(sc);
+}
+
 void Regia::runCommand(const QString &json)
 {
 	QJsonObject m = QJsonDocument::fromJson(json.toUtf8()).object();
@@ -860,9 +979,18 @@ void Regia::runCommand(const QString &json)
 		return obs_get_source_by_name(name.toUtf8().constData());
 	};
 
-	if (cmd == "scene") {
+	if (cmd == "transition") {
+		// modalità studio: la scena «prossima» va in onda con la transizione scelta in OBS
+		if (obs_frontend_preview_program_mode_active())
+			obs_frontend_preview_program_trigger_transition();
+		else
+			ok = false, error = "la modalità studio è spenta";
+		publish(true);
+	} else if (cmd == "scene") {
 		obs_source_t *s = byName(m.value("name").toString());
-		if (s && obs_source_is_scene(s))
+		if (s && obs_source_is_scene(s) && m.value("preview").toBool() && obs_frontend_preview_program_mode_active())
+			obs_frontend_set_current_preview_scene(s);
+		else if (s && obs_source_is_scene(s))
 			obs_frontend_set_current_scene(s);
 		else
 			ok = false, error = "scena non trovata";
