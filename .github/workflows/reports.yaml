@@ -19,6 +19,17 @@ jobs:
           curl -sf -H "x-admin: ${{ secrets.REPORTS_KEY }}" \
             "https://prime-broadcaster-files.killitaly.workers.dev/v1/admin/relay?days=30" -o ponte.json || echo '[]' > ponte.json
           python3 -c "import json;[print(r) for r in json.load(open('ponte.json'))]"
+      - name: Crash in breve (senza dati dell'account)
+        run: |
+          python3 - <<'PY'
+          import json
+          d = json.load(open('segnalazioni.json'))
+          for r in d[-10:]:
+              t = r.get('stack') or r.get('trace') or r.get('error') or r.get('message') or ''
+              head = ' | '.join(str(r.get(k, '')) for k in ('at', 'app', 'version', 'device', 'kind', 'type'))
+              msg = (head + '\n' + str(t))[:3500].replace('%', '%25').replace('\r', '').replace('\n', '%0A')
+              print('::warning title=Segnalazione::' + msg)
+          PY
       - uses: actions/upload-artifact@v4
         with:
           name: segnalazioni
