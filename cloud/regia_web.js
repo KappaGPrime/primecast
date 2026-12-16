@@ -151,6 +151,17 @@ body.wide #chatbox .card{margin-top:0!important}
 .vmeter i{position:absolute;left:0;right:0;bottom:0;height:0;background:linear-gradient(0deg,var(--green) 70%,var(--yellow) 85%,var(--red))}
 .acct{display:flex;align-items:center;gap:10px;background:var(--card2);border-radius:14px;padding:10px;margin-bottom:12px}
 .acct img{width:40px;height:40px;border-radius:50%;background:#000}
+.posov{position:absolute;inset:0;z-index:2;touch-action:none}
+.pbox{position:absolute;border:1px dashed rgba(255,255,255,.5);box-sizing:border-box;cursor:pointer}
+.pbox span{position:absolute;left:0;top:0;font-size:11px;background:rgba(0,0,0,.7);padding:1px 5px;border-radius:0 0 6px 0;white-space:nowrap;display:none}
+.pbox:hover span,.pbox.sel span{display:block}
+.pbox.sel{border:2px solid var(--yellow);background:rgba(255,200,61,.10);cursor:move}
+.pbox.lk{border-color:rgba(255,128,152,.7);cursor:not-allowed}
+.postools{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:10px}
+.postools button{min-height:34px;padding:4px 10px;font-size:13px}
+.postools .sp{flex:1}
+button.mini{min-height:30px;padding:2px 8px;font-size:13px;border-radius:10px}
+.inp{width:100%;font:inherit;background:var(--card2);color:var(--text);border:1px solid var(--line);border-radius:12px;padding:10px}
 .qopt{width:100%;margin-bottom:6px;text-align:left}.qopt.sel{border-color:var(--yellow)}
 .fsv{position:fixed;inset:0;background:#000;z-index:5}
 .fsv .preview{position:absolute;inset:0;border-radius:0;aspect-ratio:auto}
@@ -341,11 +352,16 @@ function onMessage(m) {
 		case 'state': st = m; obsOnline = true; break;
 		case 'obs': obsOnline = !!m.online; if (!m.online) st = null; break;
 		case 'layouts': layouts = m.data || {}; break;
+		case 'props': showProps(m); return;
 		case 'result': {
 			const done = pending.get(m.id); if (done) { pending.delete(m.id); done(m); }
 			if (!m.ok) toast('Comando non riuscito: ' + (m.error || ''));
 			else if (m.precheck) showPrecheck(m.precheck);
 			else if (m.chatSent) toast('Messaggio inviato in chat');
+			else if (m.assistant !== undefined) { asLog.push('<b>Assistente</b>: ' + esc(m.assistant)); if (openAssistant.draw) openAssistant.draw(); }
+			else if (m.assistantDone) { const b = $('#asgo'); if (b) b.disabled = false; }
+			else if (m.title !== undefined) fillChannel(m);
+			else if (m.channelSaved) toast('Titolo e categoria aggiornati');
 			return;
 		}
 		default: return;
@@ -459,6 +475,278 @@ function icOutputSelect() {
 	if (!ic.canHear && ic.why) h += '<div class="small" style="color:var(--orange);margin-top:4px">Interfono spento sul PC: ' + esc(ic.why) + '</div>';
 	return h;
 }
+// ---------------------------------------------------------------- posizioni: spostare le fonti sull'anteprima (come nell'app)
+let posMode = false, posSel = null, posDrag = null, posGhost = null, posPend = { dx: 0, dy: 0 }, posFlushAt = 0, posFlushT = 0, posWheelAt = 0;
+function posItems() { return ((st && st.items) || []).filter((i) => i.visible && i.box); }
+function posItem() { return posItems().find((i) => i.id === posSel) || null; }
+function posCmd(cmd, extra) {
+	const it = posItem();
+	if (!it) { toast("Scegli prima una fonte: cliccala sull'anteprima."); return; }
+	send(Object.assign({ cmd: cmd, scene: st.current, id: it.id, name: it.name }, extra || {}));
+}
+function posFlush(force) {
+	const now = Date.now();
+	if (!force && now - posFlushAt < 70) { clearTimeout(posFlushT); posFlushT = setTimeout(() => posFlush(true), 75); return; }
+	const dx = Math.round(posPend.dx), dy = Math.round(posPend.dy);
+	if (!dx && !dy) return;
+	posFlushAt = now; posPend.dx -= dx; posPend.dy -= dy;
+	posCmd('move', { dx: dx, dy: dy });
+}
+// dove sta la tela di OBS dentro il riquadro dell'anteprima
+function posGeom() {
+	const slot = $('#pvslot');
+	if (!slot || !st) return null;
+	const r = slot.getBoundingClientRect(), cv = st.canvas || [1920, 1080];
+	const k = Math.min(r.width / cv[0], r.height / cv[1]);
+	return { k: k, ox: (r.width - cv[0] * k) / 2, oy: (r.height - cv[1] * k) / 2 };
+}
+function posDraw() {
+	const slot = $('#pvslot');
+	let ov = $('#posov');
+	if (!posMode || !st || !slot) { if (ov) ov.remove(); return; }
+	if (!ov || ov.parentNode !== slot) { if (ov) ov.remove(); ov = document.createElement('div'); ov.id = 'posov'; ov.className = 'posov'; slot.appendChild(ov); posBind(ov); }
+	const g = posGeom();
+	if (!g) return;
+	const items = posItems();
+	if (posSel != null && !items.some((i) => i.id === posSel)) posSel = null;
+	if (posGhost && (Date.now() > posGhost.until)) posGhost = null;
+	let h = '';
+	for (const it of items.slice().reverse()) { // la prima dell'elenco è quella più in alto: si disegna per ultima
+		const b = it.box;
+		let x = b[0], y = b[1];
+		if (posDrag && posDrag.id === it.id) { x = posDrag.bx + posDrag.mx; y = posDrag.by + posDrag.my; }
+		else if (posGhost && posGhost.id === it.id) {
+			if (Math.abs(b[0] - posGhost.x) < 3 && Math.abs(b[1] - posGhost.y) < 3) posGhost = null;
+			else { x = posGhost.x; y = posGhost.y; }
+		}
+		h += '<div class="pbox' + (it.id === posSel ? ' sel' : '') + (it.locked ? ' lk' : '') + '" data-pid="' + it.id + '" style="left:' + (g.ox + x * g.k).toFixed(1) + 'px;top:' + (g.oy + y * g.k).toFixed(1) + 'px;width:' + (b[2] * g.k).toFixed(1) + 'px;height:' + (b[3] * g.k).toFixed(1) + 'px"><span>' + esc(it.name) + (it.locked ? ' 🔒' : '') + '</span></div>';
+	}
+	if (ov.innerHTML !== h) ov.innerHTML = h;
+	const nm = $('#posname');
+	if (nm) { const it = posItem(); nm.textContent = it ? it.name + (it.locked ? ' 🔒' : '') : "nessuna: clicca una fonte sull'anteprima"; }
+}
+function posBind(ov) {
+	ov.addEventListener('pointerdown', (e) => {
+		const el = e.target.closest('[data-pid]');
+		e.preventDefault();
+		if (!el) { posSel = null; posDraw(); return; }
+		posSel = Number(el.dataset.pid);
+		const it = posItem();
+		if (it && it.locked) toast('Ha il lucchetto: premi «🔒 Lucchetto» per sbloccarla.');
+		else if (it) { posDrag = { id: it.id, x: e.clientX, y: e.clientY, bx: it.box[0], by: it.box[1], mx: 0, my: 0 }; try { ov.setPointerCapture(e.pointerId); } catch (x) {} }
+		posDraw();
+	});
+	ov.addEventListener('pointermove', (e) => {
+		if (!posDrag) return;
+		const g = posGeom();
+		if (!g) return;
+		const dx = (e.clientX - posDrag.x) / g.k, dy = (e.clientY - posDrag.y) / g.k;
+		posPend.dx += dx - posDrag.mx; posPend.dy += dy - posDrag.my;
+		posDrag.mx = dx; posDrag.my = dy;
+		posDraw(); posFlush(false);
+	});
+	const end = () => {
+		if (!posDrag) return;
+		posFlush(true);
+		posGhost = { id: posDrag.id, x: posDrag.bx + posDrag.mx, y: posDrag.by + posDrag.my, until: Date.now() + 2500 };
+		posDrag = null;
+		posDraw();
+	};
+	ov.addEventListener('pointerup', end);
+	ov.addEventListener('pointercancel', end);
+	ov.addEventListener('wheel', (e) => {
+		if (posSel == null) return;
+		e.preventDefault();
+		if (Date.now() - posWheelAt < 90) return;
+		posWheelAt = Date.now();
+		posCmd('scale', { factor: e.deltaY < 0 ? 1.05 : 1 / 1.05 });
+	}, { passive: false });
+}
+document.addEventListener('keydown', (e) => {
+	if (!posMode || posSel == null) return;
+	const tag = (document.activeElement && document.activeElement.tagName) || '';
+	if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+	const s = e.shiftKey ? 10 : 1;
+	const d = { ArrowLeft: [-s, 0], ArrowRight: [s, 0], ArrowUp: [0, -s], ArrowDown: [0, s] }[e.key];
+	if (!d) return;
+	e.preventDefault();
+	posPend.dx += d[0]; posPend.dy += d[1]; posFlush(false);
+});
+function posTools() {
+	return '<div class="postools"><span class="small">Fonte: <b id="posname"></b></span><span class="sp"></span>' +
+		'<button data-pos="lock">🔒 Lucchetto</button><button data-pos="smaller">− Più piccola</button><button data-pos="bigger">+ Più grande</button>' +
+		'<button data-pos="center">Al centro</button><button data-pos="cx">Centro ↔</button><button data-pos="cy">Centro ↕</button><button data-pos="props">⚙ Proprietà</button></div>' +
+		'<div class="dim small" style="margin-top:6px">Clicca una fonte sull\\'anteprima e trascinala. Rotellina del mouse: più grande o più piccola. Frecce della tastiera: 1 pixel (con Maiusc 10).</div>';
+}
+function posAction(a) {
+	const it = posItem();
+	if (a === 'props') { if (it) openProps(it.name); else toast("Scegli prima una fonte: cliccala sull'anteprima."); return; }
+	if (a === 'lock') { if (it) send({ cmd: 'lock', scene: st.current, id: it.id, name: it.name, locked: !it.locked }); else toast("Scegli prima una fonte: cliccala sull'anteprima."); return; }
+	if (a === 'bigger') posCmd('scale', { factor: 1.05 });
+	else if (a === 'smaller') posCmd('scale', { factor: 1 / 1.05 });
+	else if (a === 'center') posCmd('center');
+	else if (a === 'cx') posCmd('center', { axis: 'x' });
+	else if (a === 'cy') posCmd('center', { axis: 'y' });
+}
+
+// ---------------------------------------------------------------- proprietà delle fonti (come nell'app)
+let propsSource = '';
+function openProps(name) {
+	propsSource = name;
+	dialog('<h3 style="margin-top:0">' + esc(name) + '</h3><div id="propsbox" class="dim">Carico le proprietà…</div>');
+	send({ cmd: 'props', source: name });
+}
+function showProps(m) {
+	const box = $('#propsbox');
+	if (!box || m.source !== propsSource) return;
+	if (box.contains(document.activeElement)) return; // stai scrivendo: non si ridisegna
+	const list = m.list || [];
+	if (!list.length) { box.innerHTML = 'Questa fonte non ha proprietà da cambiare da qui.'; return; }
+	let h = '';
+	list.forEach((p, i) => {
+		const dis = p.enabled === false ? ' disabled' : '';
+		if (p.type === 'info') h += '<p class="dim small">' + esc(p.label) + '</p>';
+		else if (p.type === 'bool') h += '<div class="it"><div class="n" style="white-space:normal">' + esc(p.label) + '</div><label class="sw"><input type="checkbox" data-pi="' + i + '"' + (p.value ? ' checked' : '') + dis + '><span></span></label></div>';
+		else if (p.type === 'list') {
+			h += '<div class="small" style="margin-top:10px">' + esc(p.label) + '</div><select data-pi="' + i + '"' + dis + '>';
+			(p.items || []).forEach((it, j) => (h += '<option value="' + j + '"' + (String(it.value) === String(p.value) ? ' selected' : '') + '>' + esc(it.label) + '</option>'));
+			h += '</select>';
+		} else if (p.type === 'int' || p.type === 'float' || p.type === 'text')
+			h += '<div class="small" style="margin-top:10px">' + esc(p.label) + '</div><input class="inp" data-pi="' + i + '" value="' + esc(p.value) + '"' + (p.type !== 'text' ? ' inputmode="decimal"' : '') + dis + '>';
+	});
+	h += '<p class="dim small" style="margin-top:12px">Le modifiche vanno subito su OBS (invio o clic fuori dal campo). Colori, file e caratteri si cambiano dal PC.</p>';
+	box.className = 'list';
+	box.innerHTML = h;
+	const set = (p, v) => send({ cmd: 'setprop', source: propsSource, name: p.name, type: p.type, format: p.format, value: v });
+	box.querySelectorAll('[data-pi]').forEach((el) => {
+		const p = list[Number(el.dataset.pi)];
+		if (p.type === 'bool') el.onchange = () => set(p, el.checked);
+		else if (p.type === 'list') el.onchange = () => set(p, p.items[Number(el.value)].value);
+		else el.onchange = () => {
+			if (p.type === 'text') return set(p, el.value);
+			const n = Number(String(el.value).split(',').join('.'));
+			if (!isNaN(n)) set(p, p.type === 'int' ? Math.round(n) : n);
+		};
+	});
+}
+
+// ---------------------------------------------------------------- titolo e categoria, funzioni speciali, assistente, timer, registi
+function openChannel() {
+	dialog('<h3 style="margin-top:0">Titolo e categoria</h3><div class="small">Titolo della live</div><input id="chtitle" class="inp"><div class="small" style="margin-top:8px">Categoria (es. Minecraft)</div><input id="chgame" class="inp">' +
+		'<button id="chsave" class="main" style="width:100%;margin-top:10px">Salva titolo e categoria</button>', (d) => {
+		$('#chsave', d).onclick = () => send({ cmd: 'channel_set', title: $('#chtitle', d).value.trim(), game: $('#chgame', d).value.trim() });
+	});
+	send({ cmd: 'channel_get' });
+}
+function fillChannel(m) {
+	const t = $('#chtitle'), g = $('#chgame');
+	if (t && !t.value) t.value = m.title || '';
+	if (g && !g.value) g.value = m.game || '';
+}
+function openExtras() {
+	const studio = st && st.studioMode;
+	let h = '<h3 style="margin-top:0">Funzioni speciali</h3>';
+	h += '<div class="it"><div class="n" style="white-space:normal">Telefono come webcam di riserva<div class="dim small">Il telefono prende il posto della webcam in tutte le scene. Poi dall\\'app manda la fotocamera al PC.</div></div><label class="sw"><input type="checkbox" id="xcam"' + (st && st.backupCam ? ' checked' : '') + '><span></span></label></div>';
+	h += '<div class="row" style="margin-top:10px"><button data-xa="screenshot">Foto dello schermo della diretta</button><button data-xa="' + (studio ? 'studio_off' : 'studio_on') + '">' + (studio ? 'Spegni' : 'Accendi') + ' la modalità studio</button></div>';
+	h += '<div class="row" style="margin-top:8px"><button data-xa="vcam_on">Accendi la fotocamera virtuale</button><button data-xa="vcam_off">Spegni la fotocamera virtuale</button></div>';
+	dialog(h, (d) => {
+		$('#xcam', d).onchange = (e) => send({ cmd: 'backup_cam', on: e.target.checked });
+		d.querySelectorAll('[data-xa]').forEach((b) => (b.onclick = () => { send({ cmd: 'obs_action', action: b.dataset.xa }); toast('Fatto'); }));
+	});
+}
+let asLog = [];
+function openAssistant() {
+	const draw = () => { const l = $('#aslog'); if (l) { l.innerHTML = (asLog.length ? asLog : ['<span class="dim">Scrivi cosa non va in OBS: l\\'assistente controlla il PC e ti risponde.</span>']).join('<br><br>'); l.scrollTop = l.scrollHeight; } };
+	dialog('<h3 style="margin-top:0">Assistente</h3><div id="aslog" style="max-height:340px;overflow:auto;white-space:pre-wrap"></div><textarea id="asin" class="inp" rows="2" placeholder="es. la webcam è nera" style="margin-top:10px"></textarea><button id="asgo" class="main" style="width:100%;margin-top:8px">Invia</button>', (d) => {
+		draw();
+		$('#asgo', d).onclick = () => {
+			const t = $('#asin', d).value.trim();
+			if (!t) return;
+			asLog.push('<b>Tu</b>: ' + esc(t)); $('#asin', d).value = ''; $('#asgo', d).disabled = true; draw();
+			send({ cmd: 'assistant_ask', text: t });
+		};
+	});
+	openAssistant.draw = draw;
+}
+function parseDur(raw) {
+	let s = String(raw || '').toLowerCase().split(' ').join('').split(',').join('.');
+	if (!s) return null;
+	let sign = 1;
+	if (s[0] === '+' || s[0] === '-') { if (s[0] === '-') sign = -1; s = s.slice(1); }
+	let total = 0, num = '', any = false;
+	for (const c of s) {
+		if ((c >= '0' && c <= '9') || c === '.') { num += c; continue; }
+		const k = { h: 3600, m: 60, s: 1 }[c];
+		if (!k || !num) return null;
+		total += Number(num) * k; num = ''; any = true;
+	}
+	if (num) { total += Number(num) * 60; any = true; }
+	return any && isFinite(total) ? sign * total : null;
+}
+function openTimer() {
+	const t = st && st.timer;
+	let h = '<h3 style="margin-top:0">Timer maratona</h3><div id="tleft2" style="font-size:34px;font-weight:800;color:var(--yellow);text-align:center"></div>';
+	h += '<button id="tp2" style="width:100%;margin-top:8px">' + (t && t.paused ? 'Riprendi' : 'Pausa') + '</button><div class="row" style="margin-top:8px"><button data-tq="-600">−10m</button><button data-tq="-60">−1m</button><button data-tq="60">+1m</button><button data-tq="600">+10m</button></div>';
+	h += '<div class="small" style="margin-top:12px">Aggiungi o togli</div><div class="row"><input id="tcust" class="inp" placeholder="es. +45s, -1h30m, +2,5m" style="flex:3"><button id="tapply">Applica</button></div>';
+	h += '<div class="small" style="margin-top:12px">Avvia da capo</div><div class="row"><input id="tstart" class="inp" placeholder="Durata iniziale, es. 24h" style="flex:3"><button id="tgo">Avvia</button></div>';
+	dialog(h, (d) => {
+		$('#tp2', d).onclick = () => send({ cmd: 'timer', action: st.timer && st.timer.paused ? 'resume' : 'pause' });
+		d.querySelectorAll('[data-tq]').forEach((b) => (b.onclick = () => send({ cmd: 'timer', action: 'add', seconds: Number(b.dataset.tq) })));
+		$('#tapply', d).onclick = () => { const v = parseDur($('#tcust', d).value); if (v == null) toast('Scrivi per esempio +45s, -10m o +1h30m'); else { send({ cmd: 'timer', action: 'add', seconds: v }); $('#tcust', d).value = ''; } };
+		$('#tgo', d).onclick = () => { const v = parseDur($('#tstart', d).value); if (v == null || v <= 0) return toast('Scrivi la durata, es. 24h'); if (confirm('Ripartire il timer da ' + fmtTime(v) + '?')) send({ cmd: 'timer', action: 'start', seconds: v }); };
+	});
+}
+const TEAM_PERMS = [['scenes', 'Cambiare scena'], ['audio', 'Audio (togliere e rimettere)'], ['sources', 'Mostrare, nascondere e modificare le fonti'], ['stream', 'Avviare e fermare la diretta'], ['pause', 'Pausa e muto'], ['intercom', 'Interfono'], ['record', 'Avviare e fermare la registrazione'], ['chat', 'Vedere la chat'], ['preview', 'Anteprima']];
+async function teamReq(method, path, body) {
+	const t = await token();
+	if (!t) return null;
+	const h = { apikey: SBKEY, authorization: 'Bearer ' + t, 'content-type': 'application/json' };
+	if (method === 'POST') h.Prefer = 'resolution=merge-duplicates,return=minimal';
+	const r = await fetch(SB + '/rest/v1/' + path, { method: method, headers: h, body: body ? JSON.stringify(body) : undefined });
+	if (r.ok && method !== 'GET') fetch(HOST + '/v1/regia/perms?owner=' + encodeURIComponent(session.uid), { method: 'POST', headers: { authorization: 'Bearer ' + t }, body: '{}' }).catch(() => {});
+	return r;
+}
+async function openTeam() {
+	const r = await teamReq('GET', 'regia_access?select=member_login,perms&owner_id=eq.' + encodeURIComponent(session.uid) + '&order=member_login');
+	if (!r || !r.ok) return toast('Elenco dei registi non disponibile.');
+	const rows = await r.json();
+	let h = '<h3 style="margin-top:0">Registi del tuo canale</h3>';
+	if (!rows.length) h += '<p class="dim">Nessuno per ora. Aggiungi un moderatore con il suo nome Twitch e scegli cosa può fare.</p>';
+	rows.forEach((o, i) => { const n = TEAM_PERMS.filter((p) => (o.perms || {})[p[0]]).length; h += '<button data-tm="' + i + '" style="width:100%;margin-bottom:6px;text-align:left">' + esc(o.member_login) + ' <span class="dim small">· ' + n + ' permessi</span></button>'; });
+	h += '<button id="tmadd" class="main" style="width:100%;margin-top:6px">Aggiungi regista</button>';
+	dialog(h, (d) => {
+		d.querySelectorAll('[data-tm]').forEach((b) => (b.onclick = () => editMember(rows[Number(b.dataset.tm)].member_login, rows[Number(b.dataset.tm)].perms || {})));
+		$('#tmadd', d).onclick = () => editMember(null, {});
+	});
+}
+function editMember(login, cur) {
+	let h = '<h3 style="margin-top:0">' + (login ? 'Permessi di ' + esc(login) : 'Nuovo regista') + '</h3><input id="tmname" class="inp" placeholder="Nome Twitch (es. polterguys)"' + (login ? ' value="' + esc(login) + '" disabled' : '') + '>';
+	for (const p of TEAM_PERMS) {
+		const on = !login ? ['scenes', 'chat', 'audio'].includes(p[0]) : (!(p[0] in cur) && (p[0] === 'pause' || p[0] === 'intercom')) ? !!cur.stream : !!cur[p[0]];
+		h += '<label style="display:flex;gap:8px;align-items:center;margin-top:8px"><input type="checkbox" data-tp="' + p[0] + '"' + (on ? ' checked' : '') + '> ' + esc(p[1]) + '</label>';
+	}
+	h += '<div class="row" style="margin-top:12px"><button id="tmsave" class="main">Salva</button>' + (login ? '<button id="tmdel" class="on-red">Rimuovi</button>' : '') + '</div>';
+	dialog(h, (d) => {
+		$('#tmsave', d).onclick = async () => {
+			const l = $('#tmname', d).value.trim().replace('@', '').toLowerCase();
+			if (!/^[a-z0-9_]{2,25}$/.test(l)) return toast('Nome Twitch non valido.');
+			if (channels[0] && l === String(channels[0].login || '').toLowerCase()) return toast('Il tuo canale lo comandi già tu.');
+			const p = {};
+			d.querySelectorAll('[data-tp]').forEach((c) => (p[c.dataset.tp] = c.checked));
+			const r = await teamReq('POST', 'regia_access?on_conflict=owner_id,member_login', [{ owner_id: session.uid, member_login: l, owner_name: meName(), owner_login: channels[0] ? channels[0].login : '', perms: p }]);
+			toast(r && r.ok ? 'Fatto: ' + l + ' ora può fare regia (gli basta entrare col suo Twitch).' : 'Salvataggio non riuscito.');
+			if (r && r.ok) openTeam();
+		};
+		const del = $('#tmdel', d);
+		if (del) del.onclick = async () => {
+			if (!confirm('Togliere a ' + login + ' la regia del tuo canale?')) return;
+			const r = await teamReq('DELETE', 'regia_access?owner_id=eq.' + encodeURIComponent(session.uid) + '&member_login=eq.' + encodeURIComponent(login));
+			toast(r && r.ok ? login + ' rimosso.' : 'Rimozione non riuscita.');
+			if (r && r.ok) openTeam();
+		};
+	});
+}
+
 function sceneButtons() {
 	const L = layout();
 	let h = '';
@@ -473,7 +761,7 @@ function sourceToggles() {
 	let h = '';
 	for (const it of st.items || []) {
 		if (hid.includes(it.name)) continue;
-		h += '<div class="it"><div class="n">' + esc(it.name) + '</div><label class="sw"><input type="checkbox" data-item="' + it.id + '" data-iname="' + esc(it.name) + '"' + (it.visible ? ' checked' : '') + '><span></span></label></div>';
+		h += '<div class="it"><div class="n">' + esc(it.name) + '</div><button class="mini" title="Lucchetto" data-lockid="' + it.id + '" data-lname="' + esc(it.name) + '" data-locked="' + (it.locked ? 1 : 0) + '">' + (it.locked ? '🔒' : '🔓') + '</button><button class="mini" title="Proprietà" data-props="' + esc(it.name) + '">⚙</button><label class="sw"><input type="checkbox" data-item=""' + it.id + '" data-iname="' + esc(it.name) + '"' + (it.visible ? ' checked' : '') + '><span></span></label></div>';
 	}
 	return h;
 }
@@ -516,8 +804,9 @@ function render() {
 		bindHeader(); lastHtml = ''; chatCard(''); sideBox(''); return;
 	}
 	// --- i riquadri (si mettono insieme sotto, in colonna sul telefono o come in OBS sul PC)
-	let cOnda = '<div class="card"><h3>In onda<span class="sp"></span><button id="pvq" title="Qualità dell\\'anteprima">⚙</button><button id="pvt">' + (previewOn ? 'Nascondi anteprima' : 'Mostra anteprima') + '</button><button id="fs">Schermo intero</button></h3>';
+	let cOnda = '<div class="card"><h3>In onda<span class="sp"></span>' + (can('sources') ? '<button id="posb" class="' + (posMode ? 'on-orange' : '') + '">✥ ' + (posMode ? 'Fine posizioni' : 'Posiziona') + '</button>' : '') + '<button id="pvq" title="Qualità dell\\'anteprima">⚙</button><button id="pvt">' + (previewOn ? 'Nascondi anteprima' : 'Mostra anteprima') + '</button><button id="fs">Schermo intero</button></h3>';
 	if (previewOn) cOnda += '<div class="preview" id="pvslot"><span>Anteprima in arrivo…</span></div>';
+	if (posMode && previewOn) cOnda += posTools();
 	cOnda += controlsRow();
 	cOnda += '</div>';
 	let cInter = '';
@@ -565,7 +854,7 @@ function render() {
 		cFonti = '<div class="card" style="margin-top:12px"><h3>Fonti · ' + esc(st.current) + '</h3><div class="list">' + sourceToggles() + '</div></div>';
 	let cTimer = '';
 	if (can('stream') && st.timer && st.timer.active) {
-		cTimer = '<div class="card" style="margin-top:12px"><h3>Timer maratona</h3><div id="tleft" class="tleft" style="font-size:32px;font-weight:800;color:var(--yellow)"></div>' +
+		cTimer = '<div class="card" style="margin-top:12px"><h3>Timer maratona<span class="sp"></span><button id="tmore">Altro…</button></h3><div id="tleft" class="tleft" style="font-size:32px;font-weight:800;color:var(--yellow)"></div>' +
 			'<div class="row tbtn" style="margin-top:8px"><button data-tadd="60">+1 min</button><button data-tadd="300">+5 min</button><button data-tadd="-60">−1 min</button><button id="tpause">' + (st.timer.paused ? 'Riprendi' : 'Pausa') + '</button></div></div>';
 	}
 	let cFeed = '';
@@ -582,9 +871,9 @@ function render() {
 		// schermo intero: anteprima grande, tasti rapidi intorno che spariscono quando non muovi il mouse
 		h = '<div id="fsv" class="fsv' + (fsIdle ? ' idle' : '') + '"><div class="preview" id="pvslot"><span>Anteprima in arrivo…</span></div>' +
 			'<div class="ov fstop"><b>' + esc(channel ? channel.name : '') + '</b>' + (live ? '<span class="badge live">LIVE</span>' : '') + (rec ? '<span class="badge rec">REC</span>' : '') + (st.emergency ? '<span class="badge warn">PAUSA</span>' : '') +
-			'<span class="sp"></span><button id="pvq" title="Qualità dell\\'anteprima">⚙</button><button id="fsx">✕ Esci dallo schermo intero</button></div>';
+			'<span class="sp"></span>' + (can('sources') ? '<button id="posb" class="' + (posMode ? 'on-orange' : '') + '">✥ ' + (posMode ? 'Fine posizioni' : 'Posiziona') + '</button>' : '') + '<button id="pvq" title="Qualità dell\\'anteprima">⚙</button><button id="fsx">✕ Esci dallo schermo intero</button></div>';
 		if (can('sources') && (st.items || []).length) h += '<div class="ov fsside"><div class="dim small" style="margin-bottom:6px">Fonti · ' + esc(st.current) + '</div><div class="list">' + sourceToggles() + '</div></div>';
-		h += '<div class="ov fsbottom">' + (can('scenes') ? '<div class="fsscenes">' + sceneButtons() + '</div>' : '') + controlsRow(true) + '</div></div>';
+		h += '<div class="ov fsbottom">' + (can('scenes') ? '<div class="fsscenes">' + sceneButtons() + '</div>' : '') + (posMode ? posTools() : '') + controlsRow(true) + '</div></div>';
 	} else if (wide) {
 		// sotto le scene: interfono e timer affiancati, sotto il PC; le attività nella colonna accanto alla chat
 		h += '<div class="wgrid"><div class="a-audio">' + cAudio + '</div><div class="a-onda">' + cOnda + '</div>' +
@@ -597,6 +886,7 @@ function render() {
 	}
 	// non ricostruire mentre si trascina un volume
 	if (document.activeElement && document.activeElement.dataset && (document.activeElement.dataset.vol || document.activeElement.tagName === 'SELECT')) return;
+	if (posDrag) return; // stai trascinando una fonte
 	if (icTalking && $('#ptt')) return; // mentre parli la pagina non si ridisegna (il dito resta sul tasto)
 	// Si ridisegna solo se è cambiato qualcosa di vero (scene, fonti, tasti...): i numeri che si muovono
 	// (livelli audio, timer, stato del PC) si aggiornano al loro posto. Così i clic non vanno persi.
@@ -615,6 +905,7 @@ pvImg.id = 'pv'; pvImg.alt = ''; pvImg.style.display = 'none';
 function live2() {
 	const slot = $('#pvslot');
 	if (slot && pvImg.parentNode !== slot) slot.prepend(pvImg);
+	posDraw();
 	if (!st) return;
 	for (const a of st.audio || []) {
 		const el = document.querySelector('[data-lv="' + CSS.escape(a.name) + '"]');
@@ -663,6 +954,11 @@ function bind() {
 	on('fs', fsEnter);
 	on('fsx', fsExit);
 	on('pvq', openQuality);
+	on('posb', () => { posMode = !posMode; if (posMode) previewOn = true; lastHtml = ''; render(); });
+	on('tmore', openTimer);
+	document.querySelectorAll('[data-pos]').forEach((b) => (b.onclick = () => posAction(b.dataset.pos)));
+	document.querySelectorAll('[data-props]').forEach((b) => (b.onclick = () => openProps(b.dataset.props)));
+	document.querySelectorAll('[data-lockid]').forEach((b) => (b.onclick = () => send({ cmd: 'lock', scene: st.current, id: Number(b.dataset.lockid), name: b.dataset.lname, locked: b.dataset.locked !== '1' })));
 	on('go', () => { const live = st.streaming; if (confirm(live ? 'Fermare la diretta?' : 'Avviare la diretta?')) send({ cmd: 'stream', on: !live }); });
 	on('rec', () => send({ cmd: 'record', on: !st.recording }));
 	on('pause', () => send({ cmd: 'emergency', on: !st.emergency }));
@@ -704,13 +1000,18 @@ function dialog(html, bindFn) {
 function openMenu() {
 	let h = '<h3 style="margin-top:0">Account</h3><div class="acct">' + (mePic() ? '<img src="' + esc(mePic()) + '" alt="">' : '') +
 		'<div style="flex:1;min-width:0">Sei entrato come <b>' + esc(meName() || '?') + '</b><div class="dim small">con ' + esc(platName()) + '</div></div></div>' +
-		'<button id="swap" style="width:100%;margin-bottom:14px">Cambia account</button><h3>Regie</h3>';
+		'<button id="swap" style="width:100%;margin-bottom:14px">Cambia account</button>' +
+		(st && obsOnline ? '<h3>Comandi</h3>' + (can('stream') ? '<button id="mch" style="width:100%;margin-bottom:6px">Titolo e categoria</button><button id="mas" style="width:100%;margin-bottom:6px">Assistente</button>' : '') +
+			'<button id="mex" style="width:100%;margin-bottom:6px">Funzioni speciali</button>' : '') +
+		(channel && channel.own ? '<button id="mteam" style="width:100%;margin-bottom:14px">Registi del mio canale</button>' : '') + '<h3>Regie</h3>';
 	for (const c of channels) h += '<button data-ch="' + esc(c.owner) + '" style="width:100%;margin-bottom:6px;text-align:left' + (channel && c.owner === channel.owner ? ';border-color:var(--yellow)' : '') + '">' + esc(c.name) + ' <span class="dim small">· ' + (c.own ? 'il tuo canale' : 'sei regista') + '</span></button>';
 	h += '<p class="dim small">Per essere regista di un canale, il proprietario deve aggiungerti nella sua lista dei registi.</p><button id="out" style="width:100%">Esci dall\\'account</button>';
 	dialog(h, (d) => {
 		d.querySelectorAll('[data-ch]').forEach((b) => (b.onclick = () => { channel = channels.find((c) => c.owner === b.dataset.ch); store('pb_channel', channel.owner); st = null; layouts = {}; d.close(); backoff = 1000; connect(); }));
 		$('#out', d).onclick = logout;
-		$('#swap', d).onclick = logout; // si torna alla scelta: Twitch mostra l'account e «Non sei tu?»
+		$('#swap', d).onclick = logout;
+		const mb = (id, f) => { const e = $('#' + id, d); if (e) e.onclick = f; };
+		mb('mch', openChannel); mb('mas', openAssistant); mb('mex', openExtras); mb('mteam', openTeam); // si torna alla scelta: Twitch mostra l'account e «Non sei tu?»
 	});
 }
 function showPrecheck(items) {
