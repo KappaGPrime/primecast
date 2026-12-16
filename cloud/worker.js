@@ -232,7 +232,13 @@ export default {
 				form.set('code_verifier', String(b.verifier || ''));
 				form.set('redirect_uri', String(b.redirect_uri || ''));
 			}
-			const r = await fetch('https://oauth2.googleapis.com/token', { method: 'POST', body: form });
+			let r = await fetch('https://oauth2.googleapis.com/token', { method: 'POST', body: form });
+			// Token dell'accesso con YouTube: è del client «Applicazione web», non di quello dei VOD
+			if (!r.ok && typeof b.refresh_token === 'string' && env.YOUTUBE_CLIENT_ID && env.YOUTUBE_CLIENT_SECRET) {
+				form.set('client_id', env.YOUTUBE_CLIENT_ID);
+				form.set('client_secret', env.YOUTUBE_CLIENT_SECRET);
+				r = await fetch('https://oauth2.googleapis.com/token', { method: 'POST', body: form });
+			}
 			return new Response(await r.text(), { status: r.status, headers: { 'Content-Type': 'application/json' } });
 		}
 		// Segnalazione dal plugin: crash di OBS (inviati da soli) o problema scritto dallo streamer

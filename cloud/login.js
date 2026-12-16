@@ -9,7 +9,7 @@
 // Il codice vale una volta sola, per 10 minuti, e solo con il verifier giusto (come il PKCE).
 //
 // Impostazioni del Worker (segreti): SUPABASE_SECRET_KEY, KICK_CLIENT_ID, KICK_CLIENT_SECRET,
-// GOOGLE_CLIENT_SECRET (già usato per i VOD). GOOGLE_CLIENT_ID ha già il valore predefinito.
+// YOUTUBE_CLIENT_ID, YOUTUBE_CLIENT_SECRET (client Google «Applicazione web», diverso da quello dei VOD).
 
 export const PLATFORMS = {
 	kick: {
@@ -26,8 +26,9 @@ export const PLATFORMS = {
 		authorize: 'https://accounts.google.com/o/oauth2/v2/auth',
 		token: 'https://oauth2.googleapis.com/token',
 		scope: 'openid email profile https://www.googleapis.com/auth/youtube.force-ssl',
-		id: (env) => env.GOOGLE_CLIENT_ID,
-		secret: (env) => env.GOOGLE_CLIENT_SECRET,
+		// client Google di tipo «Applicazione web» (quello «Desktop» del plugin non accetta questo ritorno)
+		id: (env) => env.YOUTUBE_CLIENT_ID,
+		secret: (env) => env.YOUTUBE_CLIENT_SECRET,
 		// refresh token sempre, e scelta dell'account (anche il canale di un brand)
 		extra: { access_type: 'offline', prompt: 'consent select_account' },
 	},
