@@ -88,6 +88,8 @@ namespace ProvaDiscord
         public double Score;
         public string Source = ""; // "nome" (letto), "accessibilità", "seguito" (inseguimento)
         public float[] Thumb;      // miniatura 8×8 a colori del riquadro (solo per riconoscerlo quando si sposta)
+        public bool HasAvatar;     // Discord descrive un cerchio (avatar o webcam) col nome della persona
+        public List<(string name, Rectangle r)> Texts = new List<(string, Rectangle)>(); // scritte dell'accessibilità dentro il riquadro
     }
 
     // Una persona riconosciuta almeno una volta: dove sta e com'è il suo riquadro (miniatura dei colori,
@@ -316,10 +318,15 @@ namespace ProvaDiscord
         DateTime uiaAt = DateTime.MinValue;
         bool uiaBusy;
         int uiaRuns, uiaUseful;
+        string lastGeo = "";
+        int uiaLastMs;
+        // «miu (condivisione)», «miu schermo», «miu share»: la condivisione dello schermo di miu
+        static bool IsShare(string p) => p.ToLowerInvariant().Contains("condivision") || p.ToLowerInvariant().Contains("schermo") || p.ToLowerInvariant().Contains("share");
+        static string ShareBase(string p) => System.Text.RegularExpressions.Regex.Replace(p, @"\s*[\(\-·]?\s*(condivisione|schermo|share)\s*\)?\s*$", "", System.Text.RegularExpressions.RegexOptions.IgnoreCase).Trim();
 
         public MainForm()
         {
-            Text = "Prova Discord 2 · Prime Broadcaster";
+            Text = "Prova Discord 3 · Prime Broadcaster";
             Width = 1280; Height = 800;
             BackColor = Color.FromArgb(22, 23, 29); ForeColor = Color.FromArgb(230, 231, 238);
             var top = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(6) };
@@ -395,17 +402,35 @@ namespace ProvaDiscord
                     if (best.p != null && best.s >= 0.7) { t.Person = best.p; t.Score = best.s; }
                 }
                 // accessibilità: si rilegge in sottofondo ogni 15 secondi (e subito la prima volta)
-                if (!uiaBusy && DateTime.Now - uiaAt > TimeSpan.FromSeconds(15)) _ = RefreshUia(h);
+                // accessibilità: subito quando la griglia cambia, e comunque ogni 5 secondi
+                string geo = string.Join("|", tiles.Select(t => $"{t.R.X / 40},{t.R.Y / 40}"));
+                if (!uiaBusy && (geo != lastGeo || DateTime.Now - uiaAt > TimeSpan.FromSeconds(5))) { lastGeo = geo; _ = RefreshUia(h); }
                 var items = uiaItems;
+                var basePeople = ppl.Where(p => !IsShare(p)).ToList();
                 foreach (var t in tiles)
                 {
+                    t.Texts = items.Where(x => t.R.Contains(new Point(x.r.X + x.r.Width / 2, x.r.Y + x.r.Height / 2))).ToList();
                     if (t.Person.Length > 0) { t.Source = "nome"; continue; }
-                    foreach (var (name, r) in items)
-                    {
-                        if (!t.R.Contains(new Point(r.X + r.Width / 2, r.Y + r.Height / 2))) continue;
-                        var best = ppl.Select(p => (p, s: Detector.Similar(p, name))).OrderByDescending(x => x.s).FirstOrDefault();
-                        if (best.p != null && best.s >= 0.7) { t.Person = best.p; t.Score = best.s; t.Source = "accessibilità"; break; }
-                    }
+                    var best = t.Texts.SelectMany(x => basePeople.Select(p => (p, s: Detector.Similar(p, x.name), avatar: Math.Abs(x.r.Width - x.r.Height) < 12 && x.r.Width > 30)))
+                                      .OrderByDescending(x => x.s).FirstOrDefault();
+                    if (best.p != null && best.s >= 0.7) { t.Person = best.p; t.Score = best.s; t.Source = "accessibilità"; t.HasAvatar = best.avatar || t.Texts.Any(x => Detector.Similar(best.p, x.name) >= 0.7 && Math.Abs(x.r.Width - x.r.Height) < 12 && x.r.Width > 30); }
+                }
+                // condivisione dello schermo: la stessa persona in due riquadri; quello senza la «faccina»
+                // (il cerchio dell'avatar o della webcam che Discord descrive) è la condivisione
+                foreach (var g in tiles.Where(t => t.Person.Length > 0).GroupBy(t => t.Person).Where(g => g.Count() > 1).ToList())
+                {
+                    string share = ppl.FirstOrDefault(p => IsShare(p) && Detector.Similar(ShareBase(p), g.Key) >= 0.7);
+                    if (share == null) continue;
+                    var noAvatar = g.Where(t => !t.HasAvatar).ToList();
+                    if (noAvatar.Count == 1) { noAvatar[0].Person = share; noAvatar[0].Source = "accessibilità"; }
+                }
+                // condivisione senza nome nell'accessibilità: l'unico riquadro libero che parla di diretta/condivisione
+                foreach (var share in ppl.Where(IsShare).Where(p => tiles.All(t => t.Person != p)))
+                {
+                    string b = ShareBase(share);
+                    var cand = tiles.Where(t => t.Person.Length == 0 && (Detector.Similar(b, t.Name) >= 0.7 ||
+                        t.Texts.Any(x => Detector.Similar(b, x.name) >= 0.7 || System.Text.RegularExpressions.Regex.IsMatch(x.name, "diretta|condivi|stream|schermo|live", System.Text.RegularExpressions.RegexOptions.IgnoreCase)))).ToList();
+                    if (cand.Count == 1) { cand[0].Person = share; cand[0].Source = "accessibilità"; }
                 }
                 // inseguimento: i riquadri senza nome prendono la persona che era lì (stesso posto)
                 // o che è stata spostata (stessa miniatura dei colori), solo se non ci sono dubbi
@@ -530,6 +555,7 @@ namespace ProvaDiscord
         async Task RefreshUia(IntPtr h)
         {
             uiaBusy = true;
+            var uiaStart = DateTime.Now;
             try
             {
                 Win.GetWindowRect(h, out Win.RECT wr);
@@ -545,7 +571,7 @@ namespace ProvaDiscord
                         stack.Push((root, 0));
                         int count = 0;
                         var swt = Stopwatch.StartNew();
-                        while (stack.Count > 0 && count < 8000 && swt.ElapsedMilliseconds < 8000)
+                        while (stack.Count > 0 && count < 8000 && swt.ElapsedMilliseconds < 4000)
                         {
                             var (el, depth) = stack.Pop();
                             count++;
@@ -566,6 +592,7 @@ namespace ProvaDiscord
                     return outL;
                 });
                 uiaRuns++;
+                uiaLastMs = (int)(DateTime.Now - uiaStart).TotalMilliseconds;
                 if (list.Any(x => ppl.Any(p => Detector.Similar(p, x.Item1) >= 0.7))) uiaUseful++;
                 uiaItems = list;
                 uiaReport = $"{uiaRuns} letture, {uiaUseful} con nomi delle persone. Ultima: {list.Count} scritte; con nomi delle persone:\r\n" +
@@ -635,10 +662,14 @@ namespace ProvaDiscord
             sb.AppendLine();
             sb.AppendLine($"Errori dell'inseguimento (persona sbagliata): {trackErrors}");
             foreach (var e in errorLog) sb.AppendLine("  " + e);
-            sb.AppendLine($"Accessibilità: {uiaRuns} letture, {uiaUseful} con nomi delle persone");
+            sb.AppendLine($"Accessibilità: {uiaRuns} letture, {uiaUseful} con nomi delle persone, l'ultima in {uiaLastMs} ms");
             sb.AppendLine();
-            sb.AppendLine("Ultimo fotogramma:");
-            foreach (var t in lastTiles) sb.AppendLine($"  {t.R}  letto «{t.Name}» → {(t.Person.Length > 0 ? t.Person : "?")}");
+            sb.AppendLine("Ultimo fotogramma (con tutto quello che Discord dice dentro ogni riquadro):");
+            foreach (var t in lastTiles)
+            {
+                sb.AppendLine($"  {t.R}  letto «{t.Name}» → {(t.Person.Length > 0 ? t.Person + " [" + t.Source + "]" : "?")}{(t.HasAvatar ? " · cerchio col nome" : "")}");
+                foreach (var x in t.Texts.Take(20)) sb.AppendLine($"      «{x.name}» {x.r.Width}×{x.r.Height}");
+            }
             sb.AppendLine();
             sb.AppendLine("Cambi della griglia:");
             foreach (var e in events) sb.AppendLine("  " + e);
