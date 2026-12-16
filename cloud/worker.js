@@ -1114,7 +1114,8 @@ export class RegiaRoom {
 		}
 		// anteprima di OBS: il telefono la chiede finché la guarda
 		if (msg.t === 'preview') {
-			this.toObs({ t: 'preview' });
+			const w = Math.max(0, Math.min(1920, Number(msg.w) || 0));
+			this.toObs(w ? { t: 'preview', w } : { t: 'preview' });
 			return;
 		}
 		if (msg.t === 'need_state') {

@@ -111,12 +111,48 @@ dialog{background:var(--card);color:var(--text);border:1px solid var(--line);bor
 dialog::backdrop{background:rgba(0,0,0,.6)}
 .dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:8px}
 .chk{display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-bottom:1px solid var(--line)}
+#shell{display:block}
+body.wide #shell{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:12px;max-width:1920px;margin:0 auto;padding:12px}
+body.wide #app,body.wide #chatbox{max-width:none;margin:0;padding:0}
+body.wide #chatbox{position:sticky;top:12px;align-self:start}
+body.wide #chatbox .card{margin-top:0!important}
+body.wide iframe.chat{height:calc(100vh - 150px)}
+.wgrid{display:grid;gap:12px;grid-template-columns:auto minmax(0,1fr) minmax(0,1fr);grid-template-areas:"audio onda onda" "audio scene fonti" "audio extra extra";align-items:start}
+.wgrid .card{margin-top:0!important}
+.a-audio{grid-area:audio;align-self:stretch}.a-audio .card{height:100%}
+.a-onda{grid-area:onda}.a-scene{grid-area:scene}.a-fonti{grid-area:fonti}
+.a-extra{grid-area:extra;display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));align-items:start}
+.mixer{display:flex;flex-wrap:wrap;gap:6px;max-width:330px}
+.ch{width:78px;display:flex;flex-direction:column;align-items:center;gap:6px;padding:8px 2px;border-radius:12px;background:var(--card2)}
+.ch .nm{font-size:12px;text-align:center;width:100%;padding:0 4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ch .db{font-size:11px;color:var(--dim)}
+.ch .fad{display:flex;gap:8px;height:210px}
+.ch input[type=range]{writing-mode:vertical-lr;direction:rtl;width:24px;height:210px;margin:0}
+.vmeter{width:7px;height:210px;border-radius:4px;background:#262833;position:relative;overflow:hidden}
+.vmeter i{position:absolute;left:0;right:0;bottom:0;height:0;background:linear-gradient(0deg,var(--green) 70%,var(--yellow) 85%,var(--red))}
+.acct{display:flex;align-items:center;gap:10px;background:var(--card2);border-radius:14px;padding:10px;margin-bottom:12px}
+.acct img{width:40px;height:40px;border-radius:50%;background:#000}
+.qopt{width:100%;margin-bottom:6px;text-align:left}.qopt.sel{border-color:var(--yellow)}
+.fsv{position:fixed;inset:0;background:#000;z-index:5}
+.fsv .preview{position:absolute;inset:0;border-radius:0;aspect-ratio:auto}
+.fsv .ov{position:absolute;background:rgba(10,10,15,.72);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border:1px solid rgba(255,255,255,.08);border-radius:16px;padding:10px;transition:opacity .25s}
+.fsv.idle .ov{opacity:0;pointer-events:none}
+.fsv.idle{cursor:none}
+.fstop{top:12px;left:12px;right:12px;display:flex;align-items:center;gap:10px}
+.fstop button{min-height:36px;padding:6px 12px}
+.fstop .sp{flex:1}
+.ch .sw{flex:0 0 28px;height:28px}
+.fsside{top:76px;right:12px;width:300px;max-height:calc(100vh - 300px);overflow:auto}
+.fsbottom{left:12px;right:12px;bottom:12px}
+.fsscenes{display:flex;gap:8px;overflow-x:auto;padding-bottom:2px}
+.fsscenes button{flex:0 0 auto;min-width:120px}
+.fsscenes button.air{border:2px solid var(--red);background:rgba(255,59,92,.2)}
 select{font:inherit;background:var(--card2);color:var(--text);border:1px solid var(--line);border-radius:12px;padding:10px;min-height:44px;width:100%}
 </style>
 </head>
 <body>
-<div id="app" class="wrap"></div>
-<div id="chatbox" class="wrap" style="padding-top:0"></div>
+<div id="shell"><div id="app" class="wrap"></div>
+<div id="chatbox" class="wrap" style="padding-top:0"></div></div>
 <div id="toast" class="toast"></div>
 <dialog id="dlg"></dialog>
 <script>
@@ -131,6 +167,46 @@ function toast(t) { const el = $('#toast'); el.textContent = t; el.style.display
 // ---------------------------------------------------------------- accesso
 let session = store('pb_session'); // { access, refresh, exp, uid, platform }
 function saveSession(s) { session = s; store('pb_session', s); }
+function meMeta() { return (session && session.user && (session.user.user_metadata || session.user)) || {}; }
+function meName() { const m = meMeta(); return m.full_name || m.name || m.preferred_username || m.nickname || m.username || m.login || ''; }
+function mePic() { const m = meMeta(); return m.avatar_url || m.picture || m.profile_picture || ''; }
+function platName() { return ({ twitch: 'Twitch', kick: 'Kick', youtube: 'YouTube' })[session && session.platform] || (session && session.platform) || ''; }
+// PC largo: regia disposta come in OBS (audio a sinistra, in onda al centro, chat a destra)
+const wideMq = matchMedia('(min-width:1100px)');
+let wide = wideMq.matches;
+document.body.classList.toggle('wide', wide);
+wideMq.addEventListener('change', (e) => { wide = e.matches; document.body.classList.toggle('wide', wide); lastHtml = ''; render(); });
+let pvW = store('pb_pvw') || 640;
+let fsMode = false, fsIdle = false, fsTimer = 0;
+function fsWake() {
+	if (!fsMode) return;
+	clearTimeout(fsTimer);
+	if (fsIdle) { fsIdle = false; const v = $('#fsv'); if (v) v.classList.remove('idle'); lastHtml = ''; }
+	fsTimer = setTimeout(() => { fsIdle = true; const v = $('#fsv'); if (v) v.classList.add('idle'); lastHtml = ''; }, 3000);
+}
+['mousemove', 'pointerdown', 'touchstart', 'keydown'].forEach((ev) => document.addEventListener(ev, fsWake, { passive: true }));
+function fsEnter() {
+	fsMode = true; lastHtml = ''; fsWake(); render();
+	const d = document.documentElement;
+	if (d.requestFullscreen) d.requestFullscreen({ navigationUI: 'hide' }).catch(() => {});
+}
+function fsExit() {
+	fsMode = false; lastHtml = ''; clearTimeout(fsTimer);
+	if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+	render();
+}
+document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && fsMode) fsExit(); });
+function openQuality() {
+	const opts = [[448, 'Bassa (448 px) · consuma poco'], [640, 'Media (640 px)'], [960, 'Alta (960 px)'], [1280, 'HD 720p'], [1920, 'Full HD 1080p · per leggere le scritte']];
+	let h = '<h3 style="margin-top:0">Qualità dell\\'anteprima</h3>';
+	for (const [w, t] of opts) h += '<button class="qopt' + (w === pvW ? ' sel' : '') + '" data-pw="' + w + '">' + t + '</button>';
+	h += '<p class="dim small">Più è alta, più internet usa il PC dello streamer (a 1080p circa 4 immagini al secondo). Se più persone guardano, il PC manda la più alta richiesta.</p>';
+	dialog(h, (d) => d.querySelectorAll('[data-pw]').forEach((b) => (b.onclick = () => {
+		pvW = Number(b.dataset.pw); store('pb_pvw', pvW); d.close();
+		if (ws && ws.readyState === 1) ws.send(JSON.stringify({ t: 'preview', w: pvW }));
+		toast('Anteprima: ' + b.textContent.split(' ·')[0]);
+	})));
+}
 async function sbUser(token) {
 	const r = await fetch(SB + '/auth/v1/user', { headers: { apikey: SBKEY, authorization: 'Bearer ' + token } });
 	return r.ok ? r.json() : null;
@@ -151,7 +227,7 @@ async function token() {
 function b64url(bytes) { return btoa(String.fromCharCode(...bytes)).replace(/\\+/g, '-').replace(/\\//g, '_').replace(/=+$/, ''); }
 async function startLogin(p) {
 	if (p === 'twitch') {
-		location.href = SB + '/auth/v1/authorize?provider=twitch&redirect_to=' + encodeURIComponent(HOST + '/regia');
+		location.href = SB + '/auth/v1/authorize?provider=twitch&force_verify=true&redirect_to=' + encodeURIComponent(HOST + '/regia');
 		return;
 	}
 	const v = b64url(crypto.getRandomValues(new Uint8Array(48)));
@@ -192,14 +268,14 @@ const can = (p) => !!perms[p];
 async function loadChannels() {
 	const t = await token();
 	if (!t) return;
-	const mine = { owner: session.uid, name: 'Il mio canale', login: (session.user && session.user.user_metadata && (session.user.user_metadata.preferred_username || session.user.user_metadata.name)) || '', own: true };
+	const mine = { owner: session.uid, name: meName() || 'Il mio canale', login: (session.user && session.user.user_metadata && (session.user.user_metadata.preferred_username || session.user.user_metadata.name)) || '', own: true };
 	channels = [mine];
 	try {
 		const r = await fetch(SB + '/rest/v1/regia_access?select=owner_id,owner_login,owner_name&owner_id=neq.' + session.uid, { headers: { apikey: SBKEY, authorization: 'Bearer ' + t } });
 		if (r.ok) for (const o of await r.json()) channels.push({ owner: o.owner_id, name: o.owner_name || o.owner_login, login: o.owner_login, own: false });
 	} catch (e) {}
 	const want = new URLSearchParams(location.search).get('owner') || store('pb_channel');
-	channel = channels.find((c) => c.owner === want) || (channels.length > 1 && !want ? channels[1] : channels[0]);
+	channel = channels.find((c) => c.owner === want) || channels[0];
 }
 
 async function connect() {
@@ -315,7 +391,7 @@ function icPlay(m) {
 // anteprima: si chiede ogni 4 s finché la pagina è aperta e visibile; ping per tenere vivo il collegamento
 setInterval(() => {
 	if (ws && ws.readyState === 1 && document.visibilityState === 'visible') {
-		if (previewOn && obsOnline && can('preview') !== false) ws.send('{"t":"preview"}');
+		if ((previewOn || fsMode) && obsOnline && can('preview') !== false) ws.send(JSON.stringify({ t: 'preview', w: pvW }));
 		ws.send('{"t":"ping"}');
 	}
 	if (previewAt && Date.now() - previewAt > 8000) { pvImg.style.display = 'none'; previewAt = 0; }
@@ -333,11 +409,42 @@ function scenesOrdered() {
 }
 function fmtTime(s) { s = Math.max(0, Math.round(s)); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(x).padStart(2, '0'); }
 
+function sceneButtons() {
+	const L = layout();
+	let h = '';
+	for (const sc of scenesOrdered()) {
+		const col = (L.colors || {})[sc.id];
+		h += '<button data-scene="' + esc(sc.name) + '" class="' + (sc.name === st.current ? 'air' : '') + '"' + (col ? ' style="color:' + esc(col) + '"' : '') + '>' + esc(sc.name) + '</button>';
+	}
+	return h;
+}
+function sourceToggles() {
+	const hid = layout().hiddenItems || [];
+	let h = '';
+	for (const it of st.items || []) {
+		if (hid.includes(it.name)) continue;
+		h += '<div class="it"><div class="n">' + esc(it.name) + '</div><label class="sw"><input type="checkbox" data-item="' + it.id + '" data-iname="' + esc(it.name) + '"' + (it.visible ? ' checked' : '') + '><span></span></label></div>';
+	}
+	return h;
+}
+function controlsRow(oneRow) {
+	const live = st.streaming, rec = st.recording;
+	let h = '<div class="row" style="margin-top:10px">';
+	if (can('record')) h += '<button id="rec" class="' + (rec ? 'on-red' : '') + '">' + (rec ? '■ Ferma registrazione' : '● Registra') + '</button>';
+	if (can('stream')) h += '<button id="go" class="' + (live ? 'live' : 'main') + '">' + (live ? 'Ferma diretta' : 'Avvia diretta') + '</button>';
+	if (can('pause')) {
+		const mic = st.micMain || {};
+		if (!oneRow) h += '</div><div class="row" style="margin-top:8px">';
+		h += '<button id="pause" class="' + (st.emergency ? 'on-orange' : '') + '">' + (st.emergency ? '▶ Riprendi' : '❚❚ Pausa') + '</button>' +
+			'<button id="mute" class="' + (mic.muted ? 'on-red' : '') + '"' + (mic.name ? '' : ' disabled') + '>' + (mic.muted ? '🔇 Muto' : '🎤 Microfono') + '</button>';
+	}
+	return h + '</div>';
+}
 function render() {
 	const app = $('#app');
 	if (!session) {
 		app.innerHTML = '<div class="login"><div class="box"><img src="/regia/icon-180.png" alt=""><h2>Regia · Prime Broadcaster</h2>' +
-			'<p class="dim">Entra col tuo account: vedi il tuo canale e quelli dove sei regista.</p>' +
+			'<p class="dim">Entra col tuo account: vedi il tuo canale e quelli dove sei regista. Prima di entrare ti mostro con quale account: se non è quello giusto, su Twitch premi «Non sei tu?».</p>' +
 			'<button class="tw" data-l="twitch">Accedi con Twitch</button><button class="kk" data-l="kick">Accedi con Kick</button><button class="yt" data-l="youtube">Accedi con YouTube</button>' +
 			'<p class="dim small" style="margin-top:18px">Su iPhone: Condividi › «Aggiungi alla schermata Home» per averla a tutto schermo come un\\'app.</p></div></div>';
 		app.querySelectorAll('[data-l]').forEach((b) => (b.onclick = () => startLogin(b.dataset.l)));
@@ -354,83 +461,85 @@ function render() {
 	h += '<button id="menu" title="Menu">☰</button></header>';
 	if (ready && st.alerts && st.alerts.length) h += '<div class="alerts">' + st.alerts.map(esc).join('\\n') + '</div>';
 	if (!ready) {
-		app.innerHTML = h + '<div class="card"><p class="dim">' + (connected ? 'Aspetto OBS: quando il PC apre OBS col plugin, qui compare la regia.' : 'Mi collego alla regia di ' + esc(channel ? channel.name : '') + '…') + '</p></div>';
+		app.innerHTML = h + '<div class="card"><p class="dim">' + (connected ? 'Aspetto OBS: quando il PC apre OBS col plugin, qui compare la regia.' : 'Mi collego alla regia di ' + esc(channel ? channel.name : '') + '…') + '</p>' +
+			'<p class="dim small">Sei entrato come <b>' + esc(meName() || '?') + '</b> con ' + esc(platName()) + '. OBS deve avere il plugin collegato allo stesso account' + (channels.length > 1 ? '; i canali dove sei regista li scegli dal menu ☰' : '') + '.</p></div>';
 		bindHeader(); lastHtml = ''; chatCard(''); return;
 	}
-	h += '<div class="grid"><div>';
-	// anteprima + diretta
-	h += '<div class="card"><h3>In onda<span class="sp"></span><button id="pvt">' + (previewOn ? 'Nascondi anteprima' : 'Mostra anteprima') + '</button><button id="fs">Schermo intero</button></h3>';
-	if (previewOn) h += '<div class="preview" id="pvslot"><span>Anteprima in arrivo…</span></div>';
-	h += '<div class="row" style="margin-top:10px">';
-	if (can('record')) h += '<button id="rec" class="' + (rec ? 'on-red' : '') + '">' + (rec ? '■ Ferma registrazione' : '● Registra') + '</button>';
-	if (can('stream')) h += '<button id="go" class="' + (live ? 'live' : 'main') + '">' + (live ? 'Ferma diretta' : 'Avvia diretta') + '</button>';
-	h += '</div>';
-	if (can('pause')) {
-		const mic = st.micMain || {};
-		h += '<div class="row" style="margin-top:8px"><button id="pause" class="' + (st.emergency ? 'on-orange' : '') + '">' + (st.emergency ? '▶ Riprendi' : '❚❚ Pausa') + '</button>' +
-			'<button id="mute" class="' + (mic.muted ? 'on-red' : '') + '"' + (mic.name ? '' : ' disabled') + '>' + (mic.muted ? '🔇 Muto' : '🎤 Microfono') + '</button></div>';
-	}
-	h += '</div>';
-	// interfono
+	// --- i riquadri (si mettono insieme sotto, in colonna sul telefono o come in OBS sul PC)
+	let cOnda = '<div class="card"><h3>In onda<span class="sp"></span><button id="pvq" title="Qualità dell\\'anteprima">⚙</button><button id="pvt">' + (previewOn ? 'Nascondi anteprima' : 'Mostra anteprima') + '</button><button id="fs">Schermo intero</button></h3>';
+	if (previewOn) cOnda += '<div class="preview" id="pvslot"><span>Anteprima in arrivo…</span></div>';
+	cOnda += controlsRow();
+	cOnda += '</div>';
+	let cInter = '';
 	if (can('intercom') || (channel && channel.own)) {
 		const others = icDevices.filter((d) => d.id !== icMe);
 		const hearing = others.filter((d) => d.canHear);
-		h += '<div class="card" style="margin-top:12px"><h3>Interfono<span class="sp"></span>' + (icFrom && Date.now() - icFromAt < 1500 ? '<span class="badge ok">' + esc(icFrom) + ' parla</span>' : '') + '</h3>' +
+		cInter = '<div class="card" style="margin-top:12px"><h3>Interfono<span class="sp"></span>' + (icFrom && Date.now() - icFromAt < 1500 ? '<span class="badge ok">' + esc(icFrom) + ' parla</span>' : '') + '</h3>' +
 			'<select id="ictgt"><option value="all">Tutti quelli che ascoltano (' + hearing.length + ')</option>' + others.map((d) => '<option value="' + esc(d.id) + '"' + (d.id === icTarget ? ' selected' : '') + (d.canHear ? '' : ' disabled') + '>' + esc(d.label) + (d.canHear ? '' : ' · ' + esc(d.why || 'non ascolta')) + '</option>').join('') + '</select>' +
 			'<button id="ptt" class="' + (icTalking ? 'live' : 'main') + '" style="width:100%;margin-top:8px;min-height:64px;font-size:17px;user-select:none;-webkit-user-select:none;touch-action:none">' + (icTalking ? '● Stai parlando…' : 'Tieni premuto per parlare') + '</button>' +
 			'<label style="display:flex;gap:8px;align-items:center;margin-top:10px" class="small"><input type="checkbox" id="iclisten"' + (icListen ? ' checked' : '') + '> Ascolta l\\'interfono qui: ho le cuffie (con l\\'altoparlante la voce finirebbe nei microfoni)</label></div>';
 	}
-	// scene
+	let cScene = '';
 	if (can('scenes')) {
 		const L = layout();
-		h += '<div class="card" style="margin-top:12px"><h3>Scene<span class="sp"></span><button id="arr">Sistema i tasti</button></h3><div class="scenes ' + (L.size || 'm') + '">';
-		for (const s of scenesOrdered()) {
-			const col = (L.colors || {})[s.id];
-			h += '<button data-scene="' + esc(s.name) + '" class="' + (s.name === st.current ? 'air' : '') + '"' + (col ? ' style="color:' + esc(col) + '"' : '') + '>' + esc(s.name) + '</button>';
-		}
-		h += '</div></div>';
+		cScene = '<div class="card" style="margin-top:12px"><h3>Scene<span class="sp"></span><button id="arr">Sistema i tasti</button></h3><div class="scenes ' + (L.size || 'm') + '">' + sceneButtons() + '</div></div>';
 	}
-	// audio
+	let cAudio = '';
 	if (can('audio') && (st.audio || []).length) {
-		h += '<div class="card" style="margin-top:12px"><h3>Audio</h3><div class="list">';
-		for (const a of st.audio) {
-			const db = a.db <= -99 ? -60 : Math.max(-60, Math.min(0, a.db));
-			h += '<div class="it"><div class="n"><div>' + esc(a.name) + ' <span class="dim small">' + (a.muted ? 'muto' : (a.db <= -99 ? '-∞' : a.db.toFixed(1)) + ' dB') + '</span></div>' +
-				'<input type="range" min="-60" max="0" step="0.5" value="' + db + '" data-vol="' + esc(a.name) + '"><div class="meter"><i data-lv="' + esc(a.name) + '"></i></div></div>' +
-				'<label class="sw"><input type="checkbox" data-mute="' + esc(a.name) + '"' + (a.muted ? '' : ' checked') + '><span></span></label></div>';
+		cAudio = '<div class="card" style="margin-top:12px"><h3>Audio</h3>';
+		if (wide) {
+			// mixer verticale, come in OBS
+			cAudio += '<div class="mixer">';
+			for (const a of st.audio) {
+				const db = a.db <= -99 ? -60 : Math.max(-60, Math.min(0, a.db));
+				cAudio += '<div class="ch"><div class="nm" title="' + esc(a.name) + '">' + esc(a.name) + '</div><div class="db">' + (a.muted ? 'muto' : (a.db <= -99 ? '-∞' : a.db.toFixed(1)) + ' dB') + '</div>' +
+					'<div class="fad"><input type="range" min="-60" max="0" step="0.5" value="' + db + '" data-vol="' + esc(a.name) + '"><div class="vmeter"><i data-lvv="' + esc(a.name) + '"></i></div></div>' +
+					'<label class="sw"><input type="checkbox" data-mute="' + esc(a.name) + '"' + (a.muted ? '' : ' checked') + '><span></span></label></div>';
+			}
+			cAudio += '</div>';
+		} else {
+			cAudio += '<div class="list">';
+			for (const a of st.audio) {
+				const db = a.db <= -99 ? -60 : Math.max(-60, Math.min(0, a.db));
+				cAudio += '<div class="it"><div class="n"><div>' + esc(a.name) + ' <span class="dim small">' + (a.muted ? 'muto' : (a.db <= -99 ? '-∞' : a.db.toFixed(1)) + ' dB') + '</span></div>' +
+					'<input type="range" min="-60" max="0" step="0.5" value="' + db + '" data-vol="' + esc(a.name) + '"><div class="meter"><i data-lv="' + esc(a.name) + '"></i></div></div>' +
+					'<label class="sw"><input type="checkbox" data-mute="' + esc(a.name) + '"' + (a.muted ? '' : ' checked') + '><span></span></label></div>';
+			}
+			cAudio += '</div>';
 		}
-		h += '</div></div>';
+		cAudio += '</div>';
 	}
-	h += '</div><div>';
-	// fonti
-	if (can('sources') && (st.items || []).length) {
-		const hid = layout().hiddenItems || [];
-		h += '<div class="card"><h3>Fonti · ' + esc(st.current) + '</h3><div class="list">';
-		for (const it of st.items) {
-			if (hid.includes(it.name)) continue;
-			h += '<div class="it"><div class="n">' + esc(it.name) + '</div><label class="sw"><input type="checkbox" data-item="' + it.id + '" data-iname="' + esc(it.name) + '"' + (it.visible ? ' checked' : '') + '><span></span></label></div>';
-		}
-		h += '</div></div>';
-	}
-	// timer maratona
+	let cFonti = '';
+	if (can('sources') && (st.items || []).length)
+		cFonti = '<div class="card" style="margin-top:12px"><h3>Fonti · ' + esc(st.current) + '</h3><div class="list">' + sourceToggles() + '</div></div>';
+	let cTimer = '';
 	if (can('stream') && st.timer && st.timer.active) {
-		h += '<div class="card" style="margin-top:12px"><h3>Timer maratona</h3><div id="tleft" style="font-size:32px;font-weight:800;color:var(--yellow)"></div>' +
+		cTimer = '<div class="card" style="margin-top:12px"><h3>Timer maratona</h3><div id="tleft" style="font-size:32px;font-weight:800;color:var(--yellow)"></div>' +
 			'<div class="row" style="margin-top:8px"><button data-tadd="60">+1 min</button><button data-tadd="300">+5 min</button><button data-tadd="-60">−1 min</button><button id="tpause">' + (st.timer.paused ? 'Riprendi' : 'Pausa') + '</button></div></div>';
 	}
-	// attività
+	let cFeed = '';
 	if ((st.feed || []).length) {
-		h += '<div class="card feed" style="margin-top:12px"><h3>Attività</h3>';
-		for (const e of st.feed.slice().reverse().slice(0, 12)) h += '<div class="ev"><b>' + esc(e.name) + '</b> ' + esc(e.what) + (e.msg ? ' <span class="dim">· ' + esc(e.msg) + '</span>' : '') + '</div>';
-		h += '</div>';
+		cFeed = '<div class="card feed" style="margin-top:12px"><h3>Attività</h3>';
+		for (const e of st.feed.slice().reverse().slice(0, 12)) cFeed += '<div class="ev"><b>' + esc(e.name) + '</b> ' + esc(e.what) + (e.msg ? ' <span class="dim">· ' + esc(e.msg) + '</span>' : '') + '</div>';
+		cFeed += '</div>';
 	}
-	// chat
+	let cPc = '';
+	if (st.pc) cPc = '<div class="card" style="margin-top:12px"><h3>PC<span class="sp"></span>' + (can('stream') ? '<button id="pre">Controlla se sono pronto</button>' : '') + '</h3><div class="small dim" id="pctext"></div></div>';
 	chatCard(can('chat') && channel && channel.login ? channel.login : '');
-	// stato del PC
-	if (st.pc) {
-		const pc = st.pc;
-		h += '<div class="card" style="margin-top:12px"><h3>PC<span class="sp"></span>' + (can('stream') ? '<button id="pre">Controlla se sono pronto</button>' : '') + '</h3><div class="small dim" id="pctext"></div></div>';
+
+	if (fsMode) {
+		// schermo intero: anteprima grande, tasti rapidi intorno che spariscono quando non muovi il mouse
+		h = '<div id="fsv" class="fsv' + (fsIdle ? ' idle' : '') + '"><div class="preview" id="pvslot"><span>Anteprima in arrivo…</span></div>' +
+			'<div class="ov fstop"><b>' + esc(channel ? channel.name : '') + '</b>' + (live ? '<span class="badge live">LIVE</span>' : '') + (rec ? '<span class="badge rec">REC</span>' : '') + (st.emergency ? '<span class="badge warn">PAUSA</span>' : '') +
+			'<span class="sp"></span><button id="pvq" title="Qualità dell\\'anteprima">⚙</button><button id="fsx">✕ Esci dallo schermo intero</button></div>';
+		if (can('sources') && (st.items || []).length) h += '<div class="ov fsside"><div class="dim small" style="margin-bottom:6px">Fonti · ' + esc(st.current) + '</div><div class="list">' + sourceToggles() + '</div></div>';
+		h += '<div class="ov fsbottom">' + (can('scenes') ? '<div class="fsscenes">' + sceneButtons() + '</div>' : '') + controlsRow(true) + '</div></div>';
+	} else if (wide) {
+		h += '<div class="wgrid"><div class="a-audio">' + cAudio + '</div><div class="a-onda">' + cOnda + '</div><div class="a-scene">' + cScene + '</div><div class="a-fonti">' + cFonti + '</div>' +
+			'<div class="a-extra">' + cInter + cTimer + cFeed + cPc + '</div></div>';
+	} else {
+		h += cOnda + cInter + cScene + cAudio + cFonti + cTimer + cFeed + cPc;
 	}
-	h += '</div></div>';
 	// non ricostruire mentre si trascina un volume
 	if (document.activeElement && document.activeElement.dataset && document.activeElement.dataset.vol) return;
 	if (icTalking && $('#ptt')) return; // mentre parli la pagina non si ridisegna (il dito resta sul tasto)
@@ -454,7 +563,10 @@ function live2() {
 	if (!st) return;
 	for (const a of st.audio || []) {
 		const el = document.querySelector('[data-lv="' + CSS.escape(a.name) + '"]');
-		if (el) el.style.width = (a.level <= -60 ? 0 : Math.round((a.level + 60) / 60 * 100)) + '%';
+		const pct = (a.level <= -60 ? 0 : Math.round((a.level + 60) / 60 * 100)) + '%';
+		if (el) el.style.width = pct;
+		const ev = document.querySelector('[data-lvv="' + CSS.escape(a.name) + '"]');
+		if (ev) ev.style.height = pct;
 	}
 	const tl = $('#tleft');
 	if (tl && st.timer) tl.textContent = fmtTime(st.timer.remaining);
@@ -486,7 +598,9 @@ function bindHeader() {
 function bind() {
 	const on = (id, f) => { const e = $('#' + id); if (e) e.onclick = f; };
 	on('pvt', () => { previewOn = !previewOn; render(); });
-	on('fs', () => { const d = document.documentElement; if (document.fullscreenElement) document.exitFullscreen(); else if (d.requestFullscreen) d.requestFullscreen().catch(() => toast('Su iPhone: Condividi › «Aggiungi alla schermata Home» per il tutto schermo.')); else toast('Su iPhone: Condividi › «Aggiungi alla schermata Home» per il tutto schermo.'); });
+	on('fs', fsEnter);
+	on('fsx', fsExit);
+	on('pvq', openQuality);
 	on('go', () => { const live = st.streaming; if (confirm(live ? 'Fermare la diretta?' : 'Avviare la diretta?')) send({ cmd: 'stream', on: !live }); });
 	on('rec', () => send({ cmd: 'record', on: !st.recording }));
 	on('pause', () => send({ cmd: 'emergency', on: !st.emergency }));
@@ -524,12 +638,15 @@ function dialog(html, bindFn) {
 	if (!d.open) d.showModal();
 }
 function openMenu() {
-	let h = '<h3 style="margin-top:0">Regie</h3>';
-	for (const c of channels) h += '<button data-ch="' + esc(c.owner) + '" style="width:100%;margin-bottom:6px;text-align:left' + (channel && c.owner === channel.owner ? ';border-color:var(--yellow)' : '') + '">' + esc(c.name) + (c.own ? '' : ' <span class="dim small">· regista</span>') + '</button>';
-	h += '<p class="dim small">Accesso con ' + esc(session.platform || '') + '. Per essere regista di un canale, il proprietario deve aggiungerti nella sua lista dei registi.</p><button id="out" style="width:100%">Esci dall\\'account</button>';
+	let h = '<h3 style="margin-top:0">Account</h3><div class="acct">' + (mePic() ? '<img src="' + esc(mePic()) + '" alt="">' : '') +
+		'<div style="flex:1;min-width:0">Sei entrato come <b>' + esc(meName() || '?') + '</b><div class="dim small">con ' + esc(platName()) + '</div></div></div>' +
+		'<button id="swap" style="width:100%;margin-bottom:14px">Cambia account</button><h3>Regie</h3>';
+	for (const c of channels) h += '<button data-ch="' + esc(c.owner) + '" style="width:100%;margin-bottom:6px;text-align:left' + (channel && c.owner === channel.owner ? ';border-color:var(--yellow)' : '') + '">' + esc(c.name) + ' <span class="dim small">· ' + (c.own ? 'il tuo canale' : 'sei regista') + '</span></button>';
+	h += '<p class="dim small">Per essere regista di un canale, il proprietario deve aggiungerti nella sua lista dei registi.</p><button id="out" style="width:100%">Esci dall\\'account</button>';
 	dialog(h, (d) => {
 		d.querySelectorAll('[data-ch]').forEach((b) => (b.onclick = () => { channel = channels.find((c) => c.owner === b.dataset.ch); store('pb_channel', channel.owner); st = null; layouts = {}; d.close(); backoff = 1000; connect(); }));
 		$('#out', d).onclick = logout;
+		$('#swap', d).onclick = logout; // si torna alla scelta: Twitch mostra l'account e «Non sei tu?»
 	});
 }
 function showPrecheck(items) {

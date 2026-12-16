@@ -708,14 +708,20 @@ void Regia::applyProp(obs_source_t *src, const QJsonObject &m)
 	obs_log(LOG_INFO, "regia: proprietà %s cambiata", name.constData());
 }
 
-// ---- anteprima per il telefono: un'immagine piccola dell'uscita di OBS circa ogni 0,7 s, solo
-// mentre un telefono la guarda (lo chiede di continuo; se smette, dopo qualche secondo si ferma)
+// ---- anteprima per il telefono e il browser: un'immagine dell'uscita di OBS, solo mentre qualcuno la guarda
+// (la chiede di continuo; se smette, dopo qualche secondo si ferma). La misura la sceglie chi guarda
+// (dalla rotellina della regia nel browser): si usa la più grande chiesta negli ultimi secondi.
 namespace {
 std::atomic<qint64> previewUntil{0};
 std::atomic<qint64> previewLast{0};
 std::atomic<bool> previewBusy{false};
 bool previewOn = false;
 video_scale_info previewInfo{};
+std::atomic<int> previewInterval{80};
+std::atomic<int> previewQuality{50};
+int wantW = 448;
+qint64 wantUntil = 0;
+QTimer *previewTimer = nullptr;
 
 qint64 msNow()
 {
@@ -725,49 +731,71 @@ qint64 msNow()
 void previewFrame(void *, struct video_data *frame)
 {
 	qint64 now = msNow();
-	if (now > previewUntil.load() || now - previewLast.load() < 80 || previewBusy.load())
+	if (now > previewUntil.load() || now - previewLast.load() < previewInterval.load() || previewBusy.load())
 		return;
 	previewLast = now;
 	previewBusy = true;
 	QImage img(frame->data[0], (int)previewInfo.width, (int)previewInfo.height, (int)frame->linesize[0],
 		   QImage::Format_RGBA8888);
 	QImage copy = img.convertToFormat(QImage::Format_RGB888); // copia: il fotogramma non resta valido
-	QMetaObject::invokeMethod(qApp, [copy]() {
+	int quality = previewQuality.load();
+	QMetaObject::invokeMethod(qApp, [copy, quality]() {
 		QByteArray jpg;
 		QBuffer buf(&jpg);
 		buf.open(QIODevice::WriteOnly);
-		copy.save(&buf, "JPG", 50);
+		copy.save(&buf, "JPG", quality);
 		Regia::instance().sendBinary(QByteArray("PBTH") + jpg); // binario: niente base64 né JSON da leggere
 		previewBusy = false;
 	});
 }
 
-void previewRequest()
+void previewStop()
 {
-	previewUntil = msNow() + 9000;
 	if (previewOn)
-		return;
+		obs_remove_raw_video_callback(previewFrame, nullptr);
+	previewOn = false;
+}
+
+void previewRequest(int w)
+{
+	static const int sizes[] = {448, 640, 960, 1280, 1920};
+	int pick = 448;
+	for (int s : sizes)
+		if (w >= s)
+			pick = s;
+	qint64 now = msNow();
+	if (pick >= wantW || now > wantUntil) {
+		wantW = pick;
+		wantUntil = now + 9000;
+	}
+	previewUntil = now + 9000;
 	obs_video_info ovi;
 	if (!obs_get_video_info(&ovi) || !ovi.base_width || !ovi.base_height)
 		return;
+	uint32_t width = std::min<uint32_t>((uint32_t)wantW, ovi.base_width) & ~1u;
+	if (previewOn && previewInfo.width == width)
+		return;
+	previewStop();
 	previewInfo = {};
 	previewInfo.format = VIDEO_FORMAT_RGBA;
-	previewInfo.width = 448;
-	previewInfo.height = std::max<uint32_t>(2, (uint32_t)(448.0 * ovi.base_height / ovi.base_width) & ~1u);
+	previewInfo.width = width;
+	previewInfo.height = std::max<uint32_t>(2, (uint32_t)((double)width * ovi.base_height / ovi.base_width) & ~1u);
 	previewInfo.range = VIDEO_RANGE_FULL;
 	previewInfo.colorspace = VIDEO_CS_DEFAULT;
+	// più grande = meno immagini al secondo (la connessione del PC non deve soffrire)
+	previewInterval = width <= 640 ? 80 : width <= 960 ? 120 : width <= 1280 ? 180 : 250;
+	previewQuality = width <= 640 ? 50 : 72;
 	obs_add_raw_video_callback(&previewInfo, previewFrame, nullptr);
 	previewOn = true;
 	// quando nessuno la guarda più, si toglie (niente lavoro inutile per il PC)
-	auto *t = new QTimer(qApp);
-	QObject::connect(t, &QTimer::timeout, [t]() {
-		if (msNow() > previewUntil.load()) {
-			obs_remove_raw_video_callback(previewFrame, nullptr);
-			previewOn = false;
-			t->deleteLater();
-		}
-	});
-	t->start(2000);
+	if (!previewTimer) {
+		previewTimer = new QTimer(qApp);
+		QObject::connect(previewTimer, &QTimer::timeout, []() {
+			if (previewOn && msNow() > previewUntil.load())
+				previewStop();
+		});
+		previewTimer->start(2000);
+	}
 }
 } // namespace
 
@@ -796,7 +824,7 @@ void Regia::runCommand(const QString &json)
 		return;
 	}
 	if (t == "preview") {
-		previewRequest();
+		previewRequest(m.value("w").toInt(448));
 		return;
 	}
 	if (t == "pcs") {
