@@ -25,6 +25,7 @@
 #include <algorithm>
 #include <cmath>
 #include <mutex>
+#include <string>
 #include <vector>
 
 #ifdef _WIN32
@@ -81,7 +82,7 @@ std::vector<uint64_t> risingEdges(const std::vector<Sample> &s, double minSpan, 
 
 class SyncDialog : public QDialog {
 public:
-	explicit SyncDialog(obs_source_t *src, QWidget *parent) : QDialog(parent)
+	SyncDialog(obs_source_t *src, const char *key, QWidget *parent) : QDialog(parent), settingKey(key)
 	{
 		source = obs_source_get_ref(src);
 		setAttribute(Qt::WA_DeleteOnClose);
@@ -264,6 +265,11 @@ private:
 		double now = late + cur; // com'è adesso, con il ritardo già impostato
 		double target = std::clamp(-late, -950.0, 20000.0);
 		obs_source_set_sync_offset(source, (int64_t)std::llround(target) * 1000000LL);
+		// si ricorda per questa rete: tornando su Casa o su IRL si rimette da sola
+		if (obs_data_t *st = obs_source_get_settings(source)) {
+			obs_data_set_int(st, settingKey.c_str(), (long long)std::llround(target));
+			obs_data_release(st);
+		}
 
 		QString before;
 		int n = (int)std::lround(std::fabs(now));
@@ -372,6 +378,7 @@ private:
 #endif
 
 	obs_source_t *source = nullptr;
+	std::string settingKey;
 	QLabel *info = nullptr;
 	QWidget *pad = nullptr;
 	QPushButton *start = nullptr;
@@ -386,12 +393,12 @@ private:
 
 } // namespace
 
-void phoneSyncOpen(obs_source_t *source)
+void phoneSyncOpen(obs_source_t *source, const char *settingKey)
 {
 	if (!source)
 		return;
 	auto *parent = static_cast<QWidget *>(obs_frontend_get_main_window());
-	auto *dlg = new SyncDialog(source, parent);
+	auto *dlg = new SyncDialog(source, settingKey, parent);
 	dlg->show();
 	dlg->raise();
 	dlg->activateWindow();

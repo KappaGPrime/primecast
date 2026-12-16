@@ -107,7 +107,8 @@ class SrtLink(
         val nals = splitNals(cfg)
         val s = nals.firstOrNull { (it[startLen(it)].toInt() and 0x1F) == 7 } ?: return
         val p = nals.firstOrNull { (it[startLen(it)].toInt() and 0x1F) == 8 } ?: return
-        client.setVideoInfo(ByteBuffer.wrap(s), ByteBuffer.wrap(p), null)
+        // senza il prefisso 00 00 00 01: il client lo rimette da solo (prima finiva doppio)
+        client.setVideoInfo(ByteBuffer.wrap(s.copyOfRange(startLen(s), s.size)), ByteBuffer.wrap(p.copyOfRange(startLen(p), p.size)), null)
         haveVideoInfo = true
         synchronized(lock) { lock.notifyAll() }
     }

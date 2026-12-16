@@ -235,6 +235,8 @@ struct PhoneSource {
 	std::atomic<uint32_t> lastW{0}, lastH{0}; // misura dell'ultima immagine ricevuta
 	std::atomic<uint32_t> savedW{0}, savedH{0}; // misura del riquadro vuoto nelle impostazioni
 	std::atomic<bool> receiving{false};         // l'immagine del telefono sta arrivando
+	std::atomic<bool> netIrl{false};            // rete del telefono adesso: IRL (SRT) o Casa
+	int appliedNet = -1;                        // rete di cui è già messa la sincronia salvata
 	std::atomic<uint64_t> lostAt{0};          // quando è comparso «Segnale perso» (0 = non c'è)
 };
 
@@ -532,6 +534,17 @@ void workerLoop(PhoneSource *s)
 		bool connected = false;
 		bool srtMode = phone.mode.size() > 4 && phone.mode.compare(phone.mode.size() - 4, 4, ":srt") == 0;
 		bool srtWaited = false;
+		// Sincronia audio-video: ogni rete ha la sua (in IRL il video arriva più tardi). Quella misurata
+		// con «lampo e bip» si rimette da sola quando il telefono passa da Casa a IRL e viceversa.
+		s->netIrl = srtMode;
+		if (s->appliedNet != (srtMode ? 1 : 0)) {
+			s->appliedNet = srtMode ? 1 : 0;
+			obs_data_t *st = obs_source_get_settings(s->self);
+			const char *key = srtMode ? "sync_irl_ms" : "sync_home_ms";
+			if (st && obs_data_has_user_value(st, key))
+				obs_source_set_sync_offset(s->self, obs_data_get_int(st, key) * 1000000LL);
+			obs_data_release(st);
+		}
 		if (srtMode) {
 			// Rete IRL (SRT): OBS si mette in ascolto e il telefono si collega (porta libera da 9710)
 			if (s->srtPass.empty())
@@ -739,7 +752,7 @@ bool phone_sync_clicked(obs_properties_t *, obs_property_t *, void *data)
 {
 	auto *s = static_cast<PhoneSource *>(data);
 	if (s && s->self)
-		phoneSyncOpen(s->self);
+		phoneSyncOpen(s->self, s->netIrl ? "sync_irl_ms" : "sync_home_ms");
 	return false;
 }
 
