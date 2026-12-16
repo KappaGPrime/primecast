@@ -97,6 +97,8 @@ jobs:
             PrimeBroadcaster-Android.aab
 
       - name: Pubblica nella release "ultima" 📦
+        # solo da main: i rami di lavoro si compilano per controllo, senza toccare la versione scaricabile
+        if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
