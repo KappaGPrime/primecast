@@ -1,4 +1,5 @@
 #include "dock.hpp"
+#include "pc_sync.hpp"
 #include "auth.hpp"
 #include "collections.hpp"
 #include "config.hpp"
@@ -168,7 +169,6 @@ PrimeCastDock::PrimeCastDock(QWidget *parent) : QWidget(parent)
 	auto *helpLayout = new QVBoxLayout(helpBox);
 	assistCheck = new QCheckBox(T("Help.Alerts"), helpBox);
 	assistCheck->setToolTip(T("Help.AlertsTip"));
-	auto *checkButton = new QPushButton(T("Help.Check"), helpBox);
 	twitchButton = new QPushButton(helpBox);
 	twitchButton->setToolTip(T("Help.TwitchTip"));
 	voiceCheck = new QCheckBox(T("Help.Voice"), helpBox);
@@ -179,7 +179,6 @@ PrimeCastDock::PrimeCastDock(QWidget *parent) : QWidget(parent)
 	popupCheck->setToolTip(T("Help.GamePopupTip"));
 	helpLayout->addWidget(assistCheck);
 	helpLayout->addWidget(popupCheck);
-	helpLayout->addWidget(checkButton);
 	auto *setupButton = new QPushButton(QString::fromUtf8("Impostazioni consigliate"), helpBox);
 	setupButton->setToolTip(QString::fromUtf8("Controlla PC e connessione e prepara OBS per la diretta"));
 	connect(setupButton, &QPushButton::clicked, this, [this]() { setupwizard::run(this); });
@@ -283,7 +282,19 @@ PrimeCastDock::PrimeCastDock(QWidget *parent) : QWidget(parent)
 				}
 			});
 		}
-		grid->addWidget(howButton, 2, 0, 1, 2);
+		// «Controlla le fonti» in vista, accanto a «Come funziona» (prima era nascosto nelle Impostazioni)
+		auto *checkButton = new QPushButton(QString::fromUtf8("Controlla le fonti"), content);
+		checkButton->setMinimumHeight(30);
+		checkButton->setToolTip(QString::fromUtf8("Prima della live: microfono, audio del gioco, camere, scena, titolo e categoria"));
+		connect(checkButton, &QPushButton::clicked, this, []() { Assistant::instance().showCheck(); });
+		grid->addWidget(checkButton, 2, 0);
+		grid->addWidget(howButton, 2, 1);
+		// sincronia di webcam e microfono del PC (lampo e bip col telefono davanti alla webcam)
+		auto *syncButton = new QPushButton(QString::fromUtf8("Sincronizza webcam e microfono"), content);
+		syncButton->setMinimumHeight(30);
+		syncButton->setToolTip(QString::fromUtf8("Misura quanto il microfono è avanti o indietro rispetto alla webcam e lo corregge"));
+		connect(syncButton, &QPushButton::clicked, this, [this]() { pcSyncOpen(this); });
+		grid->addWidget(syncButton, 3, 0, 1, 2);
 		root->addLayout(grid);
 		root->addStretch(1);
 		root->addWidget(makeCloseButton(this));
@@ -345,7 +356,6 @@ PrimeCastDock::PrimeCastDock(QWidget *parent) : QWidget(parent)
 	connect(backupTimer, &QTimer::timeout, this, [this]() { autoBackup(); });
 	backupTimer->start(5 * 60 * 1000);
 	connect(assistCheck, &QCheckBox::toggled, this, [](bool on) { Assistant::instance().setEnabled(on); });
-	connect(checkButton, &QPushButton::clicked, this, []() { Assistant::instance().showCheck(); });
 	connect(twitchButton, &QPushButton::clicked, this, [this]() {
 		if (Twitch::instance().linked()) {
 			if (QMessageBox::question(this, T("Dock.Title"), T("Help.TwitchUnlinkAsk")) == QMessageBox::Yes)

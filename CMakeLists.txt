@@ -76,6 +76,10 @@ target_sources(
     src/phone_receiver.hpp
     src/phone_sync.cpp
     src/phone_sync.hpp
+    src/pc_sync.cpp
+    src/pc_sync.hpp
+    src/thirdparty/qrcodegen.cpp
+    src/thirdparty/qrcodegen.hpp
     src/media_tools.cpp
     src/media_tools.hpp
     src/regia.cpp

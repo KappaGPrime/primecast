@@ -229,6 +229,8 @@ export default {
 		const parts = url.pathname.split('/').filter(Boolean); // v1, files|uploads|usage|regia, ...
 		// Regia dal browser (pagina, icone e manifest per installarla)
 		if (parts[0] === 'regia' && request.method === 'GET') return regiaWeb(url, env);
+		// Lampo e bip sul telefono, da tenere davanti alla webcam (sincronia audio-video di OBS)
+		if (parts[0] === 'sync' && request.method === 'GET') return new Response(SYNC_HTML, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } });
 		if (parts[0] !== 'v1') return error(404, 'non trovato');
 		if (parts[1] === 'regia' && parts[2] === 'cmd') return regiaCmd(request, env, url);
 		if (parts[1] === 'regia' && parts[2] === 'status') return regiaStatus(request, env, url);
@@ -1167,3 +1169,53 @@ export class RegiaRoom {
 		await this.webSocketClose(ws);
 	}
 }
+
+// Pagina del lampo e bip (sincronia di webcam e microfono in OBS): il bip si programma con WebAudio e il
+// lampo segue l'audio che esce davvero dall'altoparlante (getOutputTimestamp), così sono nello stesso istante.
+const SYNC_HTML = `<!DOCTYPE html><html lang="it"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Lampo e bip · Prime Broadcaster</title>
+<style>
+html,body{margin:0;height:100%;background:#000;color:#e6e7ee;font-family:system-ui,sans-serif;overflow:hidden}
+#f{position:fixed;inset:0;background:#000}
+#ui{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:24px;text-align:center}
+h1{font-size:20px;margin:0;color:#FFC83D}
+p{margin:0;color:#b4b6c4;font-size:15px;line-height:1.45;max-width:420px}
+button{background:#FFC83D;color:#14110A;border:0;border-radius:12px;padding:16px 40px;font-size:18px;font-weight:700}
+#n{font-size:13px;color:#6f7285}
+</style></head><body>
+<div id="f"></div>
+<div id="ui"><h1>Lampo e bip</h1>
+<p>1. Alza il volume del telefono al massimo.<br>2. Su OBS premi «Inizia» nella finestra di sincronia.<br>3. Tieni il telefono davanti alla webcam, con lo schermo verso di lei, vicino al microfono.<br>4. Premi qui sotto e resta fermo circa 15 secondi.</p>
+<button id="go">Inizia</button><div id="n"></div></div>
+<script>
+const FIRST=1.5,PERIOD=1.3,BURST=0.15,N=9;
+let ctx=null,t0=0,lock=null;
+const f=document.getElementById('f'),ui=document.getElementById('ui'),n=document.getElementById('n');
+document.getElementById('go').onclick=async()=>{
+  try{lock=await navigator.wakeLock?.request('screen')}catch(e){}
+  ctx=ctx||new (window.AudioContext||window.webkitAudioContext)({latencyHint:'interactive'});
+  await ctx.resume();
+  t0=ctx.currentTime+FIRST;
+  for(let i=0;i<N;i++){
+    const t=t0+i*PERIOD,o=ctx.createOscillator(),g=ctx.createGain();
+    o.frequency.value=1000;g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(0.9,t+0.002);
+    g.gain.setValueAtTime(0.9,t+BURST-0.002);g.gain.linearRampToValueAtTime(0,t+BURST);
+    o.connect(g).connect(ctx.destination);o.start(t);o.stop(t+BURST+0.01);
+  }
+  ui.style.display='none';
+  requestAnimationFrame(loop);
+};
+function heard(){ // tempo dell'audio che esce adesso dall'altoparlante
+  const ts=ctx.getOutputTimestamp?ctx.getOutputTimestamp():null;
+  if(ts&&ts.performanceTime) return ts.contextTime+(performance.now()-ts.performanceTime)/1000;
+  return ctx.currentTime-(ctx.outputLatency||ctx.baseLatency||0);
+}
+function loop(){
+  const a=heard()+0.016; // il disegno compare al giro dopo dello schermo
+  const k=Math.floor((a-t0)/PERIOD), on=k>=0&&k<N&&(a-t0-k*PERIOD)<BURST;
+  f.style.background=on?'#fff':'#000';
+  if(a<t0+N*PERIOD+0.5) requestAnimationFrame(loop);
+  else{f.style.background='#000';ui.style.display='flex';n.textContent='Fatto: guarda il risultato su OBS. Puoi ripetere se serve.';try{lock?.release()}catch(e){}}
+}
+</script></body></html>`;

@@ -502,6 +502,7 @@ bool upload(const QString &name, const QByteArray &collectionJson, const Progres
 	QMap<QString, QString> pathToUri;
 	QJsonObject files;
 	QJsonArray localFiles;
+	QStringList fullFiles; // file rimasti sul PC perché lo spazio nel cloud è pieno
 	qint64 total = collectionJson.size();
 	int index = 0;
 	for (const QString &path : paths) {
@@ -518,7 +519,8 @@ bool upload(const QString &name, const QByteArray &collectionJson, const Progres
 				local["name"] = fi.fileName();
 				local["size"] = (double)fi.size();
 				localFiles.append(local);
-				warnings << why;
+				if (!why.isEmpty())
+					warnings << why;
 			};
 
 			QString source = path;
@@ -592,7 +594,8 @@ bool upload(const QString &name, const QByteArray &collectionJson, const Progres
 				},
 				upErr);
 			if (r == R2Result::Full) {
-				keepLocal(QString(obs_module_text("Warn.SpaceFull")).arg(fi.fileName()));
+				keepLocal(QString()); // nell'elenco unico in fondo
+				fullFiles << fi.fileName();
 				continue;
 			}
 			if (r == R2Result::Failed) {
@@ -630,7 +633,7 @@ bool upload(const QString &name, const QByteArray &collectionJson, const Progres
 			local["name"] = fi.fileName();
 			local["size"] = (double)fi.size();
 			localFiles.append(local);
-			warnings << QString(obs_module_text("Warn.SpaceFull")).arg(fi.fileName());
+			fullFiles << fi.fileName();
 			continue;
 		}
 		if (r == R2Result::Failed) {
@@ -648,11 +651,28 @@ bool upload(const QString &name, const QByteArray &collectionJson, const Progres
 		total += fi.size();
 	}
 
-	// Avviso quando lo spazio personale nel cloud si sta riempiendo (80% e 95%)
+	// Avviso quando lo spazio personale nel cloud si sta riempiendo (80% e 95%); se è pieno, un solo
+	// messaggio con l'elenco dei file rimasti sul PC (prima era una riga rossa per ogni file)
 	{
 		HttpResponse u = http_request("GET", FILES + "/v1/usage", {{"Authorization", "Bearer " + token.toStdString()}});
-		if (u.ok()) {
-			QJsonObject o = QJsonDocument::fromJson(QByteArray::fromStdString(u.body)).object();
+		QJsonObject o = u.ok() ? QJsonDocument::fromJson(QByteArray::fromStdString(u.body)).object() : QJsonObject();
+		if (!fullFiles.isEmpty()) {
+			QStringList shown = fullFiles.mid(0, 4);
+			QString names = shown.join(", ");
+			if (fullFiles.size() > shown.size())
+				names += QString::fromUtf8(" e altri %1").arg(fullFiles.size() - shown.size());
+			QString used = o.contains("userLimit")
+					       ? QString::fromUtf8(" (usati %1 di %2)")
+							 .arg(humanSize((qint64)o.value("user").toDouble()),
+							      humanSize((qint64)o.value("userLimit").toDouble()))
+					       : QString();
+			warnings << QString::fromUtf8("Spazio nel cloud pieno%1: %2 file sono rimasti solo su questo PC (%3). "
+						      "Qui le scene funzionano lo stesso. Per fare spazio: tasto «Cloud» → "
+						      "elimina i salvataggi vecchi, poi ricarica.")
+					    .arg(used)
+					    .arg(fullFiles.size())
+					    .arg(names);
+		} else if (u.ok()) {
 			QString level = o.value("level").toString();
 			if (level == "80" || level == "95" || level == "full")
 				warnings << QString(obs_module_text(level == "80" ? "Warn.Space80" : "Warn.Space95"))

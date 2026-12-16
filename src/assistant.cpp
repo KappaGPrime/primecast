@@ -1,4 +1,5 @@
 #include "assistant.hpp"
+#include <QDialog>
 #include "twitch.hpp"
 #include "micdevice.hpp"
 
@@ -815,15 +816,123 @@ static void categoryCheck()
 
 // --- controllo delle fonti ---------------------------------------------------------------------------
 
+// Finestra del controllo: una riga per cosa, con un pallino colorato.
+// rosso = problema da sistemare, giallo = da guardare ma la live funziona, verde = a posto, i = informazione
+namespace {
+enum class CheckLevel { Bad, Warn, Ok, Info };
+struct CheckLine {
+	CheckLevel level;
+	QString text;
+};
+
+class CheckDialog : public QDialog {
+public:
+	explicit CheckDialog(QWidget *parent) : QDialog(parent)
+	{
+		setAttribute(Qt::WA_DeleteOnClose);
+		setWindowTitle(L("Check.Title"));
+		setMinimumWidth(460);
+		setStyleSheet("QDialog{background:#15161c} QLabel{color:#e6e7ee}"
+			      "QPushButton#pbClose{background:#FFC83D;color:#14110A;font-weight:600;border:0;"
+			      "border-radius:8px;padding:8px 22px} QPushButton#pbClose:hover{background:#ffd666}");
+		auto *lay = new QVBoxLayout(this);
+		lay->setContentsMargins(18, 16, 18, 16);
+		lay->setSpacing(10);
+		auto *head = new QLabel(L("Check.Title"), this);
+		head->setStyleSheet("font-size:17px;font-weight:700;color:#FFC83D");
+		lay->addWidget(head);
+		summary = new QLabel(this);
+		summary->setWordWrap(true);
+		summary->setStyleSheet("color:#9a9db0");
+		lay->addWidget(summary);
+		list = new QVBoxLayout();
+		list->setSpacing(6);
+		lay->addLayout(list);
+		auto *legend = new QLabel(QString::fromUtf8(
+			"<span style='color:#ff5a5f'>●</span> da sistemare &nbsp; <span style='color:#FFC83D'>●</span> da "
+			"guardare, la live funziona &nbsp; <span style='color:#3ddc84'>●</span> a posto"), this);
+		legend->setStyleSheet("color:#7c7f92;font-size:11px");
+		lay->addWidget(legend);
+		auto *row = new QHBoxLayout();
+		row->addStretch();
+		auto *close = new QPushButton(QString::fromUtf8("Chiudi"), this);
+		close->setObjectName("pbClose");
+		close->setCursor(Qt::PointingHandCursor);
+		connect(close, &QPushButton::clicked, this, &QDialog::close);
+		row->addWidget(close);
+		lay->addLayout(row);
+	}
+
+	void setLines(const QList<CheckLine> &lines)
+	{
+		while (QLayoutItem *it = list->takeAt(0)) {
+			delete it->widget();
+			delete it;
+		}
+		int bad = 0, warn = 0;
+		for (const CheckLine &l : lines) {
+			QString color, mark;
+			switch (l.level) {
+			case CheckLevel::Bad:
+				color = "#ff5a5f";
+				mark = QString::fromUtf8("✖");
+				bad++;
+				break;
+			case CheckLevel::Warn:
+				color = "#FFC83D";
+				mark = "!";
+				warn++;
+				break;
+			case CheckLevel::Ok:
+				color = "#3ddc84";
+				mark = QString::fromUtf8("✔");
+				break;
+			default:
+				color = "#7aa7ff";
+				mark = "i";
+				break;
+			}
+			auto *w = new QWidget(this);
+			w->setStyleSheet(QString("QWidget{background:#1e2028;border-radius:8px}"));
+			auto *h = new QHBoxLayout(w);
+			h->setContentsMargins(10, 7, 10, 7);
+			h->setSpacing(10);
+			auto *dot = new QLabel(mark, w);
+			dot->setFixedSize(22, 22);
+			dot->setAlignment(Qt::AlignCenter);
+			dot->setStyleSheet(QString("background:%1;color:#14110A;border-radius:11px;font-weight:800;font-size:12px")
+						   .arg(color));
+			auto *txt = new QLabel(l.text, w);
+			txt->setWordWrap(true);
+			txt->setStyleSheet(QString("background:transparent;color:%1;font-size:13px")
+						   .arg(l.level == CheckLevel::Info ? QString("#c9cbd6") : color));
+			h->addWidget(dot, 0, Qt::AlignTop);
+			h->addWidget(txt, 1);
+			list->addWidget(w);
+		}
+		if (bad)
+			summary->setText(QString::fromUtf8("%1 cose da sistemare prima di andare in live.").arg(bad));
+		else if (warn)
+			summary->setText(QString::fromUtf8("Puoi andare in live: c'è solo qualcosa da guardare."));
+		else
+			summary->setText(QString::fromUtf8("Tutto a posto: puoi andare in live."));
+		adjustSize();
+	}
+
+private:
+	QLabel *summary = nullptr;
+	QVBoxLayout *list = nullptr;
+};
+
+QPointer<CheckDialog> g_checkDialog;
+} // namespace
+
 void Assistant::showCheck()
 {
 	if (!d)
 		return;
-	QStringList lines;
+	QList<CheckLine> lines;
 	double t = nowSec();
-	auto ok = QString::fromUtf8("✅ ");
-	auto ko = QString::fromUtf8("❌ ");
-	auto warn = QString::fromUtf8("⚠️ ");
 
 	int mics = 0, games = 0;
 	for (auto &[src, m] : d->meters) {
@@ -839,61 +948,68 @@ void Assistant::showCheck()
 				mics++;
 				MicDeviceState dev = micDeviceState(settingString(s, "device_id").toStdString());
 				if (muted)
-					lines << ko + L("Check.MicMuted").arg(n);
+					lines << CheckLine{CheckLevel::Bad, L("Check.MicMuted").arg(n)};
 				else if (dev.known && (dev.muted || dev.volumeZero))
-					lines << ko + L("Check.MicWinMuted").arg(n);
+					lines << CheckLine{CheckLevel::Bad, L("Check.MicWinMuted").arg(n)};
 				else if (m->zeroSince > 0 && t - m->zeroSince > 5)
-					lines << ko + L("Check.MicSilent").arg(n);
+					lines << CheckLine{CheckLevel::Bad, L("Check.MicSilent").arg(n)};
 				else
-					lines << ok + L("Check.MicOk").arg(n);
+					lines << CheckLine{CheckLevel::Ok, L("Check.MicOk").arg(n)};
 			} else {
 				games++;
 				if (muted)
-					lines << ko + L("Check.AudioMuted").arg(n);
+					lines << CheckLine{CheckLevel::Bad, L("Check.AudioMuted").arg(n)};
 				else
-					lines << (heard ? ok + L("Check.AudioOk").arg(n)
-							: warn + L("Check.AudioQuiet").arg(n));
+					lines << (heard ? CheckLine{CheckLevel::Ok, L("Check.AudioOk").arg(n)}
+							: CheckLine{CheckLevel::Warn, L("Check.AudioQuiet").arg(n)});
 			}
 		}
 		obs_source_release(s);
 	}
 	if (mics == 0)
-		lines << ko + L("Check.NoMic");
+		lines << CheckLine{CheckLevel::Bad, L("Check.NoMic")};
 	if (games == 0)
-		lines << warn + L("Check.NoDesktop");
+		lines << CheckLine{CheckLevel::Warn, L("Check.NoDesktop")};
 
 	SceneScan scan = scanProgram();
 	for (obs_source_t *c : scan.cameras) {
 		QString n = nameOf(c);
-		lines << (d->frozenNow.contains(n) ? ko + L("Check.CamFrozen").arg(n) : ok + L("Check.CamOk").arg(n));
+		lines << (d->frozenNow.contains(n) ? CheckLine{CheckLevel::Bad, L("Check.CamFrozen").arg(n)}
+						   : CheckLine{CheckLevel::Ok, L("Check.CamOk").arg(n)});
 		obs_source_release(c);
 	}
 	if (scan.gameHooked)
-		lines << ok + L("Check.Game").arg(cleanTitle(scan.gameTitle, scan.gameExe));
+		lines << CheckLine{CheckLevel::Ok, L("Check.Game").arg(cleanTitle(scan.gameTitle, scan.gameExe))};
 
 	obs_source_t *scene = obs_frontend_get_current_scene();
 	if (scene) {
-		lines << QString::fromUtf8("\U0001f3ac ") + L("Check.Scene").arg(nameOf(scene));
+		lines << CheckLine{CheckLevel::Info, L("Check.Scene").arg(nameOf(scene))};
 		obs_source_release(scene);
 	}
 	if (!Twitch::instance().linked())
-		lines << QString::fromUtf8("ℹ️ ") + L("Check.TwitchHint");
+		lines << CheckLine{CheckLevel::Info, L("Check.TwitchHint")};
 
-	QString title = L("Check.Title");
-	showCard("check", title + "\n" + lines.join("\n"), false, {}, 0);
-	d->checkUntil = t + 30;
+	// finestra (una sola: se è già aperta si aggiorna)
+	if (!g_checkDialog)
+		g_checkDialog = new CheckDialog(static_cast<QWidget *>(obs_frontend_get_main_window()));
+	g_checkDialog->setLines(lines);
+	g_checkDialog->show();
+	g_checkDialog->raise();
+	g_checkDialog->activateWindow();
 
 	// Titolo e categoria da Twitch (arrivano un attimo dopo)
 	if (Twitch::instance().linked()) {
-		std::thread([title, lines]() {
+		std::thread([lines]() {
 			Twitch::Channel ch = Twitch::instance().channel();
-			QMetaObject::invokeMethod(&Assistant::instance(), [title, lines, ch]() {
-				if (!d || !d->shown.contains("check") || !ch.ok)
+			QMetaObject::invokeMethod(&Assistant::instance(), [lines, ch]() {
+				if (!g_checkDialog || !ch.ok)
 					return;
-				QStringList l = lines;
-				l << QString::fromUtf8("\U0001f3ae ") + L("Check.Category").arg(ch.gameName);
-				l << QString::fromUtf8("\U0001f4dd ") + L("Check.StreamTitle").arg(ch.title);
-				showCard("check", title + "\n" + l.join("\n"), false, {}, 0);
+				QList<CheckLine> l = lines;
+				l << CheckLine{CheckLevel::Info, L("Check.Category").arg(ch.gameName)};
+				l << CheckLine{ch.title.trimmed().isEmpty() ? CheckLevel::Warn : CheckLevel::Info,
+					       ch.title.trimmed().isEmpty() ? QString::fromUtf8("Titolo della live vuoto")
+									    : L("Check.StreamTitle").arg(ch.title)};
+				g_checkDialog->setLines(l);
 			});
 		}).detach();
 	}
