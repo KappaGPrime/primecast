@@ -81,7 +81,7 @@ header .title span{color:var(--dim);font-size:13px}
 .card h3 button{min-height:30px;padding:4px 10px;font-size:12px;text-transform:none;letter-spacing:0}
 .row{display:flex;gap:8px;flex-wrap:wrap}.row>*{flex:1}
 .preview{position:relative;background:#000;border-radius:12px;overflow:hidden;aspect-ratio:16/9;display:grid;place-items:center;color:var(--dim)}
-.preview img{width:100%;height:100%;object-fit:contain;display:block}
+.preview img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;display:block;background:#000}
 .scenes{display:grid;gap:8px;grid-template-columns:repeat(3,1fr)}
 .scenes.s{grid-template-columns:repeat(4,1fr)}.scenes.l{grid-template-columns:repeat(2,1fr)}
 .scenes button{min-height:52px;font-size:14px;word-break:break-word}.scenes.s button{min-height:42px;font-size:13px}.scenes.l button{min-height:72px;font-size:16px}
@@ -116,6 +116,7 @@ select{font:inherit;background:var(--card2);color:var(--text);border:1px solid v
 </head>
 <body>
 <div id="app" class="wrap"></div>
+<div id="chatbox" class="wrap" style="padding-top:0"></div>
 <div id="toast" class="toast"></div>
 <dialog id="dlg"></dialog>
 <script>
@@ -232,8 +233,7 @@ function onBinary(buf) {
 	const b = new Uint8Array(buf);
 	if (b.length < 8 || String.fromCharCode(b[0], b[1], b[2], b[3]) !== 'PBTH') return;
 	const url = URL.createObjectURL(new Blob([b.subarray(4)], { type: 'image/jpeg' }));
-	const img = $('#pv');
-	if (img) { img.src = url; img.style.display = 'block'; }
+	pvImg.src = url; pvImg.style.display = 'block';
 	if (previewUrl) URL.revokeObjectURL(previewUrl);
 	previewUrl = url; previewAt = Date.now();
 }
@@ -318,7 +318,7 @@ setInterval(() => {
 		if (previewOn && obsOnline && can('preview') !== false) ws.send('{"t":"preview"}');
 		ws.send('{"t":"ping"}');
 	}
-	if (previewAt && Date.now() - previewAt > 8000) { const i = $('#pv'); if (i) i.style.display = 'none'; previewAt = 0; }
+	if (previewAt && Date.now() - previewAt > 8000) { pvImg.style.display = 'none'; previewAt = 0; }
 }, 4000);
 // Safari chiude il collegamento quando blocchi lo schermo: al ritorno ci si ricollega subito
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && channel && (!ws || ws.readyState > 1)) { backoff = 1000; connect(); } });
@@ -341,6 +341,7 @@ function render() {
 			'<button class="tw" data-l="twitch">Accedi con Twitch</button><button class="kk" data-l="kick">Accedi con Kick</button><button class="yt" data-l="youtube">Accedi con YouTube</button>' +
 			'<p class="dim small" style="margin-top:18px">Su iPhone: Condividi › «Aggiungi alla schermata Home» per averla a tutto schermo come un\\'app.</p></div></div>';
 		app.querySelectorAll('[data-l]').forEach((b) => (b.onclick = () => startLogin(b.dataset.l)));
+		lastHtml = '';
 		return;
 	}
 	const ready = connected && obsOnline && st;
@@ -354,12 +355,12 @@ function render() {
 	if (ready && st.alerts && st.alerts.length) h += '<div class="alerts">' + st.alerts.map(esc).join('\\n') + '</div>';
 	if (!ready) {
 		app.innerHTML = h + '<div class="card"><p class="dim">' + (connected ? 'Aspetto OBS: quando il PC apre OBS col plugin, qui compare la regia.' : 'Mi collego alla regia di ' + esc(channel ? channel.name : '') + '…') + '</p></div>';
-		bindHeader(); return;
+		bindHeader(); lastHtml = ''; chatCard(''); return;
 	}
 	h += '<div class="grid"><div>';
 	// anteprima + diretta
 	h += '<div class="card"><h3>In onda<span class="sp"></span><button id="pvt">' + (previewOn ? 'Nascondi anteprima' : 'Mostra anteprima') + '</button><button id="fs">Schermo intero</button></h3>';
-	if (previewOn) h += '<div class="preview"><img id="pv" alt="" style="display:none' + '"' + (previewUrl ? ' src="' + previewUrl + '"' : '') + '><span>Anteprima in arrivo…</span></div>';
+	if (previewOn) h += '<div class="preview" id="pvslot"><span>Anteprima in arrivo…</span></div>';
 	h += '<div class="row" style="margin-top:10px">';
 	if (can('record')) h += '<button id="rec" class="' + (rec ? 'on-red' : '') + '">' + (rec ? '■ Ferma registrazione' : '● Registra') + '</button>';
 	if (can('stream')) h += '<button id="go" class="' + (live ? 'live' : 'main') + '">' + (live ? 'Ferma diretta' : 'Avvia diretta') + '</button>';
@@ -394,9 +395,8 @@ function render() {
 		h += '<div class="card" style="margin-top:12px"><h3>Audio</h3><div class="list">';
 		for (const a of st.audio) {
 			const db = a.db <= -99 ? -60 : Math.max(-60, Math.min(0, a.db));
-			const lv = a.level <= -60 ? 0 : Math.round((a.level + 60) / 60 * 100);
 			h += '<div class="it"><div class="n"><div>' + esc(a.name) + ' <span class="dim small">' + (a.muted ? 'muto' : (a.db <= -99 ? '-∞' : a.db.toFixed(1)) + ' dB') + '</span></div>' +
-				'<input type="range" min="-60" max="0" step="0.5" value="' + db + '" data-vol="' + esc(a.name) + '"><div class="meter"><i style="width:' + lv + '%"></i></div></div>' +
+				'<input type="range" min="-60" max="0" step="0.5" value="' + db + '" data-vol="' + esc(a.name) + '"><div class="meter"><i data-lv="' + esc(a.name) + '"></i></div></div>' +
 				'<label class="sw"><input type="checkbox" data-mute="' + esc(a.name) + '"' + (a.muted ? '' : ' checked') + '><span></span></label></div>';
 		}
 		h += '</div></div>';
@@ -414,7 +414,7 @@ function render() {
 	}
 	// timer maratona
 	if (can('stream') && st.timer && st.timer.active) {
-		h += '<div class="card" style="margin-top:12px"><h3>Timer maratona</h3><div style="font-size:32px;font-weight:800;color:var(--yellow)">' + fmtTime(st.timer.remaining) + '</div>' +
+		h += '<div class="card" style="margin-top:12px"><h3>Timer maratona</h3><div id="tleft" style="font-size:32px;font-weight:800;color:var(--yellow)"></div>' +
 			'<div class="row" style="margin-top:8px"><button data-tadd="60">+1 min</button><button data-tadd="300">+5 min</button><button data-tadd="-60">−1 min</button><button id="tpause">' + (st.timer.paused ? 'Riprendi' : 'Pausa') + '</button></div></div>';
 	}
 	// attività
@@ -424,23 +424,59 @@ function render() {
 		h += '</div>';
 	}
 	// chat
-	if (can('chat') && channel && channel.login)
-		h += '<div class="card" style="margin-top:12px"><h3>Chat</h3><iframe class="chat" src="/v1/chat?ro=1&channel=' + encodeURIComponent(channel.login) + '"></iframe>' +
-			'<div class="row" style="margin-top:8px"><input id="chatin" placeholder="Scrivi in chat…" style="flex:3;font:inherit;background:var(--card2);color:var(--text);border:1px solid var(--line);border-radius:12px;padding:10px"><button id="chatgo" class="main">Invia</button></div></div>';
+	chatCard(can('chat') && channel && channel.login ? channel.login : '');
 	// stato del PC
 	if (st.pc) {
 		const pc = st.pc;
-		h += '<div class="card" style="margin-top:12px"><h3>PC<span class="sp"></span>' + (can('stream') ? '<button id="pre">Controlla se sono pronto</button>' : '') + '</h3><div class="small dim">' +
-			(pc.cpu >= 0 ? 'Processore ' + Math.round(pc.cpu) + '% · ' : '') + (pc.ram_percent != null ? 'Memoria ' + pc.ram_percent + '% · ' : '') +
-			(pc.gpu_temp != null ? 'Scheda video ' + pc.gpu_temp + ' °C, ' + pc.gpu_use + '% · ' : '') + Math.round(pc.fps || 0) + ' FPS</div></div>';
+		h += '<div class="card" style="margin-top:12px"><h3>PC<span class="sp"></span>' + (can('stream') ? '<button id="pre">Controlla se sono pronto</button>' : '') + '</h3><div class="small dim" id="pctext"></div></div>';
 	}
 	h += '</div></div>';
 	// non ricostruire mentre si trascina un volume
 	if (document.activeElement && document.activeElement.dataset && document.activeElement.dataset.vol) return;
 	if (icTalking && $('#ptt')) return; // mentre parli la pagina non si ridisegna (il dito resta sul tasto)
-	app.innerHTML = h;
-	bindHeader();
-	bind();
+	// Si ridisegna solo se è cambiato qualcosa di vero (scene, fonti, tasti...): i numeri che si muovono
+	// (livelli audio, timer, stato del PC) si aggiornano al loro posto. Così i clic non vanno persi.
+	if (h !== lastHtml) {
+		lastHtml = h;
+		app.innerHTML = h;
+		bindHeader();
+		bind();
+	}
+	live2();
+}
+let lastHtml = '';
+// anteprima: un'unica immagine che resta sempre la stessa (si sposta nel suo posto, non si ricrea)
+const pvImg = document.createElement('img');
+pvImg.id = 'pv'; pvImg.alt = ''; pvImg.style.display = 'none';
+function live2() {
+	const slot = $('#pvslot');
+	if (slot && pvImg.parentNode !== slot) slot.prepend(pvImg);
+	if (!st) return;
+	for (const a of st.audio || []) {
+		const el = document.querySelector('[data-lv="' + CSS.escape(a.name) + '"]');
+		if (el) el.style.width = (a.level <= -60 ? 0 : Math.round((a.level + 60) / 60 * 100)) + '%';
+	}
+	const tl = $('#tleft');
+	if (tl && st.timer) tl.textContent = fmtTime(st.timer.remaining);
+	const pt = $('#pctext');
+	if (pt && st.pc) {
+		const pc = st.pc;
+		pt.textContent = (pc.cpu >= 0 ? 'Processore ' + Math.round(pc.cpu) + '% · ' : '') + (pc.ram_percent != null ? 'Memoria ' + pc.ram_percent + '% · ' : '') +
+			(pc.gpu_temp != null ? 'Scheda video ' + pc.gpu_temp + ' °C, ' + pc.gpu_use + '% · ' : '') + Math.round(pc.fps || 0) + ' FPS';
+	}
+}
+// Chat: una scheda fuori dalla parte che si ridisegna, così la pagina della chat non si ricarica mai
+let chatLogin = null;
+function chatCard(login) {
+	const box = $('#chatbox');
+	if (login === chatLogin) return;
+	chatLogin = login;
+	if (!login) { box.innerHTML = ''; return; }
+	box.innerHTML = '<div class="card" style="margin-top:12px"><h3>Chat</h3><iframe class="chat" src="/v1/chat?ro=1&channel=' + encodeURIComponent(login) + '"></iframe>' +
+		'<div class="row" style="margin-top:8px"><input id="chatin" placeholder="Scrivi in chat…" style="flex:3;font:inherit;background:var(--card2);color:var(--text);border:1px solid var(--line);border-radius:12px;padding:10px"><button id="chatgo" class="main">Invia</button></div></div>';
+	const go = () => { const i = $('#chatin'); if (i.value.trim()) { send({ cmd: 'chat_send', text: i.value.trim() }); i.value = ''; } };
+	$('#chatgo').onclick = go;
+	$('#chatin').onkeydown = (e) => { if (e.key === 'Enter') go(); };
 }
 
 function bindHeader() {
@@ -469,7 +505,6 @@ function bind() {
 	on('rpl', openReplay);
 	on('pre', () => { toast('Controllo in corso sul PC…'); send({ cmd: 'precheck' }); });
 	on('tpause', () => send({ cmd: 'timer', action: st.timer.paused ? 'resume' : 'pause' }));
-	on('chatgo', () => { const i = $('#chatin'); if (i.value.trim()) { send({ cmd: 'chat_send', text: i.value.trim() }); i.value = ''; } });
 	document.querySelectorAll('[data-scene]').forEach((b) => (b.onclick = () => send({ cmd: 'scene', name: b.dataset.scene })));
 	document.querySelectorAll('[data-tadd]').forEach((b) => (b.onclick = () => send({ cmd: 'timer', action: 'add', seconds: Number(b.dataset.tadd) })));
 	document.querySelectorAll('[data-mute]').forEach((c) => (c.onchange = () => send({ cmd: 'mute', source: c.dataset.mute, muted: !c.checked })));
