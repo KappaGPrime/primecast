@@ -149,6 +149,7 @@ export default {
 		if (parts[0] !== 'v1') return error(404, 'non trovato');
 		if (parts[1] === 'regia' && parts[2] === 'cmd') return regiaCmd(request, env, url);
 		if (parts[1] === 'regia' && parts[2] === 'status') return regiaStatus(request, env, url);
+		if (parts[1] === 'regia' && parts[2] === 'perms' && request.method === 'POST') return regiaPerms(request, env, url);
 		// Accesso con Kick e YouTube (vedi login.js)
 		if (parts[1] === 'login') return loginRoute(request, env, url, parts, { json, error });
 		// Kick: webhook degli eventi, chat ed eventi in tempo reale, invio messaggi (vedi kick.js)
@@ -188,11 +189,12 @@ export default {
 		if (parts[1] === 'admin' && parts[2] === 'relay' && request.method === 'GET') {
 			if (!env.REPORTS_KEY || request.headers.get('x-admin') !== env.REPORTS_KEY) return error(403, 'vietato');
 			const days = Math.min(Number(url.searchParams.get('days') || 30), 90);
+			const kind = url.searchParams.get('kind') === 'regia' ? 'regia' : 'relay';
 			const from = new Date(Date.now() - days * 86400000).toISOString().slice(0, 10);
 			const byDay = {};
 			let cursor;
 			do {
-				const page = await env.FILES.list({ prefix: '_stats/relay/', cursor, limit: 1000 });
+				const page = await env.FILES.list({ prefix: `_stats/${kind}/`, cursor, limit: 1000 });
 				for (const o of page.objects) {
 					const day = o.key.split('/')[2];
 					if (day < from) continue;
@@ -452,7 +454,15 @@ export default {
 // proprietario (Durable Object). OBS manda lo stato, i telefoni mandano comandi; la stanza
 // controlla i permessi di ogni regista prima di passare un comando a OBS.
 
-const ALL_PERMS = { scenes: true, audio: true, sources: true, stream: true, record: true, chat: true, preview: true };
+const ALL_PERMS = { scenes: true, audio: true, sources: true, stream: true, pause: true, intercom: true, record: true, chat: true, preview: true };
+
+// Permessi nuovi (pausa e muto, interfono): chi aveva già «Diretta» li riceve finché il proprietario non li cambia
+function fullPerms(p) {
+	const o = { ...(p || {}) };
+	if (o.pause === undefined) o.pause = !!o.stream;
+	if (o.intercom === undefined) o.intercom = !!o.stream;
+	return o;
+}
 
 // Quale permesso serve per ogni comando
 const CMD_PERM = {
@@ -471,7 +481,9 @@ const CMD_PERM = {
 	chat_send: 'chat',
 	timer: 'stream',
 	assistant_ask: 'stream',
-	emergency: 'stream',
+	emergency: 'pause',
+	mic_main: 'pause',
+	intercom: 'intercom',
 	move: 'sources',
 	lock: 'sources',
 	scale: 'sources',
@@ -495,6 +507,18 @@ async function regiaCmd(request, env, url) {
 
 // Stato veloce per la Home dell'app: PC collegati, OBS acceso, diretta e registrazione
 //   GET /v1/regia/status?owner=<id>   (solo il proprietario)
+// Il proprietario ha cambiato o tolto i permessi di un regista: la stanza li rilegge subito
+//   POST /v1/regia/perms?owner=<id>   (dal plugin o dall'app, solo il proprietario)
+async function regiaPerms(request, env, url) {
+	const owner = url.searchParams.get('owner') || '';
+	if (!/^[0-9a-f-]{36}$/.test(owner)) return error(400, 'proprietario non valido');
+	const uid = await userId(request, env);
+	if (!uid) return error(401, 'accesso non valido');
+	if (uid !== owner) return error(403, 'solo il proprietario');
+	const id = env.REGIA.idFromName(owner);
+	return env.REGIA.get(id).fetch(new Request(request.url, { method: 'POST', headers: { 'x-pb-refresh': '1' } }));
+}
+
 async function regiaStatus(request, env, url) {
 	const owner = url.searchParams.get('owner') || '';
 	if (!/^[0-9a-f-]{36}$/.test(owner)) return error(400, 'proprietario non valido');
@@ -516,26 +540,33 @@ async function regiaConnect(request, env, url) {
 	if (!uid) return error(401, 'accesso non valido');
 
 	let perms = null;
+	let member = '';
 	if (uid === owner) {
 		perms = ALL_PERMS;
 	} else if (role === 'phone') {
 		// Il regista legge la sua riga (le regole del database gliela mostrano solo se è il suo nome)
 		const res = await fetch(
-			`${env.SUPABASE_URL}/rest/v1/regia_access?select=perms&owner_id=eq.${owner}&limit=1`,
+			`${env.SUPABASE_URL}/rest/v1/regia_access?select=perms,member_login&owner_id=eq.${owner}&limit=1`,
 			{ headers: { apikey: env.SUPABASE_KEY, authorization: auth } },
 		);
 		const rows = res.ok ? await res.json() : [];
 		if (!rows.length) return error(403, 'non sei regista di questo canale');
-		perms = rows[0].perms || {};
+		perms = fullPerms(rows[0].perms);
+		member = String(rows[0].member_login || '').toLowerCase();
 	}
 	if (!perms) return error(403, 'solo il proprietario collega OBS');
 
 	const id = env.REGIA.idFromName(owner);
 	const headers = new Headers(request.headers);
+	// intestazioni interne: mai quelle mandate da fuori (nessuno può fingersi un comando interno)
+	for (const k of [...headers.keys()]) if (k.startsWith('x-pb-')) headers.delete(k);
 	headers.set('x-pb-role', role);
 	headers.set('x-pb-pc', (new URL(request.url).searchParams.get('pc') || 'PC').slice(0, 60));
 	headers.set('x-pb-perms', JSON.stringify(perms));
 	headers.set('x-pb-user', uid);
+	headers.set('x-pb-member', member);
+	headers.set('x-pb-owner', uid === owner ? '1' : '');
+	headers.set('x-pb-room', owner);
 	return env.REGIA.get(id).fetch(new Request(request.url, { headers }));
 }
 
@@ -551,6 +582,8 @@ async function pipeConnect(request, env, url) {
 	const role = url.searchParams.get('role') === 'pc' ? 'pc' : 'phone';
 	const id = env.PIPE.idFromName(`${uid}:${dev}`);
 	const headers = new Headers(request.headers);
+	// intestazioni interne: mai quelle mandate da fuori (nessuno può fingersi un comando interno)
+	for (const k of [...headers.keys()]) if (k.startsWith('x-pb-')) headers.delete(k);
 	headers.set('x-pb-role', role);
 	headers.set('x-pb-user', uid);
 	return env.PIPE.get(id).fetch(new Request(request.url, { headers }));
@@ -645,6 +678,52 @@ export class RegiaRoom {
 		this.env = env;
 		this.state = null; // ultimo stato di OBS (in memoria; se manca lo si richiede a OBS)
 		this.active = undefined; // PC attivo, tenuto anche in memoria (meno letture = meno CPU)
+		// I «ping» dei client ricevono risposta senza svegliare la stanza (che così dorme e non si paga)
+		try {
+			ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('{"t":"ping"}', '{"t":"pong"}'));
+		} catch (e) {}
+	}
+
+	// Consumo della regia: una riga per collegamento (ore e messaggi), letta con /v1/admin/relay?kind=regia
+	async saveStat(info) {
+		if (!info.start) return;
+		const seconds = Math.round((Date.now() - info.start) / 1000);
+		if (seconds < 5) return;
+		const day = new Date(info.start).toISOString().slice(0, 10);
+		const key = `_stats/regia/${day}/${info.start}_${Math.random().toString(36).slice(2, 8)}.json`;
+		try {
+			await this.env.FILES.put(key, JSON.stringify({ uid: info.room || '', who: info.role, start: info.start, seconds, bytes: 0, msgs: info.msgs || 0 }));
+		} catch (e) {}
+	}
+
+	// Il proprietario ha cambiato i permessi: si rileggono subito per chi è collegato (revoca immediata)
+	async refreshPerms() {
+		const phones = this.ctx.getWebSockets('phone').filter((w) => !(w.deserializeAttachment() || {}).owner);
+		if (!phones.length) return;
+		const room = (phones[0].deserializeAttachment() || {}).room;
+		if (!room || !this.env.SUPABASE_SECRET_KEY) return;
+		let rows = [];
+		try {
+			const res = await fetch(`${this.env.SUPABASE_URL}/rest/v1/regia_access?select=member_login,perms&owner_id=eq.${room}`, {
+				headers: { apikey: this.env.SUPABASE_SECRET_KEY, authorization: `Bearer ${this.env.SUPABASE_SECRET_KEY}` },
+			});
+			if (!res.ok) return;
+			rows = await res.json();
+		} catch (e) {
+			return;
+		}
+		const byLogin = new Map(rows.map((r) => [String(r.member_login || '').toLowerCase(), fullPerms(r.perms)]));
+		for (const ws of phones) {
+			const a = ws.deserializeAttachment() || {};
+			const p = byLogin.get(a.member || '');
+			if (!p) {
+				try { ws.close(4003, 'permessi revocati'); } catch (e) {}
+				continue;
+			}
+			a.perms = p;
+			ws.serializeAttachment(a);
+			try { ws.send(JSON.stringify({ t: 'hello', perms: p, obs: this.ctx.getWebSockets('obs').length > 0 })); } catch (e) {}
+		}
 	}
 
 	async getActive() {
@@ -668,6 +747,10 @@ export class RegiaRoom {
 
 	async fetch(request) {
 		if (request.headers.get('x-pb-http') === '1') return this.httpCmd(request);
+		if (request.headers.get('x-pb-refresh') === '1') {
+			await this.refreshPerms();
+			return json({ ok: true });
+		}
 		if (request.headers.get('x-pb-status') === '1') {
 			const obs = this.ctx.getWebSockets('obs');
 			let st = {};
@@ -688,7 +771,14 @@ export class RegiaRoom {
 		const [client, server] = Object.values(pair);
 		const pc = request.headers.get('x-pb-pc') || 'PC';
 		this.ctx.acceptWebSocket(server, [role]);
-		server.serializeAttachment({ role, perms, user, pc });
+		server.serializeAttachment({
+			role, perms, user, pc,
+			member: request.headers.get('x-pb-member') || '',
+			owner: request.headers.get('x-pb-owner') === '1',
+			room: request.headers.get('x-pb-room') || '',
+			start: Date.now(),
+			msgs: 0,
+		});
 
 		if (role === 'obs') {
 			// Più PC sullo stesso account (es. iFoderi da città diverse). Se lo stesso PC si ricollega,
@@ -780,6 +870,8 @@ export class RegiaRoom {
 
 	async webSocketMessage(ws, message) {
 		const info = ws.deserializeAttachment() || {};
+		info.msgs = (info.msgs || 0) + 1;
+		ws.serializeAttachment(info);
 		// anteprima di OBS (immagini binarie): passa ai telefoni senza essere letta
 		if (typeof message !== 'string') {
 			if (info.role === 'obs' && message.byteLength < 512 * 1024 && (await this.isTarget(ws))) {
@@ -817,6 +909,10 @@ export class RegiaRoom {
 				await this.sendPcs();
 				return;
 			}
+			if (msg.t === 'perms_changed') {
+				await this.refreshPerms();
+				return;
+			}
 			if (msg.t === 'active') {
 				await this.setActive(info.pc); // chi va in diretta diventa il PC attivo
 				await this.sendPcs();
@@ -841,6 +937,10 @@ export class RegiaRoom {
 			return;
 		}
 		// telefono
+		if (msg.t === 'perms_changed' && info.owner) {
+			await this.refreshPerms();
+			return;
+		}
 		if (msg.t === 'ping') {
 			ws.send(JSON.stringify({ t: 'pong' }));
 			return;
@@ -871,6 +971,12 @@ export class RegiaRoom {
 
 	async webSocketClose(ws) {
 		const info = ws.deserializeAttachment() || {};
+		if (info.start) {
+			const done = { ...info };
+			info.start = 0; // una sola riga anche se arriva sia l'errore sia la chiusura
+			try { ws.serializeAttachment(info); } catch (e) {}
+			this.ctx.waitUntil(this.saveStat(done));
+		}
 		if (info.role === 'phone') this.sendViewers(ws);
 		if (info.role === 'obs' && this.ctx.getWebSockets('obs').filter((w) => w !== ws).length === 0) {
 			this.state = null;

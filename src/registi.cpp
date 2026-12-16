@@ -9,6 +9,7 @@
 #include <QCheckBox>
 #include <QDialog>
 #include <QFrame>
+#include <QGridLayout>
 #include <QHBoxLayout>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -22,14 +23,16 @@
 #include <QUrl>
 #include <QVBoxLayout>
 
+#include <memory>
 #include <thread>
 
 namespace registi {
 namespace {
 
 const std::pair<const char *, const char *> PERMS[] = {
-	{"scenes", "Scene"}, {"audio", "Audio"},     {"sources", "Fonti"},
-	{"chat", "Chat"},     {"stream", "Diretta"}, {"record", "Registra"},
+	{"scenes", "Scene"},          {"audio", "Audio"},       {"sources", "Fonti"},
+	{"chat", "Chat"},             {"stream", "Avvia e termina diretta"},
+	{"pause", "Pausa e muto"},    {"intercom", "Interfono"}, {"record", "Registra"},
 };
 
 const char *STYLE =
@@ -54,6 +57,14 @@ HttpHeaders headers(const QString &token)
 std::string enc(const QString &s)
 {
 	return QUrl::toPercentEncoding(s).toStdString();
+}
+
+// I registi collegati ricevono subito i permessi nuovi; chi non è più regista viene scollegato
+void notifyRoom(const QString &token)
+{
+	http_request("POST",
+		     std::string(PRIMECAST_FILES_URL) + "/v1/regia/perms?owner=" + enc(Auth::instance().userId()),
+		     {{"Authorization", "Bearer " + token.toStdString()}}, "{}");
 }
 
 class Dialog : public QDialog {
@@ -169,19 +180,27 @@ private:
 			top->addWidget(n, 1);
 			top->addWidget(rm);
 			cl->addLayout(top);
-			auto *checks = new QHBoxLayout();
-			checks->setSpacing(5);
+			// permessi nuovi mai impostati: valgono come «Diretta» (lo stesso fa il server)
+			for (const char *k : {"pause", "intercom"})
+				if (!perms.contains(k))
+					perms[k] = perms.value("stream").toBool();
+			// un solo elenco condiviso: spuntare due caselle di fila non deve perdere la prima
+			auto shared = std::make_shared<QJsonObject>(perms);
+			auto *checks = new QGridLayout();
+			checks->setHorizontalSpacing(5);
+			checks->setVerticalSpacing(5);
+			int i = 0;
 			for (const auto &p : PERMS) {
 				auto *cb = new QCheckBox(QString::fromUtf8(p.second));
-				cb->setChecked(perms.value(p.first).toBool());
-				checks->addWidget(cb);
+				cb->setChecked(shared->value(p.first).toBool());
+				checks->addWidget(cb, i / 4, i % 4);
+				i++;
 				QString key = QString::fromUtf8(p.first);
-				connect(cb, &QCheckBox::toggled, this, [this, login, perms, key](bool on) mutable {
-					perms[key] = on;
-					save(login, perms, false);
+				connect(cb, &QCheckBox::toggled, this, [this, login, shared, key](bool on) {
+					(*shared)[key] = on;
+					save(login, *shared, false);
 				});
 			}
-			checks->addStretch(1);
 			cl->addLayout(checks);
 			connect(rm, &QPushButton::clicked, this, [this, login]() {
 				if (QMessageBox::question(this, QString::fromUtf8("Rimuovi regista"),
@@ -212,6 +231,8 @@ private:
 					       headers(token),
 					       QJsonDocument(QJsonArray{row}).toJson(QJsonDocument::Compact).toStdString())
 					  .ok();
+			if (ok)
+				notifyRoom(token);
 			QMetaObject::invokeMethod(qApp, [self, ok, refresh]() {
 				if (!self)
 					return;
@@ -235,6 +256,8 @@ private:
 						       enc(Auth::instance().userId()) + "&member_login=eq." + enc(login),
 					       headers(token))
 					  .ok();
+			if (ok)
+				notifyRoom(token);
 			QMetaObject::invokeMethod(qApp, [self, ok]() {
 				if (self && ok)
 					self->reload();

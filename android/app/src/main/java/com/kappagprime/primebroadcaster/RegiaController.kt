@@ -48,6 +48,8 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
             "audio" to "Audio (togliere e rimettere)",
             "sources" to "Mostrare, nascondere e modificare le fonti",
             "stream" to "Avviare e fermare la diretta",
+            "pause" to "Pausa e muto",
+            "intercom" to "Interfono",
             "record" to "Avviare e fermare la registrazione",
             "chat" to "Vedere la chat",
             "preview" to "Anteprima con audio (in arrivo)",
@@ -894,8 +896,10 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
             isChecked = st?.optBoolean("emergency") == true
             setOnCheckedChangeListener { v, on -> if (v.isPressed) send(JSONObject().put("cmd", "emergency").put("on", on)) }
         }
-        box.addView(pause)
-        box.addView(label("Quando la togli torna la scena di prima e si riaccendono i microfoni che erano accesi."))
+        if (can("pause")) {
+            box.addView(pause)
+            box.addView(label("Quando la togli torna la scena di prima e si riaccendono i microfoni che erano accesi."))
+        }
         val cam = MaterialSwitch(activity).apply {
             text = "Telefono come webcam di riserva"
             isChecked = st?.optBoolean("backupCam") == true
@@ -1541,7 +1545,12 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
             val cb = CheckBox(activity)
             cb.text = label
             // L'anteprima con audio arriva nella prossima fase, ma si può già concedere.
-            cb.isChecked = if (login == null) key == "scenes" || key == "chat" || key == "audio" else current.optBoolean(key)
+            // «Pausa e muto» e «Interfono» mai impostati valgono come «Diretta» (lo stesso fa il server)
+            cb.isChecked = when {
+                login == null -> key == "scenes" || key == "chat" || key == "audio"
+                !current.has(key) && (key == "pause" || key == "intercom") -> current.optBoolean("stream")
+                else -> current.optBoolean(key)
+            }
             box.addView(cb)
             key to cb
         }
@@ -1588,7 +1597,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
                     Http.request(
                         "POST", "${Config.SUPABASE_URL}/rest/v1/regia_access?on_conflict=owner_id,member_login", h,
                         JSONArray().put(body).toString()
-                    ).ok
+                    ).ok.also { if (it) notifyRoom(token) }
                 }
             } catch (_: Exception) {
                 false
@@ -1599,6 +1608,17 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         }.start()
     }
 
+    // I registi collegati ricevono subito i permessi nuovi; chi non è più regista viene scollegato
+    private fun notifyRoom(token: String) {
+        try {
+            Http.request(
+                "POST", "${Config.FILES_URL}/v1/regia/perms?owner=${enc(Auth.userId)}",
+                mapOf("Authorization" to "Bearer $token"), "{}"
+            )
+        } catch (_: Exception) {
+        }
+    }
+
     private fun removeMember(login: String) {
         Thread {
             val ok = try {
@@ -1607,7 +1627,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
                     "DELETE",
                     "${Config.SUPABASE_URL}/rest/v1/regia_access?owner_id=eq.${enc(Auth.userId)}&member_login=eq.${enc(login)}",
                     Http.supabaseHeaders(token)
-                ).ok
+                ).ok.also { if (it) notifyRoom(token) }
             } catch (_: Exception) {
                 false
             }
