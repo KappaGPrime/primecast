@@ -8,6 +8,8 @@
 #include <util/platform.h>
 
 #include <QCryptographicHash>
+#include <QDateTime>
+#include <QSet>
 #include <QDir>
 #include <QDirIterator>
 #include <QFile>
@@ -476,12 +478,44 @@ std::vector<LocalFile> largeFiles(const QByteArray &collectionJson)
 	return out;
 }
 
+// «Elimina dal cloud» cancella davvero: dopo aver tolto un salvataggio (o averlo sostituito con una
+// versione nuova) si cancellano dal proprio spazio i file che nessun salvataggio rimasto usa più.
+// Si lasciano stare quelli caricati da meno di 2 ore (potrebbe starli caricando un altro PC adesso).
+static qint64 deleteUnusedFiles(const QString &token)
+{
+	HttpResponse c = http_request("GET", BASE + "/rest/v1/collections?select=data", authHeaders(token));
+	if (!c.ok())
+		return 0;
+	QSet<QString> used;
+	for (const QJsonValue &row : QJsonDocument::fromJson(QByteArray::fromStdString(c.body)).array())
+		for (const QString &k : row.toObject().value("data").toObject().value("files").toObject().keys())
+			used.insert(k);
+	HttpResponse l = http_request("GET", FILES + "/v1/list", {{"Authorization", "Bearer " + token.toStdString()}});
+	if (!l.ok())
+		return 0;
+	qint64 freed = 0;
+	qint64 now = QDateTime::currentMSecsSinceEpoch();
+	for (const QJsonValue &v : QJsonDocument::fromJson(QByteArray::fromStdString(l.body)).array()) {
+		QJsonObject o = v.toObject();
+		QString key = o.value("name").toString();
+		if (key.isEmpty() || used.contains(key) || now - (qint64)o.value("uploaded").toDouble() < 2LL * 3600 * 1000)
+			continue;
+		HttpResponse d = http_request("DELETE", FILES + "/v1/files/" + key.toStdString(),
+					      {{"Authorization", "Bearer " + token.toStdString()}});
+		if (d.ok())
+			freed += (qint64)o.value("size").toDouble();
+	}
+	return freed;
+}
+
 bool upload(const QString &name, const QByteArray &collectionJson, const Progress &progress, QStringList &warnings,
 	    QString &error, bool compressVideos)
 {
 	QString token, uid;
 	if (!tokenAndUser(token, uid, error))
 		return false;
+	// prima si tolgono i file rimasti da salvataggi eliminati o sostituiti: fanno spazio
+	deleteUnusedFiles(token);
 
 	QJsonParseError perr{};
 	QJsonDocument doc = QJsonDocument::fromJson(collectionJson, &perr);
@@ -719,6 +753,7 @@ bool upload(const QString &name, const QByteArray &collectionJson, const Progres
 		error = serverError(res);
 		return false;
 	}
+	deleteUnusedFiles(token); // i file della versione sostituita non servono più
 	return true;
 }
 
@@ -802,6 +837,7 @@ bool remove(const QString &name, QString &error)
 		error = serverError(res);
 		return false;
 	}
+	deleteUnusedFiles(token); // via anche i file: lo spazio si libera davvero
 	return true;
 }
 

@@ -54,6 +54,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include "feed_dock.hpp"
 #include "chat_dock.hpp"
 #include "setup_wizard.hpp"
+#include "pc_sync.hpp"
 #ifdef _WIN32
 #include "discord.hpp"
 #endif
@@ -343,6 +344,8 @@ bool obs_module_load(void)
 #endif
 		QObject::connect(menu->addAction(QString::fromUtf8("Controlla se sono pronto per la live")),
 				 &QAction::triggered, [main]() { precheck::showWindow(main); });
+		QObject::connect(menu->addAction(QString::fromUtf8("Sincronizza webcam e microfono")), &QAction::triggered,
+				 [main]() { pcSyncOpen(main); });
 		QObject::connect(menu->addAction(QString::fromUtf8("Timer maratona")), &QAction::triggered,
 				 [main]() { Marathon::instance().openWindow(main); });
 		QObject::connect(menu->addAction(QString::fromUtf8("Impostazioni consigliate")), &QAction::triggered,

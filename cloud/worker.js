@@ -450,6 +450,18 @@ export default {
 		if ((kind === 'files' || kind === 'uploads') && !NAME_RE.test(name)) return error(400, 'nome non valido');
 		const key = `${uid}/${name}`;
 
+		// Elenco dei propri file: serve al plugin per cancellare davvero i file dei salvataggi eliminati
+		if (kind === 'list' && request.method === 'GET') {
+			const out = [];
+			let cursor;
+			do {
+				const page = await env.FILES.list({ prefix: `${uid}/`, cursor, limit: 1000 });
+				for (const o of page.objects) out.push({ name: o.key.slice(uid.length + 1), size: o.size, uploaded: o.uploaded.getTime() });
+				cursor = page.truncated ? page.cursor : undefined;
+			} while (cursor);
+			return json(out);
+		}
+
 		// Spazio usato
 		if (kind === 'usage' && request.method === 'GET') {
 			return json({
