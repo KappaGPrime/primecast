@@ -443,8 +443,12 @@ void Feed::add(FeedEvent e)
 	// se lo stesso utente ha già una sub a pochi minuti, si tiene una riga sola con le informazioni più complete.
 	if (e.type == "sub" && !e.login.isEmpty()) {
 		for (FeedEvent &x : list) {
+			// Twitch manda la «sub» al rinnovo e il «messaggio di sub» (con i mesi) quando la persona lo
+			// condivide, anche ore dopo: se una delle due è la sub semplice, si uniscono entro 2 giorni.
+			bool plain = (x.value <= 1 && x.msg.isEmpty()) || (e.value <= 1 && e.msg.isEmpty());
+			qint64 window = plain ? 48 * 3600 : 300;
 			if (x.type == "sub" && x.login.compare(e.login, Qt::CaseInsensitive) == 0 &&
-			    std::llabs(x.time - e.time) < 300) {
+			    std::llabs(x.time - e.time) < window) {
 				if (e.value > x.value || (x.msg.isEmpty() && !e.msg.isEmpty())) {
 					x.value = std::max(x.value, e.value);
 					if (e.value >= x.value)

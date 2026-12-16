@@ -328,21 +328,6 @@ static void placeOverlay()
 	ov->raise();
 }
 
-static void gateFilter(obs_source_t *, obs_source_t *filter, void *param)
-{
-	const char *id = obs_source_get_unversioned_id(filter);
-	if (id && (strstr(id, "noise_gate") || strstr(id, "noise_suppress") || strstr(id, "expander")) &&
-	    obs_source_enabled(filter))
-		*static_cast<bool *>(param) = true;
-}
-
-static bool hasGate(obs_source_t *s)
-{
-	bool gate = false;
-	obs_source_enum_filters(s, gateFilter, &gate);
-	return gate;
-}
-
 static void removeCard(const QString &key)
 {
 	if (!d->shown.contains(key))
@@ -992,20 +977,13 @@ void Assistant::tick()
 			if (dev.known && (dev.muted || dev.volumeZero)) {
 				winMuted << n;
 				m->zeroSince = 0;
-			} else if (dev.known) {
-				// 3) Windows vede il segnale esattamente a zero: microfono spento o scollegato
-				if (dev.peak <= 0.0f) {
-					if (m->zeroSince == 0)
-						m->zeroSince = t;
-				} else {
-					m->zeroSince = 0;
-				}
-				if (!muted && m->zeroSince > 0 && t - m->zeroSince >= 20)
-					silentMics << n;
 			} else {
-				// Windows non risponde: si guarda il segnale in OBS (solo se non c'è un noise gate)
-				bool digitalSilence = !got || db < -90.0f || t - last > 3.0;
-				if (!muted && digitalSilence && !hasGate(s)) {
+				// 3) Il microfono non funziona: OBS non riceve più niente da lui (staccato, spento,
+				//    preso da un altro programma). Il silenzio NON è un guasto: microfoni virtuali
+				//    (NVIDIA Broadcast, Krisp, Voicemeeter) e quelli col gate mandano zeri esatti
+				//    quando non parli, e prima facevano scattare l'avviso.
+				bool noData = !got || t - last > 3.0;
+				if (!muted && noData) {
 					if (m->zeroSince == 0)
 						m->zeroSince = t;
 				} else {
