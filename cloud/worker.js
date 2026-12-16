@@ -3,6 +3,7 @@ import { PRIVACY_HTML } from './privacy.js';
 import { loginRoute, kickRefresh, cleanLogins } from './login.js';
 import { kickRoute, ensureKickSubscriptions, KickRoom } from './kick.js';
 import { KICK_CHAT_HTML } from './kick_chat.js';
+import { regiaWeb } from './regia_web.js';
 export { KickRoom };
 // Prime Broadcaster - custode dei file grandi su Cloudflare R2 (pubblicato da Workers Builds).
 //
@@ -65,9 +66,16 @@ function error(status, message) {
 	return json({ error: message }, status);
 }
 
+// Il browser non può mettere intestazioni a un WebSocket: la regia dal browser manda il token come
+// «sottoprotocollo» (pb, <token>), che il server ripete indietro solo come «pb».
+function wsToken(request) {
+	const p = (request.headers.get('sec-websocket-protocol') || '').split(',').map((x) => x.trim());
+	return p[0] === 'pb' && p[1] ? p[1] : '';
+}
+
 async function userId(request, env) {
 	const auth = request.headers.get('authorization') || '';
-	const token = auth.startsWith('Bearer ') ? auth.slice(7) : '';
+	const token = auth.startsWith('Bearer ') ? auth.slice(7) : wsToken(request);
 	if (!token) return null;
 	const cached = tokenCache.get(token);
 	if (cached && cached.until > Date.now()) return cached.uid;
@@ -219,6 +227,8 @@ export default {
 		const env = { ...DEFAULTS, ...rawEnv };
 		const url = new URL(request.url);
 		const parts = url.pathname.split('/').filter(Boolean); // v1, files|uploads|usage|regia, ...
+		// Regia dal browser (pagina, icone e manifest per installarla)
+		if (parts[0] === 'regia' && request.method === 'GET') return regiaWeb(url, env);
 		if (parts[0] !== 'v1') return error(404, 'non trovato');
 		if (parts[1] === 'regia' && parts[2] === 'cmd') return regiaCmd(request, env, url);
 		if (parts[1] === 'regia' && parts[2] === 'status') return regiaStatus(request, env, url);
@@ -618,7 +628,7 @@ async function regiaConnect(request, env, url) {
 	const role = url.searchParams.get('role') === 'obs' ? 'obs' : 'phone';
 	if (!/^[0-9a-f-]{36}$/.test(owner)) return error(400, 'proprietario non valido');
 
-	const auth = request.headers.get('authorization') || '';
+	const auth = request.headers.get('authorization') || (wsToken(request) ? `Bearer ${wsToken(request)}` : '');
 	const uid = await userId(request, env);
 	if (!uid) return error(401, 'accesso non valido');
 
@@ -885,7 +895,8 @@ export class RegiaRoom {
 			this.sendViewers();
 			this.toObs({ t: 'need_state' });
 		}
-		return new Response(null, { status: 101, webSocket: client });
+		const proto = (request.headers.get('sec-websocket-protocol') || '').split(',')[0].trim();
+		return new Response(null, { status: 101, webSocket: client, headers: proto === 'pb' ? { 'sec-websocket-protocol': 'pb' } : {} });
 	}
 
 	async httpCmd(request) {

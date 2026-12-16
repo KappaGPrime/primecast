@@ -86,7 +86,9 @@ async function unseal(env, text) {
 function allowedRedirect(r) {
 	return (
 		/^com\.kappagprime\.primebroadcaster:\/\/login\b/.test(r) ||
-		/^http:\/\/(127\.0\.0\.1|localhost):\d{2,5}\//.test(r)
+		/^http:\/\/(127\.0\.0\.1|localhost):\d{2,5}\//.test(r) ||
+		// regia dal browser, sul nostro stesso indirizzo
+		/^https:\/\/prime-broadcaster-files\.killitaly\.workers\.dev\/regia(\?|$)/.test(r)
 	);
 }
 
