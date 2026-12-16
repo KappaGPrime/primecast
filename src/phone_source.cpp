@@ -758,13 +758,14 @@ bool phone_refresh_clicked(obs_properties_t *, obs_property_t *, void *data)
 bool phone_sync_clicked(obs_properties_t *, obs_property_t *, void *data)
 {
 	auto *s = static_cast<PhoneSource *>(data);
-	if (s && s->self)
-		std::string key;
-		{
-			std::lock_guard<std::mutex> lock(s->mutex);
-			key = s->syncKey;
-		}
-		phoneSyncOpen(s->self, key.c_str());
+	if (!s || !s->self)
+		return false;
+	std::string key;
+	{
+		std::lock_guard<std::mutex> lock(s->mutex);
+		key = s->syncKey;
+	}
+	phoneSyncOpen(s->self, key.c_str());
 	return false;
 }
 
