@@ -612,33 +612,30 @@ bool upload(const QString &name, const QByteArray &collectionJson, const Progres
 			total += QFileInfo(source).size();
 			continue;
 		}
-		QFile f(path);
-		if (!f.open(QIODevice::ReadOnly)) {
+		// File piccoli: anche loro nel nostro spazio (R2), come i grandi. Prima andavano su Supabase,
+		// che nel piano gratuito ha solo 1 GB per tutti; i file vecchi lì restano leggibili.
+		QString hash = fileHash(path);
+		if (hash.isEmpty()) {
 			warnings << QString(obs_module_text("Warn.CantRead")).arg(fi.fileName());
 			continue;
 		}
-		QByteArray data = f.readAll();
-		QString hash = QString::fromLatin1(QCryptographicHash::hash(data, QCryptographicHash::Sha256).toHex());
 		QString suffix = fi.suffix().toLower();
 		QString key = suffix.isEmpty() ? hash : hash + "." + suffix;
-		std::string objectPath =
-			std::string(PRIMECAST_BUCKET) + "/" + uid.toStdString() + "/" + key.toStdString();
-
-		HttpResponse info = http_request("GET", BASE + "/storage/v1/object/info/authenticated/" + objectPath,
-						 authHeaders(token));
-		if (!info.ok()) {
-			HttpHeaders h = authHeaders(token);
-			h.push_back({"Content-Type", "application/octet-stream"});
-			h.push_back({"x-upsert", "false"});
-			HttpResponse up =
-				http_request("POST", BASE + "/storage/v1/object/" + objectPath, h, data.toStdString());
-			bool duplicate = up.error.empty() &&
-					 (up.status == 409 || up.body.find("Duplicate") != std::string::npos ||
-					  up.body.find("already exists") != std::string::npos);
-			if (!up.ok() && !duplicate) {
-				error = QString(obs_module_text("Error.UploadFile")).arg(fi.fileName(), serverError(up));
-				return false;
-			}
+		QString upErr;
+		R2Result r = r2Upload(token, path, key, [](int) {}, upErr);
+		if (r == R2Result::Full) {
+			// spazio finito: il file resta sul PC, la scena funziona lo stesso su questo computer
+			QJsonObject local;
+			local["path"] = path;
+			local["name"] = fi.fileName();
+			local["size"] = (double)fi.size();
+			localFiles.append(local);
+			warnings << QString(obs_module_text("Warn.SpaceFull")).arg(fi.fileName());
+			continue;
+		}
+		if (r == R2Result::Failed) {
+			error = QString(obs_module_text("Error.UploadFile")).arg(fi.fileName(), upErr);
+			return false;
 		}
 
 		pathToUri.insert(path, QString(PRIMECAST_URI_PREFIX) + key);
@@ -646,8 +643,23 @@ bool upload(const QString &name, const QByteArray &collectionJson, const Progres
 		meta["name"] = fi.fileName();
 		meta["size"] = (double)fi.size();
 		meta["path"] = QDir::fromNativeSeparators(path);
+		meta["store"] = "r2";
 		files.insert(key, meta);
 		total += fi.size();
+	}
+
+	// Avviso quando lo spazio personale nel cloud si sta riempiendo (80% e 95%)
+	{
+		HttpResponse u = http_request("GET", FILES + "/v1/usage", {{"Authorization", "Bearer " + token.toStdString()}});
+		if (u.ok()) {
+			QJsonObject o = QJsonDocument::fromJson(QByteArray::fromStdString(u.body)).object();
+			QString level = o.value("level").toString();
+			if (level == "80" || level == "95" || level == "full")
+				warnings << QString(obs_module_text(level == "80" ? "Warn.Space80" : "Warn.Space95"))
+						    .arg(o.value("pct").toInt())
+						    .arg(humanSize((qint64)o.value("user").toDouble()),
+							 humanSize((qint64)o.value("userLimit").toDouble()));
+		}
 	}
 
 	// 3) sostituisce i percorsi locali con i riferimenti al cloud e salva la raccolta

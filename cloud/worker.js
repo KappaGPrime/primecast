@@ -104,18 +104,89 @@ async function userUsed(env, uid) {
 	return total;
 }
 
+// Contatori dello spazio: invece di contare tutti i file a ogni caricamento (lento e a pagamento
+// quando i file sono tanti) si tiene un numero per utente e uno per tutti, aggiornati a ogni
+// caricamento e cancellazione; una volta al giorno il controllo notturno li ricalcola da capo.
+async function readUsage(env, k) {
+	const o = await env.FILES.get(`_usage/${k}.json`);
+	if (!o) return null;
+	try {
+		return Number(JSON.parse(await o.text()).bytes) || 0;
+	} catch (e) {
+		return null;
+	}
+}
+
+async function writeUsage(env, k, bytes) {
+	await env.FILES.put(`_usage/${k}.json`, JSON.stringify({ bytes: Math.max(0, Math.round(bytes)), at: Date.now() }));
+}
+
+async function userUsage(env, uid) {
+	let b = await readUsage(env, uid);
+	if (b === null) {
+		b = await userUsed(env, uid); // prima volta: si conta una volta sola
+		await writeUsage(env, uid, b);
+	}
+	return b;
+}
+
+async function totalUsage(env) {
+	let b = await readUsage(env, '_total');
+	if (b === null) {
+		b = await totalUsed(env);
+		await writeUsage(env, '_total', b);
+	}
+	return b;
+}
+
+async function addUsage(env, uid, delta) {
+	if (!delta) return;
+	await writeUsage(env, uid, (await userUsage(env, uid)) + delta);
+	await writeUsage(env, '_total', (await totalUsage(env)) + delta);
+}
+
+// Ricalcolo notturno: un solo giro su tutti i file corregge ogni contatore
+async function recountUsage(env) {
+	const byUser = new Map();
+	let total = 0;
+	let cursor;
+	do {
+		const page = await env.FILES.list({ cursor, limit: 1000 });
+		for (const o of page.objects) {
+			total += o.size;
+			const first = o.key.split('/')[0];
+			if (/^[0-9a-f-]{36}$/.test(first)) byUser.set(first, (byUser.get(first) || 0) + o.size);
+		}
+		cursor = page.truncated ? page.cursor : undefined;
+	} while (cursor);
+	await writeUsage(env, '_total', total);
+	for (const [uid, bytes] of byUser) if ((await readUsage(env, uid)) !== bytes) await writeUsage(env, uid, bytes);
+}
+
+async function userLimit(env) {
+	const sw = await readSwitches(env);
+	return Number((sw.limits || {}).user || 0);
+}
+
+// Quanto spazio è usato e a che livello di avviso (80% e 95%), per il plugin e l'app
+async function usageInfo(env, uid) {
+	const used = await userUsage(env, uid);
+	const limit = await userLimit(env);
+	const pct = limit ? Math.round((used * 100) / limit) : 0;
+	return { user: used, userLimit: limit, pct, level: !limit ? 'ok' : pct >= 100 ? 'full' : pct >= 95 ? '95' : pct >= 80 ? '80' : 'ok' };
+}
+
 async function checkSpace(env, size, uid) {
 	// prima il limite di ognuno: così pochi utenti non possono riempire lo spazio di tutti
-	const sw = await readSwitches(env);
-	const perUser = Number((sw.limits || {}).user || 0);
+	const perUser = await userLimit(env);
 	if (perUser && uid) {
-		const mine = await userUsed(env, uid);
+		const mine = await userUsage(env, uid);
 		if (mine + size > perUser)
 			return error(507, `hai finito il tuo spazio nel cloud (${(perUser / 1073741824).toFixed(1)} GB): cancella qualche file vecchio`);
 	}
 	const limit = Number(env.TOTAL_LIMIT || 0);
 	if (!limit) return null;
-	const used = await totalUsed(env);
+	const used = await totalUsage(env);
 	if (used + size > limit) return error(507, 'spazio pieno');
 	return null;
 }
@@ -130,6 +201,8 @@ export default {
 		}).catch(() => {}));
 		// codici d'accesso (Kick/YouTube) mai usati
 		ctx.waitUntil(cleanLogins(env).catch(() => {}));
+		// contatori dello spazio ricalcolati da capo (correggono eventuali scarti del giorno)
+		ctx.waitUntil(recountUsage(env).catch(() => {}));
 		// segnalazioni dei problemi più vecchie di 90 giorni: si cancellano (come scritto nella privacy)
 		ctx.waitUntil((async () => {
 			const limit = Date.now() - 90 * 24 * 3600 * 1000;
@@ -368,8 +441,8 @@ export default {
 		// Spazio usato
 		if (kind === 'usage' && request.method === 'GET') {
 			return json({
-				user: await userUsed(env, uid),
-				total: await totalUsed(env),
+				...(await usageInfo(env, uid)),
+				total: await totalUsage(env),
 				limit: Number(env.TOTAL_LIMIT || 0),
 			});
 		}
@@ -402,11 +475,15 @@ export default {
 				if (size > SIMPLE_MAX) return error(413, 'file troppo grande: caricalo a parti');
 				const full = await checkSpace(env, size, uid);
 				if (full) return full;
+				const old = await env.FILES.head(key);
 				await env.FILES.put(key, request.body);
-				return json({ ok: true, size });
+				await addUsage(env, uid, size - (old ? old.size : 0));
+				return json({ ok: true, size, ...(await usageInfo(env, uid)) });
 			}
 			if (request.method === 'DELETE') {
+				const old = await env.FILES.head(key);
 				await env.FILES.delete(key);
+				if (old) await addUsage(env, uid, -old.size);
 				return json({ ok: true });
 			}
 		}
@@ -436,8 +513,11 @@ export default {
 			}
 			if (request.method === 'POST' && parts[4] === 'complete') {
 				const body = await request.json();
+				const old = await env.FILES.head(key);
 				await mp.complete(body.parts || []);
-				return json({ ok: true });
+				const now = await env.FILES.head(key);
+				await addUsage(env, uid, (now ? now.size : 0) - (old ? old.size : 0));
+				return json({ ok: true, ...(await usageInfo(env, uid)) });
 			}
 			if (request.method === 'DELETE') {
 				await mp.abort();
