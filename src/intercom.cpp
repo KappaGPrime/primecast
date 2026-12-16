@@ -11,6 +11,7 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPushButton>
+#include <QTimer>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -37,8 +38,15 @@ namespace {
 	return QString::fromUtf8(v ? v : "");
 }
 
+std::function<void()> changedFn;
+
 [[maybe_unused]] void setChosen(const QString &id)
 {
+	if (changedFn)
+		QTimer::singleShot(0, [] {
+			if (changedFn)
+				changedFn();
+		});
 	if (config_t *prof = obs_frontend_get_profile_config()) {
 		config_set_string(prof, "PrimeBroadcaster", "IntercomOutput", id.toUtf8().constData());
 		config_save_safe(prof, "tmp", nullptr);
@@ -360,6 +368,11 @@ void settings(QWidget *parent)
 	QObject::connect(close, &QPushButton::clicked, dlg, &QDialog::close);
 	dlg->resize(520, 260);
 	dlg->show();
+}
+
+void onChanged(std::function<void()> fn)
+{
+	changedFn = std::move(fn);
 }
 
 QJsonObject stateJson()

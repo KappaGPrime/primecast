@@ -382,7 +382,9 @@ function icReady() { if (ws && ws.readyState === 1) ws.send(JSON.stringify({ t: 
 function icAudio() { if (!icCtx) icCtx = new (window.AudioContext || window.webkitAudioContext)(); if (icCtx.state === 'suspended') icCtx.resume(); return icCtx; }
 function b64(i16) { const u8 = new Uint8Array(i16.buffer); let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); }
 // Il tasto cambia subito aspetto mentre lo tieni premuto (la pagina non si ridisegna mentre parli)
+let pttMode = 'idle';
 function pttLook(mode) {
+	pttMode = mode;
 	const b = $('#ptt');
 	if (!b) return;
 	b.className = mode === 'talk' ? 'live' : mode === 'wait' ? 'on-orange' : 'main';
@@ -816,7 +818,7 @@ function render() {
 		cInter = '<div class="card" style="margin-top:12px"><h3>Interfono<span class="sp"></span>' + (icFrom && Date.now() - icFromAt < 1500 ? '<span class="badge ok">' + esc(icFrom) + ' parla</span>' : '') + '</h3>' +
 			'<select id="ictgt"><option value="all">' + (wide ? 'Tutti' : 'Tutti quelli che ascoltano') + ' (' + hearing.length + ')</option>' + others.map((d) => '<option value="' + esc(d.id) + '"' + (d.id === icTarget ? ' selected' : '') + (d.canHear ? '' : ' disabled') + '>' + esc(d.label) + (d.canHear ? '' : ' · ' + esc(d.why || 'non ascolta')) + '</option>').join('') + '</select>' +
 			icOutputSelect() +
-			'<button id="ptt" class="' + (icTalking ? 'live' : 'main') + '" style="width:100%;margin-top:8px;min-height:64px;font-size:17px;user-select:none;-webkit-user-select:none;touch-action:none">' + (icTalking ? '● Stai parlando… lascia per finire' : 'Tieni premuto per parlare') + '</button><div class="meter" style="visibility:hidden"><i id="pttlv"></i></div>' +
+			'<button id="ptt" class="' + (pttMode === 'talk' ? 'live' : pttMode === 'wait' ? 'on-orange' : 'main') + '" style="width:100%;margin-top:8px;min-height:64px;font-size:17px;user-select:none;-webkit-user-select:none;touch-action:none">' + (icTalking ? '● Stai parlando… lascia per finire' : 'Tieni premuto per parlare') + '</button><div class="meter" style="visibility:hidden"><i id="pttlv"></i></div>' +
 			'<label style="display:flex;gap:8px;align-items:center;margin-top:10px" class="small"><input type="checkbox" id="iclisten"' + (icListen ? ' checked' : '') + '> ' + (wide ? 'Ascolto qui (con le cuffie)' : 'Ascolta l\\'interfono qui: ho le cuffie (con l\\'altoparlante la voce finirebbe nei microfoni)') + '</label></div>';
 	}
 	let cScene = '';
@@ -887,7 +889,7 @@ function render() {
 	// non ricostruire mentre si trascina un volume
 	if (document.activeElement && document.activeElement.dataset && (document.activeElement.dataset.vol || document.activeElement.tagName === 'SELECT')) return;
 	if (posDrag) return; // stai trascinando una fonte
-	if (icTalking && $('#ptt')) return; // mentre parli la pagina non si ridisegna (il dito resta sul tasto)
+	if ((icTalking || pttMode !== 'idle') && $('#ptt')) return; // mentre parli la pagina non si ridisegna (il dito resta sul tasto)
 	// Si ridisegna solo se è cambiato qualcosa di vero (scene, fonti, tasti...): i numeri che si muovono
 	// (livelli audio, timer, stato del PC) si aggiornano al loro posto. Così i clic non vanno persi.
 	if (h !== lastHtml) {

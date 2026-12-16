@@ -190,6 +190,13 @@ void Regia::start()
 				announceIntercom(false);
 		});
 		ic->start(10000);
+		// uscita dell'interfono cambiata nel plugin: la regia (telefono e browser) lo vede subito
+		intercom::onChanged([this]() {
+			if (d && d->connected) {
+				announceIntercom(true);
+				publish(true);
+			}
+		});
 	}
 	connect(&Feed::instance(), &Feed::changed, this, [this]() { publish(false); });
 	connect(&Marathon::instance(), &Marathon::changed, this, [this]() { publish(false); });
