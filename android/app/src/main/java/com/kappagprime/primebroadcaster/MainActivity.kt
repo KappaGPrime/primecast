@@ -240,8 +240,6 @@ class MainActivity : AppCompatActivity() {
                         home.accountChanged()
                     }
                     .setNegativeButton("Annulla", null)
-                    // richiesto da Google Play: la cancellazione dell'account si chiede anche dall'app
-                    .setNeutralButton("Elimina account") { _, _ -> askAccountDeletion() }
                     .show()
             } else startLogin(Platform.TWITCH)
         }
@@ -322,10 +320,20 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
+    private fun colored(text: String, color: Int): CharSequence =
+        android.text.SpannableString(text).apply {
+            setSpan(android.text.style.ForegroundColorSpan(color), 0, text.length, 0)
+            setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), 0, text.length, 0)
+        }
+
     private fun accountMenu() {
         AlertDialog.Builder(this)
             .setTitle(Auth.displayName)
-            .setItems(arrayOf("Esci dall'account", "Elimina account")) { _, i ->
+            // Esci in verde; Elimina in rosso, separato e sempre con conferma (non si cancella niente subito)
+            .setItems(arrayOf(
+                colored("Esci dall'account", android.graphics.Color.parseColor("#3CDC8C")),
+                colored("Elimina account", ContextCompat.getColor(this, R.color.pb_live)),
+            )) { _, i ->
                 if (i == 0) loginButton.performClick() else askAccountDeletion()
             }
             .setNegativeButton("Chiudi", null)
