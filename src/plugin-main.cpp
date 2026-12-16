@@ -113,7 +113,8 @@ static void freeObsDocks()
 	t->start(3000);
 }
 
-static const char *PB_DOCKS[] = {"prime-broadcaster", "prime-broadcaster-feed", "prime-broadcaster-chat"};
+static const char *PB_DOCKS[] = {"prime-broadcaster", "prime-broadcaster-feed", "prime-broadcaster-chat",
+				 "prime-broadcaster-assistant"};
 
 // Logo giallo di Prime Broadcaster (accanto alle voci nei menu di OBS)
 static QIcon pbLogoIcon()
@@ -157,9 +158,21 @@ static void groupDocksMenu()
 			sub = new QMenu(QString::fromUtf8("Prime Broadcaster"), docksMenu);
 			sub->setObjectName("pbDocksMenu");
 			sub->setIcon(pbLogoIcon());
-			QAction *first = docksMenu->actions().isEmpty() ? nullptr : docksMenu->actions().first();
-			docksMenu->insertMenu(first, sub);
 		}
+		// Posto fisso: ultima voce dei pannelli di OBS (sotto «Feed attività di Twitch»), prima del
+		// gruppo dei pannelli browser personalizzati. Nel menu di OBS i gruppi sono divisi da linee:
+		// comandi / pannelli browser personalizzati / pannelli di OBS e dei plugin / pannelli personalizzati.
+		docksMenu->removeAction(sub->menuAction());
+		QList<QAction *> acts = docksMenu->actions();
+		int seps = 0;
+		QAction *before = nullptr;
+		for (QAction *a : acts) {
+			if (a->isSeparator() && ++seps == 3) {
+				before = a;
+				break;
+			}
+		}
+		docksMenu->insertMenu(before, sub); // nullptr = in fondo (se non ci sono pannelli personalizzati)
 		sub->clear();
 		QAction *all = sub->addAction(QString::fromUtf8("Apri tutto"));
 		QObject::connect(all, &QAction::triggered, [ours]() {

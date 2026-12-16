@@ -36,7 +36,7 @@ void open(QWidget *parent)
 					 "ti avvisa quando qualcosa non va, ti dà chat e attività dentro OBS e collega il "
 					 "telefono al PC.</p>");
 	html += s("Dove si trova tutto",
-		  "<b>Pannelli → Prime Broadcaster</b>: Stato, Attività e Chat (con «Apri tutto»).<br>"
+		  "<b>Pannelli → Prime Broadcaster</b> (in fondo ai pannelli di OBS): Stato, Attività, Chat e Assistente (con «Apri tutto»).<br>"
 		  "<b>Strumenti → Prime Broadcaster</b>: Assistente, Timer maratona, Passaggio telefono / PC, Impostazioni "
 		  "consigliate, Segnala un problema e questa guida.");
 	html += s("Pannello Stato",
