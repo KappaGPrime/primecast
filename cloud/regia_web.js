@@ -208,7 +208,8 @@ async function connect() {
 	const t = await token();
 	if (!t) return render();
 	if (g !== gen) return;
-	const u = HOST.replace(/^http/, 'ws') + '/v1/regia/connect?role=phone&owner=' + encodeURIComponent(channel.owner);
+	const me = (session.user && session.user.user_metadata && (session.user.user_metadata.full_name || session.user.user_metadata.name || session.user.user_metadata.preferred_username)) || 'Regista';
+	const u = HOST.replace(/^http/, 'ws') + '/v1/regia/connect?role=phone&kind=browser&dev=' + encodeURIComponent(me + ' (browser)') + '&owner=' + encodeURIComponent(channel.owner);
 	const s = new WebSocket(u, ['pb', t]);
 	s.binaryType = 'arraybuffer';
 	ws = s;
@@ -238,7 +239,9 @@ function onBinary(buf) {
 }
 function onMessage(m) {
 	switch (m.t) {
-		case 'hello': connected = true; backoff = 1000; perms = m.perms || {}; obsOnline = !!m.obs; setTimeout(() => { if (!st && ws) ws.send('{"t":"need_state"}'); }, 2500); break;
+		case 'hello': connected = true; backoff = 1000; perms = m.perms || {}; obsOnline = !!m.obs; setTimeout(() => { if (!st && ws) ws.send('{"t":"need_state"}'); }, 2500); icReady(); break;
+		case 'ic_devices': icDevices = m.list || []; if (m.me) icMe = m.me; break;
+		case 'ic': icPlay(m); return;
 		case 'state': st = m; obsOnline = true; break;
 		case 'obs': obsOnline = !!m.online; if (!m.online) st = null; break;
 		case 'layouts': layouts = m.data || {}; break;
@@ -259,6 +262,56 @@ function send(cmd, done) {
 	if (done) pending.set(id, done);
 	ws.send(JSON.stringify({ t: 'cmd', id, ...cmd }));
 }
+// ---------------------------------------------------------------- interfono
+// Tieni premuto per parlare: la voce va solo al dispositivo scelto e solo se lì è in cuffia.
+let icDevices = [], icMe = '', icTarget = store('pb_ic_target') || 'all', icListen = !!store('pb_ic_listen');
+let icCtx = null, icStream = null, icNode = null, icSrc = null, icTalking = false, icSeq = 0, icBuf = [], icNext = 0, icFrom = '', icFromAt = 0;
+function icReady() { if (ws && ws.readyState === 1) ws.send(JSON.stringify({ t: 'ic_ready', canHear: icListen, why: icListen ? '' : 'ascolto spento' })); }
+function icAudio() { if (!icCtx) icCtx = new (window.AudioContext || window.webkitAudioContext)(); if (icCtx.state === 'suspended') icCtx.resume(); return icCtx; }
+function b64(i16) { const u8 = new Uint8Array(i16.buffer); let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); }
+async function icStart() {
+	if (icTalking) return;
+	const ctx = icAudio();
+	try {
+		if (!icStream) icStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+	} catch (e) { toast('Serve il permesso del microfono per parlare.'); return; }
+	icTalking = true; icBuf = []; render();
+	icSrc = ctx.createMediaStreamSource(icStream);
+	icNode = ctx.createScriptProcessor(4096, 1, 1);
+	const ratio = ctx.sampleRate / 16000;
+	icNode.onaudioprocess = (e) => {
+		if (!icTalking) return;
+		const inp = e.inputBuffer.getChannelData(0);
+		for (let i = 0; i < inp.length / ratio; i++) icBuf.push(inp[Math.floor(i * ratio)]);
+		while (icBuf.length >= 1600) {
+			const chunk = icBuf.splice(0, 1600);
+			const i16 = new Int16Array(1600);
+			for (let k = 0; k < 1600; k++) i16[k] = Math.max(-32768, Math.min(32767, chunk[k] * 32767));
+			if (ws && ws.readyState === 1) ws.send(JSON.stringify({ t: 'ic', to: icTarget, seq: ++icSeq, pcm: b64(i16) }));
+		}
+	};
+	icSrc.connect(icNode); icNode.connect(ctx.destination);
+}
+function icStop() {
+	if (!icTalking) return;
+	icTalking = false;
+	try { icSrc.disconnect(); icNode.disconnect(); } catch (e) {}
+	if (ws && ws.readyState === 1) ws.send(JSON.stringify({ t: 'ic', to: icTarget, seq: ++icSeq, pcm: '', end: true }));
+	render();
+}
+function icPlay(m) {
+	icFrom = m.from; icFromAt = Date.now();
+	if (!m.pcm) { render(); return; }
+	const ctx = icAudio();
+	const bin = atob(m.pcm), i16 = new Int16Array(bin.length / 2);
+	for (let i = 0; i < i16.length; i++) i16[i] = bin.charCodeAt(i * 2) | (bin.charCodeAt(i * 2 + 1) << 8);
+	const buf = ctx.createBuffer(1, i16.length, 16000), ch = buf.getChannelData(0);
+	for (let i = 0; i < i16.length; i++) ch[i] = i16[i] / 32768;
+	const src = ctx.createBufferSource(); src.buffer = buf; src.connect(ctx.destination);
+	const at = Math.max(ctx.currentTime + 0.05, icNext); src.start(at); icNext = at + buf.duration;
+	if (Date.now() - (icPlay.r || 0) > 1000) { icPlay.r = Date.now(); render(); }
+}
+
 // anteprima: si chiede ogni 4 s finché la pagina è aperta e visibile; ping per tenere vivo il collegamento
 setInterval(() => {
 	if (ws && ws.readyState === 1 && document.visibilityState === 'visible') {
@@ -317,6 +370,15 @@ function render() {
 			'<button id="mute" class="' + (mic.muted ? 'on-red' : '') + '"' + (mic.name ? '' : ' disabled') + '>' + (mic.muted ? '🔇 Muto' : '🎤 Microfono') + '</button></div>';
 	}
 	h += '</div>';
+	// interfono
+	if (can('intercom') || (channel && channel.own)) {
+		const others = icDevices.filter((d) => d.id !== icMe);
+		const hearing = others.filter((d) => d.canHear);
+		h += '<div class="card" style="margin-top:12px"><h3>Interfono<span class="sp"></span>' + (icFrom && Date.now() - icFromAt < 1500 ? '<span class="badge ok">' + esc(icFrom) + ' parla</span>' : '') + '</h3>' +
+			'<select id="ictgt"><option value="all">Tutti quelli che ascoltano (' + hearing.length + ')</option>' + others.map((d) => '<option value="' + esc(d.id) + '"' + (d.id === icTarget ? ' selected' : '') + (d.canHear ? '' : ' disabled') + '>' + esc(d.label) + (d.canHear ? '' : ' · ' + esc(d.why || 'non ascolta')) + '</option>').join('') + '</select>' +
+			'<button id="ptt" class="' + (icTalking ? 'live' : 'main') + '" style="width:100%;margin-top:8px;min-height:64px;font-size:17px;user-select:none;-webkit-user-select:none;touch-action:none">' + (icTalking ? '● Stai parlando…' : 'Tieni premuto per parlare') + '</button>' +
+			'<label style="display:flex;gap:8px;align-items:center;margin-top:10px" class="small"><input type="checkbox" id="iclisten"' + (icListen ? ' checked' : '') + '> Ascolta l\\'interfono qui: ho le cuffie (con l\\'altoparlante la voce finirebbe nei microfoni)</label></div>';
+	}
 	// scene
 	if (can('scenes')) {
 		const L = layout();
@@ -375,6 +437,7 @@ function render() {
 	h += '</div></div>';
 	// non ricostruire mentre si trascina un volume
 	if (document.activeElement && document.activeElement.dataset && document.activeElement.dataset.vol) return;
+	if (icTalking && $('#ptt')) return; // mentre parli la pagina non si ridisegna (il dito resta sul tasto)
 	app.innerHTML = h;
 	bindHeader();
 	bind();
@@ -393,6 +456,16 @@ function bind() {
 	on('pause', () => send({ cmd: 'emergency', on: !st.emergency }));
 	on('mute', () => send({ cmd: 'mic_main', muted: !(st.micMain || {}).muted }));
 	on('arr', openArrange);
+	const ptt = $('#ptt');
+	if (ptt) {
+		ptt.onpointerdown = (e) => { e.preventDefault(); try { ptt.setPointerCapture(e.pointerId); } catch (x) {} icStart(); };
+		ptt.onpointerup = ptt.onpointercancel = () => icStop();
+		ptt.oncontextmenu = (e) => e.preventDefault();
+	}
+	const tg = $('#ictgt');
+	if (tg) { tg.value = icDevices.some((d) => d.id === icTarget) ? icTarget : 'all'; tg.onchange = () => { icTarget = tg.value; store('pb_ic_target', icTarget); }; }
+	const il = $('#iclisten');
+	if (il) il.onchange = () => { icListen = il.checked; store('pb_ic_listen', icListen); if (icListen) icAudio(); icReady(); };
 	on('rpl', openReplay);
 	on('pre', () => { toast('Controllo in corso sul PC…'); send({ cmd: 'precheck' }); });
 	on('tpause', () => send({ cmd: 'timer', action: st.timer.paused ? 'resume' : 'pause' }));

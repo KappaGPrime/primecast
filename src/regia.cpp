@@ -4,6 +4,7 @@
 #include "extras.hpp"
 #include "precheck.hpp"
 #include "replay.hpp"
+#include "intercom.hpp"
 #include "claude_dock.hpp"
 #include <thread>
 #include <QUrl>
@@ -183,6 +184,14 @@ void Regia::start()
 	d->timer->start(250); // anche per le stanghette dell'audio
 
 	connect(&Assistant::instance(), &Assistant::alertsChanged, this, [this]() { publish(false); });
+	{
+		auto *ic = new QTimer(this);
+		connect(ic, &QTimer::timeout, this, [this]() {
+			if (d && d->connected)
+				announceIntercom(false);
+		});
+		ic->start(10000);
+	}
 	connect(&Feed::instance(), &Feed::changed, this, [this]() { publish(false); });
 	connect(&Marathon::instance(), &Marathon::changed, this, [this]() { publish(false); });
 	connect(&Auth::instance(), &Auth::changed, this, [this]() {
@@ -246,6 +255,7 @@ void Regia::start()
 			backoff = 2;
 			d->connected = true;
 			obs_log(LOG_INFO, "regia: collegata");
+			QMetaObject::invokeMethod(this, [this]() { announceIntercom(true); });
 			QMetaObject::invokeMethod(this, [this]() {
 				emit statusChanged();
 				publish(true);
@@ -774,6 +784,15 @@ void Regia::runCommand(const QString &json)
 			publish(true);
 		return;
 	}
+	// Interfono: voce del regista per questo PC (solo se l'uscita scelta non va in diretta)
+	if (t == "ic") {
+		intercom::play(QByteArray::fromBase64(m.value("pcm").toString().toLatin1()));
+		if (!m.value("pcm").toString().isEmpty())
+			Assistant::instance().toast(QString::fromUtf8("🎧 %1 ti parla").arg(m.value("from").toString()));
+		return;
+	}
+	if (t == "ic_devices")
+		return;
 	if (t == "need_state") {
 		publish(true);
 		return;
@@ -1068,6 +1087,20 @@ void Regia::sendBinary(const QByteArray &data)
 	std::lock_guard<std::mutex> lock(d->mutex);
 	if (d->ws)
 		d->ws->sendBinary(data.constData(), (size_t)data.size());
+}
+
+// Dice alla stanza se questo PC può ascoltare l'interfono in privato (e perché no); si ricontrolla
+// ogni 10 secondi perché le fonti audio di OBS possono cambiare.
+void Regia::announceIntercom(bool force)
+{
+	static QString last = "?";
+	QString why;
+	bool ok = intercom::canHear(why);
+	QString now = ok ? QString() : why;
+	if (!force && now == last)
+		return;
+	last = now;
+	sendRaw(QJsonObject{{"t", "ic_ready"}, {"canHear", ok}, {"why", why}});
 }
 
 void Regia::sendRaw(const QJsonObject &o)

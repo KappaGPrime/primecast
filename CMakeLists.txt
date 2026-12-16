@@ -66,6 +66,7 @@ target_sources(
     src/extras.cpp
     src/precheck.cpp
     src/replay.cpp
+    src/intercom.cpp
     src/switches.cpp
     src/switches.hpp
     src/extras.hpp

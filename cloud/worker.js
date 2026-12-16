@@ -573,7 +573,6 @@ const CMD_PERM = {
 	assistant_ask: 'stream',
 	emergency: 'pause',
 	mic_main: 'pause',
-	intercom: 'intercom',
 	move: 'sources',
 	lock: 'sources',
 	scale: 'sources',
@@ -625,7 +624,9 @@ async function regiaStatus(request, env, url) {
 async function regiaConnect(request, env, url) {
 	if (request.headers.get('upgrade') !== 'websocket') return error(426, 'serve WebSocket');
 	const owner = url.searchParams.get('owner') || '';
-	const role = url.searchParams.get('role') === 'obs' ? 'obs' : 'phone';
+	const r0 = url.searchParams.get('role');
+	// ic = dispositivo che ascolta solo l'interfono (es. telefono in Diretta): non conta come chi guarda la regia
+	const role = r0 === 'obs' ? 'obs' : r0 === 'ic' ? 'ic' : 'phone';
 	if (!/^[0-9a-f-]{36}$/.test(owner)) return error(400, 'proprietario non valido');
 
 	const auth = request.headers.get('authorization') || (wsToken(request) ? `Bearer ${wsToken(request)}` : '');
@@ -636,7 +637,7 @@ async function regiaConnect(request, env, url) {
 	let member = '';
 	if (uid === owner) {
 		perms = ALL_PERMS;
-	} else if (role === 'phone') {
+	} else if (role === 'phone' || role === 'ic') {
 		// Il regista legge la sua riga (le regole del database gliela mostrano solo se è il suo nome)
 		const res = await fetch(
 			`${env.SUPABASE_URL}/rest/v1/regia_access?select=perms,member_login&owner_id=eq.${owner}&limit=1`,
@@ -660,6 +661,8 @@ async function regiaConnect(request, env, url) {
 	headers.set('x-pb-member', member);
 	headers.set('x-pb-owner', uid === owner ? '1' : '');
 	headers.set('x-pb-room', owner);
+	headers.set('x-pb-dev', (url.searchParams.get('dev') || '').slice(0, 60));
+	headers.set('x-pb-kind', (url.searchParams.get('kind') || role).slice(0, 20));
 	return env.REGIA.get(id).fetch(new Request(request.url, { headers }));
 }
 
@@ -789,9 +792,57 @@ export class RegiaRoom {
 		} catch (e) {}
 	}
 
+	// --- Interfono: voce del regista (PCM 16 kHz mono, a pezzi di 100 ms) al dispositivo scelto ---------
+	// Parla chi ha il permesso «Interfono» (o il proprietario); ascolta solo chi ha detto di poterlo fare
+	// in privato (cuffie collegate, uscita non catturata da OBS): lo decide il dispositivo stesso.
+	devices() {
+		return this.ctx.getWebSockets().map((w) => {
+			const a = w.deserializeAttachment() || {};
+			return { id: a.id, label: a.label, kind: a.kind, canHear: !!a.canHear, why: a.why || '' };
+		}).filter((d) => d.id);
+	}
+
+	sendDevices() {
+		const list = this.devices();
+		for (const w of this.ctx.getWebSockets()) {
+			const me = (w.deserializeAttachment() || {}).id;
+			try { w.send(JSON.stringify({ t: 'ic_devices', list, me })); } catch (e) {}
+		}
+	}
+
+	intercom(ws, info, msg) {
+		if (msg.t === 'ic_devices') {
+			ws.send(JSON.stringify({ t: 'ic_devices', list: this.devices(), me: info.id }));
+			return;
+		}
+		if (msg.t === 'ic_ready') {
+			info.canHear = !!msg.canHear;
+			info.why = String(msg.why || '').slice(0, 120);
+			ws.serializeAttachment(info);
+			this.sendDevices();
+			return;
+		}
+		// msg.t === 'ic'
+		const allowed = info.role === 'obs' || info.owner || (info.perms || {}).intercom;
+		if (!allowed) {
+			ws.send(JSON.stringify({ t: 'result', ok: false, error: 'permesso mancante: interfono', id: msg.id }));
+			return;
+		}
+		const pcm = typeof msg.pcm === 'string' ? msg.pcm : '';
+		if (pcm.length > 16000) return; // al massimo un pezzo da 100 ms
+		const out = JSON.stringify({ t: 'ic', from: info.label, fromId: info.id, seq: msg.seq | 0, pcm, end: !!msg.end });
+		for (const w of this.ctx.getWebSockets()) {
+			if (w === ws) continue;
+			const a = w.deserializeAttachment() || {};
+			if (!a.canHear) continue;
+			if (msg.to !== 'all' && a.id !== msg.to) continue;
+			try { w.send(out); } catch (e) {}
+		}
+	}
+
 	// Il proprietario ha cambiato i permessi: si rileggono subito per chi è collegato (revoca immediata)
 	async refreshPerms() {
-		const phones = this.ctx.getWebSockets('phone').filter((w) => !(w.deserializeAttachment() || {}).owner);
+		const phones = [...this.ctx.getWebSockets('phone'), ...this.ctx.getWebSockets('ic')].filter((w) => !(w.deserializeAttachment() || {}).owner);
 		if (!phones.length) return;
 		const room = (phones[0].deserializeAttachment() || {}).room;
 		if (!room || !this.env.SUPABASE_SECRET_KEY) return;
@@ -871,6 +922,11 @@ export class RegiaRoom {
 			room: request.headers.get('x-pb-room') || '',
 			start: Date.now(),
 			msgs: 0,
+			id: crypto.randomUUID().slice(0, 8),
+			label: request.headers.get('x-pb-dev') || (role === 'obs' ? pc : 'Regista'),
+			kind: request.headers.get('x-pb-kind') || role,
+			canHear: false,
+			why: '',
 		});
 
 		if (role === 'obs') {
@@ -885,6 +941,8 @@ export class RegiaRoom {
 			this.broadcast({ t: 'obs', online: true });
 			await this.sendPcs();
 			this.sendViewers();
+		} else if (role === 'ic') {
+			server.send(JSON.stringify({ t: 'hello', perms, obs: this.ctx.getWebSockets('obs').length > 0 }));
 		} else {
 			const online = this.ctx.getWebSockets('obs').length > 0;
 			server.send(JSON.stringify({ t: 'hello', perms, obs: online }));
@@ -895,6 +953,7 @@ export class RegiaRoom {
 			this.sendViewers();
 			this.toObs({ t: 'need_state' });
 		}
+		this.sendDevices();
 		const proto = (request.headers.get('sec-websocket-protocol') || '').split(',')[0].trim();
 		return new Response(null, { status: 101, webSocket: client, headers: proto === 'pb' ? { 'sec-websocket-protocol': 'pb' } : {} });
 	}
@@ -991,6 +1050,7 @@ export class RegiaRoom {
 		} catch (e) {
 			return;
 		}
+		if (msg.t === 'ic_ready' || msg.t === 'ic' || msg.t === 'ic_devices') return this.intercom(ws, info, msg);
 		if (info.role === 'obs') {
 			// Passaggio della diretta a un altro PC dello stesso account
 			if (msg.t === 'handoff_pc' && typeof msg.to === 'string') {
@@ -1087,6 +1147,13 @@ export class RegiaRoom {
 			this.ctx.waitUntil(this.saveStat(done));
 		}
 		if (info.role === 'phone') this.sendViewers(ws);
+		if (info.id) {
+			const text = JSON.stringify({ t: 'ic_devices', list: this.devices().filter((d) => d.id !== info.id) });
+			for (const w of this.ctx.getWebSockets()) {
+				if (w === ws) continue;
+				try { w.send(text); } catch (e) {}
+			}
+		}
 		if (info.role === 'obs' && this.ctx.getWebSockets('obs').filter((w) => w !== ws).length === 0) {
 			this.state = null;
 			this.broadcast({ t: 'obs', online: false });

@@ -413,6 +413,8 @@ object Live {
             main.post {
                 if (liveSinceMs == 0L) liveSinceMs = System.currentTimeMillis()
                 phase = Phase.LIVE
+                // interfono della propria regia: si ascolta in cuffia mentre si è in diretta
+                Intercom.Listener.start(app)
                 status = ""
                 notifyChanged()
                 main.removeCallbacks(tick)
@@ -584,6 +586,7 @@ object Live {
 
     private fun endLive() {
         main.removeCallbacks(tick)
+        Intercom.Listener.stop()
         if (paused) setPaused(false)
         publishing = false
         val client = rtmp

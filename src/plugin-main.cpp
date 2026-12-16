@@ -38,6 +38,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include "dock.hpp"
 #include "precheck.hpp"
 #include "replay.hpp"
+#include "intercom.hpp"
 #include <QMessageBox>
 #include "phone_source.hpp"
 #include "regia.hpp"
@@ -243,6 +244,7 @@ static void on_frontend_event(enum obs_frontend_event event, void *)
 		Feed::instance().shutdown();
 		Marathon::instance().shutdown();
 		Regia::instance().shutdown();
+		intercom::stop();
 		Voice::instance().shutdown();
 		Assistant::instance().shutdown();
 		dock = nullptr;
@@ -317,6 +319,8 @@ bool obs_module_load(void)
 						 QMessageBox::information(main, QString::fromUtf8("Replay istantanei"),
 									  QString::fromUtf8("Il buffer replay è già pronto: si accende da solo con la diretta."));
 				 });
+		QObject::connect(menu->addAction(QString::fromUtf8("Interfono (voce del regista)")), &QAction::triggered,
+				 [main]() { intercom::settings(main); });
 		QObject::connect(menu->addAction(QString::fromUtf8("Controlla se sono pronto per la live")),
 				 &QAction::triggered, [main]() { precheck::showWindow(main); });
 		QObject::connect(menu->addAction(QString::fromUtf8("Timer maratona")), &QAction::triggered,

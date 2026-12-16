@@ -481,6 +481,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         }
         when (m.optString("t")) {
             "hello" -> {
+                main.post { icAnnounce() }
                 connected = true
                 backoff = 2_000
                 perms = m.optJSONObject("perms") ?: JSONObject()
@@ -504,6 +505,19 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
                         previewAt = System.currentTimeMillis()
                     }
                 } catch (_: Exception) {}
+                return
+            }
+            "ic_devices" -> {
+                icDevices = m.optJSONArray("list") ?: JSONArray()
+                if (m.has("me")) icMe = m.optString("me")
+                renderIntercom()
+                return
+            }
+            "ic" -> {
+                Intercom.play(activity, m)
+                renderIntercom()
+                main.removeCallbacks(icClear)
+                main.postDelayed(icClear, 1_600)
                 return
             }
             "layouts" -> {
@@ -978,6 +992,103 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
             .show()
     }
 
+    // --- Interfono: tieni premuto per parlare allo streamer (o agli altri registi) ---------------------
+    private var icDevices = JSONArray()
+    private var icMe = ""
+    private var icTarget = "all"
+    private var icBox: LinearLayout? = null
+    private var icTargetButton: MaterialButton? = null
+    private var icPtt: MaterialButton? = null
+    private var icListen: com.google.android.material.materialswitch.MaterialSwitch? = null
+    private val icClear = Runnable { renderIntercom() }
+
+    private fun icAnnounce() {
+        val want = icListen?.isChecked == true
+        val hp = Intercom.headphones(activity)
+        socket?.send(JSONObject().put("t", "ic_ready").put("canHear", want && hp)
+            .put("why", if (!want) "ascolto spento" else if (!hp) "senza cuffie" else "").toString())
+    }
+
+    private fun ensureIntercom() {
+        if (icBox != null) return
+        val parent = liveRow.parent as? LinearLayout ?: return
+        val box = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(6), 0, dp(6)) }
+        val tgt = MaterialButton(activity, null, com.google.android.material.R.attr.materialButtonOutlinedStyle)
+        tgt.isAllCaps = false
+        tgt.setOnClickListener { chooseIcTarget() }
+        val ptt = keyButton("Tieni premuto per parlare", R.drawable.ic_mic)
+        @Suppress("ClickableViewAccessibility")
+        ptt.setOnTouchListener { v, e ->
+            when (e.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> {
+                    if (!Intercom.canRecord(activity)) {
+                        activity.requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO), 77)
+                    } else if (Intercom.startTalking(activity, { t -> socket?.send(t) }, { icTarget })) {
+                        v.isPressed = true
+                        renderIntercom()
+                    }
+                    true
+                }
+                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
+                    Intercom.stopTalking()
+                    v.isPressed = false
+                    main.postDelayed({ renderIntercom() }, 150)
+                    true
+                }
+                else -> true
+            }
+        }
+        val listen = com.google.android.material.materialswitch.MaterialSwitch(activity).apply {
+            text = "Ascolta l'interfono qui (solo in cuffia)"
+            setOnCheckedChangeListener { _, _ -> icAnnounce() }
+        }
+        box.addView(tgt, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        box.addView(ptt, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(60)))
+        box.addView(listen)
+        parent.addView(box, minOf(parent.indexOfChild(pauseRow) + 1, parent.childCount),
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        icBox = box; icTargetButton = tgt; icPtt = ptt; icListen = listen
+        renderIntercom()
+    }
+
+    private fun icOthers() = (0 until icDevices.length()).mapNotNull { icDevices.optJSONObject(it) }.filter { it.optString("id") != icMe }
+
+    private fun chooseIcTarget() {
+        val others = icOthers()
+        val ids = listOf("all") + others.map { it.optString("id") }
+        val labels = listOf("Tutti quelli che ascoltano (${others.count { it.optBoolean("canHear") }})") + others.map {
+            it.optString("label") + if (it.optBoolean("canHear")) "" else " · " + it.optString("why").ifEmpty { "non ascolta" }
+        }
+        AlertDialog.Builder(activity)
+            .setTitle("A chi parli?")
+            .setItems(labels.toTypedArray()) { _, i ->
+                val o = if (i == 0) null else others[i - 1]
+                if (o != null && !o.optBoolean("canHear")) toast("${o.optString("label")} ora non può ascoltare: ${o.optString("why").ifEmpty { "non ascolta" }}.")
+                else { icTarget = ids[i]; renderIntercom() }
+            }
+            .show()
+    }
+
+    private fun renderIntercom() {
+        val box = icBox ?: return
+        val st = state
+        box.visibility = if (connected && (can("intercom") || channel?.ownerId == Auth.userId)) View.VISIBLE else View.GONE
+        val others = icOthers()
+        if (icTarget != "all" && others.none { it.optString("id") == icTarget }) icTarget = "all"
+        val name = if (icTarget == "all") "Tutti quelli che ascoltano (${others.count { it.optBoolean("canHear") }})"
+        else others.first { it.optString("id") == icTarget }.optString("label")
+        icTargetButton?.text = "Interfono → $name"
+        val talking = Intercom.isTalking
+        val hearing = System.currentTimeMillis() - Intercom.lastAt < 1_500
+        icPtt?.text = when {
+            talking -> "● Stai parlando…"
+            hearing -> "🎧 ${Intercom.lastFrom} parla"
+            else -> "Tieni premuto per parlare"
+        }
+        icPtt?.let { paintKey(it, talking, 0xFFFF4D6A.toInt()) }
+        if (st == null) return
+    }
+
     private fun showPrecheck(items: JSONArray) {
         lastPrecheck = items
         val box = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), 0) }
@@ -1320,6 +1431,8 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         ensureExtrasButton()
         ensurePrecheckButton()
         ensureArrangeButton()
+        ensureIntercom()
+        renderIntercom()
         ensureReplayButton()
         replayButton?.visibility = if (ready && can("scenes")) View.VISIBLE else View.GONE
         arrangeButton?.visibility = if (ready && can("scenes")) View.VISIBLE else View.GONE

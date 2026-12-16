@@ -301,6 +301,7 @@ class LiveController(
     private val go: MaterialButton = root.findViewById(R.id.liveGo)
     private val micButton: MaterialButton = root.findViewById(R.id.liveMic)
     private val pauseButton: MaterialButton = root.findViewById(R.id.livePause)
+    private val clearVoice = Runnable { render() }
     private val layoutButton: MaterialButton = root.findViewById(R.id.liveLayout)
     private val scenesScroll: View = root.findViewById(R.id.liveScenesScroll)
     private val scenesRow: LinearLayout = root.findViewById(R.id.liveScenes)
@@ -352,6 +353,12 @@ class LiveController(
         root.findViewById<View>(R.id.liveFlip).setOnClickListener { Live.switchCamera() }
         micButton.setOnClickListener { Live.micMuted = !Live.micMuted }
         pauseButton.setOnClickListener { Live.setPaused(!Live.paused) }
+        // interfono: scritta «Mario ti parla» mentre arriva la voce del regista (si sente solo in cuffia)
+        Intercom.Listener.onVoice = {
+            render()
+            root.removeCallbacks(clearVoice)
+            root.postDelayed(clearVoice, 1_600)
+        }
         root.findViewById<View>(R.id.liveChatToggle).setOnClickListener {
             chatOpen = !chatOpen
             render()
@@ -951,6 +958,11 @@ class LiveController(
             statusText.visibility = View.GONE
         }
 
+        if (System.currentTimeMillis() - Intercom.lastAt < 1_500) {
+            statusText.visibility = View.VISIBLE
+            statusText.text = if (Intercom.headphones(activity)) "🎧 ${Intercom.lastFrom} ti parla"
+            else "🎧 ${Intercom.lastFrom} ti sta parlando: collega le cuffie per sentirlo"
+        }
         chatRow.visibility = if (chatOpen) View.VISIBLE else View.GONE
         micButton.text = if (Live.micMuted) "Muto" else "Microfono"
         micButton.setIconResource(if (Live.micMuted) R.drawable.ic_mic_off else R.drawable.ic_mic)
