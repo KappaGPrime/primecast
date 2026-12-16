@@ -546,6 +546,7 @@ void Regia::publish(bool force)
 	}
 	st["studioMode"] = obs_frontend_preview_program_mode_active();
 	st["backupCam"] = extras::backupCamOn();
+	st["vcam"] = obs_frontend_virtualcam_active();
 	st["webcamDown"] = extras::webcamDown();
 	st["pc"] = extras::pcStatus();
 

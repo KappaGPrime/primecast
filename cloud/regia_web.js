@@ -160,6 +160,7 @@ body.wide #chatbox .card{margin-top:0!important}
 .card h3.ondah{display:grid;grid-template-columns:1fr auto 1fr;align-items:center}
 .ondah .ondar{display:flex;gap:8px;justify-content:flex-end}
 .card h3 .chbtn{border-color:rgba(255,200,61,.5);color:var(--yellow);font-weight:700;padding:4px 16px}
+.xrow button{font-size:13px}
 .postools{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:10px}
 .postools button{min-height:34px;padding:4px 10px;font-size:13px}
 .postools .sp{flex:1}
@@ -652,17 +653,6 @@ function fillChannel(m) {
 	if (t && !t.value) t.value = m.title || '';
 	if (g && !g.value) g.value = m.game || '';
 }
-function openExtras() {
-	const studio = st && st.studioMode;
-	let h = '<h3 style="margin-top:0">Funzioni speciali</h3>';
-	h += '<div class="it"><div class="n" style="white-space:normal">Telefono come webcam di riserva<div class="dim small">Il telefono prende il posto della webcam in tutte le scene. Poi dall\\'app manda la fotocamera al PC.</div></div><label class="sw"><input type="checkbox" id="xcam"' + (st && st.backupCam ? ' checked' : '') + '><span></span></label></div>';
-	h += '<div class="row" style="margin-top:10px"><button data-xa="screenshot">Foto dello schermo della diretta</button><button data-xa="' + (studio ? 'studio_off' : 'studio_on') + '">' + (studio ? 'Spegni' : 'Accendi') + ' la modalità studio</button></div>';
-	h += '<div class="row" style="margin-top:8px"><button data-xa="vcam_on">Accendi la fotocamera virtuale</button><button data-xa="vcam_off">Spegni la fotocamera virtuale</button></div>';
-	dialog(h, (d) => {
-		$('#xcam', d).onchange = (e) => send({ cmd: 'backup_cam', on: e.target.checked });
-		d.querySelectorAll('[data-xa]').forEach((b) => (b.onclick = () => { send({ cmd: 'obs_action', action: b.dataset.xa }); toast('Fatto'); }));
-	});
-}
 let asLog = [];
 function openAssistant() {
 	const draw = () => { const l = $('#aslog'); if (l) { l.innerHTML = (asLog.length ? asLog : ['<span class="dim">Scrivi cosa non va in OBS: l\\'assistente controlla il PC e ti risponde.</span>']).join('<br><br>'); l.scrollTop = l.scrollHeight; } };
@@ -785,7 +775,17 @@ function controlsRow(oneRow) {
 		h += '<button id="pause" class="' + (st.emergency ? 'on-orange' : '') + '">' + (st.emergency ? '▶ Riprendi' : '❚❚ Pausa') + '</button>' +
 			'<button id="mute" class="' + (mic.muted ? 'on-red' : '') + '"' + (mic.name ? '' : ' disabled') + '>' + (mic.muted ? '🔇 Muto' : '🎤 Microfono') + '</button>';
 	}
-	return h + '</div>';
+	h += '</div>';
+	// funzioni speciali insieme ai comandi della diretta
+	let x = '';
+	if (can('stream')) {
+		x += '<button data-xa="' + (st.studioMode ? 'studio_off' : 'studio_on') + '" class="' + (st.studioMode ? 'on-orange' : '') + '">' + (st.studioMode ? '◧ Studio acceso' : '◧ Modalità studio') + '</button>';
+		x += '<button data-xa="' + (st.vcam ? 'vcam_off' : 'vcam_on') + '" class="' + (st.vcam ? 'on-orange' : '') + '">' + (st.vcam ? '🎥 Cam virtuale accesa' : '🎥 Fotocamera virtuale') + '</button>';
+	}
+	if (can('sources')) x += '<button id="xcam" class="' + (st.backupCam ? 'on-orange' : '') + '" title="Il telefono prende il posto della webcam in tutte le scene">' + (st.backupCam ? '📱 Webcam di riserva attiva' : '📱 Webcam di riserva') + '</button>';
+	if (can('stream')) x += '<button data-xa="screenshot" title="Salva sul PC una foto di quello che sta andando in onda (nella cartella delle registrazioni)">📷 Foto della diretta</button>';
+	if (x && !oneRow) h += '<div class="row xrow" style="margin-top:8px">' + x + '</div>';
+	return h;
 }
 function render() {
 	const app = $('#app');
@@ -970,6 +970,12 @@ function bind() {
 	});
 	on('tmore', openTimer);
 	on('mch', openChannel);
+	document.querySelectorAll('[data-xa]').forEach((b) => (b.onclick = () => { send({ cmd: 'obs_action', action: b.dataset.xa }); if (b.dataset.xa === 'screenshot') toast('Foto della diretta salvata sul PC, nella cartella delle registrazioni.'); }));
+	on('xcam', () => {
+		const on = !st.backupCam;
+		if (on && !confirm('Il telefono prende il posto della webcam in tutte le scene (stessa posizione e misura). Poi dall\\'app manda la fotocamera al PC. Attivare?')) return;
+		send({ cmd: 'backup_cam', on: on });
+	});
 	document.querySelectorAll('[data-pos]').forEach((b) => (b.onclick = () => posAction(b.dataset.pos)));
 	document.querySelectorAll('[data-props]').forEach((b) => (b.onclick = () => openProps(b.dataset.props)));
 	document.querySelectorAll('[data-lockid]').forEach((b) => (b.onclick = () => send({ cmd: 'lock', scene: st.current, id: Number(b.dataset.lockid), name: b.dataset.lname, locked: b.dataset.locked !== '1' })));
@@ -1016,7 +1022,7 @@ function openMenu() {
 		'<div style="flex:1;min-width:0">Sei entrato come <b>' + esc(meName() || '?') + '</b><div class="dim small">con ' + esc(platName()) + '</div></div></div>' +
 		'<button id="swap" style="width:100%;margin-bottom:14px">Cambia account</button>' +
 		(st && obsOnline ? '<h3>Comandi</h3>' + (can('stream') ? '<button id="mas" style="width:100%;margin-bottom:6px">Assistente</button>' : '') +
-			'<button id="mex" style="width:100%;margin-bottom:6px">Funzioni speciali</button>' : '') +
+			'' : '') +
 		(channel && channel.own ? '<button id="mteam" style="width:100%;margin-bottom:14px">Registi del mio canale</button>' : '') + '<h3>Regie</h3>';
 	for (const c of channels) h += '<button data-ch="' + esc(c.owner) + '" style="width:100%;margin-bottom:6px;text-align:left' + (channel && c.owner === channel.owner ? ';border-color:var(--yellow)' : '') + '">' + esc(c.name) + ' <span class="dim small">· ' + (c.own ? 'il tuo canale' : 'sei regista') + '</span></button>';
 	h += '<p class="dim small">Per essere regista di un canale, il proprietario deve aggiungerti nella sua lista dei registi.</p><button id="out" style="width:100%">Esci dall\\'account</button>';
@@ -1025,7 +1031,7 @@ function openMenu() {
 		$('#out', d).onclick = logout;
 		$('#swap', d).onclick = logout;
 		const mb = (id, f) => { const e = $('#' + id, d); if (e) e.onclick = f; };
-		mb('mas', openAssistant); mb('mex', openExtras); mb('mteam', openTeam); // si torna alla scelta: Twitch mostra l'account e «Non sei tu?»
+		mb('mas', openAssistant); mb('mteam', openTeam); // si torna alla scelta: Twitch mostra l'account e «Non sei tu?»
 	});
 }
 function showPrecheck(items) {
