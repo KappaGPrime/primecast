@@ -14,8 +14,15 @@ jobs:
           curl -sf -H "x-admin: ${{ secrets.REPORTS_KEY }}" \
             "https://prime-broadcaster-files.killitaly.workers.dev/v1/reports?since=${{ inputs.since }}" -o segnalazioni.json
           python3 -c "import json;d=json.load(open('segnalazioni.json'));print(len(d),'segnalazioni')"
+      # Consumo del ponte del telefono negli ultimi 30 giorni (ore, GB, richieste a Cloudflare)
+      - run: |
+          curl -sf -H "x-admin: ${{ secrets.REPORTS_KEY }}" \
+            "https://prime-broadcaster-files.killitaly.workers.dev/v1/admin/relay?days=30" -o ponte.json || echo '[]' > ponte.json
+          python3 -c "import json;[print(r) for r in json.load(open('ponte.json'))]"
       - uses: actions/upload-artifact@v4
         with:
           name: segnalazioni
-          path: segnalazioni.json
+          path: |
+            segnalazioni.json
+            ponte.json
           retention-days: 7
