@@ -361,23 +361,41 @@ function send(cmd, done) {
 // ---------------------------------------------------------------- interfono
 // Tieni premuto per parlare: la voce va solo al dispositivo scelto e solo se lì è in cuffia.
 let icDevices = [], icMe = '', icTarget = store('pb_ic_target') || 'all', icListen = !!store('pb_ic_listen');
-let icCtx = null, icStream = null, icNode = null, icSrc = null, icTalking = false, icSeq = 0, icBuf = [], icNext = 0, icFrom = '', icFromAt = 0;
+let icCtx = null, icStream = null, icNode = null, icSrc = null, icTalking = false, icWant = false, icSeq = 0, icBuf = [], icNext = 0, icFrom = '', icFromAt = 0;
 function icReady() { if (ws && ws.readyState === 1) ws.send(JSON.stringify({ t: 'ic_ready', canHear: icListen, why: icListen ? '' : 'ascolto spento' })); }
 function icAudio() { if (!icCtx) icCtx = new (window.AudioContext || window.webkitAudioContext)(); if (icCtx.state === 'suspended') icCtx.resume(); return icCtx; }
 function b64(i16) { const u8 = new Uint8Array(i16.buffer); let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); }
+// Il tasto cambia subito aspetto mentre lo tieni premuto (la pagina non si ridisegna mentre parli)
+function pttLook(mode) {
+	const b = $('#ptt');
+	if (!b) return;
+	b.className = mode === 'talk' ? 'live' : mode === 'wait' ? 'on-orange' : 'main';
+	b.textContent = mode === 'talk' ? '● Stai parlando… lascia per finire' : mode === 'wait' ? 'Accendo il microfono…' : 'Tieni premuto per parlare';
+	const lv = $('#pttlv');
+	if (lv) { lv.parentNode.style.visibility = mode === 'talk' ? 'visible' : 'hidden'; if (mode !== 'talk') lv.style.width = '0'; }
+}
 async function icStart() {
 	if (icTalking) return;
+	pttLook('wait');
+	const others = icDevices.filter((d) => d.id !== icMe && d.canHear);
+	if (!others.length || (icTarget !== 'all' && !others.some((d) => d.id === icTarget)))
+		toast('Adesso nessuno può ascoltarti: sul PC scegli l\\'uscita qui sotto, oppure chi ascolta col telefono attiva l\\'ascolto con le cuffie.');
 	const ctx = icAudio();
 	try {
 		if (!icStream) icStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
-	} catch (e) { toast('Serve il permesso del microfono per parlare.'); return; }
-	icTalking = true; icBuf = []; render();
+	} catch (e) { pttLook('idle'); toast('Il microfono non si accende: dai il permesso al browser (icona del lucchetto accanto all\\'indirizzo) o controlla che non lo usi un altro programma.'); return; }
+	if (!icWant) { pttLook('idle'); return; } // hai già lasciato il tasto
+	icTalking = true; icBuf = []; pttLook('talk');
 	icSrc = ctx.createMediaStreamSource(icStream);
 	icNode = ctx.createScriptProcessor(4096, 1, 1);
 	const ratio = ctx.sampleRate / 16000;
 	icNode.onaudioprocess = (e) => {
 		if (!icTalking) return;
 		const inp = e.inputBuffer.getChannelData(0);
+		let peak = 0;
+		for (let i = 0; i < inp.length; i += 8) peak = Math.max(peak, Math.abs(inp[i]));
+		const lv = $('#pttlv');
+		if (lv) lv.style.width = Math.min(100, Math.round(peak * 140)) + '%'; // livello del microfono: se si muove, ti sente
 		for (let i = 0; i < inp.length / ratio; i++) icBuf.push(inp[Math.floor(i * ratio)]);
 		while (icBuf.length >= 1600) {
 			const chunk = icBuf.splice(0, 1600);
@@ -389,9 +407,11 @@ async function icStart() {
 	icSrc.connect(icNode); icNode.connect(ctx.destination);
 }
 function icStop() {
-	if (!icTalking) return;
+	icWant = false;
+	if (!icTalking) { pttLook('idle'); return; }
 	icTalking = false;
 	try { icSrc.disconnect(); icNode.disconnect(); } catch (e) {}
+	pttLook('idle');
 	if (ws && ws.readyState === 1) ws.send(JSON.stringify({ t: 'ic', to: icTarget, seq: ++icSeq, pcm: '', end: true }));
 	render();
 }
@@ -507,7 +527,7 @@ function render() {
 		cInter = '<div class="card" style="margin-top:12px"><h3>Interfono<span class="sp"></span>' + (icFrom && Date.now() - icFromAt < 1500 ? '<span class="badge ok">' + esc(icFrom) + ' parla</span>' : '') + '</h3>' +
 			'<select id="ictgt"><option value="all">' + (wide ? 'Tutti' : 'Tutti quelli che ascoltano') + ' (' + hearing.length + ')</option>' + others.map((d) => '<option value="' + esc(d.id) + '"' + (d.id === icTarget ? ' selected' : '') + (d.canHear ? '' : ' disabled') + '>' + esc(d.label) + (d.canHear ? '' : ' · ' + esc(d.why || 'non ascolta')) + '</option>').join('') + '</select>' +
 			icOutputSelect() +
-			'<button id="ptt" class="' + (icTalking ? 'live' : 'main') + '" style="width:100%;margin-top:8px;min-height:64px;font-size:17px;user-select:none;-webkit-user-select:none;touch-action:none">' + (icTalking ? '● Stai parlando…' : 'Tieni premuto per parlare') + '</button>' +
+			'<button id="ptt" class="' + (icTalking ? 'live' : 'main') + '" style="width:100%;margin-top:8px;min-height:64px;font-size:17px;user-select:none;-webkit-user-select:none;touch-action:none">' + (icTalking ? '● Stai parlando… lascia per finire' : 'Tieni premuto per parlare') + '</button><div class="meter" style="visibility:hidden"><i id="pttlv"></i></div>' +
 			'<label style="display:flex;gap:8px;align-items:center;margin-top:10px" class="small"><input type="checkbox" id="iclisten"' + (icListen ? ' checked' : '') + '> ' + (wide ? 'Ascolto qui (con le cuffie)' : 'Ascolta l\\'interfono qui: ho le cuffie (con l\\'altoparlante la voce finirebbe nei microfoni)') + '</label></div>';
 	}
 	let cScene = '';
@@ -650,7 +670,7 @@ function bind() {
 	on('arr', openArrange);
 	const ptt = $('#ptt');
 	if (ptt) {
-		ptt.onpointerdown = (e) => { e.preventDefault(); try { ptt.setPointerCapture(e.pointerId); } catch (x) {} icStart(); };
+		ptt.onpointerdown = (e) => { e.preventDefault(); try { ptt.setPointerCapture(e.pointerId); } catch (x) {} icWant = true; icStart(); };
 		ptt.onpointerup = ptt.onpointercancel = () => icStop();
 		ptt.oncontextmenu = (e) => e.preventDefault();
 	}
