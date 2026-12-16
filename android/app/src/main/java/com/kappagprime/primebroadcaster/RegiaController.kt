@@ -506,6 +506,10 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
                 } catch (_: Exception) {}
                 return
             }
+            "layouts" -> {
+                layouts = m.optJSONObject("data") ?: JSONObject()
+                structureKey = ""
+            }
             "obs" -> {
                 obsOnline = m.optBoolean("online")
                 if (!obsOnline) {
@@ -908,6 +912,72 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         precheckButton = b
     }
 
+    // --- Replay istantanei: salva gli ultimi secondi e rimandali in onda (buffer replay di OBS) ---
+    private var replayButton: MaterialButton? = null
+
+    private fun ensureReplayButton() {
+        if (replayButton != null) return
+        val parent = liveRow.parent as? LinearLayout ?: return
+        val b = MaterialButton(activity, null, com.google.android.material.R.attr.materialButtonOutlinedStyle)
+        b.text = "Replay"
+        b.setOnClickListener { openReplay() }
+        parent.addView(b, minOf(parent.indexOfChild(pauseRow) + 1, parent.childCount),
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        replayButton = b
+    }
+
+    private fun openReplay() {
+        val r = state?.optJSONObject("replay")
+        if (r == null) {
+            toast("Aggiorna il plugin sul PC per usare i replay.")
+            return
+        }
+        val box = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), 0) }
+        val status = when {
+            !r.optBoolean("configured") -> "Il buffer replay non è impostato in OBS: sul PC apri Strumenti › Prime Broadcaster › «Replay istantanei: buffer a 60 secondi»."
+            r.optBoolean("active") -> "Buffer acceso: OBS tiene gli ultimi ${r.optInt("seconds")} secondi."
+            else -> "Buffer spento: si accende da solo quando parte la diretta."
+        }
+        box.addView(TextView(activity).apply { text = status; setPadding(0, 0, 0, dp(8)) })
+        box.addView(MaterialButton(activity).apply {
+            text = "Salva gli ultimi secondi"
+            isEnabled = r.optBoolean("active")
+            setOnClickListener { send(JSONObject().put("cmd", "replay_save")); toast("Replay in salvataggio…") }
+        })
+        val saved = r.optJSONArray("saved") ?: JSONArray()
+        val slow = CheckBox(activity).apply { text = "Al rallentatore (50%)" }
+        if (saved.length() > 0) {
+            box.addView(TextView(activity).apply {
+                text = "Manda in onda l'ultimo replay (${saved.optJSONObject(0)?.optString("name")}); alla fine torna la scena di prima:"
+                setPadding(0, dp(12), 0, dp(4))
+            })
+            val row = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
+            for (sec in listOf(15, 30, 60)) {
+                row.addView(MaterialButton(activity, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+                    text = "$sec s"
+                    setOnClickListener { send(JSONObject().put("cmd", "replay_play").put("seconds", sec).put("slow", slow.isChecked)) }
+                }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) })
+            }
+            box.addView(row)
+            box.addView(slow)
+            val fmt = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.ITALY)
+            box.addView(TextView(activity).apply {
+                text = "Salvati di recente:\n" + (0 until saved.length()).joinToString("\n") { i ->
+                    val o = saved.optJSONObject(i)
+                    "• " + fmt.format(java.util.Date((o?.optLong("time") ?: 0) * 1000)) + "  " + o?.optString("name")
+                }
+                setPadding(0, dp(12), 0, 0)
+            })
+        } else {
+            box.addView(TextView(activity).apply { text = "Nessun replay salvato finora."; setPadding(0, dp(12), 0, 0) })
+        }
+        AlertDialog.Builder(activity)
+            .setTitle("Replay")
+            .setView(ScrollView(activity).apply { addView(box) })
+            .setPositiveButton("Chiudi", null)
+            .show()
+    }
+
     private fun showPrecheck(items: JSONArray) {
         lastPrecheck = items
         val box = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), 0) }
@@ -1007,9 +1077,6 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
             text = t
             setOnClickListener { send(JSONObject().put("cmd", "obs_action").put("action", a)); toast("Fatto") }
         }
-        box.addView(label("Replay: OBS tiene in memoria gli ultimi secondi della diretta; quando succede qualcosa di bello lo salvi come video (la durata si sceglie in OBS, Impostazioni › Uscita › Buffer replay)."))
-        box.addView(action("1. Accendi il replay", "replay_start"))
-        box.addView(action("2. Salva gli ultimi secondi in un video", "replay_save"))
         box.addView(action("Foto dello schermo della diretta", "screenshot"))
         val studioOn = st?.optBoolean("studioMode") == true
         box.addView(action(if (studioOn) "Spegni la modalità studio" else "Accendi la modalità studio", if (studioOn) "studio_off" else "studio_on"))
@@ -1252,6 +1319,10 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         ensureAssistantButton()
         ensureExtrasButton()
         ensurePrecheckButton()
+        ensureArrangeButton()
+        ensureReplayButton()
+        replayButton?.visibility = if (ready && can("scenes")) View.VISIBLE else View.GONE
+        arrangeButton?.visibility = if (ready && can("scenes")) View.VISIBLE else View.GONE
         precheckButton?.visibility = if (ready && can("stream")) View.VISIBLE else View.GONE
         extrasText?.text = pcStatusText()
         state?.let { st ->
@@ -1285,7 +1356,13 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
 
         val scenes = st?.optJSONArray("scenes") ?: JSONArray()
         val audio = st?.optJSONArray("audio") ?: JSONArray()
-        val items = st?.optJSONArray("items") ?: JSONArray()
+        val layout = currentLayout()
+        // fonti nascoste nella disposizione della regia (restano in OBS, qui non si vedono)
+        val hiddenItems = layout.optJSONArray("hiddenItems")?.let { h -> (0 until h.length()).map { h.optString(it) }.toSet() } ?: emptySet()
+        val allItems = st?.optJSONArray("items") ?: JSONArray()
+        val items = JSONArray().also { out ->
+            for (i in 0 until allItems.length()) allItems.optJSONObject(i)?.let { if (it.optString("name") !in hiddenItems) out.put(it) }
+        }
         val current = st?.optString("current").orEmpty()
 
         scenesTitle.visibility = if (ready && can("scenes")) View.VISIBLE else View.GONE
@@ -1304,11 +1381,11 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         for (i in 0 until scenes.length()) key.append(scenes.optString(i)).append('\u0001')
         key.append('\u0002')
         for (i in 0 until audio.length()) key.append(audio.optJSONObject(i)?.optString("name")).append('\u0001')
-        key.append('\u0002').append(current)
+        key.append('\u0002').append(current).append('\u0002').append(layout.toString())
         for (i in 0 until items.length()) key.append(items.optJSONObject(i)?.optLong("id")).append('\u0001')
         if (key.toString() != structureKey) {
             structureKey = key.toString()
-            buildScenes(scenes)
+            buildScenes(scenes, layout)
             buildAudio(audio)
             buildItems(items, current)
         }
@@ -1350,10 +1427,148 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         b.cornerRadius = dp(if (onAir) 16 else 22)
     }
 
-    private fun buildScenes(scenes: JSONArray) {
+    // --- disposizione della regia: ordine, scene e fonti nascoste, colori, grandezza dei tasti ---
+    // Una per raccolta di scene di OBS, salvata nella stanza della regia: la vedono uguale tutti i registi.
+    private var layouts = JSONObject()
+    private var arrangeButton: MaterialButton? = null
+
+    private fun currentLayout(): JSONObject =
+        layouts.optJSONObject(state?.optString("collection").orEmpty()) ?: JSONObject()
+
+    // Scene nell'ordine scelto: [codice, nome]; le nuove scene di OBS finiscono in fondo da sole
+    private fun orderedScenes(scenes: JSONArray, layout: JSONObject): List<Pair<String, String>> {
+        val ids = state?.optJSONArray("sceneIds")
+        val all = (0 until scenes.length()).map { i ->
+            val id = ids?.optString(i).orEmpty().ifEmpty { scenes.optString(i) }
+            id to scenes.optString(i)
+        }
+        val order = layout.optJSONArray("order")?.let { o -> (0 until o.length()).map { o.optString(it) } } ?: emptyList()
+        val pos = order.withIndex().associate { it.value to it.index }
+        return all.sortedBy { pos[it.first] ?: (10_000 + all.indexOf(it)) }
+    }
+
+    private val SCENE_COLORS = listOf(
+        "" to "Normale", "#FF4D6A" to "Rosso", "#FF9F1A" to "Arancione", "#FFC83D" to "Giallo",
+        "#3CDC8C" to "Verde", "#4DA3FF" to "Azzurro", "#B07CFF" to "Viola"
+    )
+
+    private fun ensureArrangeButton() {
+        if (arrangeButton != null) return
+        val parent = scenesBox.parent as? LinearLayout ?: return
+        val b = MaterialButton(activity, null, com.google.android.material.R.attr.borderlessButtonStyle)
+        b.text = "Sistema i tasti della regia"
+        b.isAllCaps = false
+        b.setTextColor(ContextCompat.getColor(activity, R.color.pb_text))
+        b.setOnClickListener { openArrange() }
+        parent.addView(b, parent.indexOfChild(scenesBox) + 1,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { gravity = android.view.Gravity.END })
+        arrangeButton = b
+    }
+
+    private fun openArrange() {
+        val st = state ?: return
+        val coll = st.optString("collection")
+        val layout = JSONObject(currentLayout().toString())
+        val rows = orderedScenes(st.optJSONArray("scenes") ?: JSONArray(), layout).toMutableList()
+        val hidden = layout.optJSONArray("hidden")?.let { h -> (0 until h.length()).map { h.optString(it) } }?.toMutableSet() ?: mutableSetOf()
+        val colors = layout.optJSONObject("colors") ?: JSONObject()
+        val hiddenItems = layout.optJSONArray("hiddenItems")?.let { h -> (0 until h.length()).map { h.optString(it) } }?.toMutableSet() ?: mutableSetOf()
+        var size = layout.optString("size", "m")
+
+        val box = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(8), dp(16), 0) }
+        fun label(t: String) = TextView(activity).apply { text = t; setPadding(0, dp(10), 0, dp(4)); setTypeface(typeface, android.graphics.Typeface.BOLD) }
+        box.addView(label("Grandezza dei tasti"))
+        val sizes = listOf("s" to "Piccoli", "m" to "Medi", "l" to "Grandi")
+        val sizeGroup = android.widget.RadioGroup(activity).apply { orientation = LinearLayout.HORIZONTAL }
+        sizes.forEachIndexed { i, (k, t) ->
+            sizeGroup.addView(android.widget.RadioButton(activity).apply { id = 1000 + i; text = t; isChecked = k == size })
+        }
+        sizeGroup.setOnCheckedChangeListener { _, id -> size = sizes[id - 1000].first }
+        box.addView(sizeGroup)
+
+        box.addView(label("Scene (frecce per l'ordine, spunta per mostrarla, colore)"))
+        val list = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+        box.addView(list)
+        fun fill() {
+            list.removeAllViews()
+            rows.forEachIndexed { i, (id, name) ->
+                val r = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL }
+                fun arrow(t: String, enabled: Boolean, move: Int) = MaterialButton(activity, null, com.google.android.material.R.attr.borderlessButtonStyle).apply {
+                    text = t; minWidth = 0; minimumWidth = 0; setPadding(dp(6), 0, dp(6), 0); isEnabled = enabled
+                    setOnClickListener { rows.add(i + move, rows.removeAt(i)); fill() }
+                }
+                r.addView(arrow("▲", i > 0, -1))
+                r.addView(arrow("▼", i < rows.size - 1, 1))
+                r.addView(CheckBox(activity).apply {
+                    text = name
+                    isChecked = id !in hidden
+                    setOnCheckedChangeListener { _, on -> if (on) hidden.remove(id) else hidden.add(id) }
+                }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                val c = MaterialButton(activity, null, com.google.android.material.R.attr.borderlessButtonStyle)
+                fun paint() {
+                    val hex = colors.optString(id)
+                    c.text = SCENE_COLORS.firstOrNull { it.first == hex }?.second ?: "Normale"
+                    c.setTextColor(if (hex.isEmpty()) ContextCompat.getColor(activity, R.color.pb_text) else Color.parseColor(hex))
+                }
+                paint()
+                c.setOnClickListener {
+                    val idx = SCENE_COLORS.indexOfFirst { it.first == colors.optString(id) }
+                    val next = SCENE_COLORS[(idx + 1) % SCENE_COLORS.size].first
+                    if (next.isEmpty()) colors.remove(id) else colors.put(id, next)
+                    paint()
+                }
+                r.addView(c)
+                list.addView(r)
+            }
+        }
+        fill()
+
+        val items = st.optJSONArray("items") ?: JSONArray()
+        if (items.length() > 0) {
+            box.addView(label("Fonti della scena in onda da mostrare nella regia"))
+            for (i in 0 until items.length()) {
+                val n = items.optJSONObject(i)?.optString("name") ?: continue
+                box.addView(CheckBox(activity).apply {
+                    text = n
+                    isChecked = n !in hiddenItems
+                    setOnCheckedChangeListener { _, on -> if (on) hiddenItems.remove(n) else hiddenItems.add(n) }
+                })
+            }
+        }
+
+        AlertDialog.Builder(activity)
+            .setTitle("Tasti della regia · $coll")
+            .setView(ScrollView(activity).apply { addView(box) })
+            .setPositiveButton("Salva") { _, _ ->
+                val out = JSONObject()
+                    .put("order", JSONArray(rows.map { it.first }))
+                    .put("hidden", JSONArray(hidden.toList()))
+                    .put("colors", colors)
+                    .put("hiddenItems", JSONArray(hiddenItems.toList()))
+                    .put("size", size)
+                layouts.put(coll, out) // si vede subito, poi arriva a tutti dal server
+                structureKey = ""
+                render()
+                socket?.send(JSONObject().put("t", "layout_set").put("collection", coll).put("layout", out).toString())
+            }
+            .setNeutralButton("Come in OBS") { _, _ ->
+                layouts.remove(coll)
+                structureKey = ""
+                render()
+                socket?.send(JSONObject().put("t", "layout_set").put("collection", coll).put("layout", JSONObject()).toString())
+            }
+            .setNegativeButton("Annulla", null)
+            .show()
+    }
+
+    private fun buildScenes(scenes: JSONArray, layout: JSONObject) {
         scenesBox.removeAllViews()
-        for (i in 0 until scenes.length()) {
-            val name = scenes.optString(i)
+        val hidden = layout.optJSONArray("hidden")?.let { h -> (0 until h.length()).map { h.optString(it) }.toSet() } ?: emptySet()
+        val colors = layout.optJSONObject("colors") ?: JSONObject()
+        val size = layout.optString("size", "m")
+        scenesBox.columnCount = when (size) { "s" -> 4; "l" -> 2; else -> 3 }
+        for ((id, name) in orderedScenes(scenes, layout)) {
+            if (id in hidden) continue
             val b = MaterialButton(activity)
             b.text = name
             b.tag = name
@@ -1367,13 +1582,15 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
             b.cornerRadius = dp(14)
             b.setTextColor(ContextCompat.getColor(activity, R.color.pb_text))
             styleScene(b, name == state?.optString("current"))
+            colors.optString(id).takeIf { it.isNotEmpty() }?.let { b.setTextColor(Color.parseColor(it)) }
             b.setOnClickListener { send(JSONObject().put("cmd", "scene").put("name", name)) }
             val lp = android.widget.GridLayout.LayoutParams(
                 android.widget.GridLayout.spec(android.widget.GridLayout.UNDEFINED),
                 android.widget.GridLayout.spec(android.widget.GridLayout.UNDEFINED, 1f)
             )
             lp.width = 0
-            lp.height = dp(46)
+            lp.height = dp(when (size) { "s" -> 38; "l" -> 64; else -> 46 })
+            if (size == "l") b.textSize = 15f
             lp.setMargins(dp(4), dp(4), dp(4), dp(4))
             scenesBox.addView(b, lp)
         }

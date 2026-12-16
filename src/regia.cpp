@@ -3,6 +3,7 @@
 #include "marathon.hpp"
 #include "extras.hpp"
 #include "precheck.hpp"
+#include "replay.hpp"
 #include "claude_dock.hpp"
 #include <thread>
 #include <QUrl>
@@ -442,10 +443,20 @@ void Regia::publish(bool force)
 	QJsonArray scenes;
 	struct obs_frontend_source_list list = {};
 	obs_frontend_get_scenes(&list);
-	for (size_t i = 0; i < list.sources.num; i++)
+	// codici fissi delle scene: la disposizione della regia non si perde se una scena viene rinominata
+	QJsonArray sceneIds;
+	for (size_t i = 0; i < list.sources.num; i++) {
 		scenes.append(sourceName(list.sources.array[i]));
+		sceneIds.append(QString::fromUtf8(obs_source_get_uuid(list.sources.array[i])));
+	}
 	obs_frontend_source_list_free(&list);
 	st["scenes"] = scenes;
+	st["sceneIds"] = sceneIds;
+	{
+		char *coll = obs_frontend_get_current_scene_collection();
+		st["collection"] = QString::fromUtf8(coll ? coll : "");
+		bfree(coll);
+	}
 
 	obs_source_t *current = obs_frontend_get_current_scene();
 	QJsonArray items;
@@ -507,6 +518,7 @@ void Regia::publish(bool force)
 	}
 	st["feed"] = Feed::instance().recentJson(25);
 	st["emergency"] = extras::emergencyOn();
+	st["replay"] = replay::state();
 	{
 		QString mic = extras::mainMic();
 		bool micMuted = false;
@@ -957,6 +969,14 @@ void Regia::runCommand(const QString &json)
 			ok = false, error = "assistente non disponibile";
 	} else if (cmd == "emergency") {
 		extras::emergency(m.value("on").toBool());
+	} else if (cmd == "replay_save") {
+		QString e;
+		if (!replay::save(e))
+			ok = false, error = e;
+	} else if (cmd == "replay_play") {
+		QString e;
+		if (!replay::play(m.value("seconds").toInt(15), m.value("slow").toBool(), e))
+			ok = false, error = e;
 	} else if (cmd == "precheck") {
 		// risultato al telefono che l'ha chiesto, come per l'assistente
 		QJsonArray items = precheck::run();
@@ -970,8 +990,11 @@ void Regia::runCommand(const QString &json)
 		QString a = m.value("action").toString();
 		if (a == "studio_on" || a == "studio_off")
 			obs_frontend_set_preview_program_mode(a == "studio_on");
-		else if (a == "replay_save")
-			obs_frontend_replay_buffer_save();
+		else if (a == "replay_save") {
+			QString e;
+			if (!replay::save(e))
+				ok = false, error = e;
+		}
 		else if (a == "replay_start")
 			obs_frontend_replay_buffer_start();
 		else if (a == "screenshot")

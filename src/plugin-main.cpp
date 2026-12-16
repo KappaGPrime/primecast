@@ -37,6 +37,8 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include "auth.hpp"
 #include "dock.hpp"
 #include "precheck.hpp"
+#include "replay.hpp"
+#include <QMessageBox>
 #include "phone_source.hpp"
 #include "regia.hpp"
 #include "handoff.hpp"
@@ -173,6 +175,7 @@ static void groupDocksMenu()
 
 static void on_frontend_event(enum obs_frontend_event event, void *)
 {
+	replay::onEvent(event);
 	switch (event) {
 	case OBS_FRONTEND_EVENT_STREAMING_STOPPING:
 		Assistant::userStoppedStream = true; // fermata da te: non è una live saltata
@@ -307,6 +310,12 @@ bool obs_module_load(void)
 					 QWidget *d = ClaudeDock::window(main);
 					 d->show();
 					 d->raise();
+				 });
+		QObject::connect(menu->addAction(QString::fromUtf8("Replay istantanei: buffer a 60 secondi")),
+				 &QAction::triggered, [main]() {
+					 if (replay::setup(main))
+						 QMessageBox::information(main, QString::fromUtf8("Replay istantanei"),
+									  QString::fromUtf8("Il buffer replay è già pronto: si accende da solo con la diretta."));
 				 });
 		QObject::connect(menu->addAction(QString::fromUtf8("Controlla se sono pronto per la live")),
 				 &QAction::triggered, [main]() { precheck::showWindow(main); });

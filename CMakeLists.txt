@@ -65,6 +65,7 @@ target_sources(
     src/reports.cpp
     src/extras.cpp
     src/precheck.cpp
+    src/replay.cpp
     src/switches.cpp
     src/switches.hpp
     src/extras.hpp

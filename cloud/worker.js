@@ -571,6 +571,8 @@ const CMD_PERM = {
 	backup_cam: 'sources',
 	obs_action: 'stream',
 	precheck: 'stream',
+	replay_play: 'scenes',
+	replay_save: 'scenes',
 };
 
 // Comando a OBS con una semplice richiesta (per il passaggio telefono ↔ PC): risponde quando OBS ha eseguito.
@@ -876,6 +878,8 @@ export class RegiaRoom {
 		} else {
 			const online = this.ctx.getWebSockets('obs').length > 0;
 			server.send(JSON.stringify({ t: 'hello', perms, obs: online }));
+			const layouts = await this.ctx.storage.get('layouts');
+			if (layouts) server.send(JSON.stringify({ t: 'layouts', data: layouts }));
 			// Lo stato in memoria subito (se c'è), poi comunque uno fresco da OBS
 			if (this.state) server.send(this.state);
 			this.sendViewers();
@@ -1018,6 +1022,19 @@ export class RegiaRoom {
 			return;
 		}
 		// telefono
+		// Disposizione della regia (ordine, scene e fonti nascoste, colori, grandezza), una per raccolta
+		// di scene di OBS e uguale per tutti i registi: la cambia il proprietario o chi può cambiare scena.
+		if (msg.t === 'layout_set') {
+			if (!info.owner && !(info.perms || {}).scenes) return;
+			const coll = String(msg.collection || '').slice(0, 120);
+			const text = JSON.stringify(msg.layout || {});
+			if (!coll || text.length > 20000) return;
+			const all = (await this.ctx.storage.get('layouts')) || {};
+			all[coll] = msg.layout;
+			await this.ctx.storage.put('layouts', all);
+			this.broadcast({ t: 'layouts', data: all });
+			return;
+		}
 		if (msg.t === 'perms_changed' && info.owner) {
 			await this.refreshPerms();
 			return;
