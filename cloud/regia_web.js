@@ -574,6 +574,10 @@ document.addEventListener('keydown', (e) => {
 	e.preventDefault();
 	posPend.dx += d[0]; posPend.dy += d[1]; posFlush(false);
 });
+function posButton() {
+	if (!can('sources')) return '';
+	return '<button id="posb" class="' + (posMode ? 'on-orange' : '') + '" style="min-height:30px;padding:4px 10px;font-size:12px;text-transform:none;letter-spacing:0">✥ ' + (posMode ? 'Fine posizioni' : 'Posiziona') + '</button>';
+}
 function posTools() {
 	return '<div class="postools"><span class="small">Fonte: <b id="posname"></b></span><span class="sp"></span>' +
 		'<button data-pos="lock">🔒 Lucchetto</button><button data-pos="smaller">− Più piccola</button><button data-pos="bigger">+ Più grande</button>' +
@@ -763,7 +767,7 @@ function sourceToggles() {
 	let h = '';
 	for (const it of st.items || []) {
 		if (hid.includes(it.name)) continue;
-		h += '<div class="it"><div class="n">' + esc(it.name) + '</div><button class="mini" title="Lucchetto" data-lockid="' + it.id + '" data-lname="' + esc(it.name) + '" data-locked="' + (it.locked ? 1 : 0) + '">' + (it.locked ? '🔒' : '🔓') + '</button><button class="mini" title="Proprietà" data-props="' + esc(it.name) + '">⚙</button><label class="sw"><input type="checkbox" data-item=""' + it.id + '" data-iname="' + esc(it.name) + '"' + (it.visible ? ' checked' : '') + '><span></span></label></div>';
+		h += '<div class="it"><div class="n">' + esc(it.name) + '</div><button class="mini' + (it.locked ? ' on-red' : '') + '" title="' + (it.locked ? 'Bloccata: clicca per sbloccare' : 'Clicca per bloccare') + '" data-lockid="' + it.id + '" data-lname="' + esc(it.name) + '" data-locked="' + (it.locked ? 1 : 0) + '">' + (it.locked ? '🔒' : '🔓') + '</button><button class="mini" title="Proprietà" data-props="' + esc(it.name) + '">⚙</button><label class="sw"><input type="checkbox" data-item="' + it.id + '" data-iname="' + esc(it.name) + '"' + (it.visible ? ' checked' : '') + '><span></span></label></div>';
 	}
 	return h;
 }
@@ -806,7 +810,7 @@ function render() {
 		bindHeader(); lastHtml = ''; chatCard(''); sideBox(''); return;
 	}
 	// --- i riquadri (si mettono insieme sotto, in colonna sul telefono o come in OBS sul PC)
-	let cOnda = '<div class="card"><h3>In onda<span class="sp"></span>' + (can('sources') ? '<button id="posb" class="' + (posMode ? 'on-orange' : '') + '">✥ ' + (posMode ? 'Fine posizioni' : 'Posiziona') + '</button>' : '') + '<button id="pvq" title="Qualità dell\\'anteprima">⚙</button><button id="pvt">' + (previewOn ? 'Nascondi anteprima' : 'Mostra anteprima') + '</button><button id="fs">Schermo intero</button></h3>';
+	let cOnda = '<div class="card"><h3>In onda<span class="sp"></span>' + '<button id="pvq" title="Qualità dell\\'anteprima">⚙</button><button id="pvt">' + (previewOn ? 'Nascondi anteprima' : 'Mostra anteprima') + '</button><button id="fs">Schermo intero</button></h3>';
 	if (previewOn) cOnda += '<div class="preview" id="pvslot"><span>Anteprima in arrivo…</span></div>';
 	if (posMode && previewOn) cOnda += posTools();
 	cOnda += controlsRow();
@@ -853,7 +857,7 @@ function render() {
 	}
 	let cFonti = '';
 	if (can('sources') && (st.items || []).length)
-		cFonti = '<div class="card" style="margin-top:12px"><h3>Fonti · ' + esc(st.current) + '</h3><div class="list">' + sourceToggles() + '</div></div>';
+		cFonti = '<div class="card" style="margin-top:12px"><h3>Fonti · ' + esc(st.current) + '<span class="sp"></span>' + posButton() + '</h3><div class="list">' + sourceToggles() + '</div></div>';
 	let cTimer = '';
 	if (can('stream') && st.timer && st.timer.active) {
 		cTimer = '<div class="card" style="margin-top:12px"><h3>Timer maratona<span class="sp"></span><button id="tmore">Altro…</button></h3><div id="tleft" class="tleft" style="font-size:32px;font-weight:800;color:var(--yellow)"></div>' +
@@ -873,8 +877,8 @@ function render() {
 		// schermo intero: anteprima grande, tasti rapidi intorno che spariscono quando non muovi il mouse
 		h = '<div id="fsv" class="fsv' + (fsIdle ? ' idle' : '') + '"><div class="preview" id="pvslot"><span>Anteprima in arrivo…</span></div>' +
 			'<div class="ov fstop"><b>' + esc(channel ? channel.name : '') + '</b>' + (live ? '<span class="badge live">LIVE</span>' : '') + (rec ? '<span class="badge rec">REC</span>' : '') + (st.emergency ? '<span class="badge warn">PAUSA</span>' : '') +
-			'<span class="sp"></span>' + (can('sources') ? '<button id="posb" class="' + (posMode ? 'on-orange' : '') + '">✥ ' + (posMode ? 'Fine posizioni' : 'Posiziona') + '</button>' : '') + '<button id="pvq" title="Qualità dell\\'anteprima">⚙</button><button id="fsx">✕ Esci dallo schermo intero</button></div>';
-		if (can('sources') && (st.items || []).length) h += '<div class="ov fsside"><div class="dim small" style="margin-bottom:6px">Fonti · ' + esc(st.current) + '</div><div class="list">' + sourceToggles() + '</div></div>';
+			'<span class="sp"></span><button id="pvq" title="Qualità dell\\'anteprima">⚙</button><button id="fsx">✕ Esci dallo schermo intero</button></div>';
+		if (can('sources') && (st.items || []).length) h += '<div class="ov fsside"><div class="dim small" style="margin-bottom:6px;display:flex;align-items:center;gap:8px">Fonti · ' + esc(st.current) + '<span style="flex:1"></span>' + posButton() + '</div><div class="list">' + sourceToggles() + '</div></div>';
 		h += '<div class="ov fsbottom">' + (can('scenes') ? '<div class="fsscenes">' + sceneButtons() + '</div>' : '') + (posMode ? posTools() : '') + controlsRow(true) + '</div></div>';
 	} else if (wide) {
 		// sotto le scene: interfono e timer affiancati, sotto il PC; le attività nella colonna accanto alla chat
@@ -956,7 +960,11 @@ function bind() {
 	on('fs', fsEnter);
 	on('fsx', fsExit);
 	on('pvq', openQuality);
-	on('posb', () => { posMode = !posMode; if (posMode) previewOn = true; lastHtml = ''; render(); });
+	on('posb', () => {
+		posMode = !posMode; if (posMode) previewOn = true; lastHtml = ''; render();
+		const sl = $('#pvslot');
+		if (posMode && sl && !fsMode) { const r = sl.getBoundingClientRect(); if (r.top < 0 || r.bottom > innerHeight) sl.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+	});
 	on('tmore', openTimer);
 	document.querySelectorAll('[data-pos]').forEach((b) => (b.onclick = () => posAction(b.dataset.pos)));
 	document.querySelectorAll('[data-props]').forEach((b) => (b.onclick = () => openProps(b.dataset.props)));
