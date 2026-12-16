@@ -55,6 +55,11 @@ class MainActivity : AppCompatActivity() {
     private val prefs by lazy { getSharedPreferences("settings", MODE_PRIVATE) }
     private var loggingIn = false
     private var previewAttached = false
+    private var started = false
+    // Anteprima della fotocamera prima di inviare (così si vede cosa si sta inquadrando)
+    private var idleCam: CameraCapture? = null
+    private var wasRunning = false
+    private var idleNotBefore = 0L // appena fermato l'invio, la fotocamera si sta ancora chiudendo
     private var wasRunning = false
     private val stateListener: () -> Unit = { refresh() }
     private lateinit var regia: RegiaController
@@ -223,7 +228,7 @@ class MainActivity : AppCompatActivity() {
 
         modeGroup.setOnCheckedChangeListener { _, _ -> saveSettings(); refresh() }
         qualityGroup.setOnCheckedChangeListener { _, _ -> saveSettings() }
-        frontSwitch.setOnCheckedChangeListener { _, _ -> saveSettings() }
+        frontSwitch.setOnCheckedChangeListener { _, _ -> saveSettings(); updateIdlePreview() }
         findViewById<MaterialSwitch>(R.id.landscapeSwitch).apply {
             isChecked = prefs.getBoolean("send_landscape", true)
             setOnCheckedChangeListener { _, on -> prefs.edit().putBoolean("send_landscape", on).apply() }
@@ -287,11 +292,15 @@ class MainActivity : AppCompatActivity() {
             override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
                 previewAttached = true
                 StreamService.camera?.setPreviewSurface(holder.surface, width, height)
+                idleCam?.setPreviewSurface(holder.surface, width, height)
+                updateIdlePreview()
             }
 
             override fun surfaceDestroyed(holder: SurfaceHolder) {
                 previewAttached = false
                 StreamService.camera?.setPreviewSurface(null, 0, 0)
+                idleCam?.setPreviewSurface(null, 0, 0)
+                updateIdlePreview()
             }
         })
 
@@ -305,6 +314,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStart() {
         super.onStart()
+        started = true
         StreamState.listen(stateListener)
         refresh()
         regia.onStart()
@@ -419,6 +429,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onStop() {
+        started = false
+        stopIdlePreview()
         home.onStop()
         live.onStop()
         regia.onStop()
@@ -476,6 +488,8 @@ class MainActivity : AppCompatActivity() {
             return
         }
         saveSettings()
+        // la fotocamera passa all'invio: l'anteprima «ferma» la lascia libera
+        stopIdlePreview()
         val wanted = mutableListOf(Manifest.permission.RECORD_AUDIO)
         if (isCamera()) wanted += Manifest.permission.CAMERA
         if (Build.VERSION.SDK_INT >= 33) wanted += Manifest.permission.POST_NOTIFICATIONS
@@ -513,6 +527,39 @@ class MainActivity : AppCompatActivity() {
         // L'anteprima si aggancia appena la fotocamera è pronta.
         preview.postDelayed({ attachPreview() }, 800)
         preview.postDelayed({ attachPreview() }, 2000)
+    }
+
+    // Prima di inviare, con «Fotocamera» scelta: si vede già l'inquadratura (frontale o posteriore).
+    private fun updateIdlePreview() {
+        val want = started && !StreamState.running && isCamera() && previewAttached &&
+            preview.holder.surface.isValid &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+        val front = frontSwitch.isChecked
+        val cur = idleCam
+        if (!want) {
+            stopIdlePreview()
+            return
+        }
+        if (cur != null && cur.front == front) return
+        if (System.currentTimeMillis() < idleNotBefore) return
+        stopIdlePreview()
+        val cam = CameraCapture(this, front, 30) { msg -> runOnUiThread { showError(msg) } }
+        idleCam = cam
+        @Suppress("DEPRECATION")
+        val rot = (if (Build.VERSION.SDK_INT >= 30) display?.rotation else windowManager.defaultDisplay.rotation) ?: 0
+        cam.setRotation(rot * 90)
+        cam.open(1920) {
+            runOnUiThread {
+                if (idleCam === cam && previewAttached && preview.holder.surface.isValid)
+                    cam.setPreviewSurface(preview.holder.surface, preview.width, preview.height)
+            }
+        }
+    }
+
+    private fun stopIdlePreview() {
+        val cam = idleCam ?: return
+        idleCam = null
+        cam.close()
     }
 
     private fun attachPreview() {
@@ -591,6 +638,14 @@ class MainActivity : AppCompatActivity() {
         switchButton.text = if ((if (running) StreamService.camera?.front else null) ?: frontSwitch.isChecked) "Passa a posteriore" else "Passa a frontale"
         if (!running || StreamState.mode != "camera") frontSwitch.isChecked = prefs.getBoolean("front", false)
         if (running && StreamState.mode == "camera") attachPreview()
+        if (wasRunning && !running) {
+            idleNotBefore = System.currentTimeMillis() + 1500
+            preview.postDelayed({ refresh() }, 1600)
+        }
+        wasRunning = running
+        updateIdlePreview()
+        if (!running && idleCam != null)
+            findViewById<TextView>(R.id.previewLabel).text = "Anteprima · non stai ancora inviando"
 
         if (running) {
             val pc = StreamState.pcAddress
