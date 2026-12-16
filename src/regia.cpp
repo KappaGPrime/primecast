@@ -506,6 +506,15 @@ void Regia::publish(bool force)
 	}
 	st["feed"] = Feed::instance().recentJson(25);
 	st["emergency"] = extras::emergencyOn();
+	{
+		QString mic = extras::mainMic();
+		bool micMuted = false;
+		if (obs_source_t *s = mic.isEmpty() ? nullptr : obs_get_source_by_name(mic.toUtf8().constData())) {
+			micMuted = obs_source_muted(s);
+			obs_source_release(s);
+		}
+		st["micMain"] = QJsonObject{{"name", mic}, {"muted", micMuted}};
+	}
 	st["studioMode"] = obs_frontend_preview_program_mode_active();
 	st["backupCam"] = extras::backupCamOn();
 	st["webcamDown"] = extras::webcamDown();
@@ -947,6 +956,8 @@ void Regia::runCommand(const QString &json)
 			ok = false, error = "assistente non disponibile";
 	} else if (cmd == "emergency") {
 		extras::emergency(m.value("on").toBool());
+	} else if (cmd == "mic_main") {
+		extras::muteMainMic(m.value("muted").toBool());
 	} else if (cmd == "backup_cam") {
 		extras::backupCam(m.value("on").toBool());
 	} else if (cmd == "obs_action") {

@@ -300,6 +300,7 @@ class LiveController(
     private val chatInput: EditText = root.findViewById(R.id.liveChatInput)
     private val go: MaterialButton = root.findViewById(R.id.liveGo)
     private val micButton: MaterialButton = root.findViewById(R.id.liveMic)
+    private val pauseButton: MaterialButton = root.findViewById(R.id.livePause)
     private val layoutButton: MaterialButton = root.findViewById(R.id.liveLayout)
     private val scenesScroll: View = root.findViewById(R.id.liveScenesScroll)
     private val scenesRow: LinearLayout = root.findViewById(R.id.liveScenes)
@@ -350,6 +351,7 @@ class LiveController(
         })
         root.findViewById<View>(R.id.liveFlip).setOnClickListener { Live.switchCamera() }
         micButton.setOnClickListener { Live.micMuted = !Live.micMuted }
+        pauseButton.setOnClickListener { Live.setPaused(!Live.paused) }
         root.findViewById<View>(R.id.liveChatToggle).setOnClickListener {
             chatOpen = !chatOpen
             render()
@@ -958,6 +960,15 @@ class LiveController(
         if (Live.micMuted) micButton.setTextColor(0xFFFF8098.toInt())
         micButton.backgroundTintList = android.content.res.ColorStateList.valueOf(if (Live.micMuted) 0x1AFF3B5C else 0x0AFFFFFF)
         micButton.strokeColor = android.content.res.ColorStateList.valueOf(if (Live.micMuted) 0x59FF3B5C else 0x14FFFFFF)
+        // PAUSA: solo in diretta; arancione quando è attiva
+        pauseButton.isEnabled = live
+        pauseButton.alpha = if (live) 1f else 0.4f
+        pauseButton.text = if (Live.paused) "Riprendi" else "Pausa"
+        val pauseColor = if (Live.paused) 0xFFFF9F1A.toInt() else ContextCompat.getColor(activity, R.color.pb_text)
+        pauseButton.setTextColor(pauseColor)
+        pauseButton.iconTint = android.content.res.ColorStateList.valueOf(pauseColor)
+        pauseButton.backgroundTintList = android.content.res.ColorStateList.valueOf(if (Live.paused) 0x1AFF9F1A else 0x0AFFFFFF)
+        pauseButton.strokeColor = android.content.res.ColorStateList.valueOf(if (Live.paused) 0x59FF9F1A else 0x14FFFFFF)
         go.text = if (live) "Termina diretta" else "Vai in diretta"
         go.setIconResource(0)
         go.backgroundTintList = android.content.res.ColorStateList.valueOf(ContextCompat.getColor(activity, if (live) R.color.pb_live else R.color.pb_purple))

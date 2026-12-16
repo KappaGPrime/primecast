@@ -48,6 +48,35 @@ object Live {
         private set
     var micMuted = false
         set(v) { field = v; notifyChanged() }
+    // PAUSA: immagine «Torno subito» al posto di camera e overlay, nessun suono (microfono e
+    // suoni degli avvisi), la diretta resta collegata. Il MUTO del microfono è separato: alla
+    // ripresa resta com'era prima della pausa.
+    var paused = false
+        private set
+
+    fun setPaused(on: Boolean) {
+        if (on == paused) return
+        val ov = overlay
+        if (on) ov?.setMask(pauseCard()) else ov?.setMask(null)
+        paused = on
+        notifyChanged()
+    }
+
+    private fun pauseCard(): android.graphics.Bitmap {
+        val w = if (landscape) 1280 else 720
+        val h = if (landscape) 720 else 1280
+        val bmp = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
+        val c = android.graphics.Canvas(bmp)
+        c.drawColor(0xFF0B0F14.toInt())
+        val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFFFFC83D.toInt()
+            textAlign = android.graphics.Paint.Align.CENTER
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            textSize = minOf(w, h) / 8f
+        }
+        c.drawText("Torno subito", w / 2f, h / 2f + p.textSize / 3f, p)
+        return bmp
+    }
 
     private val listeners = mutableSetOf<() -> Unit>()
     fun listen(l: () -> Unit) = listeners.add(l)
@@ -284,9 +313,11 @@ object Live {
             aac = a
             client.setAudioInfo(rec.sampleRate, rec.channelCount == 2)
             val cap = AudioCapture(rec) { pcm, ptsNs, channels ->
-                if (micMuted) pcm.fill(0)
-                overlayAudio?.mixInto(pcm, channels)
-                chime.mix(pcm, channels)
+                if (micMuted || paused) pcm.fill(0)
+                if (!paused) {
+                    overlayAudio?.mixInto(pcm, channels)
+                    chime.mix(pcm, channels)
+                }
                 a.feed(pcm, ptsNs / 1000)
             }
             cap.start()
@@ -553,6 +584,7 @@ object Live {
 
     private fun endLive() {
         main.removeCallbacks(tick)
+        if (paused) setPaused(false)
         publishing = false
         val client = rtmp
         val v = video

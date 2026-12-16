@@ -186,6 +186,15 @@
             android:text="Microfono"
             app:icon="@drawable/ic_mic" />
         <com.google.android.material.button.MaterialButton
+            android:id="@+id/livePause"
+            style="@style/PB.LiveKey"
+            android:layout_width="0dp"
+            android:layout_height="56dp"
+            android:layout_weight="1"
+            android:layout_margin="4dp"
+            android:text="Pausa"
+            app:icon="@drawable/ic_pause" />
+        <com.google.android.material.button.MaterialButton
             android:id="@+id/liveLayout"
             style="@style/PB.LiveKey"
             android:layout_width="0dp"

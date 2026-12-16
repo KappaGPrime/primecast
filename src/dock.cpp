@@ -20,6 +20,9 @@
 #include "close_button.hpp"
 #include "scroll_hint.hpp"
 #include "handoff.hpp"
+#include "extras.hpp"
+#include <QBoxLayout>
+#include <QMainWindow>
 #include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -1076,6 +1079,51 @@ void PrimeCastDock::installControlsButton()
 			dock->raise();
 		self->showDock();
 	});
+	installPauseButton();
+}
+
+// Tasto «Pausa» accanto ad «Avvia la trasmissione»: scena «Torno subito» e tutto l'audio spento,
+// la diretta resta collegata. Lo stesso comando della pausa dal telefono e dalla regia.
+void PrimeCastDock::installPauseButton()
+{
+	auto *main = static_cast<QMainWindow *>(obs_frontend_get_main_window());
+	if (!main || main->findChild<QPushButton *>("primeBroadcasterPause"))
+		return;
+	QPushButton *stream = main->findChild<QPushButton *>("streamButton");
+	if (!stream || !stream->parentWidget())
+		return;
+	QBoxLayout *box = qobject_cast<QBoxLayout *>(stream->parentWidget()->layout());
+	if (!box || box->indexOf(stream) < 0) {
+		box = nullptr;
+		for (QBoxLayout *l : stream->parentWidget()->findChildren<QBoxLayout *>())
+			if (l->indexOf(stream) >= 0)
+				box = l;
+	}
+	if (!box)
+		return;
+	auto *pause = new QPushButton(QString::fromUtf8("Pausa"), stream->parentWidget());
+	pause->setObjectName("primeBroadcasterPause");
+	pause->setCursor(Qt::PointingHandCursor);
+	pause->setMinimumHeight(stream->minimumHeight());
+	pause->setToolTip(QString::fromUtf8("Mette «Torno subito» e spegne tutto l'audio; la diretta resta collegata. "
+					    "«Riprendi» rimette la scena e l'audio di prima."));
+	box->insertWidget(box->indexOf(stream) + 1, pause);
+	auto paint = [pause]() {
+		bool on = extras::emergencyOn();
+		pause->setText(on ? QString::fromUtf8("Riprendi") : QString::fromUtf8("Pausa"));
+		pause->setStyleSheet(on ? "QPushButton { background-color: #ff9f1a; color: #14110a; font-weight: bold;"
+					  " border: none; border-radius: 4px; padding: 4px 8px; }"
+					: QString());
+	};
+	connect(pause, &QPushButton::clicked, pause, [paint]() {
+		extras::emergency(!extras::emergencyOn());
+		paint();
+	});
+	// la pausa si può mettere anche dal telefono o dalla regia: il tasto si aggiorna da solo
+	auto *t = new QTimer(pause);
+	connect(t, &QTimer::timeout, pause, paint);
+	t->start(500);
+	paint();
 }
 
 // Tasto «Avvia la trasmissione» di OBS: verde quando sei fuori onda, rosso quando sei in diretta,

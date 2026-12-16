@@ -92,6 +92,31 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
     private val feedBox: LinearLayout = root.findViewById(R.id.regiaFeed)
     private var feedKey = ""
     private val liveRow: View = root.findViewById(R.id.regiaLiveRow)
+    // PAUSA e MUTO: gli stessi due tasti della Diretta e di OBS (permesso «Pausa e muto»)
+    private val pauseRow = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
+    private val regiaPause = keyButton("Pausa", R.drawable.ic_pause)
+    private val regiaMute = keyButton("Muto", R.drawable.ic_mic)
+
+    private fun keyButton(text: String, icon: Int) = MaterialButton(activity).apply {
+        this.text = text
+        setIconResource(icon)
+        insetTop = 0
+        insetBottom = 0
+        cornerRadius = dp(20)
+        strokeWidth = dp(1)
+        setTextColor(ContextCompat.getColor(activity, R.color.pb_text))
+        iconTint = android.content.res.ColorStateList.valueOf(ContextCompat.getColor(activity, R.color.pb_text))
+        backgroundTintList = android.content.res.ColorStateList.valueOf(0x0AFFFFFF)
+        strokeColor = android.content.res.ColorStateList.valueOf(0x14FFFFFF)
+    }
+
+    private fun paintKey(b: MaterialButton, on: Boolean, color: Int) {
+        val c = if (on) color else ContextCompat.getColor(activity, R.color.pb_text)
+        b.setTextColor(c)
+        b.iconTint = android.content.res.ColorStateList.valueOf(c)
+        b.backgroundTintList = android.content.res.ColorStateList.valueOf(if (on) (color and 0x00FFFFFF) or 0x1A000000 else 0x0AFFFFFF)
+        b.strokeColor = android.content.res.ColorStateList.valueOf(if (on) (color and 0x00FFFFFF) or 0x59000000 else 0x14FFFFFF)
+    }
     private val streamButton: MaterialButton = root.findViewById(R.id.regiaStream)
     private val recordButton: MaterialButton = root.findViewById(R.id.regiaRecord)
     private val scenesTitle: View = root.findViewById(R.id.regiaScenesTitle)
@@ -206,6 +231,16 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         posOverlay.onDrag = { dx, dy -> posPendX += dx; posPendY += dy; flushMove(false) }
         (controlsScroll.parent as? LinearLayout)?.let { it.addView(posPanel, it.indexOfChild(controlsScroll) + 1) }
         buildPosPanel()
+        pauseRow.addView(regiaPause, LinearLayout.LayoutParams(0, dp(52), 1f).apply { marginEnd = dp(8) })
+        pauseRow.addView(regiaMute, LinearLayout.LayoutParams(0, dp(52), 1f))
+        (liveRow.parent as? android.view.ViewGroup)?.let { it.addView(pauseRow, it.indexOfChild(liveRow) + 1) }
+        regiaPause.setOnClickListener {
+            send(JSONObject().put("cmd", "emergency").put("on", state?.optBoolean("emergency") != true))
+        }
+        regiaMute.setOnClickListener {
+            val muted = state?.optJSONObject("micMain")?.optBoolean("muted") == true
+            send(JSONObject().put("cmd", "mic_main").put("muted", !muted))
+        }
         streamButton.setOnClickListener {
             val on = !(state?.optBoolean("streaming") ?: false)
             confirm(if (on) "Avviare la diretta su OBS?" else "Fermare la diretta?", if (on) "Avvia" else "Ferma") {
@@ -1164,6 +1199,19 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         timerButton?.visibility = if (ready && can("stream")) View.VISIBLE else View.GONE
         infoButton?.visibility = if (ready && can("stream")) View.VISIBLE else View.GONE
         recordButton.visibility = if (can("record")) View.VISIBLE else View.GONE
+        pauseRow.visibility = if (ready && can("pause")) View.VISIBLE else View.GONE
+        state?.let { s2 ->
+            val paused = s2.optBoolean("emergency")
+            regiaPause.text = if (paused) "Riprendi" else "Pausa"
+            paintKey(regiaPause, paused, 0xFFFF9F1A.toInt())
+            val mic = s2.optJSONObject("micMain")
+            val micMuted = mic?.optBoolean("muted") == true
+            regiaMute.isEnabled = !mic?.optString("name").isNullOrEmpty()
+            regiaMute.alpha = if (regiaMute.isEnabled) 1f else 0.4f
+            regiaMute.text = if (micMuted) "Muto" else "Microfono"
+            regiaMute.setIconResource(if (micMuted) R.drawable.ic_mic_off else R.drawable.ic_mic)
+            paintKey(regiaMute, micMuted, 0xFFFF8098.toInt())
+        }
         if (st != null) {
             val live = st.optBoolean("streaming")
             streamButton.text = if (live) "Ferma diretta" else "Avvia diretta"

@@ -77,19 +77,75 @@ obs_source_t *pauseScene()
 	return src;
 }
 
-bool isMic(obs_source_t *s)
+// Mette in onda una scena anche in modalità studio (lì «scena corrente» cambierebbe solo l'anteprima)
+void putOnAir(obs_source_t *scene)
 {
-	const char *id = obs_source_get_id(s);
-	return strcmp(id, "wasapi_input_capture") == 0 || strcmp(id, "coreaudio_input_capture") == 0 ||
-	       strcmp(id, "pulse_input_capture") == 0;
+	if (obs_frontend_preview_program_mode_active()) {
+		obs_frontend_set_current_preview_scene(scene);
+		obs_frontend_preview_program_trigger_transition();
+	} else {
+		obs_frontend_set_current_scene(scene);
+	}
 }
 } // namespace
+
+// MUTO: il microfono principale è quello delle impostazioni audio di OBS (Mic/Aux), altrimenti
+// il primo microfono nella scena in onda. Tocca solo lui: video e altro audio restano come sono.
+QString extras::mainMic()
+{
+	for (int ch = 1; ch <= 6; ch++) {
+		obs_source_t *s = obs_get_output_source(ch);
+		if (!s)
+			continue;
+		const char *id = obs_source_get_id(s);
+		bool mic = strcmp(id, "wasapi_input_capture") == 0 || strcmp(id, "coreaudio_input_capture") == 0 ||
+			   strcmp(id, "pulse_input_capture") == 0;
+		QString name = QString::fromUtf8(obs_source_get_name(s));
+		obs_source_release(s);
+		if (mic)
+			return name;
+	}
+	QString found;
+	obs_source_t *cur = obs_frontend_get_current_scene();
+	if (cur) {
+		obs_scene_enum_items(
+			obs_scene_from_source(cur),
+			[](obs_scene_t *, obs_sceneitem_t *item, void *param) {
+				auto *out = static_cast<QString *>(param);
+				obs_source_t *s = obs_sceneitem_get_source(item);
+				const char *id = obs_source_get_id(s);
+				if (out->isEmpty() && obs_sceneitem_visible(item) &&
+				    (strcmp(id, "wasapi_input_capture") == 0 || strcmp(id, "coreaudio_input_capture") == 0 ||
+				     strcmp(id, "pulse_input_capture") == 0))
+					*out = QString::fromUtf8(obs_source_get_name(s));
+				return true;
+			},
+			&found);
+		obs_source_release(cur);
+	}
+	return found;
+}
+
+void extras::muteMainMic(bool muted)
+{
+	QString n = mainMic();
+	if (n.isEmpty())
+		return;
+	if (obs_source_t *s = obs_get_source_by_name(n.toUtf8().constData())) {
+		obs_source_set_muted(s, muted);
+		obs_source_release(s);
+	}
+}
 
 bool extras::emergencyOn()
 {
 	return emergencyActive;
 }
 
+// Pausa: scena «Torno subito» e silenzio su tutto quello che potrebbe andare in onda (microfoni,
+// audio del desktop, giochi, video, avvisi), tranne l'audio messo apposta nella scena di pausa.
+// Alla ripresa si riaccende solo ciò che la pausa ha spento ed è ancora spento, e si torna alla
+// scena di prima solo se è ancora in onda «Torno subito» (se il regista ha cambiato scena, si rispetta).
 void extras::emergency(bool on)
 {
 	if (on == emergencyActive)
@@ -99,29 +155,50 @@ void extras::emergency(bool on)
 		previousScene = cur ? QString::fromUtf8(obs_source_get_name(cur)) : QString();
 		obs_source_release(cur);
 		obs_source_t *ps = pauseScene();
-		obs_frontend_set_current_scene(ps);
+		// l'audio messo nella scena di pausa (es. musica d'attesa) resta acceso
+		QStringList keep;
+		obs_scene_enum_items(
+			obs_scene_from_source(ps),
+			[](obs_scene_t *, obs_sceneitem_t *item, void *param) {
+				static_cast<QStringList *>(param)->append(
+					QString::fromUtf8(obs_source_get_name(obs_sceneitem_get_source(item))));
+				return true;
+			},
+			&keep);
+		putOnAir(ps);
 		obs_source_release(ps);
 		mutedByUs.clear();
+		struct Ctx {
+			QStringList *keep;
+		} ctx{&keep};
 		obs_enum_sources(
-			[](void *, obs_source_t *s) {
-				if (isMic(s) && !obs_source_muted(s)) {
+			[](void *param, obs_source_t *s) {
+				auto *c = static_cast<Ctx *>(param);
+				const QString name = QString::fromUtf8(obs_source_get_name(s));
+				bool hasAudio = (obs_source_get_output_flags(s) & OBS_SOURCE_AUDIO) != 0;
+				if (hasAudio && !obs_source_muted(s) && !c->keep->contains(name)) {
 					obs_source_set_muted(s, true);
-					mutedByUs << QString::fromUtf8(obs_source_get_name(s));
+					mutedByUs << name;
 				}
 				return true;
 			},
-			nullptr);
+			&ctx);
 	} else {
 		for (const QString &n : mutedByUs)
 			if (obs_source_t *s = obs_get_source_by_name(n.toUtf8().constData())) {
-				obs_source_set_muted(s, false);
+				if (obs_source_muted(s)) // se qualcuno l'ha già riacceso a mano, non lo si tocca
+					obs_source_set_muted(s, false);
 				obs_source_release(s);
 			}
 		mutedByUs.clear();
-		if (obs_source_t *s = getScene(previousScene.toUtf8().constData())) {
-			obs_frontend_set_current_scene(s);
-			obs_source_release(s);
-		}
+		obs_source_t *cur = obs_frontend_get_current_scene();
+		bool stillPaused = cur && strcmp(obs_source_get_name(cur), PAUSE_SCENE) == 0;
+		obs_source_release(cur);
+		if (stillPaused)
+			if (obs_source_t *s = getScene(previousScene.toUtf8().constData())) {
+				putOnAir(s);
+				obs_source_release(s);
+			}
 	}
 	emergencyActive = on;
 }
