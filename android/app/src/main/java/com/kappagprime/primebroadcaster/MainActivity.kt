@@ -191,8 +191,14 @@ class MainActivity : AppCompatActivity() {
             home.setVisible(page == "home")
             true
         }
-        // Si riparte dalla pagina dove si era; la prima volta dalla Home
-        val savedPage = prefs.getString("page", null) ?: "home"
+        // Aprendo l'app si parte sempre dalla Home (anche dopo averla chiusa a forza).
+        // Si resta dove si era solo quando Android ricrea la schermata (es. rotazione) o se c'è
+        // una diretta dal telefono in corso (si riapre su «Diretta», per non perderla di vista).
+        val savedPage = when {
+            savedInstanceState != null -> prefs.getString("page", null) ?: "home"
+            Live.phase != Live.Phase.OFF && Live.phase != Live.Phase.PREVIEW -> "live"
+            else -> "home"
+        }
         nav.selectedItemId = when (savedPage) {
             "regia" -> R.id.navRegia
             "live" -> R.id.navLive
