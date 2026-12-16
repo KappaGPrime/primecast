@@ -31,7 +31,12 @@ target_compile_options(
 set_target_properties(${CMAKE_PROJECT_NAME} PROPERTIES AUTOMOC ON AUTOUIC ON AUTORCC ON)
 
 if(OS_WINDOWS)
-  target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE winhttp crypt32 ws2_32 bcrypt mfplat mfuuid ole32 oleaut32)
+  target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE winhttp crypt32 ws2_32 bcrypt mfplat mfuuid ole32 oleaut32 uiautomationcore)
+  # Discord: amici in chiamata nei riquadri fissi (accessibilità di Windows + cattura finestra)
+  target_sources(
+    ${CMAKE_PROJECT_NAME}
+    PRIVATE src/discord.hpp src/discord_tracker.hpp src/discord_tracker.cpp src/discord_source.cpp src/discord_panel.cpp
+  )
   target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
 endif()
 

@@ -1,0 +1,35 @@
+#pragma once
+
+// Discord nel plugin: i tuoi amici in chiamata, ognuno nel suo riquadro fisso in OBS.
+// - una sola «Cattura finestra» di Discord (privata, nascosta), condivisa da tutte le fonti;
+// - una fonte «Discord (Prime Broadcaster)» per posto, che ritaglia il riquadro della persona sulla scheda video;
+// - chi è dove si legge dall'accessibilità di Windows (discord_tracker), per username;
+// - nel dubbio (griglia che cambia) la fonte resta sull'ultima immagine giusta o mostra il segnaposto.
+
+#include <obs.h>
+
+#include <QJsonObject>
+#include <QString>
+
+class QWidget;
+
+namespace discord {
+
+extern const char *const SOURCE_ID; // "prime_broadcaster_discord"
+
+void registerSource();           // da obs_module_load
+void openPanel(QWidget *parent); // Strumenti › Prime Broadcaster › Discord
+void shutdown();                 // OBS si chiude
+
+// Stato di una fonte per il pannello
+enum class SourceState { NoUser, Live, CamOff, Absent, Waiting, NoDiscord, Hidden };
+SourceState sourceState(obs_source_t *src);
+QString stateText(SourceState st);
+
+// Opzioni (file discord.json nella cartella delle impostazioni del plugin)
+QJsonObject loadConfig();
+void saveConfig(const QJsonObject &cfg);
+bool safetyDelay();
+void setSafetyDelay(bool on);
+void readNow();
+} // namespace discord

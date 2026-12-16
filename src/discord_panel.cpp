@@ -1,0 +1,665 @@
+#include "discord.hpp"
+#include "discord_tracker.hpp"
+
+#include <obs-frontend-api.h>
+#include <obs-module.h>
+#include <plugin-support.h>
+#include <util/platform.h>
+#include <graphics/vec2.h>
+
+#include <QAbstractItemView>
+#include <QCheckBox>
+#include <QComboBox>
+#include <QFile>
+#include <QFont>
+#include <QGridLayout>
+#include <QGroupBox>
+#include <QHBoxLayout>
+#include <QHideEvent>
+#include <QInputDialog>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QLabel>
+#include <QLineEdit>
+#include <QMainWindow>
+#include <QMessageBox>
+#include <QPointer>
+#include <QPushButton>
+#include <QScrollArea>
+#include <QShowEvent>
+#include <QTimer>
+#include <QVBoxLayout>
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <string>
+#include <vector>
+
+namespace discord {
+
+// ---------------------------------------------------------------------------------------------
+// Impostazioni del modulo (discord.json)
+
+static QString configFile()
+{
+	char *p = obs_module_config_path("discord.json");
+	QString f = p ? QString::fromUtf8(p) : QString();
+	bfree(p);
+	return f;
+}
+
+QJsonObject loadConfig()
+{
+	QFile f(configFile());
+	if (!f.open(QIODevice::ReadOnly))
+		return QJsonObject();
+	return QJsonDocument::fromJson(f.readAll()).object();
+}
+
+void saveConfig(const QJsonObject &cfg)
+{
+	char *dir = obs_module_config_path("");
+	if (dir) {
+		os_mkdirs(dir);
+		bfree(dir);
+	}
+	QFile f(configFile());
+	if (f.open(QIODevice::WriteOnly | QIODevice::Truncate))
+		f.write(QJsonDocument(cfg).toJson());
+}
+
+namespace {
+
+// Le fonti Discord della raccolta di scene, in ordine di nome (con un riferimento: vanno rilasciate)
+std::vector<obs_source_t *> ourSources()
+{
+	std::vector<obs_source_t *> out;
+	obs_enum_sources(
+		[](void *p, obs_source_t *s) {
+			if (std::strcmp(obs_source_get_id(s), SOURCE_ID) == 0)
+				if (obs_source_t *r = obs_source_get_ref(s))
+					static_cast<std::vector<obs_source_t *> *>(p)->push_back(r);
+			return true;
+		},
+		&out);
+	std::sort(out.begin(), out.end(), [](obs_source_t *a, obs_source_t *b) {
+		return QString::fromUtf8(obs_source_get_name(a))
+			       .localeAwareCompare(QString::fromUtf8(obs_source_get_name(b))) < 0;
+	});
+	return out;
+}
+
+void releaseAll(std::vector<obs_source_t *> &v)
+{
+	for (obs_source_t *s : v)
+		obs_source_release(s);
+	v.clear();
+}
+
+std::string settingString(obs_source_t *src, const char *key)
+{
+	obs_data_t *st = obs_source_get_settings(src);
+	std::string v = obs_data_get_string(st, key);
+	obs_data_release(st);
+	return v;
+}
+
+int settingInt(obs_source_t *src, const char *key)
+{
+	obs_data_t *st = obs_source_get_settings(src);
+	int v = (int)obs_data_get_int(st, key);
+	obs_data_release(st);
+	return v;
+}
+
+void setKind(obs_source_t *src, int kind)
+{
+	obs_data_t *st = obs_data_create();
+	obs_data_set_int(st, "kind", kind);
+	obs_source_update(src, st);
+	obs_data_release(st);
+}
+
+QString uniqueName(const QString &base)
+{
+	QString name = base;
+	for (int i = 2;; i++) {
+		obs_source_t *s = obs_get_source_by_name(name.toUtf8().constData());
+		if (!s)
+			return name;
+		obs_source_release(s);
+		name = base + " " + QString::number(i);
+	}
+}
+
+// Fonti Discord dentro una scena
+std::vector<obs_sceneitem_t *> discordItems(obs_scene_t *scene)
+{
+	std::vector<obs_sceneitem_t *> items;
+	obs_scene_enum_items(
+		scene,
+		[](obs_scene_t *, obs_sceneitem_t *item, void *p) {
+			obs_source_t *s = obs_sceneitem_get_source(item);
+			if (s && std::strcmp(obs_source_get_id(s), SOURCE_ID) == 0)
+				static_cast<std::vector<obs_sceneitem_t *> *>(p)->push_back(item);
+			return true;
+		},
+		&items);
+	return items;
+}
+
+// Mette un elemento nella casella i di una griglia di «cols» colonne su tutta la tela
+void placeInGrid(obs_sceneitem_t *item, int i, int cols, int rows)
+{
+	obs_video_info ovi;
+	if (!obs_get_video_info(&ovi))
+		return;
+	float cw = (float)ovi.base_width / (float)cols, ch = (float)ovi.base_height / (float)rows;
+	struct vec2 pos, bounds;
+	pos.x = (float)(i % cols) * cw;
+	pos.y = (float)(i / cols) * ch;
+	bounds.x = cw;
+	bounds.y = ch;
+	obs_sceneitem_set_bounds_type(item, OBS_BOUNDS_SCALE_INNER);
+	obs_sceneitem_set_bounds(item, &bounds);
+	obs_sceneitem_set_bounds_alignment(item, OBS_ALIGN_CENTER);
+	obs_sceneitem_set_alignment(item, OBS_ALIGN_LEFT | OBS_ALIGN_TOP);
+	obs_sceneitem_set_pos(item, &pos);
+}
+
+// Crea un posto nella scena attuale (si mette nella casella libera successiva, 3 per riga)
+bool createPlace(const QString &name, const std::string &user, int kind)
+{
+	obs_source_t *sceneSrc = obs_frontend_get_current_scene();
+	if (!sceneSrc)
+		return false;
+	obs_scene_t *scene = obs_scene_from_source(sceneSrc);
+	obs_data_t *st = obs_data_create();
+	obs_data_set_string(st, "user", user.c_str());
+	obs_data_set_int(st, "kind", kind);
+	obs_source_t *src = obs_source_create(SOURCE_ID, uniqueName(name).toUtf8().constData(), st, nullptr);
+	obs_data_release(st);
+	bool ok = false;
+	if (src && scene) {
+		int n = (int)discordItems(scene).size();
+		obs_sceneitem_t *item = obs_scene_add(scene, src);
+		if (item) {
+			placeInGrid(item, n, 3, 3);
+			ok = true;
+		}
+	}
+	if (src)
+		obs_source_release(src);
+	obs_source_release(sceneSrc);
+	return ok;
+}
+
+QString tileLabel(const Tile &t)
+{
+	QString name = t.display.empty()
+			       ? QString::fromStdString(t.username)
+			       : QString::fromStdString(t.display) + " (" + QString::fromStdString(t.username) + ")";
+	return name;
+}
+
+QString statusText(const Snapshot &s)
+{
+	switch (s.status) {
+	case Status::NoDiscord:
+		return QString::fromUtf8("Discord non è aperto (o è chiuso nella barra delle applicazioni).");
+	case Status::Minimized:
+		return QString::fromUtf8(
+			"Discord è ridotto a icona: riaprilo, OBS non vede le finestre ridotte a icona.");
+	case Status::NoCall:
+		return QString::fromUtf8(
+			"Discord è aperto, ma non vedo una chiamata. Entra in chiamata e lascia "
+			"visibile la finestra con i riquadri (anche dietro ad altre finestre va bene).");
+	case Status::InCall: {
+		int people = 0, streams = 0;
+		for (const Tile &t : s.tiles)
+			(t.stream ? streams : people)++;
+		QString txt = QString::fromUtf8("In chiamata: %1 riquadri").arg(people);
+		if (streams)
+			txt += QString::fromUtf8(", %1 condivisioni dello schermo").arg(streams);
+		return txt + QString::fromUtf8(" (lettura in %1 ms).").arg(s.readMs);
+	}
+	default:
+		return QString::fromUtf8("Cerco Discord…");
+	}
+}
+
+// ---------------------------------------------------------------------------------------------
+
+class Panel : public QWidget {
+public:
+	explicit Panel(QWidget *parent) : QWidget(parent, Qt::Window)
+	{
+		setWindowTitle(QString::fromUtf8("Discord · Prime Broadcaster"));
+		resize(720, 640);
+		auto *outer = new QVBoxLayout(this);
+		auto *scroll = new QScrollArea(this);
+		scroll->setWidgetResizable(true);
+		scroll->setFrameShape(QFrame::NoFrame);
+		outer->addWidget(scroll);
+		auto *body = new QWidget();
+		scroll->setWidget(body);
+		auto *lay = new QVBoxLayout(body);
+
+		status = new QLabel();
+		status->setWordWrap(true);
+		QFont bf = status->font();
+		bf.setBold(true);
+		status->setFont(bf);
+		auto *top = new QHBoxLayout();
+		top->addWidget(status, 1);
+		auto *reread = new QPushButton(QString::fromUtf8("Rileggi adesso"));
+		connect(reread, &QPushButton::clicked, this, [] { readNow(); });
+		top->addWidget(reread);
+		lay->addLayout(top);
+
+		auto *callGroup = new QGroupBox(QString::fromUtf8("In chiamata adesso"));
+		callLay = new QVBoxLayout(callGroup);
+		lay->addWidget(callGroup);
+
+		auto *placeGroup =
+			new QGroupBox(QString::fromUtf8("Posti (fonti Discord in questa raccolta di scene)"));
+		auto *pl = new QVBoxLayout(placeGroup);
+		placesGrid = new QGridLayout();
+		placesGrid->setColumnStretch(1, 1);
+		pl->addLayout(placesGrid);
+		auto *pb = new QHBoxLayout();
+		auto *addEmpty = new QPushButton(QString::fromUtf8("Nuovo posto vuoto"));
+		connect(addEmpty, &QPushButton::clicked, this, [this] {
+			if (!createPlace(QString::fromUtf8("Discord · posto"), std::string(), 0))
+				QMessageBox::warning(this, windowTitle(),
+						     QString::fromUtf8("Scegli prima una scena in OBS."));
+			refresh(true);
+		});
+		auto *grid = new QPushButton(QString::fromUtf8("Disponi in griglia nella scena attuale"));
+		connect(grid, &QPushButton::clicked, this, [this] { arrange(); });
+		pb->addWidget(addEmpty);
+		pb->addWidget(grid);
+		pb->addStretch(1);
+		pl->addLayout(pb);
+		lay->addWidget(placeGroup);
+
+		auto *presetGroup = new QGroupBox(QString::fromUtf8("Configurazioni salvate"));
+		auto *prl = new QHBoxLayout(presetGroup);
+		presets = new QComboBox();
+		presets->setMinimumWidth(200);
+		auto *load = new QPushButton(QString::fromUtf8("Carica"));
+		auto *save = new QPushButton(QString::fromUtf8("Salva come…"));
+		auto *del = new QPushButton(QString::fromUtf8("Elimina"));
+		connect(load, &QPushButton::clicked, this, [this] { loadPreset(); });
+		connect(save, &QPushButton::clicked, this, [this] { savePreset(); });
+		connect(del, &QPushButton::clicked, this, [this] { deletePreset(); });
+		prl->addWidget(presets, 1);
+		prl->addWidget(load);
+		prl->addWidget(save);
+		prl->addWidget(del);
+		lay->addWidget(presetGroup);
+
+		delay = new QCheckBox(QString::fromUtf8(
+			"Ritardo di sicurezza: il video di Discord va in onda 3 fotogrammi dopo, così il controllo "
+			"della griglia arriva prima e non si vede mai la persona sbagliata"));
+		delay->setChecked(safetyDelay());
+		connect(delay, &QCheckBox::toggled, this, [](bool on) { setSafetyDelay(on); });
+		lay->addWidget(delay);
+
+		auto *help = new QLabel(QString::fromUtf8(
+			"Come funziona: entra in chiamata su Discord e lascia aperta la finestra con i riquadri. Ogni posto "
+			"mostra sempre la stessa persona (riconosciuta dallo username Discord), anche quando qualcuno entra o "
+			"esce e la griglia di Discord si sposta. Per la condivisione dello schermo premi prima «Guarda in "
+			"diretta» in Discord. Nessuno deve installare niente: serve solo il tuo Discord."));
+		help->setWordWrap(true);
+		help->setStyleSheet("color: gray;");
+		lay->addWidget(help);
+		lay->addStretch(1);
+
+		reloadPresets();
+		timer = new QTimer(this);
+		connect(timer, &QTimer::timeout, this, [this] { refresh(false); });
+	}
+
+protected:
+	void showEvent(QShowEvent *e) override
+	{
+		QWidget::showEvent(e);
+		if (!retained) {
+			retained = true;
+			tracker::retain();
+		}
+		timer->start(1000);
+		refresh(true);
+	}
+
+	void hideEvent(QHideEvent *e) override
+	{
+		QWidget::hideEvent(e);
+		timer->stop();
+		if (retained) {
+			retained = false;
+			tracker::release();
+		}
+	}
+
+private:
+	struct Row {
+		std::string name;
+		QComboBox *user = nullptr;
+		QComboBox *kind = nullptr;
+		QLabel *state = nullptr;
+	};
+
+	QLabel *status = nullptr;
+	QVBoxLayout *callLay = nullptr;
+	QGridLayout *placesGrid = nullptr;
+	QComboBox *presets = nullptr;
+	QCheckBox *delay = nullptr;
+	QTimer *timer = nullptr;
+	bool retained = false;
+	std::vector<Row> rows;
+	QStringList callSig, placeSig;
+	std::vector<Tile> callTiles;
+
+	static void clearLayout(QLayout *l)
+	{
+		while (QLayoutItem *it = l->takeAt(0)) {
+			if (QWidget *w = it->widget())
+				w->deleteLater();
+			if (QLayout *sub = it->layout())
+				clearLayout(sub);
+			delete it;
+		}
+	}
+
+	void fillUserBox(QComboBox *box, const std::string &current)
+	{
+		box->blockSignals(true);
+		box->clear();
+		std::vector<std::string> seen;
+		for (const Tile &t : callTiles) {
+			if (std::find(seen.begin(), seen.end(), t.username) != seen.end())
+				continue;
+			seen.push_back(t.username);
+			box->addItem(tileLabel(t), QString::fromStdString(t.username));
+		}
+		int idx = box->findData(QString::fromStdString(current));
+		if (idx >= 0)
+			box->setCurrentIndex(idx);
+		else
+			box->setEditText(QString::fromStdString(current));
+		box->blockSignals(false);
+	}
+
+	void refresh(bool force)
+	{
+		auto snap = tracker::latest();
+		status->setText(statusText(*snap));
+		std::vector<obs_source_t *> srcs = ourSources();
+
+		// chi è in chiamata
+		QStringList sig;
+		for (const Tile &t : snap->tiles)
+			sig << QString::fromStdString(t.key() + "|" + t.display);
+		std::vector<std::string> placed; // persona+tipo già in un posto
+		for (obs_source_t *s : srcs)
+			placed.push_back((settingInt(s, "kind") == 1 ? "s:" : "c:") +
+					 tracker::normalizeUser(settingString(s, "user")));
+		for (const std::string &p : placed)
+			sig << QString::fromStdString("posto " + p);
+		bool callChanged = force || sig != callSig;
+		if (callChanged) {
+			callSig = sig;
+			callTiles = snap->tiles;
+			clearLayout(callLay);
+			if (snap->tiles.empty())
+				callLay->addWidget(new QLabel(QString::fromUtf8("Nessuno (o Discord non visibile).")));
+			for (const Tile &t : snap->tiles) {
+				auto *row = new QHBoxLayout();
+				QString label = tileLabel(t);
+				if (t.stream)
+					label += QString::fromUtf8(" · condivide lo schermo");
+				row->addWidget(new QLabel(label), 1);
+				bool already = std::find(placed.begin(), placed.end(), t.key()) != placed.end();
+				auto *add = new QPushButton(already ? QString::fromUtf8("Già in un posto")
+								    : QString::fromUtf8("Aggiungi alla scena"));
+				add->setEnabled(!already);
+				std::string user = t.username;
+				int kind = t.stream ? 1 : 0;
+				QString name = QString::fromUtf8("Discord · ") +
+					       (t.display.empty() ? QString::fromStdString(t.username)
+								  : QString::fromStdString(t.display)) +
+					       (t.stream ? QString::fromUtf8(" (schermo)") : QString());
+				connect(add, &QPushButton::clicked, this, [this, name, user, kind] {
+					if (!createPlace(name, user, kind))
+						QMessageBox::warning(
+							this, windowTitle(),
+							QString::fromUtf8("Scegli prima una scena in OBS."));
+					refresh(true);
+				});
+				row->addWidget(add);
+				callLay->addLayout(row);
+			}
+		}
+
+		// posti
+		QStringList psig;
+		for (obs_source_t *s : srcs)
+			psig << QString::fromUtf8(obs_source_get_name(s));
+		if (force || psig != placeSig) {
+			placeSig = psig;
+			clearLayout(placesGrid);
+			rows.clear();
+			if (srcs.empty())
+				placesGrid->addWidget(
+					new QLabel(QString::fromUtf8(
+						"Nessun posto. Usa «Aggiungi alla scena» qui sopra, oppure «Nuovo posto vuoto».")),
+					0, 0, 1, 5);
+			int r = 0;
+			for (obs_source_t *s : srcs) {
+				Row row;
+				row.name = obs_source_get_name(s);
+				auto *name = new QLabel(QString::fromStdString(row.name));
+				row.user = new QComboBox();
+				row.user->setEditable(true);
+				row.user->setInsertPolicy(QComboBox::NoInsert);
+				row.user->setMinimumWidth(200);
+				row.user->lineEdit()->setPlaceholderText(QString::fromUtf8("username Discord"));
+				row.kind = new QComboBox();
+				row.kind->addItem(QString::fromUtf8("Webcam"));
+				row.kind->addItem(QString::fromUtf8("Condivisione schermo"));
+				row.kind->setCurrentIndex(settingInt(s, "kind") == 1 ? 1 : 0);
+				row.state = new QLabel();
+				auto *props = new QPushButton(QString::fromUtf8("Proprietà"));
+				std::string srcName = row.name;
+				QComboBox *ub = row.user;
+				connect(row.user, &QComboBox::activated, this, [srcName, ub](int i) {
+					applyUser(srcName, ub->itemData(i).toString().toStdString());
+				});
+				connect(row.user->lineEdit(), &QLineEdit::editingFinished, this, [srcName, ub] {
+					int i = ub->findText(ub->currentText());
+					applyUser(srcName, i >= 0 ? ub->itemData(i).toString().toStdString()
+								  : ub->currentText().toStdString());
+				});
+				connect(row.kind, &QComboBox::currentIndexChanged, this, [srcName](int i) {
+					if (obs_source_t *src = obs_get_source_by_name(srcName.c_str())) {
+						setKind(src, i);
+						obs_source_release(src);
+					}
+				});
+				connect(props, &QPushButton::clicked, this, [srcName] {
+					if (obs_source_t *src = obs_get_source_by_name(srcName.c_str())) {
+						obs_frontend_open_source_properties(src);
+						obs_source_release(src);
+					}
+				});
+				placesGrid->addWidget(name, r, 0);
+				placesGrid->addWidget(row.user, r, 1);
+				placesGrid->addWidget(row.kind, r, 2);
+				placesGrid->addWidget(row.state, r, 3);
+				placesGrid->addWidget(props, r, 4);
+				fillUserBox(row.user, tracker::normalizeUser(settingString(s, "user")));
+				rows.push_back(row);
+				r++;
+			}
+		} else if (callChanged) {
+			// nuovo elenco di chi è in chiamata nelle tendine (non mentre le stai usando)
+			for (size_t i = 0; i < rows.size() && i < srcs.size(); i++)
+				if (!rows[i].user->hasFocus() && !rows[i].user->view()->isVisible())
+					fillUserBox(rows[i].user,
+						    tracker::normalizeUser(settingString(srcs[i], "user")));
+		}
+		for (size_t i = 0; i < rows.size() && i < srcs.size(); i++)
+			rows[i].state->setText(stateText(sourceState(srcs[i])));
+		releaseAll(srcs);
+	}
+
+	static void applyUser(const std::string &srcName, const std::string &text)
+	{
+		std::string user = tracker::normalizeUser(text);
+		obs_source_t *src = obs_get_source_by_name(srcName.c_str());
+		if (!src)
+			return;
+		if (tracker::normalizeUser(settingString(src, "user")) != user) {
+			obs_data_t *st = obs_data_create();
+			obs_data_set_string(st, "user", user.c_str());
+			obs_source_update(src, st);
+			obs_data_release(st);
+		}
+		obs_source_release(src);
+	}
+
+	void arrange()
+	{
+		obs_source_t *sceneSrc = obs_frontend_get_current_scene();
+		if (!sceneSrc)
+			return;
+		obs_scene_t *scene = obs_scene_from_source(sceneSrc);
+		std::vector<obs_sceneitem_t *> items = discordItems(scene);
+		std::sort(items.begin(), items.end(), [](obs_sceneitem_t *a, obs_sceneitem_t *b) {
+			return QString::fromUtf8(obs_source_get_name(obs_sceneitem_get_source(a)))
+				       .localeAwareCompare(
+					       QString::fromUtf8(obs_source_get_name(obs_sceneitem_get_source(b)))) < 0;
+		});
+		int n = (int)items.size();
+		if (n == 0) {
+			QMessageBox::information(this, windowTitle(),
+						 QString::fromUtf8("Nella scena attuale non ci sono posti Discord."));
+		} else {
+			int cols = (int)std::ceil(std::sqrt((double)n));
+			int rowsN = (n + cols - 1) / cols;
+			for (int i = 0; i < n; i++)
+				placeInGrid(items[(size_t)i], i, cols, rowsN);
+		}
+		obs_source_release(sceneSrc);
+	}
+
+	void reloadPresets()
+	{
+		QString cur = presets->currentText();
+		presets->clear();
+		QJsonObject all = loadConfig().value("presets").toObject();
+		presets->addItems(all.keys());
+		int i = presets->findText(cur);
+		if (i >= 0)
+			presets->setCurrentIndex(i);
+	}
+
+	void savePreset()
+	{
+		bool ok = false;
+		QString name =
+			QInputDialog::getText(this, windowTitle(),
+					      QString::fromUtf8("Nome della configurazione (es. Serata Minecraft):"),
+					      QLineEdit::Normal, presets->currentText(), &ok)
+				.trimmed();
+		if (!ok || name.isEmpty())
+			return;
+		QJsonArray list;
+		std::vector<obs_source_t *> srcs = ourSources();
+		for (obs_source_t *s : srcs) {
+			QJsonObject o;
+			o["source"] = QString::fromUtf8(obs_source_get_name(s));
+			o["user"] = QString::fromStdString(tracker::normalizeUser(settingString(s, "user")));
+			o["kind"] = settingInt(s, "kind");
+			list.append(o);
+		}
+		releaseAll(srcs);
+		QJsonObject cfg = loadConfig();
+		QJsonObject all = cfg.value("presets").toObject();
+		all[name] = list;
+		cfg["presets"] = all;
+		saveConfig(cfg);
+		reloadPresets();
+		presets->setCurrentIndex(presets->findText(name));
+	}
+
+	void loadPreset()
+	{
+		QString name = presets->currentText();
+		QJsonArray list = loadConfig().value("presets").toObject().value(name).toArray();
+		if (name.isEmpty() || list.isEmpty())
+			return;
+		int created = 0;
+		for (const QJsonValue &v : list) {
+			QJsonObject o = v.toObject();
+			std::string src = o.value("source").toString().toStdString();
+			std::string user = o.value("user").toString().toStdString();
+			int kind = o.value("kind").toInt();
+			obs_source_t *s = obs_get_source_by_name(src.c_str());
+			if (s && std::strcmp(obs_source_get_id(s), SOURCE_ID) == 0) {
+				obs_data_t *st = obs_data_create();
+				obs_data_set_string(st, "user", user.c_str());
+				obs_data_set_int(st, "kind", kind);
+				obs_source_update(s, st);
+				obs_data_release(st);
+			} else if (!s) {
+				if (createPlace(QString::fromStdString(src), user, kind))
+					created++;
+			}
+			if (s)
+				obs_source_release(s);
+		}
+		if (created)
+			QMessageBox::information(
+				this, windowTitle(),
+				QString::fromUtf8("Ho aggiunto %1 posti mancanti nella scena attuale.").arg(created));
+		refresh(true);
+	}
+
+	void deletePreset()
+	{
+		QString name = presets->currentText();
+		if (name.isEmpty())
+			return;
+		if (QMessageBox::question(this, windowTitle(),
+					  QString::fromUtf8("Eliminare la configurazione «%1»?").arg(name)) !=
+		    QMessageBox::Yes)
+			return;
+		QJsonObject cfg = loadConfig();
+		QJsonObject all = cfg.value("presets").toObject();
+		all.remove(name);
+		cfg["presets"] = all;
+		saveConfig(cfg);
+		reloadPresets();
+	}
+};
+
+QPointer<Panel> panel;
+
+} // namespace
+
+void openPanel(QWidget *parent)
+{
+	if (!parent)
+		parent = static_cast<QWidget *>(obs_frontend_get_main_window());
+	if (!panel)
+		panel = new Panel(parent);
+	panel->show();
+	panel->raise();
+	panel->activateWindow();
+}
+
+} // namespace discord

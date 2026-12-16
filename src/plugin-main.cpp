@@ -54,6 +54,9 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include "feed_dock.hpp"
 #include "chat_dock.hpp"
 #include "setup_wizard.hpp"
+#ifdef _WIN32
+#include "discord.hpp"
+#endif
 
 OBS_DECLARE_MODULE()
 OBS_MODULE_USE_DEFAULT_LOCALE(PLUGIN_NAME, "en-US")
@@ -245,6 +248,9 @@ static void on_frontend_event(enum obs_frontend_event event, void *)
 		Marathon::instance().shutdown();
 		Regia::instance().shutdown();
 		intercom::stop();
+#ifdef _WIN32
+		discord::shutdown();
+#endif
 		Voice::instance().shutdown();
 		Assistant::instance().shutdown();
 		dock = nullptr;
@@ -257,6 +263,9 @@ static void on_frontend_event(enum obs_frontend_event event, void *)
 bool obs_module_load(void)
 {
 	register_phone_source();
+#ifdef _WIN32
+	discord::registerSource();
+#endif
 	missingfiles::install();
 	QObject::connect(&Auth::instance(), &Auth::changed, [] {
 		phone_sources_poke();
@@ -321,6 +330,10 @@ bool obs_module_load(void)
 				 });
 		QObject::connect(menu->addAction(QString::fromUtf8("Interfono (voce del regista)")), &QAction::triggered,
 				 [main]() { intercom::settings(main); });
+#ifdef _WIN32
+		QObject::connect(menu->addAction(QString::fromUtf8("Discord (amici in chiamata)")), &QAction::triggered,
+				 [main]() { discord::openPanel(main); });
+#endif
 		QObject::connect(menu->addAction(QString::fromUtf8("Controlla se sono pronto per la live")),
 				 &QAction::triggered, [main]() { precheck::showWindow(main); });
 		QObject::connect(menu->addAction(QString::fromUtf8("Timer maratona")), &QAction::triggered,
