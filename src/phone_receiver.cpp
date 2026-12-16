@@ -212,6 +212,22 @@ public:
 	// Un fotogramma (Annex B, con SPS/PPS davanti ai fotogrammi chiave). Timestamp in ns.
 	bool decode(const uint8_t *data, size_t len, uint64_t ts, const std::function<void(obs_source_frame *)> &out)
 	{
+		// Telefono girato (verticale <-> orizzontale): arrivano intestazioni nuove con un'altra misura.
+		// Si riparte con un decodificatore pulito, così l'immagine nuova compare subito (prima a volte
+		// il decodificatore restava sulla misura vecchia).
+		std::string sps = findSps(data, len);
+		if (!sps.empty()) {
+			if (!lastSps.empty() && sps != lastSps) {
+				if (mft) {
+					mft->ProcessMessage(MFT_MESSAGE_COMMAND_FLUSH, 0);
+					safeRelease(mft);
+				}
+				std::string err;
+				if (!init(err))
+					return false;
+			}
+			lastSps = sps;
+		}
 		IMFSample *sample = nullptr;
 		IMFMediaBuffer *buf = nullptr;
 		if (FAILED(MFCreateSample(&sample)) || FAILED(MFCreateMemoryBuffer((DWORD)len, &buf))) {
@@ -239,6 +255,23 @@ public:
 	}
 
 private:
+	std::string lastSps;
+
+	static std::string findSps(const uint8_t *d, size_t n)
+	{
+		for (size_t i = 0; i + 4 < n; i++) {
+			if (d[i] == 0 && d[i + 1] == 0 && d[i + 2] == 1 && (d[i + 3] & 0x1F) == 7) {
+				size_t start = i + 3, end = start + 1;
+				while (end + 2 < n && !(d[end] == 0 && d[end + 1] == 0 && (d[end + 2] == 1 || d[end + 2] == 0)))
+					end++;
+				if (end + 2 >= n)
+					end = n;
+				return std::string((const char *)d + start, end - start);
+			}
+		}
+		return {};
+	}
+
 	bool setOutput()
 	{
 		for (DWORD i = 0;; i++) {
