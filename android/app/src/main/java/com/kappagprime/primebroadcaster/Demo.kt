@@ -59,9 +59,9 @@ object Demo {
         // in alto la fonte che sta sopra, come nella lista di OBS
         scenes["Gioco"] = mutableListOf(
             Item(5, "Alert", 660f, 60f, 600f, 170f),
-            Item(4, "Chat", 1480f, 470f, 400f, 450f),
-            Item(3, "Webcam", 1460f, 40f, 420f, 316f),
-            Item(2, "Barra obiettivo", 40f, 960f, 720f, 80f, pb = "goal"),
+            Item(4, "Chat", 1480f, 705f, 400f, 330f),
+            Item(3, "Webcam", 1460f, 370f, 420f, 315f),
+            Item(2, "Barra obiettivo", 40f, 990f, 560f, 60f, pb = "goal"),
             Item(1, "Gioco", 0f, 0f, 1920f, 1080f, locked = true),
         )
         scenes["Just Chatting"] = mutableListOf(
