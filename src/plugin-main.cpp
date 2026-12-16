@@ -322,12 +322,6 @@ bool obs_module_load(void)
 					 d->show();
 					 d->raise();
 				 });
-		QObject::connect(menu->addAction(QString::fromUtf8("Replay istantanei: buffer a 60 secondi")),
-				 &QAction::triggered, [main]() {
-					 if (replay::setup(main))
-						 QMessageBox::information(main, QString::fromUtf8("Replay istantanei"),
-									  QString::fromUtf8("Il buffer replay è già pronto: si accende da solo con la diretta."));
-				 });
 		QObject::connect(menu->addAction(QString::fromUtf8("Interfono (voce del regista)")), &QAction::triggered,
 				 [main]() { intercom::settings(main); });
 #ifdef _WIN32

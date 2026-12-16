@@ -191,7 +191,6 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
     // vale ancora «null» in quel momento (era la causa dell'app che si chiudeva all'avvio).
     private var precheckButton: MaterialButton? = null
     private var lastPrecheck: JSONArray? = null
-    private var replayButton: MaterialButton? = null
     private var icDevices = JSONArray()
     private var icMe = ""
     private var icTarget = "all"
@@ -944,71 +943,6 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         precheckButton = b
     }
 
-    // --- Replay istantanei: salva gli ultimi secondi e rimandali in onda (buffer replay di OBS) ---
-
-    private fun ensureReplayButton() {
-        if (replayButton != null) return
-        val parent = liveRow.parent as? LinearLayout ?: return
-        val b = MaterialButton(activity, null, com.google.android.material.R.attr.materialButtonOutlinedStyle)
-        b.text = "Replay"
-        b.setOnClickListener { openReplay() }
-        parent.addView(b, minOf(parent.indexOfChild(pauseRow) + 1, parent.childCount),
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-        replayButton = b
-    }
-
-    private fun openReplay() {
-        val r = state?.optJSONObject("replay")
-        if (r == null) {
-            toast("Aggiorna il plugin sul PC per usare i replay.")
-            return
-        }
-        val box = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), 0) }
-        val status = when {
-            !r.optBoolean("configured") -> "Il buffer replay non è impostato in OBS: sul PC apri Strumenti › Prime Broadcaster › «Replay istantanei: buffer a 60 secondi»."
-            r.optBoolean("active") -> "Buffer acceso: OBS tiene gli ultimi ${r.optInt("seconds")} secondi."
-            else -> "Buffer spento: si accende da solo quando parte la diretta."
-        }
-        box.addView(TextView(activity).apply { text = status; setPadding(0, 0, 0, dp(8)) })
-        box.addView(MaterialButton(activity).apply {
-            text = "Salva gli ultimi secondi"
-            isEnabled = r.optBoolean("active")
-            setOnClickListener { send(JSONObject().put("cmd", "replay_save")); toast("Replay in salvataggio…") }
-        })
-        val saved = r.optJSONArray("saved") ?: JSONArray()
-        val slow = CheckBox(activity).apply { text = "Al rallentatore (50%)" }
-        if (saved.length() > 0) {
-            box.addView(TextView(activity).apply {
-                text = "Manda in onda l'ultimo replay (${saved.optJSONObject(0)?.optString("name")}); alla fine torna la scena di prima:"
-                setPadding(0, dp(12), 0, dp(4))
-            })
-            val row = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
-            for (sec in listOf(15, 30, 60)) {
-                row.addView(MaterialButton(activity, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-                    text = "$sec s"
-                    setOnClickListener { send(JSONObject().put("cmd", "replay_play").put("seconds", sec).put("slow", slow.isChecked)) }
-                }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) })
-            }
-            box.addView(row)
-            box.addView(slow)
-            val fmt = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.ITALY)
-            box.addView(TextView(activity).apply {
-                text = "Salvati di recente:\n" + (0 until saved.length()).joinToString("\n") { i ->
-                    val o = saved.optJSONObject(i)
-                    "• " + fmt.format(java.util.Date((o?.optLong("time") ?: 0) * 1000)) + "  " + o?.optString("name")
-                }
-                setPadding(0, dp(12), 0, 0)
-            })
-        } else {
-            box.addView(TextView(activity).apply { text = "Nessun replay salvato finora."; setPadding(0, dp(12), 0, 0) })
-        }
-        AlertDialog.Builder(activity)
-            .setTitle("Replay")
-            .setView(ScrollView(activity).apply { addView(box) })
-            .setPositiveButton("Chiudi", null)
-            .show()
-    }
-
     // --- Interfono: tieni premuto per parlare allo streamer (o agli altri registi) ---------------------
 
     private fun icAnnounce() {
@@ -1442,8 +1376,6 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         ensureArrangeButton()
         ensureIntercom()
         renderIntercom()
-        ensureReplayButton()
-        replayButton?.visibility = if (ready && can("scenes")) View.VISIBLE else View.GONE
         arrangeButton?.visibility = if (ready && can("scenes")) View.VISIBLE else View.GONE
         precheckButton?.visibility = if (ready && can("stream")) View.VISIBLE else View.GONE
         extrasText?.text = pcStatusText()

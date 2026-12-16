@@ -3,7 +3,6 @@
 #include "marathon.hpp"
 #include "extras.hpp"
 #include "precheck.hpp"
-#include "replay.hpp"
 #include "intercom.hpp"
 #include "claude_dock.hpp"
 #include <thread>
@@ -528,7 +527,6 @@ void Regia::publish(bool force)
 	}
 	st["feed"] = Feed::instance().recentJson(25);
 	st["emergency"] = extras::emergencyOn();
-	st["replay"] = replay::state();
 	{
 		QString mic = extras::mainMic();
 		bool micMuted = false;
@@ -988,14 +986,6 @@ void Regia::runCommand(const QString &json)
 			ok = false, error = "assistente non disponibile";
 	} else if (cmd == "emergency") {
 		extras::emergency(m.value("on").toBool());
-	} else if (cmd == "replay_save") {
-		QString e;
-		if (!replay::save(e))
-			ok = false, error = e;
-	} else if (cmd == "replay_play") {
-		QString e;
-		if (!replay::play(m.value("seconds").toInt(15), m.value("slow").toBool(), e))
-			ok = false, error = e;
 	} else if (cmd == "precheck") {
 		// risultato al telefono che l'ha chiesto, come per l'assistente
 		QJsonArray items = precheck::run();
@@ -1009,13 +999,6 @@ void Regia::runCommand(const QString &json)
 		QString a = m.value("action").toString();
 		if (a == "studio_on" || a == "studio_off")
 			obs_frontend_set_preview_program_mode(a == "studio_on");
-		else if (a == "replay_save") {
-			QString e;
-			if (!replay::save(e))
-				ok = false, error = e;
-		}
-		else if (a == "replay_start")
-			obs_frontend_replay_buffer_start();
 		else if (a == "screenshot")
 			obs_frontend_take_screenshot();
 		else if (a == "vcam_on")

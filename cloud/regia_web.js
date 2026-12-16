@@ -383,7 +383,7 @@ function render() {
 	// scene
 	if (can('scenes')) {
 		const L = layout();
-		h += '<div class="card" style="margin-top:12px"><h3>Scene<span class="sp"></span><button id="arr">Sistema i tasti</button><button id="rpl">Replay</button></h3><div class="scenes ' + (L.size || 'm') + '">';
+		h += '<div class="card" style="margin-top:12px"><h3>Scene<span class="sp"></span><button id="arr">Sistema i tasti</button></h3><div class="scenes ' + (L.size || 'm') + '">';
 		for (const s of scenesOrdered()) {
 			const col = (L.colors || {})[s.id];
 			h += '<button data-scene="' + esc(s.name) + '" class="' + (s.name === st.current ? 'air' : '') + '"' + (col ? ' style="color:' + esc(col) + '"' : '') + '>' + esc(s.name) + '</button>';
@@ -502,7 +502,6 @@ function bind() {
 	if (tg) { tg.value = icDevices.some((d) => d.id === icTarget) ? icTarget : 'all'; tg.onchange = () => { icTarget = tg.value; store('pb_ic_target', icTarget); }; }
 	const il = $('#iclisten');
 	if (il) il.onchange = () => { icListen = il.checked; store('pb_ic_listen', icListen); if (icListen) icAudio(); icReady(); };
-	on('rpl', openReplay);
 	on('pre', () => { toast('Controllo in corso sul PC…'); send({ cmd: 'precheck' }); });
 	on('tpause', () => send({ cmd: 'timer', action: st.timer.paused ? 'resume' : 'pause' }));
 	document.querySelectorAll('[data-scene]').forEach((b) => (b.onclick = () => send({ cmd: 'scene', name: b.dataset.scene })));
@@ -547,21 +546,6 @@ function showPrecheck(items) {
 			send({ cmd: 'assistant_ask', text: 'Ho fatto il controllo prima della live. Spiegami in modo semplice cosa non va e come lo sistemo, partendo dai problemi rossi:\\n\\n' + items.map((i) => '[' + words[i.status] + '] ' + i.label + ': ' + i.detail).join('\\n') });
 			toast('Domanda mandata all\\'assistente sul PC.');
 		};
-	});
-}
-function openReplay() {
-	const r = st.replay;
-	if (!r) return toast('Aggiorna il plugin sul PC per usare i replay.');
-	let h = '<h3 style="margin-top:0">Replay</h3><p class="dim">' + (!r.configured ? 'Il buffer replay non è impostato in OBS: sul PC apri Strumenti › Prime Broadcaster › «Replay istantanei: buffer a 60 secondi».' : r.active ? 'Buffer acceso: OBS tiene gli ultimi ' + r.seconds + ' secondi.' : 'Buffer spento: si accende da solo quando parte la diretta.') + '</p>';
-	h += '<button id="rsave" class="main" style="width:100%"' + (r.active ? '' : ' disabled') + '>Salva gli ultimi secondi</button>';
-	if ((r.saved || []).length) {
-		h += '<p style="margin-top:14px">Manda in onda l\\'ultimo replay; alla fine torna la scena di prima:</p><div class="row"><button data-rp="15">15 s</button><button data-rp="30">30 s</button><button data-rp="60">60 s</button></div>' +
-			'<label style="display:flex;gap:8px;align-items:center;margin-top:10px"><input type="checkbox" id="rslow"> Al rallentatore (50%)</label><p class="dim small" style="margin-top:12px">Salvati di recente:<br>' +
-			r.saved.map((s) => new Date(s.time * 1000).toLocaleTimeString('it-IT') + ' · ' + esc(s.name)).join('<br>') + '</p>';
-	} else h += '<p class="dim small" style="margin-top:12px">Nessun replay salvato finora.</p>';
-	dialog(h, (d) => {
-		$('#rsave', d).onclick = () => { send({ cmd: 'replay_save' }); toast('Replay in salvataggio…'); };
-		d.querySelectorAll('[data-rp]').forEach((b) => (b.onclick = () => send({ cmd: 'replay_play', seconds: Number(b.dataset.rp), slow: $('#rslow', d).checked })));
 	});
 }
 function openArrange() {
