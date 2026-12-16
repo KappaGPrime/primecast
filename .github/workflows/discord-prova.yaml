@@ -1,0 +1,27 @@
+name: Prova Discord 🎥
+
+on:
+  push:
+    paths: ['tools/discord-prova/**', '.github/workflows/discord-prova.yaml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Compila (un solo file, non serve installare .NET)
+        run: dotnet publish tools/discord-prova/DiscordProva.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -o out
+      - name: Pubblica nella release «discord-prova»
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view discord-prova >/dev/null 2>&1 || gh release create discord-prova --title "Prova Discord" --notes "Prova di fattibilità del riconoscimento delle webcam di Discord (tutto in locale sul PC)." --prerelease
+          gh release upload discord-prova out/ProvaDiscord.exe --clobber
