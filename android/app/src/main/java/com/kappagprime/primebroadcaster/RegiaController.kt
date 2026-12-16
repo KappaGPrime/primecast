@@ -527,6 +527,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
                     if (err != lastErr || now - lastErrAt > 4000) toast("Comando non riuscito: $err")
                     lastErr = err; lastErrAt = now
                 }
+                else if (m.has("precheck")) showPrecheck(m.optJSONArray("precheck") ?: JSONArray())
                 else if (m.has("assistant")) assistantSay(m.optString("assistant"))
                 else if (m.optBoolean("assistantDone")) assistantSend?.isEnabled = true
                 else if (m.has("title")) fillChannel(m)
@@ -889,6 +890,66 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
     private var extrasPause: MaterialSwitch? = null
     private var extrasCam: MaterialSwitch? = null
 
+    // «Controlla se sono pronto per andare in live»: i controlli li fa il plugin sul PC (gratis)
+    private var precheckButton: MaterialButton? = null
+    private var lastPrecheck: JSONArray? = null
+
+    private fun ensurePrecheckButton() {
+        if (precheckButton != null) return
+        val parent = liveRow.parent as? LinearLayout ?: return
+        val b = MaterialButton(activity, null, com.google.android.material.R.attr.materialButtonOutlinedStyle)
+        b.text = "Controlla se sono pronto per la live"
+        b.setOnClickListener {
+            toast("Controllo in corso sul PC…")
+            send(JSONObject().put("cmd", "precheck"))
+        }
+        parent.addView(b, minOf(parent.indexOfChild(pauseRow) + 1, parent.childCount),
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        precheckButton = b
+    }
+
+    private fun showPrecheck(items: JSONArray) {
+        lastPrecheck = items
+        val box = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), 0) }
+        var red = 0
+        var yellow = 0
+        for (i in 0 until items.length()) {
+            val o = items.optJSONObject(i) ?: continue
+            val st = o.optString("status")
+            if (st == "red") red++
+            if (st == "yellow") yellow++
+            val color = when (st) { "green" -> 0xFF3CDC8C; "yellow" -> 0xFFFFC83D; "red" -> 0xFFFF4D6A; else -> 0xFF6B6F7E }.toInt()
+            val t = TextView(activity)
+            val text = android.text.SpannableStringBuilder()
+            text.append("● ", android.text.style.ForegroundColorSpan(color), 0)
+            text.append(o.optString("label"), android.text.style.StyleSpan(android.graphics.Typeface.BOLD), 0)
+            text.append("\n" + o.optString("detail"))
+            t.text = text
+            t.setPadding(0, dp(6), 0, dp(6))
+            box.addView(t)
+        }
+        val title = when {
+            red > 0 -> "$red problemi da sistemare prima di partire"
+            yellow > 0 -> "Puoi partire, ma guarda gli avvisi"
+            else -> "Tutto pronto: puoi andare in live"
+        }
+        val b = AlertDialog.Builder(activity)
+            .setTitle(title)
+            .setView(ScrollView(activity).apply { addView(box) })
+            .setPositiveButton("Chiudi", null)
+            .setNeutralButton("Ricontrolla") { _, _ -> send(JSONObject().put("cmd", "precheck")) }
+        if (red + yellow > 0 && can("stream")) b.setNegativeButton("Chiedi a Claude") { _, _ ->
+            val lines = (0 until items.length()).mapNotNull { items.optJSONObject(it) }.joinToString("\n") {
+                val w = when (it.optString("status")) { "green" -> "OK"; "yellow" -> "AVVISO"; "red" -> "PROBLEMA"; else -> "NON VERIFICATO" }
+                "[$w] ${it.optString("label")}: ${it.optString("detail")}"
+            }
+            send(JSONObject().put("cmd", "assistant_ask").put("text",
+                "Ho fatto il controllo prima della live. Spiegami in modo semplice cosa non va e come lo sistemo, partendo dai problemi rossi:\n\n$lines"))
+            toast("Domanda mandata all'assistente sul PC: la risposta arriva nella scheda Assistente.")
+        }
+        b.show()
+    }
+
     private fun ensureExtrasButton() {
         if (extrasButton != null) return
         val parent = liveRow.parent as? LinearLayout ?: return
@@ -1190,6 +1251,8 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         ensureChannelButton()
         ensureAssistantButton()
         ensureExtrasButton()
+        ensurePrecheckButton()
+        precheckButton?.visibility = if (ready && can("stream")) View.VISIBLE else View.GONE
         extrasText?.text = pcStatusText()
         state?.let { st ->
             extrasPause?.let { if (it.isChecked != st.optBoolean("emergency")) it.isChecked = st.optBoolean("emergency") }

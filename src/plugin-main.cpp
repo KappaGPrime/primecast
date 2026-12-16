@@ -36,6 +36,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 
 #include "auth.hpp"
 #include "dock.hpp"
+#include "precheck.hpp"
 #include "phone_source.hpp"
 #include "regia.hpp"
 #include "handoff.hpp"
@@ -307,6 +308,8 @@ bool obs_module_load(void)
 					 d->show();
 					 d->raise();
 				 });
+		QObject::connect(menu->addAction(QString::fromUtf8("Controlla se sono pronto per la live")),
+				 &QAction::triggered, [main]() { precheck::showWindow(main); });
 		QObject::connect(menu->addAction(QString::fromUtf8("Timer maratona")), &QAction::triggered,
 				 [main]() { Marathon::instance().openWindow(main); });
 		QObject::connect(menu->addAction(QString::fromUtf8("Impostazioni consigliate")), &QAction::triggered,

@@ -570,6 +570,7 @@ const CMD_PERM = {
 	center: 'sources',
 	backup_cam: 'sources',
 	obs_action: 'stream',
+	precheck: 'stream',
 };
 
 // Comando a OBS con una semplice richiesta (per il passaggio telefono ↔ PC): risponde quando OBS ha eseguito.

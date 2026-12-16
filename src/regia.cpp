@@ -2,6 +2,7 @@
 #include "twitch.hpp"
 #include "marathon.hpp"
 #include "extras.hpp"
+#include "precheck.hpp"
 #include "claude_dock.hpp"
 #include <thread>
 #include <QUrl>
@@ -956,6 +957,11 @@ void Regia::runCommand(const QString &json)
 			ok = false, error = "assistente non disponibile";
 	} else if (cmd == "emergency") {
 		extras::emergency(m.value("on").toBool());
+	} else if (cmd == "precheck") {
+		// risultato al telefono che l'ha chiesto, come per l'assistente
+		QJsonArray items = precheck::run();
+		sendRaw(QJsonObject{{"t", "result"}, {"id", m.value("id")}, {"ok", true}, {"precheck", items}});
+		return;
 	} else if (cmd == "mic_main") {
 		extras::muteMainMic(m.value("muted").toBool());
 	} else if (cmd == "backup_cam") {
