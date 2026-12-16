@@ -9,6 +9,7 @@
 #include "config.hpp"
 #include "http.hpp"
 #include "phone_receiver.hpp"
+#include "phone_sync.hpp"
 #include "switches.hpp"
 
 #include <obs-module.h>
@@ -682,6 +683,15 @@ bool phone_refresh_clicked(obs_properties_t *, obs_property_t *, void *data)
 	return true;
 }
 
+// Lampo e bip: misura e corregge da sola la sincronia audio-video di questa fonte
+bool phone_sync_clicked(obs_properties_t *, obs_property_t *, void *data)
+{
+	auto *s = static_cast<PhoneSource *>(data);
+	if (s && s->self)
+		phoneSyncOpen(s->self);
+	return false;
+}
+
 obs_properties_t *phone_properties(void *data)
 {
 	auto *s = static_cast<PhoneSource *>(data);
@@ -718,6 +728,7 @@ obs_properties_t *phone_properties(void *data)
 	obs_property_text_set_info_word_wrap(info, true);
 
 	obs_properties_add_button(props, "refresh", T("Phone.Refresh"), phone_refresh_clicked);
+	obs_properties_add_button(props, "avsync", T("Phone.Sync"), phone_sync_clicked);
 
 	obs_property_t *help = obs_properties_add_text(props, "help", T("Phone.Help"), OBS_TEXT_INFO);
 	obs_property_text_set_info_word_wrap(help, true);
