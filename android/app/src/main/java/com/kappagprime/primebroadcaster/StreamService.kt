@@ -60,6 +60,7 @@ class StreamService : Service() {
         const val EXTRA_HEVC = "hevc"
         const val EXTRA_FRONT = "front"
         const val EXTRA_NATURAL = "natural"
+        const val EXTRA_NET = "net"             // "home" (collegamento diretto) | "irl" (SRT)
         const val EXTRA_RESULT_CODE = "result_code"
         const val EXTRA_RESULT_DATA = "result_data"
         private const val CHANNEL = "stream"
@@ -75,6 +76,8 @@ class StreamService : Service() {
 
     private val main = Handler(Looper.getMainLooper())
     private var server: StreamServer? = null
+    private var srt: SrtLink? = null      // rete «IRL»: al posto di server
+    private var aac: AacEncoder? = null   // in SRT l'audio viaggia in AAC
     private var video: VideoEncoder? = null
     private var audio: AudioCapture? = null
     private var screen: ScreenCapture? = null
@@ -167,22 +170,33 @@ class StreamService : Service() {
             }
 
         baseNs = System.nanoTime()
-        val passphrase = randomPassphrase()
-        val srv = StreamServer(passphrase,
-            onClient = { connected, address ->
-                if (connected) setStatus("Collegato a OBS", address ?: "PC")
-                else setStatus("In attesa di OBS sul PC…", null)
-            },
-            onKeyFrameNeeded = { video?.requestKeyFrame() })
-        try {
-            srv.start()
-        } catch (e: Exception) {
-            fail("Impossibile preparare la rete: ${e.message}")
-            return
+        val irl = intent.getStringExtra(EXTRA_NET) == "irl"
+        val passphrase = if (irl) "srt-irl" else randomPassphrase()
+        if (irl) {
+            // Rete IRL: è il telefono a collegarsi in SRT al PC (che si mette in ascolto quando lo vede)
+            srt = SrtLink(this,
+                onState = { connected, where ->
+                    if (connected) setStatus("Collegato a OBS in SRT", where ?: "PC")
+                    else setStatus("In attesa di OBS sul PC (SRT)…", null)
+                },
+                onKeyFrameNeeded = { video?.requestKeyFrame() })
+        } else {
+            val srv = StreamServer(passphrase,
+                onClient = { connected, address ->
+                    if (connected) setStatus("Collegato a OBS", address ?: "PC")
+                    else setStatus("In attesa di OBS sul PC…", null)
+                },
+                onKeyFrameNeeded = { video?.requestKeyFrame() })
+            try {
+                srv.start()
+            } catch (e: Exception) {
+                fail("Impossibile preparare la rete: ${e.message}")
+                return
+            }
+            server = srv
+            // anche via internet: così OBS riceve il telefono pure se è col 5G o su un'altra rete
+            srv.startRelay(Presence.deviceId(this))
         }
-        server = srv
-        // anche via internet: così OBS riceve il telefono pure se è col 5G o su un'altra rete
-        srv.startRelay(Presence.deviceId(this))
 
         try {
             naturalAudio = intent.getBooleanExtra(EXTRA_NATURAL, true)
@@ -195,18 +209,32 @@ class StreamService : Service() {
             return
         }
 
+        srt?.let {
+            if (audio == null) it.videoOnly()
+            it.start()
+        }
         presence = Presence(this).apply {
-            port = srv.port
+            port = server?.port ?: 0
             this.passphrase = passphrase
-            this.mode = mode
+            // il plugin capisce dal «:srt» che deve aspettare il telefono in SRT
+            this.mode = if (irl) "$mode:srt" else mode
             start()
         }
         watchNetwork()
-        setStatus("In attesa di OBS sul PC…", null)
+        setStatus(if (irl) "In attesa di OBS sul PC (SRT)…" else "In attesa di OBS sul PC…", null)
     }
 
     private fun newVideoEncoder(width: Int, height: Int): VideoEncoder {
         val (w, h) = VideoEncoder.fitSize(width, height, fps, hevc)
+        val link = srt
+        if (link != null) {
+            // SRT: le intestazioni (SPS/PPS) le aggiunge il client davanti ai fotogrammi chiave
+            return VideoEncoder(
+                w, h, fps, bitrate, hevc, repeatFrames = !isCamera,
+                onConfig = { link.setVideoConfig(it) },
+                onFrame = { data, ptsUs, key -> link.sendVideo(data, clockUs(ptsUs * 1000), key) },
+            ).also { it.start() }
+        }
         val srv = server!!
         var config: ByteArray? = null
         return VideoEncoder(
@@ -485,6 +513,20 @@ class StreamService : Service() {
     }
 
     private fun startAudio(record: AudioRecord) {
+        srt?.let { link ->
+            // SRT: audio in AAC (stessi tempi del video, così restano allineati)
+            val enc = AacEncoder(record.sampleRate, record.channelCount, 160_000) { data, ptsUs -> link.sendAudio(data, ptsUs) }
+            enc.start()
+            aac = enc
+            link.setAudioInfo(record.sampleRate, record.channelCount == 2)
+            val cap = AudioCapture(record) { pcm, ptsNs, _ ->
+                if (StreamState.micMuted) java.util.Arrays.fill(pcm, 0.toByte())
+                enc.feed(pcm, ptsNs / 1000)
+            }
+            cap.start()
+            audio = cap
+            return
+        }
         val srv = server ?: return
         val cap = AudioCapture(record) { pcm, ptsNs, channels ->
             if (StreamState.micMuted) java.util.Arrays.fill(pcm, 0.toByte())
@@ -542,8 +584,12 @@ class StreamService : Service() {
         val sc = screen
         val c = camera
         val srv = server
+        val link = srt
+        val enc = aac
         video = null
         audio = null
+        srt = null
+        aac = null
         screen = null
         camera = null
         server = null
@@ -555,12 +601,14 @@ class StreamService : Service() {
             }
             try {
                 srv?.stop()
+                link?.stop()
                 try {
                     sc?.detachSurface()
                 } catch (_: Exception) {
                 }
                 c?.close()
                 a?.stop()
+                enc?.stop()
                 v?.stop()
                 try {
                     sc?.stop()

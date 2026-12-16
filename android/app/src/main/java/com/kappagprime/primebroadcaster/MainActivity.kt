@@ -206,6 +206,20 @@ class MainActivity : AppCompatActivity() {
         frontSwitch.isChecked = prefs.getBoolean("front", false)
         naturalSwitch.isChecked = !prefs.getBoolean("natural", true) // acceso = Noise canceling
         hevcSwitch.isChecked = prefs.getBoolean("hevc", false)
+        // Rete: «Casa» = collegamento diretto di sempre; «IRL» = SRT (regge reti che cambiano e perdono pacchetti)
+        val netGroup = findViewById<RadioGroup>(R.id.netGroup)
+        val netHint = findViewById<TextView>(R.id.netHint)
+        fun netText() {
+            netHint.text = if (netGroup.checkedRadioButtonId == R.id.netIrl)
+                "IRL: per quando sei in giro col 4G/5G. Il video arriva con un attimo di ritardo in più ma regge i buchi di rete."
+            else "Casa: telefono e PC sulla stessa rete, il più veloce."
+        }
+        netGroup.check(if (prefs.getString("net", "home") == "irl") R.id.netIrl else R.id.netHome)
+        netText()
+        netGroup.setOnCheckedChangeListener { _, id ->
+            prefs.edit().putString("net", if (id == R.id.netIrl) "irl" else "home").apply()
+            netText()
+        }
 
         modeGroup.setOnCheckedChangeListener { _, _ -> saveSettings(); refresh() }
         qualityGroup.setOnCheckedChangeListener { _, _ -> saveSettings() }
@@ -489,6 +503,7 @@ class MainActivity : AppCompatActivity() {
             .putExtra(StreamService.EXTRA_HEVC, prefs.getBoolean("hevc", false))
             .putExtra(StreamService.EXTRA_FRONT, prefs.getBoolean("front", false))
             .putExtra(StreamService.EXTRA_NATURAL, prefs.getBoolean("natural", true))
+            .putExtra(StreamService.EXTRA_NET, prefs.getString("net", "home"))
         if (projectionData != null) {
             i.putExtra(StreamService.EXTRA_RESULT_CODE, resultCode)
             i.putExtra(StreamService.EXTRA_RESULT_DATA, projectionData)

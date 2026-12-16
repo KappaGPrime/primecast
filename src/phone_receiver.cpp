@@ -21,6 +21,13 @@
 #include <cstring>
 #include <mutex>
 
+// FFmpeg di OBS (con SRT dentro): riceve il telefono in SRT e separa video e audio (MPEG-TS)
+extern "C" {
+#include <libavformat/avformat.h>
+#include <libavcodec/avcodec.h>
+#include <libavutil/channel_layout.h>
+}
+
 #ifndef STATUS_SUCCESS
 #define STATUS_SUCCESS ((NTSTATUS)0x00000000L)
 #endif
@@ -702,6 +709,166 @@ bool PhoneReceiver::session(Link &link, const std::string &passphrase, const Rec
 	return connectedOk;
 }
 
+
+// ------------------------------------------------------------------------------- SRT (rete IRL)
+
+namespace {
+
+// Le DLL di FFmpeg si caricano solo qui (DELAYLOAD): se mancano, niente SRT ma il plugin funziona.
+bool ffmpegReady(std::string &error)
+{
+	static int state = -1;
+	static std::mutex m;
+	std::lock_guard<std::mutex> lock(m);
+	if (state < 0)
+		state = LoadLibraryW(L"avutil-59.dll") && LoadLibraryW(L"avcodec-61.dll") && LoadLibraryW(L"avformat-61.dll")
+				? 1
+				: 0;
+	if (!state)
+		error = "questa versione di OBS non ha l'SRT che serve: aggiorna OBS";
+	return state == 1;
+}
+
+int srtInterrupt(void *opaque)
+{
+	return static_cast<std::atomic<bool> *>(opaque)->load() ? 1 : 0;
+}
+
+std::string avError(int code)
+{
+	char buf[256] = {};
+	av_strerror(code, buf, sizeof(buf));
+	return buf;
+}
+
+} // namespace
+
+bool PhoneReceiver::runSrt(const std::string &url, const ReceiverCallbacks &cb, std::string &error, bool *waited)
+{
+	startupOnce();
+	if (waited)
+		*waited = false;
+	if (!ffmpegReady(error))
+		return false;
+
+	uint64_t openStart = os_gettime_ns();
+	AVFormatContext *fmt = avformat_alloc_context();
+	fmt->interrupt_callback.callback = srtInterrupt;
+	fmt->interrupt_callback.opaque = &aborted;
+	fmt->flags |= AVFMT_FLAG_NOBUFFER;
+	fmt->probesize = 512 * 1024;
+	fmt->max_analyze_duration = AV_TIME_BASE; // si parte entro un secondo
+	const AVInputFormat *ts = av_find_input_format("mpegts");
+	int r = avformat_open_input(&fmt, url.c_str(), ts, nullptr);
+	if (r < 0) {
+		// in ascolto: dopo un po' senza nessuno si torna indietro da soli (non è un errore della porta)
+		if (waited)
+			*waited = os_gettime_ns() - openStart > 3000000000ULL;
+		error = aborted ? "interrotto" : "SRT: " + avError(r);
+		return false;
+	}
+
+	HRESULT coHr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+	bool connectedOk = false;
+	AVCodecContext *audio = nullptr;
+	AVPacket *pkt = av_packet_alloc();
+	AVFrame *frm = av_frame_alloc();
+	do {
+		if (avformat_find_stream_info(fmt, nullptr) < 0 && aborted)
+			break;
+		int vIdx = -1, aIdx = -1;
+		for (unsigned i = 0; i < fmt->nb_streams; i++) {
+			const AVCodecParameters *par = fmt->streams[i]->codecpar;
+			if (par->codec_type == AVMEDIA_TYPE_VIDEO && par->codec_id == AV_CODEC_ID_H264 && vIdx < 0)
+				vIdx = (int)i;
+			else if (par->codec_type == AVMEDIA_TYPE_AUDIO && par->codec_id == AV_CODEC_ID_AAC && aIdx < 0)
+				aIdx = (int)i;
+		}
+		if (vIdx < 0) {
+			error = "nel segnale del telefono non c'è il video H.264";
+			break;
+		}
+		if (aIdx >= 0) {
+			const AVCodec *dec = avcodec_find_decoder(AV_CODEC_ID_AAC);
+			audio = dec ? avcodec_alloc_context3(dec) : nullptr;
+			if (audio && (avcodec_parameters_to_context(audio, fmt->streams[aIdx]->codecpar) < 0 ||
+				      avcodec_open2(audio, dec, nullptr) < 0))
+				avcodec_free_context(&audio);
+		}
+		H264Decoder decoder;
+		if (!decoder.init(error))
+			break;
+
+		connectedOk = true;
+		if (cb.connected)
+			cb.connected();
+
+		ClockMap clock;
+		const AVRational ns{1, 1000000000};
+		std::vector<int16_t> pcm;
+		while (!aborted) {
+			r = av_read_frame(fmt, pkt);
+			if (r == AVERROR(EAGAIN))
+				continue;
+			if (r < 0)
+				break;
+			const AVStream *st = fmt->streams[pkt->stream_index];
+			int64_t pts = pkt->pts != AV_NOPTS_VALUE ? pkt->pts : pkt->dts;
+			// stesso orologio per video e audio (quello del telefono): restano allineati
+			uint64_t when = pts == AV_NOPTS_VALUE ? os_gettime_ns() : clock.map(av_rescale_q(pts, st->time_base, ns));
+			if (pkt->stream_index == vIdx) {
+				decoder.decode(pkt->data, (size_t)pkt->size, when, cb.video);
+			} else if (pkt->stream_index == aIdx && audio && cb.audio) {
+				if (avcodec_send_packet(audio, pkt) >= 0) {
+					while (avcodec_receive_frame(audio, frm) >= 0) {
+						int ch = std::clamp(frm->ch_layout.nb_channels, 1, 2);
+						int n = frm->nb_samples;
+						pcm.resize((size_t)n * ch);
+						for (int i = 0; i < n; i++) {
+							for (int c = 0; c < ch; c++) {
+								float v = 0.0f;
+								switch (frm->format) {
+								case AV_SAMPLE_FMT_FLTP:
+									v = ((const float *)frm->extended_data[c])[i];
+									break;
+								case AV_SAMPLE_FMT_FLT:
+									v = ((const float *)frm->data[0])[i * frm->ch_layout.nb_channels + c];
+									break;
+								case AV_SAMPLE_FMT_S16P:
+									v = ((const int16_t *)frm->extended_data[c])[i] / 32768.0f;
+									break;
+								case AV_SAMPLE_FMT_S16:
+									v = ((const int16_t *)frm->data[0])[i * frm->ch_layout.nb_channels + c] / 32768.0f;
+									break;
+								default:
+									break;
+								}
+								v = std::clamp(v, -1.0f, 1.0f);
+								pcm[(size_t)i * ch + c] = (int16_t)(v * 32767.0f);
+							}
+						}
+						if (n > 0)
+							cb.audio((const uint8_t *)pcm.data(), (uint32_t)n, ch, when);
+						av_frame_unref(frm);
+					}
+				}
+			}
+			av_packet_unref(pkt);
+		}
+	} while (false);
+
+	av_packet_free(&pkt);
+	av_frame_free(&frm);
+	if (audio)
+		avcodec_free_context(&audio);
+	avformat_close_input(&fmt);
+	if (SUCCEEDED(coHr))
+		CoUninitialize();
+	if (!connectedOk && error.empty())
+		error = "collegamento SRT non riuscito";
+	return connectedOk;
+}
+
 #else
 
 void PhoneReceiver::abort()
@@ -718,6 +885,12 @@ bool PhoneReceiver::run(const std::vector<std::string> &, int, const std::string
 
 bool PhoneReceiver::runRelay(const std::string &, const std::string &, const std::string &, const ReceiverCallbacks &,
 			     std::string &error)
+{
+	error = "disponibile solo su Windows";
+	return false;
+}
+
+bool PhoneReceiver::runSrt(const std::string &, const ReceiverCallbacks &, std::string &error, bool *)
 {
 	error = "disponibile solo su Windows";
 	return false;

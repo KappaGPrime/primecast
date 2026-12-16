@@ -28,6 +28,10 @@ public:
 	bool runRelay(const std::string &url, const std::string &auth, const std::string &passphrase,
 		      const ReceiverCallbacks &cb, std::string &error);
 
+	// Telefono in SRT (rete IRL). url = "srt://..." già completo (in ascolto o verso il ponte).
+	// waited = true se era in ascolto ed è scaduto il tempo senza che nessuno si collegasse.
+	bool runSrt(const std::string &url, const ReceiverCallbacks &cb, std::string &error, bool *waited = nullptr);
+
 	// Da un altro thread: chiude subito la connessione in corso.
 	void abort();
 	void reset() { aborted = false; }

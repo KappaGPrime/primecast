@@ -69,4 +69,6 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     // Diretta dal telefono: invio RTMPS a Twitch (con riconnessione automatica)
     implementation("com.github.pedroSG94.RootEncoder:rtmp:2.8.2")
+    // Invio al PC in SRT (rete «IRL»: regge le reti che perdono pacchetti, poi il bonding Wi-Fi + 4G)
+    implementation("com.github.pedroSG94.RootEncoder:srt:2.8.2")
 }

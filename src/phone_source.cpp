@@ -19,7 +19,9 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QNetworkInterface>
+#include <QRandomGenerator>
 #include <QString>
+#include <QSysInfo>
 #include <QUrl>
 
 #include <atomic>
@@ -67,6 +69,152 @@ const char *T(const char *key)
 	return obs_module_text(key);
 }
 
+// ------------------------------------------------------------------ PC in ascolto in SRT
+// Rete IRL senza ponte: OBS aspetta il telefono in SRT sulla rete di casa e scrive nel cloud dove
+// trovarlo (indirizzi, porta, parola d'ordine), nella stessa tabella dei telefoni, ogni 10 secondi.
+// Così il collegamento parte dal telefono e il router non si tocca.
+class SrtBeacon {
+public:
+	~SrtBeacon() { stop(); }
+
+	void start(const std::string &phoneId, int port, const std::string &pass, const std::vector<std::string> &ips)
+	{
+		{
+			std::lock_guard<std::mutex> lock(m);
+			bool same = running && phoneId == phone && port == this->port && pass == this->pass && ips == this->ips;
+			phone = phoneId;
+			this->port = port;
+			this->pass = pass;
+			this->ips = ips;
+			if (same)
+				return;
+			poke = true;
+			if (running) {
+				cv.notify_all();
+				return;
+			}
+			running = true;
+		}
+		if (th.joinable())
+			th.join();
+		th = std::thread([this] { loop(); });
+	}
+
+	void stop()
+	{
+		{
+			std::lock_guard<std::mutex> lock(m);
+			if (!running)
+				return;
+			running = false;
+		}
+		cv.notify_all();
+		if (th.joinable())
+			th.join();
+	}
+
+	static std::string pcId()
+	{
+		QByteArray id = QSysInfo::machineUniqueId().toHex();
+		if (id.isEmpty())
+			id = QSysInfo::machineHostName().toUtf8().toHex();
+		return "obs-" + id.left(40).toStdString();
+	}
+
+private:
+	void loop()
+	{
+		while (true) {
+			std::string ph, pa;
+			int po;
+			std::vector<std::string> ip;
+			bool live;
+			{
+				std::unique_lock<std::mutex> lock(m);
+				live = running;
+				ph = phone;
+				pa = pass;
+				po = port;
+				ip = ips;
+				poke = false;
+			}
+			send(live, ph, po, pa, ip);
+			if (!live)
+				return;
+			std::unique_lock<std::mutex> lock(m);
+			cv.wait_for(lock, std::chrono::seconds(10), [this] { return !running || poke; });
+		}
+	}
+
+	static void send(bool live, const std::string &phoneId, int port, const std::string &pass,
+			 const std::vector<std::string> &ips)
+	{
+		QString err;
+		QString token = Auth::instance().accessToken(err);
+		if (token.isEmpty())
+			return;
+		QJsonArray arr;
+		for (const std::string &i : ips)
+			arr.append(QString::fromStdString(i));
+		QJsonObject body{{"device_id", QString::fromStdString(pcId())},
+				 {"name", QSysInfo::machineHostName().left(100)},
+				 {"ips", arr},
+				 {"port", live ? port : 0},
+				 {"passphrase", live ? QString::fromStdString(pass) : QString()},
+				 {"mode", QString::fromStdString("obs-srt:" + phoneId)},
+				 {"streaming", live},
+				 {"app_version", QString::fromUtf8(PLUGIN_VERSION)}};
+		HttpResponse res = http_request(
+			"POST", std::string(PRIMECAST_SUPABASE_URL) + "/rest/v1/phones?on_conflict=user_id,device_id",
+			{{"apikey", PRIMECAST_SUPABASE_KEY},
+			 {"Authorization", "Bearer " + token.toStdString()},
+			 {"Content-Type", "application/json"},
+			 {"Prefer", "resolution=merge-duplicates,return=minimal"}},
+			QJsonDocument(body).toJson(QJsonDocument::Compact).toStdString());
+		if (!res.ok())
+			obs_log(LOG_WARNING, "SRT: il cloud non ha salvato dove trovare il PC (%d)", res.status);
+	}
+
+	std::mutex m;
+	std::condition_variable cv;
+	std::thread th;
+	bool running = false;
+	bool poke = false;
+	std::string phone, pass;
+	int port = 0;
+	std::vector<std::string> ips;
+};
+
+// Indirizzi IPv4 di questo PC; prima quelli sulla stessa rete del telefono.
+std::vector<std::string> pcAddresses(const std::vector<std::string> &phoneIps)
+{
+	std::vector<std::string> same, other;
+	for (const QNetworkInterface &iface : QNetworkInterface::allInterfaces()) {
+		if (!(iface.flags() & QNetworkInterface::IsUp) || (iface.flags() & QNetworkInterface::IsLoopBack))
+			continue;
+		for (const QNetworkAddressEntry &e : iface.addressEntries()) {
+			if (e.ip().protocol() != QAbstractSocket::IPv4Protocol || e.ip().isLinkLocal())
+				continue;
+			bool match = false;
+			for (const std::string &p : phoneIps)
+				if (QHostAddress(QString::fromStdString(p)).isInSubnet(e.ip(), e.prefixLength()))
+					match = true;
+			(match ? same : other).push_back(e.ip().toString().toStdString());
+		}
+	}
+	same.insert(same.end(), other.begin(), other.end());
+	return same;
+}
+
+std::string randomPass()
+{
+	static const char chars[] = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
+	std::string out;
+	for (int i = 0; i < 24; i++)
+		out += chars[QRandomGenerator::system()->bounded((int)sizeof(chars) - 1)];
+	return out;
+}
+
 struct PhoneSource {
 	obs_source_t *self = nullptr;
 	PhoneReceiver receiver;
@@ -80,6 +228,9 @@ struct PhoneSource {
 	std::string following; // telefono ricevuto tramite un'altra fonte (sotto sourcesMutex)
 
 	std::thread worker;
+	SrtBeacon beacon;           // rete IRL: dove il telefono trova questo PC
+	std::string srtPass;        // parola d'ordine SRT (nuova a ogni avvio di OBS)
+	int srtPort = 0;            // porta su cui si ascolta (la prima libera da 9710)
 	std::atomic<uint32_t> lastW{0}, lastH{0}; // misura dell'ultima immagine ricevuta
 	std::atomic<uint64_t> lostAt{0};          // quando è comparso «Segnale perso» (0 = non c'è)
 };
@@ -161,7 +312,8 @@ std::vector<Phone> fetchPhones(bool &ok, std::string &error)
 		p.pass = o.value("passphrase").toString().toStdString();
 		p.streaming = o.value("streaming").toBool();
 		p.age = o.value("age_seconds").toDouble(1e9);
-		if (!p.id.empty())
+		// le righe «obs-...» sono i PC in ascolto in SRT (le scrive il plugin), non telefoni
+		if (!p.id.empty() && p.mode.rfind("obs-", 0) != 0)
 			out.push_back(std::move(p));
 	}
 	ok = true;
@@ -280,6 +432,7 @@ void workerLoop(PhoneSource *s)
 		}
 
 		if (!chosen) {
+			s->beacon.stop(); // nessun telefono da aspettare in SRT
 			if (phones.empty())
 				setStatus(s, T("Phone.Status.NoPhones"));
 			else if (wantedOffline)
@@ -305,6 +458,7 @@ void workerLoop(PhoneSource *s)
 			}
 		}
 		if (shared) {
+			s->beacon.stop();
 			setStatus(s, std::string(T("Phone.Status.Connected")) + " " + chosen->name);
 			if (waitOrStop(s, 3000))
 				break;
@@ -329,7 +483,7 @@ void workerLoop(PhoneSource *s)
 			obs_log(LOG_INFO, "collegato al telefono %s", phone.name.c_str());
 		};
 		std::string phoneId = phone.id;
-		bool micOnly = phone.mode == "mic"; // microfono di emergenza: solo voce, niente a schermo
+		bool micOnly = phone.mode == "mic" || phone.mode == "mic:srt"; // microfono di emergenza: solo voce, niente a schermo
 		if (micOnly)
 			obs_source_output_video(s->self, nullptr);
 		cb.video = [s, phoneId, micOnly](struct obs_source_frame *frame) {
@@ -354,16 +508,45 @@ void workerLoop(PhoneSource *s)
 
 		std::string runError;
 		bool connected = false;
+		bool srtMode = phone.mode.size() > 4 && phone.mode.compare(phone.mode.size() - 4, 4, ":srt") == 0;
+		bool srtWaited = false;
+		if (srtMode) {
+			// Rete IRL (SRT): OBS si mette in ascolto e il telefono si collega (porta libera da 9710)
+			if (s->srtPass.empty())
+				s->srtPass = randomPass();
+			if (!s->srtPort)
+				s->srtPort = 9710;
+			for (int tries = 0; tries < 6; tries++) {
+				s->beacon.start(phone.id, s->srtPort, s->srtPass, pcAddresses(phone.ips));
+				setStatus(s, std::string(T("Phone.Status.Connecting")) + " " + phone.name + " (SRT, porta " +
+						     std::to_string(s->srtPort) + ")…");
+				std::string url = "srt://0.0.0.0:" + std::to_string(s->srtPort) +
+						  "?mode=listener&passphrase=" + s->srtPass +
+						  "&pbkeylen=16&latency=200000&listen_timeout=20000000";
+				connected = s->receiver.runSrt(url, cb, runError, &srtWaited);
+				bool stop;
+				{
+					std::lock_guard<std::mutex> lock(s->mutex);
+					stop = s->stop;
+				}
+				if (connected || srtWaited || stop)
+					break;
+				// porta occupata (es. un'altra fonte o un altro programma): si prova la successiva
+				s->srtPort = s->srtPort >= 9719 ? 9710 : s->srtPort + 1;
+			}
+		} else {
+			s->beacon.stop();
+		}
 		// Sulla stessa rete: collegamento diretto (il più veloce). Altrimenti, o se non risponde,
 		// attraverso il ponte via internet (telefono col 5G / 4G o su un'altra rete).
-		if (sameNet && phone.port > 0)
+		if (!srtMode && sameNet && phone.port > 0)
 			connected = s->receiver.run(ips, phone.port, phone.pass, cb, runError);
 		bool stopping;
 		{
 			std::lock_guard<std::mutex> lock(s->mutex);
 			stopping = s->stop;
 		}
-		if (!connected && !stopping && switches::relay) {
+		if (!srtMode && !connected && !stopping && switches::relay) {
 			QString terr;
 			QString token = Auth::instance().accessToken(terr);
 			if (!token.isEmpty()) {
@@ -404,6 +587,8 @@ void workerLoop(PhoneSource *s)
 		if (connected) {
 			obs_log(LOG_INFO, "telefono scollegato");
 			setStatus(s, T("Phone.Status.Waiting"));
+		} else if (srtWaited) {
+			// in ascolto senza che il telefono arrivasse: si ricontrolla e si torna ad aspettare
 		} else {
 			setStatus(s, std::string(T("Phone.Status.CantConnect")) + " " + phone.name + ": " + runError);
 		}
