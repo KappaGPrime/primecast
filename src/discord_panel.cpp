@@ -553,6 +553,20 @@ private:
 						"Nessun posto. Usa «Aggiungi alla scena» qui sopra, oppure «Nuovo posto vuoto».")),
 					0, 0, 1, 6);
 			int r = 0;
+			if (!srcs.empty()) {
+				// intestazione delle colonne
+				const char *heads[] = {"POSTO", "PERSONA", "COSA MOSTRA", "ASSEGNAZIONE", "STATO"};
+				for (int c = 0; c < 5; c++) {
+					auto *h = new QLabel(QString::fromUtf8(heads[c]));
+					QFont hf = h->font();
+					hf.setBold(true);
+					hf.setPointSizeF(hf.pointSizeF() * 0.9);
+					h->setFont(hf);
+					h->setStyleSheet("color: #9aa0a6;");
+					placesGrid->addWidget(h, 0, c);
+				}
+				r = 1;
+			}
 			for (obs_source_t *s : srcs) {
 				Row row;
 				row.name = obs_source_get_name(s);
@@ -579,7 +593,7 @@ private:
 				auto *props = new QPushButton(QString::fromUtf8("Proprietà"));
 				std::string srcName = row.name;
 				QComboBox *ub = row.user;
-				int rowNo = r + 1;
+				int rowNo = r; // la riga 0 è l'intestazione
 				connect(row.user, &QComboBox::activated, this, [this, srcName, ub, rowNo](int i) {
 					QString d = ub->itemData(i).toString();
 					if (d == QString::fromUtf8(REMOVE)) {
