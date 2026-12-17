@@ -11,6 +11,7 @@ import android.os.Bundle
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.View
+import android.view.ViewGroup
 import android.widget.RadioGroup
 import android.widget.TextView
 import android.widget.Toast
@@ -67,6 +68,39 @@ class MainActivity : AppCompatActivity() {
     private lateinit var home: HomeController
     private var onAir = false
     private var fullScreen = false
+    private var navOver = false
+
+    // Nella Diretta la barra dell'app è quasi trasparente e sta sopra all'immagine (restano solo i tasti):
+    // la pagina passa sotto la barra, e i tasti della Diretta si spostano per non finirci dietro.
+    private fun navOverLive(nav: View, on: Boolean) {
+        val pages = findViewById<View>(R.id.pages)
+        val lp = pages.layoutParams as ViewGroup.MarginLayoutParams
+        val navLp = nav.layoutParams as ViewGroup.MarginLayoutParams
+        val land = resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+        navOver = on
+        if (on && nav.width > 0) {
+            nav.background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(0x26000000)
+                cornerRadius = 22 * resources.displayMetrics.density
+            }
+            val bottom = if (land) 0 else nav.height + navLp.topMargin + navLp.bottomMargin
+            val end = if (land) nav.width + navLp.leftMargin + navLp.rightMargin else 0
+            if (lp.bottomMargin != -bottom || lp.rightMargin != -end) {
+                lp.bottomMargin = -bottom
+                lp.rightMargin = -end
+                pages.layoutParams = lp
+            }
+            live.setNavSpace(bottom, end)
+        } else {
+            nav.setBackgroundResource(R.drawable.nav_island)
+            if (lp.bottomMargin != 0 || lp.rightMargin != 0) {
+                lp.bottomMargin = 0
+                lp.rightMargin = 0
+                pages.layoutParams = lp
+            }
+            live.setNavSpace(0, 0)
+        }
+    }
     private var navInset = 0
 
     private val permissionLauncher =
@@ -176,6 +210,7 @@ class MainActivity : AppCompatActivity() {
         live.onFullChanged = { on, hideNav ->
             fullScreen = on
             nav.visibility = if (hideNav || onAir) View.GONE else View.VISIBLE
+            navOverLive(nav, on && !(hideNav || onAir))
             val ctl = androidx.core.view.WindowCompat.getInsetsController(window, window.decorView)
             if (on) {
                 ctl.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
@@ -187,6 +222,7 @@ class MainActivity : AppCompatActivity() {
             }
             ViewCompat.requestApplyInsets(pages)
         }
+        nav.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> if (navOver) navOverLive(nav, true) }
         home = HomeController(this, pageHome, { page ->
             nav.selectedItemId = when (page) {
                 "regia" -> R.id.navRegia

@@ -147,10 +147,35 @@ class LiveFull(private val activity: AppCompatActivity, container: ViewGroup, pr
     // la riga delle scene (in orizzontale insieme a Fonti) lascia il posto a quella per scrivere in chat
     private val scenesBox: View = root.findViewById<View>(R.id.fsScenesRow) ?: root.findViewById(R.id.fsScenesScroll)
     private var writing = false
+    private var imeSeen = false
+    private var cut = intArrayOf(0, 0, 0, 0)
+    private var navBottom = 0
+    private var navEnd = 0
+
+    // La barra dell'app (Home, Invia al PC, Diretta, Regia) sta sopra all'immagine: i tasti restano fuori
+    fun setNavSpace(bottom: Int, end: Int) {
+        navBottom = bottom
+        navEnd = end
+        applyPad()
+    }
+
+    private fun applyPad() {
+        root.setPadding(cut[0], cut[1], cut[2] + navEnd, cut[3] + navBottom)
+    }
+
+    private fun liftForKeyboard(ime: Int) {
+        val d = activity.resources.displayMetrics.density
+        val lp = chatWrite.layoutParams as ViewGroup.MarginLayoutParams
+        val bottomNow = lp.bottomMargin + root.paddingBottom
+        val lift = if (ime > 0) -maxOf(0f, ime + 8 * d - bottomNow) else 0f
+        chatWrite.translationY = lift
+        if (!landscape) root.findViewById<View>(R.id.fsChatArea)?.translationY = lift
+    }
 
     private fun setWriting(on: Boolean) {
         writing = on
         val imm = activity.getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
+        imeSeen = false
         if (on) {
             showKeys(true)
             main.removeCallbacks(hideKeys)
@@ -162,6 +187,7 @@ class LiveFull(private val activity: AppCompatActivity, container: ViewGroup, pr
             imm.hideSoftInputFromWindow(chatInput.windowToken, 0)
             chatWrite.visibility = View.GONE
             scenesBox.visibility = View.VISIBLE
+            liftForKeyboard(0)
             showKeys(true)
         }
     }
@@ -259,10 +285,22 @@ class LiveFull(private val activity: AppCompatActivity, container: ViewGroup, pr
         lens1.setOnClickListener { setZoom(1f) }
         lens5.setOnClickListener { setZoom(lensValue(2)) }
         // Senza barre di Android: i tasti restano fuori dal foro della fotocamera
-        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets ->
             val c = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.displayCutout())
             val b = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars())
-            view.setPadding(maxOf(0, c.left - b.left), maxOf(0, c.top - b.top), maxOf(0, c.right - b.right), maxOf(0, c.bottom - b.bottom))
+            cut = intArrayOf(maxOf(0, c.left - b.left), maxOf(0, c.top - b.top), maxOf(0, c.right - b.right), maxOf(0, c.bottom - b.bottom))
+            applyPad()
+            // tastiera: la riga per scrivere (e in verticale la chat) salgono sopra
+            val ime = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.ime()).bottom
+            val imeOn = insets.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime())
+            if (writing) {
+                if (imeOn) imeSeen = true
+                else if (imeSeen) {
+                    // tastiera chiusa (anche col tasto indietro): si chiude anche la riga
+                    main.post { setWriting(false) }
+                }
+            }
+            liftForKeyboard(if (writing && imeOn) ime else 0)
             insets
         }
     }

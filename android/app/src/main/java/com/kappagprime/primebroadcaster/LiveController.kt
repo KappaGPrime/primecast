@@ -417,6 +417,13 @@ class LiveController(
 ) : LiveFull.Host {
     // Diretta a tutto schermo: MainActivity nasconde la barra in basso e quelle di Android
     var onFullChanged: ((bars: Boolean, nav: Boolean) -> Unit)? = null
+
+    // Spazio occupato dalla barra dell'app sopra la Diretta (la mette MainActivity)
+    fun setNavSpace(bottom: Int, end: Int) {
+        navSpace = intArrayOf(bottom, end)
+        full?.setNavSpace(bottom, end)
+    }
+    private var navSpace = intArrayOf(0, 0)
     private val main = Handler(Looper.getMainLooper())
     private val prefs = activity.getSharedPreferences("live", Context.MODE_PRIVATE)
     private val frame: AspectFrame = root.findViewById(R.id.liveFrame)
@@ -574,7 +581,8 @@ class LiveController(
     // Fuori diretta, con la rotazione automatica, la pagina gira insieme al telefono (verticale ↔ orizzontale).
     // In diretta il verso resta quello della diretta (non si può cambiare a metà): girano solo i tasti.
     private fun lockOrientation() {
-        val want = if (isLive() || !autoRotate()) {
+        // USER segue il telefono e rispetta la rotazione bloccata: se è bloccata in verticale, resta verticale
+        val want = if (isLive()) {
             if (wantLandscape()) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         } else ActivityInfo.SCREEN_ORIENTATION_USER
         if (activity.requestedOrientation != want) activity.requestedOrientation = want
@@ -582,7 +590,7 @@ class LiveController(
 
     // Il verso della diretta segue quello dello schermo, senza passare dalle impostazioni
     private fun followScreen() {
-        if (isLive() || !autoRotate()) return
+        if (isLive()) return
         val land = activity.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
         if (land != wantLandscape()) {
             prefs.edit().putBoolean("landscape", land).apply()
@@ -640,12 +648,32 @@ class LiveController(
     }
 
     // Tutto schermo: mentre sistemi le posizioni restano solo l'immagine e il tasto «Fatto»
+    // «Fatto» ben visibile anche sopra widget gialli: bordo scuro e bianco, e pulsa finché sei nell'Editor
+    private val donePulse by lazy {
+        android.animation.AnimatorSet().apply {
+            val sx = android.animation.ObjectAnimator.ofFloat(fullDone, View.SCALE_X, 1f, 1.12f)
+            val sy = android.animation.ObjectAnimator.ofFloat(fullDone, View.SCALE_Y, 1f, 1.12f)
+            for (a in listOf(sx, sy)) {
+                a.repeatCount = android.animation.ValueAnimator.INFINITE
+                a.repeatMode = android.animation.ValueAnimator.REVERSE
+                a.duration = 600
+            }
+            playTogether(sx, sy)
+        }
+    }
+
     private val fullDone: MaterialButton by lazy {
         MaterialButton(activity).apply {
-            text = L.t("Fatto")
+            text = L.t("✓  Fatto")
             isAllCaps = false
+            textSize = 16f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
             setTextColor(0xFF14110A.toInt())
             backgroundTintList = android.content.res.ColorStateList.valueOf(0xFFFFC83D.toInt())
+            strokeColor = android.content.res.ColorStateList.valueOf(Color.WHITE)
+            strokeWidth = dp(3)
+            elevation = dp(8).toFloat()
+            setPadding(dp(26), dp(12), dp(26), dp(12))
             setOnClickListener { setEditing(false) }
             box.addView(this, android.widget.FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -800,7 +828,10 @@ class LiveController(
         if (fullOn) {
             full?.root?.visibility = if (v) View.GONE else View.VISIBLE
             fullDone.visibility = if (v) View.VISIBLE else View.GONE
-            if (v) fullDone.bringToFront()
+            if (v) {
+                fullDone.bringToFront()
+                donePulse.start()
+            } else donePulse.cancel()
         } else if (v || fullDone.visibility == View.VISIBLE) fullDone.visibility = View.GONE
         edit.visibility = if (v) View.VISIBLE else View.GONE
         Live.overlay?.placeholder = v && !isLive()
@@ -1392,6 +1423,7 @@ class LiveController(
             frame.cover = true
             val f = full ?: LiveFull(activity, box, this).also { full = it }
             f.attach(box)
+            f.setNavSpace(navSpace[0], navSpace[1])
             // gli avvisi (errori, interfono) a metà schermo, sopra ai tasti
             (statusText.layoutParams as? android.widget.FrameLayout.LayoutParams)?.let {
                 it.gravity = android.view.Gravity.CENTER
