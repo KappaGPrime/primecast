@@ -35,12 +35,30 @@ import java.util.Locale
 // Strato della diretta a tutto schermo: chi lo tocca mentre i tasti sono nascosti li fa solo ricomparire.
 class FullLayer(context: Context, attrs: AttributeSet?) : FrameLayout(context, attrs) {
     var onUserTouch: (() -> Boolean)? = null // true = i tasti erano nascosti: il tocco serve solo a farli tornare
+    var onEmptyTap: (() -> Unit)? = null // tocco sull'immagine (non su un tasto): nasconde i tasti
     private var eating = false
+    private var downX = 0f
+    private var downY = 0f
 
     override fun dispatchTouchEvent(e: MotionEvent): Boolean {
         if (e.actionMasked == MotionEvent.ACTION_DOWN) eating = onUserTouch?.invoke() == true
         if (eating) return true
         return super.dispatchTouchEvent(e)
+    }
+
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(e: MotionEvent): Boolean {
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                downX = e.x
+                downY = e.y
+            }
+            MotionEvent.ACTION_UP -> {
+                val slop = 12 * resources.displayMetrics.density
+                if (kotlin.math.abs(e.x - downX) < slop && kotlin.math.abs(e.y - downY) < slop) onEmptyTap?.invoke()
+            }
+        }
+        return true
     }
 }
 
@@ -155,10 +173,15 @@ class LiveFull(private val activity: AppCompatActivity, container: ViewGroup, pr
     }
 
     // I tasti che si nascondono dopo 5 secondi (le informazioni restano)
-    private val keys: List<View> = listOfNotNull<View>(
-        root.findViewById<View>(R.id.fsRightBtns), root.findViewById<View>(R.id.fsCamBtns),
+    // in orizzontale il microfono sta nella colonna dei tasti: si nascondono gli altri, lui resta
+    private val rightKeys: List<View> = (root.findViewById<ViewGroup>(R.id.fsRightBtns)).let { col ->
+        if (col.findViewById<View>(R.id.fsMic) == null) listOf(col)
+        else (0 until col.childCount).map { col.getChildAt(it) }.filter { it.id != R.id.fsMic && it !is android.widget.Space }
+    }
+    private val keys: List<View> = rightKeys + listOfNotNull<View>(
+        root.findViewById<View>(R.id.fsCamBtns),
         root.findViewById<View>(R.id.fsScenesScroll), root.findViewById<View>(R.id.fsSources),
-        pause, stop, mic,
+        root.findViewById<View>(R.id.fsTitle), root.findViewById<View>(R.id.fsInfo),
     )
     private var keysShown = true
     private val hideKeys = Runnable { showKeys(false) }
@@ -212,6 +235,9 @@ class LiveFull(private val activity: AppCompatActivity, container: ViewGroup, pr
             showKeys(true)
             wasHidden
         }
+        // un tocco sull'immagine nasconde i tasti (restano LIVE, tempo, pausa, stop, microfono e chat);
+        // un altro tocco li fa tornare
+        root.onEmptyTap = { if (!writing) showKeys(false) }
         v<View>(R.id.fsPositions).setOnClickListener { host.fsPositions() }
         v<View>(R.id.fsChatBtn).setOnClickListener { setWriting(!writing) }
         v<View>(R.id.fsChatSend).setOnClickListener { sendWritten() }
@@ -376,7 +402,7 @@ class LiveFull(private val activity: AppCompatActivity, container: ViewGroup, pr
             timer.text = "%02d:%02d:%02d".format(secs / 3600, secs % 3600 / 60, secs % 60)
             timer.visibility = View.VISIBLE
         } else timer.visibility = View.INVISIBLE
-        pause.visibility = if (on) (if (keysShown) View.VISIBLE else View.INVISIBLE) else View.GONE
+        pause.visibility = if (on) View.VISIBLE else View.GONE
         pauseBars.visibility = if (Live.paused) View.GONE else View.VISIBLE
         play.visibility = if (Live.paused) View.VISIBLE else View.GONE
         pause.contentDescription = if (Live.paused) L.t("Riprendi la diretta") else L.t("Metti in pausa la diretta")
