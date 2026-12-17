@@ -88,6 +88,7 @@ target_sources(
     src/help.cpp
     src/vod.cpp
     src/vod_cloud.cpp
+    src/scene_drive.cpp
     src/marathon.cpp
     src/reports.cpp
     src/extras.cpp
@@ -100,6 +101,7 @@ target_sources(
     src/reports.hpp
     src/marathon.hpp
     src/vod_cloud.hpp
+    src/scene_drive.hpp
     src/scroll_hint.cpp
     src/scroll_hint.hpp
     src/vod.hpp

@@ -10,6 +10,8 @@
 #include <QCryptographicHash>
 #include <QDateTime>
 #include <QSet>
+#include "scene_drive.hpp"
+#include "vod_cloud.hpp"
 #include <QDir>
 #include <QDirIterator>
 #include <QFile>
@@ -132,104 +134,7 @@ QDateTime parseTime(QString s)
 // ------------------------------------------------------------- spazio per i file grandi (R2)
 
 const std::string FILES = PRIMECAST_FILES_URL;
-constexpr qint64 SIMPLE_MAX = 90LL * 1024 * 1024;
-constexpr qint64 PART_SIZE = 48LL * 1024 * 1024;
-
-enum class R2Result { Ok, Full, Failed };
-
-qint64 r2Size(const QString &token, const QString &key)
-{
-	HttpResponse r = http_request("HEAD", FILES + "/v1/files/" + key.toStdString(),
-				      {{"Authorization", "Bearer " + token.toStdString()}});
-	if (!r.ok())
-		return -1;
-	return 0; // esiste (la misura la controlliamo col nome: è l'impronta del contenuto)
-}
-
-R2Result r2Upload(const QString &token, const QString &path, const QString &key,
-		  const std::function<void(int)> &percent, QString &error)
-{
-	if (r2Size(token, key) >= 0)
-		return R2Result::Ok; // già caricato (stesso contenuto)
-
-	QFile f(path);
-	if (!f.open(QIODevice::ReadOnly)) {
-		error = QString(obs_module_text("Warn.CantRead")).arg(QFileInfo(path).fileName());
-		return R2Result::Failed;
-	}
-	const qint64 size = f.size();
-	const HttpHeaders auth = {{"Authorization", "Bearer " + token.toStdString()}};
-	const std::string url = FILES + "/v1/files/" + key.toStdString();
-
-	auto failed = [&](const HttpResponse &r) {
-		if (r.error.empty() && r.status == 507)
-			return R2Result::Full;
-		error = serverError(r);
-		return R2Result::Failed;
-	};
-
-	if (size <= SIMPLE_MAX) {
-		HttpHeaders h = auth;
-		h.push_back({"Content-Type", "application/octet-stream"});
-		QByteArray data = f.readAll();
-		HttpResponse r = http_request("PUT", url, h, data.toStdString());
-		if (!r.ok())
-			return failed(r);
-		percent(100);
-		return R2Result::Ok;
-	}
-
-	// A parti: il custode accetta richieste fino a ~95 MB.
-	const std::string up = FILES + "/v1/uploads/" + key.toStdString();
-	HttpHeaders h = auth;
-	h.push_back({"X-File-Size", std::to_string(size)});
-	HttpResponse start = http_request("POST", up, h);
-	if (!start.ok())
-		return failed(start);
-	QString uploadId =
-		QJsonDocument::fromJson(QByteArray::fromStdString(start.body)).object().value("uploadId").toString();
-	if (uploadId.isEmpty()) {
-		error = obs_module_text("Error.BadServerReply");
-		return R2Result::Failed;
-	}
-	const std::string base = up + "/" + QUrl::toPercentEncoding(uploadId).toStdString();
-
-	QJsonArray parts;
-	int n = 0;
-	while (!f.atEnd()) {
-		n++;
-		QByteArray chunk = f.read(PART_SIZE);
-		HttpResponse r;
-		for (int attempt = 0; attempt < 3; attempt++) {
-			HttpHeaders ph = auth;
-			ph.push_back({"Content-Type", "application/octet-stream"});
-			r = http_request("PUT", base + "/" + std::to_string(n), ph, chunk.toStdString());
-			if (r.ok())
-				break;
-		}
-		if (!r.ok()) {
-			http_request("DELETE", base, auth);
-			return failed(r);
-		}
-		QJsonObject o = QJsonDocument::fromJson(QByteArray::fromStdString(r.body)).object();
-		QJsonObject part;
-		part["partNumber"] = n;
-		part["etag"] = o.value("etag").toString();
-		parts.append(part);
-		percent((int)(f.pos() * 100 / qMax<qint64>(1, size)));
-	}
-	QJsonObject body;
-	body["parts"] = parts;
-	HttpHeaders ch = auth;
-	ch.push_back({"Content-Type", "application/json"});
-	HttpResponse done = http_request("POST", base + "/complete", ch,
-					 QJsonDocument(body).toJson(QJsonDocument::Compact).toStdString());
-	if (!done.ok()) {
-		http_request("DELETE", base, auth);
-		return failed(done);
-	}
-	return R2Result::Ok;
-}
+// (i file delle scene ora vanno sul Drive dell'utente: qui si leggono e si tolgono solo quelli vecchi)
 
 // Impronta SHA-256 di un file letto a pezzi (anche se è grande).
 QString fileHash(const QString &path)
@@ -258,7 +163,20 @@ QString fetchCloudFile(const QString &token, const QString &uid, const QString &
 		return QDir::fromNativeSeparators(local);
 	QDir().mkpath(dir);
 
-	if (meta.value("store").toString() == "r2") {
+	QString store = meta.value("store").toString();
+	if (store == "gdrive" || store == "dropbox") {
+		scenedrive::Access drive = scenedrive::access(token);
+		if (!drive.ok() || drive.service != store) {
+			error = QString::fromUtf8("il file è sul %1 collegato all'account, ma ora non è collegato (tasto «Cloud» → «VOD nel cloud»)")
+					.arg(store == "dropbox" ? QString("Dropbox") : QString("Google Drive"));
+			return QString();
+		}
+		if (!scenedrive::download(drive, meta.value("id").toString(), QDir::toNativeSeparators(local), percent, error))
+			return QString();
+		return QDir::fromNativeSeparators(local);
+	}
+
+	if (store == "r2") {
 		HttpResponse r = http_download(FILES + "/v1/files/" + key.toStdString(),
 					       {{"Authorization", "Bearer " + token.toStdString()}},
 					       QDir::toNativeSeparators(local).toStdWString(),
@@ -481,20 +399,55 @@ std::vector<LocalFile> largeFiles(const QByteArray &collectionJson)
 // «Elimina dal cloud» cancella davvero: dopo aver tolto un salvataggio (o averlo sostituito con una
 // versione nuova) si cancellano dal proprio spazio i file che nessun salvataggio rimasto usa più.
 // Si lasciano stare quelli caricati da meno di 2 ore (potrebbe starli caricando un altro PC adesso).
+// Drive collegato all'account; se era collegato solo su questo PC (prima di questa versione) si porta nell'account
+static scenedrive::Access driveAccess(const QString &token)
+{
+	scenedrive::Access d = scenedrive::access(token);
+	if (d.ok())
+		return d;
+	for (const char *svc : {"gdrive", "dropbox"}) {
+		if (vodcloud::linked(svc)) {
+			scenedrive::pushLink(token, svc, vodcloud::refreshToken(svc));
+			d = scenedrive::access(token);
+			if (d.ok())
+				return d;
+		}
+	}
+	return d;
+}
+
 static qint64 deleteUnusedFiles(const QString &token)
 {
 	HttpResponse c = http_request("GET", BASE + "/rest/v1/collections?select=data", authHeaders(token));
 	if (!c.ok())
 		return 0;
-	QSet<QString> used;
-	for (const QJsonValue &row : QJsonDocument::fromJson(QByteArray::fromStdString(c.body)).array())
-		for (const QString &k : row.toObject().value("data").toObject().value("files").toObject().keys())
-			used.insert(k);
-	HttpResponse l = http_request("GET", FILES + "/v1/list", {{"Authorization", "Bearer " + token.toStdString()}});
-	if (!l.ok())
-		return 0;
+	QSet<QString> used, usedIds;
+	for (const QJsonValue &row : QJsonDocument::fromJson(QByteArray::fromStdString(c.body)).array()) {
+		QJsonObject files = row.toObject().value("data").toObject().value("files").toObject();
+		for (auto it = files.begin(); it != files.end(); ++it) {
+			used.insert(it.key());
+			QString id = it.value().toObject().value("id").toString();
+			if (!id.isEmpty())
+				usedIds.insert(id);
+		}
+	}
 	qint64 freed = 0;
 	qint64 now = QDateTime::currentMSecsSinceEpoch();
+	// Sul Drive: SOLO i file della cartella «Prime Broadcaster/Scene» creati dal plugin, che nessun
+	// salvataggio usa più. Vanno nel cestino del Drive (recuperabili), mai cancellati per sempre.
+	scenedrive::Access drive = scenedrive::access(token);
+	if (drive.ok()) {
+		bool listed = false;
+		std::vector<scenedrive::Item> items = scenedrive::list(drive, listed);
+		if (listed)
+			for (const scenedrive::Item &it : items)
+				if (!usedIds.contains(it.id) && now - it.createdMs > 2LL * 3600 * 1000 && scenedrive::remove(drive, it.id))
+					freed += it.size;
+	}
+	// Nel nostro spazio (dove andavano le scene prima): i file rimasti si tolgono
+	HttpResponse l = http_request("GET", FILES + "/v1/list", {{"Authorization", "Bearer " + token.toStdString()}});
+	if (!l.ok())
+		return freed;
 	for (const QJsonValue &v : QJsonDocument::fromJson(QByteArray::fromStdString(l.body)).array()) {
 		QJsonObject o = v.toObject();
 		QString key = o.value("name").toString();
@@ -514,6 +467,14 @@ bool upload(const QString &name, const QByteArray &collectionJson, const Progres
 	QString token, uid;
 	if (!tokenAndUser(token, uid, error))
 		return false;
+	// I file delle scene vanno sul Drive dell'utente (Google Drive o Dropbox), mai nel nostro spazio
+	scenedrive::Access drive = driveAccess(token);
+	if (!drive.ok()) {
+		error = QString::fromUtf8("Per salvare le scene nel cloud collega il tuo Google Drive o Dropbox: tasto «Cloud» → "
+					  "«VOD nel cloud» → «Dove salvare». I file andranno nel tuo Drive, nella cartella "
+					  "«Prime Broadcaster» → «Scene».");
+		return false;
+	}
 	// prima si tolgono i file rimasti da salvataggi eliminati o sostituiti: fanno spazio
 	deleteUnusedFiles(token);
 
@@ -620,19 +581,20 @@ bool upload(const QString &name, const QByteArray &collectionJson, const Progres
 			QString suffix = QFileInfo(storedName).suffix().toLower();
 			QString key = suffix.isEmpty() ? hash : hash + "." + suffix;
 			QString upErr;
-			R2Result r = r2Upload(
-				token, source, key,
+			bool quotaFull = false;
+			QString fileId = scenedrive::upload(
+				drive, source, key, storedName,
 				[&](int pct) {
 					progress(
 						QString(obs_module_text("Progress.UploadBig")).arg(storedName).arg(pct));
 				},
-				upErr);
-			if (r == R2Result::Full) {
+				upErr, quotaFull);
+			if (fileId.isEmpty() && quotaFull) {
 				keepLocal(QString()); // nell'elenco unico in fondo
 				fullFiles << fi.fileName();
 				continue;
 			}
-			if (r == R2Result::Failed) {
+			if (fileId.isEmpty()) {
 				keepLocal(QString(obs_module_text("Warn.BigUploadFailed")).arg(fi.fileName(), upErr));
 				continue;
 			}
@@ -642,7 +604,8 @@ bool upload(const QString &name, const QByteArray &collectionJson, const Progres
 			meta["name"] = storedName;
 			meta["size"] = (double)QFileInfo(source).size();
 			meta["path"] = QDir::fromNativeSeparators(path);
-			meta["store"] = "r2";
+			meta["store"] = drive.service;
+			meta["id"] = fileId;
 			if (compressed)
 				meta["original_size"] = (double)fi.size();
 			files.insert(key, meta);
@@ -659,8 +622,9 @@ bool upload(const QString &name, const QByteArray &collectionJson, const Progres
 		QString suffix = fi.suffix().toLower();
 		QString key = suffix.isEmpty() ? hash : hash + "." + suffix;
 		QString upErr;
-		R2Result r = r2Upload(token, path, key, [](int) {}, upErr);
-		if (r == R2Result::Full) {
+		bool quotaFull = false;
+		QString fileId = scenedrive::upload(drive, path, key, fi.fileName(), [](int) {}, upErr, quotaFull);
+		if (fileId.isEmpty() && quotaFull) {
 			// spazio finito: il file resta sul PC, la scena funziona lo stesso su questo computer
 			QJsonObject local;
 			local["path"] = path;
@@ -670,7 +634,7 @@ bool upload(const QString &name, const QByteArray &collectionJson, const Progres
 			fullFiles << fi.fileName();
 			continue;
 		}
-		if (r == R2Result::Failed) {
+		if (fileId.isEmpty()) {
 			error = QString(obs_module_text("Error.UploadFile")).arg(fi.fileName(), upErr);
 			return false;
 		}
@@ -680,40 +644,23 @@ bool upload(const QString &name, const QByteArray &collectionJson, const Progres
 		meta["name"] = fi.fileName();
 		meta["size"] = (double)fi.size();
 		meta["path"] = QDir::fromNativeSeparators(path);
-		meta["store"] = "r2";
+		meta["store"] = drive.service;
+		meta["id"] = fileId;
 		files.insert(key, meta);
 		total += fi.size();
 	}
 
-	// Avviso quando lo spazio personale nel cloud si sta riempiendo (80% e 95%); se è pieno, un solo
-	// messaggio con l'elenco dei file rimasti sul PC (prima era una riga rossa per ogni file)
-	{
-		HttpResponse u = http_request("GET", FILES + "/v1/usage", {{"Authorization", "Bearer " + token.toStdString()}});
-		QJsonObject o = u.ok() ? QJsonDocument::fromJson(QByteArray::fromStdString(u.body)).object() : QJsonObject();
-		if (!fullFiles.isEmpty()) {
-			QStringList shown = fullFiles.mid(0, 4);
-			QString names = shown.join(", ");
-			if (fullFiles.size() > shown.size())
-				names += QString::fromUtf8(" e altri %1").arg(fullFiles.size() - shown.size());
-			QString used = o.contains("userLimit")
-					       ? QString::fromUtf8(" (usati %1 di %2)")
-							 .arg(humanSize((qint64)o.value("user").toDouble()),
-							      humanSize((qint64)o.value("userLimit").toDouble()))
-					       : QString();
-			warnings << QString::fromUtf8("Spazio nel cloud pieno%1: %2 file sono rimasti solo su questo PC (%3). "
-						      "Qui le scene funzionano lo stesso. Per fare spazio: tasto «Cloud» → "
-						      "elimina i salvataggi vecchi, poi ricarica.")
-					    .arg(used)
-					    .arg(fullFiles.size())
-					    .arg(names);
-		} else if (u.ok()) {
-			QString level = o.value("level").toString();
-			if (level == "80" || level == "95" || level == "full")
-				warnings << QString(obs_module_text(level == "80" ? "Warn.Space80" : "Warn.Space95"))
-						    .arg(o.value("pct").toInt())
-						    .arg(humanSize((qint64)o.value("user").toDouble()),
-							 humanSize((qint64)o.value("userLimit").toDouble()));
-		}
+	// Drive pieno: un solo messaggio con l'elenco dei file rimasti sul PC
+	if (!fullFiles.isEmpty()) {
+		QStringList shown = fullFiles.mid(0, 4);
+		QString names = shown.join(", ");
+		if (fullFiles.size() > shown.size())
+			names += QString::fromUtf8(" e altri %1").arg(fullFiles.size() - shown.size());
+		warnings << QString::fromUtf8("Spazio del tuo %1 pieno: %2 file sono rimasti solo su questo PC (%3). "
+					      "Qui le scene funzionano lo stesso. Fai spazio sul Drive e ricarica.")
+				    .arg(drive.service == "dropbox" ? QString("Dropbox") : QString("Google Drive"))
+				    .arg(fullFiles.size())
+				    .arg(names);
 	}
 
 	// 3) sostituisce i percorsi locali con i riferimenti al cloud e salva la raccolta

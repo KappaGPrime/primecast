@@ -182,7 +182,7 @@ object OverlayCatalog {
             val key = path.removePrefix(PREFIX)
             val meta = files.optJSONObject(key) ?: return null
             return JSONObject().put("key", key).put("name", meta.optString("name")).put("size", meta.optLong("size"))
-                .put("store", meta.optString("store"))
+                .put("store", meta.optString("store")).put("id", meta.optString("id"))
         }
 
         private fun color(c: Long, abgr: Boolean, opacity: Int = 100): String {
@@ -300,7 +300,28 @@ object OverlayCatalog {
         if (dest.isFile && (size <= 0 || dest.length() == size)) return dest
         val token = Auth.accessToken() ?: return null
         return try {
-            if (f.optString("store") == "r2") {
+            val store = f.optString("store")
+            if (store == "gdrive" || store == "dropbox") {
+                // file sul Drive dell'utente: il nostro server dà solo il permesso d'accesso
+                val t = Http.request("GET", "${Config.FILES_URL}/v1/drive/token", mapOf("Authorization" to "Bearer $token"), null)
+                if (!t.ok) return null
+                val access = JSONObject(t.body).optString("access_token")
+                val id = f.optString("id")
+                if (access.isEmpty() || id.isEmpty()) return null
+                if (store == "gdrive") {
+                    Http.download("https://www.googleapis.com/drive/v3/files/$id?alt=media",
+                        mapOf("Authorization" to "Bearer $access"), dest)
+                } else {
+                    val l = Http.request("POST", "https://api.dropboxapi.com/2/files/get_temporary_link",
+                        mapOf("Authorization" to "Bearer $access", "Content-Type" to "application/json"),
+                        JSONObject().put("path", id).toString())
+                    val link = if (l.ok) JSONObject(l.body).optString("link") else ""
+                    if (link.isEmpty()) return null
+                    Http.download(link, emptyMap(), dest)
+                }
+                return dest
+            }
+            if (store == "r2") {
                 Http.download("${Config.FILES_URL}/v1/files/$key", mapOf("Authorization" to "Bearer $token"), dest)
             } else {
                 Http.download(

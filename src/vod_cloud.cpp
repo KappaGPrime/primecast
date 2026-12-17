@@ -3,6 +3,7 @@
 #include "auth.hpp"
 #include "config.hpp"
 #include "http.hpp"
+#include "scene_drive.hpp"
 
 #include <obs-module.h>
 
@@ -203,39 +204,20 @@ void resumeSet(const QString &path, const QJsonObject &v)
 		f.write(crypt(QJsonDocument(all).toJson(QJsonDocument::Compact), true));
 }
 
-const char *FOLDER = "Prime Broadcaster VOD";
 
-// Cartella «Prime Broadcaster VOD» su Drive (la trova o la crea), id salvato nell'account
+// Cartella «Prime Broadcaster/VOD» su Drive (la trova o la crea), id ricordato per aprirla dal plugin
 QString driveFolder(const std::string &auth)
 {
-	{
-		QMutexLocker lock(&mutex);
-		QString id = loadAll().value("gdrive").toObject().value("folder").toString();
-		if (!id.isEmpty())
-			return id;
-	}
-	QString q = QString("name='%1' and mimeType='application/vnd.google-apps.folder' and trashed=false").arg(FOLDER);
-	HttpResponse r = http_request("GET", "https://www.googleapis.com/drive/v3/files?fields=files(id)&q=" +
-						     QUrl::toPercentEncoding(q).toStdString(),
-				      {{"Authorization", auth}});
-	QString id;
-	QJsonArray files = QJsonDocument::fromJson(QByteArray::fromStdString(r.body)).object().value("files").toArray();
-	if (!files.isEmpty())
-		id = files.first().toObject().value("id").toString();
-	if (id.isEmpty()) {
-		QJsonObject meta{{"name", FOLDER}, {"mimeType", "application/vnd.google-apps.folder"}};
-		HttpResponse c = http_request("POST", "https://www.googleapis.com/drive/v3/files?fields=id",
-					      {{"Authorization", auth}, {"Content-Type", "application/json"}},
-					      QJsonDocument(meta).toJson(QJsonDocument::Compact).toStdString());
-		id = QJsonDocument::fromJson(QByteArray::fromStdString(c.body)).object().value("id").toString();
-	}
+	QString id = scenedrive::googleFolder(auth, "VOD");
 	if (!id.isEmpty()) {
 		QMutexLocker lock(&mutex);
 		QJsonObject all = loadAll();
 		QJsonObject a = all.value("gdrive").toObject();
-		a["folder"] = id;
-		all["gdrive"] = a;
-		saveAll(all);
+		if (a.value("vodFolder").toString() != id) {
+			a["vodFolder"] = id;
+			all["gdrive"] = a;
+			saveAll(all);
+		}
 	}
 	return id;
 }
@@ -256,10 +238,25 @@ QString accountName(const QString &service)
 
 void unlink(const QString &service)
 {
+	{
+		QMutexLocker lock(&mutex);
+		QJsonObject all = loadAll();
+		all.remove(service);
+		saveAll(all);
+	}
+	if (service == "gdrive" || service == "dropbox")
+		std::thread([service]() {
+			QString e;
+			QString pb = Auth::instance().accessToken(e);
+			if (!pb.isEmpty())
+				scenedrive::dropLink(pb, service);
+		}).detach();
+}
+
+QString refreshToken(const QString &service)
+{
 	QMutexLocker lock(&mutex);
-	QJsonObject all = loadAll();
-	all.remove(service);
-	saveAll(all);
+	return loadAll().value(service).toObject().value("refresh").toString();
 }
 
 void link(const QString &service, std::function<void(bool, QString)> done)
@@ -374,10 +371,19 @@ void link(const QString &service, std::function<void(bool, QString)> done)
 								       .object().value("email").toString();
 						}
 						a["name"] = name;
-						QMutexLocker lock(&mutex);
-						QJsonObject all = loadAll();
-						all[service] = a;
-						saveAll(all);
+						{
+							QMutexLocker lock(&mutex);
+							QJsonObject all = loadAll();
+							all[service] = a;
+							saveAll(all);
+						}
+						// Drive e Dropbox valgono per tutto l'account (scene e VOD, su ogni PC e sul telefono)
+						if (service == "gdrive" || service == "dropbox") {
+							QString e2;
+							QString pb = Auth::instance().accessToken(e2);
+							if (!pb.isEmpty())
+								scenedrive::pushLink(pb, service, a["refresh"].toString());
+						}
 					}
 					QString msg = ok ? QString() : noScope ? QString::fromUtf8("nella pagina di Google non è stata spuntata la casella del permesso per caricare i file. Ricollega e spunta la casella.") : QString::fromUtf8("scambio del codice non riuscito (%1) %2")
 										    .arg(r.status)
@@ -548,7 +554,7 @@ QString upload(const QString &service, const QString &path, const std::function<
 		progress(off, total);
 	}
 	QJsonObject fin{{"cursor", QJsonObject{{"session_id", session}, {"offset", (double)off}}},
-			{"commit", QJsonObject{{"path", QString("/") + FOLDER + "/" + name}, {"mode", "add"}, {"autorename", true}}}};
+			{"commit", QJsonObject{{"path", QString::fromUtf8("/Prime Broadcaster/VOD/") + name}, {"mode", "add"}, {"autorename", true}}}};
 	HttpResponse r = http_request("POST", "https://content.dropboxapi.com/2/files/upload_session/finish",
 				      {{"Authorization", auth()},
 				       {"Content-Type", "application/octet-stream"},
@@ -631,7 +637,7 @@ QString webUrl(const QString &service)
 	if (service == "dropbox")
 		return "https://www.dropbox.com/home";
 	QMutexLocker lock(&mutex);
-	QString folder = loadAll().value("gdrive").toObject().value("folder").toString();
+	QString folder = loadAll().value("gdrive").toObject().value("vodFolder").toString();
 	return folder.isEmpty() ? "https://drive.google.com/drive/my-drive" : "https://drive.google.com/drive/folders/" + folder;
 }
 } // namespace vodcloud

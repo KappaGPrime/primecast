@@ -4,6 +4,8 @@ import { loginRoute, kickRefresh, cleanLogins } from './login.js';
 import { kickRoute, ensureKickSubscriptions, KickRoom } from './kick.js';
 import { KICK_CHAT_HTML } from './kick_chat.js';
 import { regiaWeb } from './regia_web.js';
+// App Dropbox di Prime Broadcaster (chiave pubblica: con PKCE non serve il segreto)
+const DROPBOX_KEY = 'e9g5yi03yyhduj3';
 export { KickRoom };
 // Prime Broadcaster - custode dei file grandi su Cloudflare R2 (pubblicato da Workers Builds).
 //
@@ -388,7 +390,30 @@ export default {
 		//   POST /v1/report  { kind, text, log, crash, version, pc, login }
 		// Impostazioni private dell'account, uguali su tutti i PC (per ora: il collegamento a StreamElements).
 		//   GET/PUT/DELETE /v1/secret/<se>   corpo: { value }
-		if (parts[1] === 'secret' && ['se'].includes(parts[2])) {
+		// Drive collegato all'account (Google Drive o Dropbox) per le scene e i VOD: il token d'accesso lo
+		// rinnova il server (il segreto di Google sta qui), così vale su ogni PC e sul telefono.
+		//   GET /v1/drive/token  ->  { service, access_token, expires_in }
+		if (parts[1] === 'drive' && parts[2] === 'token' && request.method === 'GET') {
+			const o = await env.FILES.get(`_secret/${uid}/drive`);
+			if (!o) return error(404, 'nessun Drive collegato');
+			let link;
+			try { link = JSON.parse(await o.text()); } catch { return error(404, 'nessun Drive collegato'); }
+			if (!link || !link.refresh) return error(404, 'nessun Drive collegato');
+			let r;
+			if (link.service === 'gdrive') {
+				if (!env.GOOGLE_CLIENT_SECRET) return error(501, 'segreto di Google non configurato sul server');
+				r = await fetch('https://oauth2.googleapis.com/token', { method: 'POST', body: new URLSearchParams({
+					client_id: env.GOOGLE_CLIENT_ID, client_secret: env.GOOGLE_CLIENT_SECRET,
+					grant_type: 'refresh_token', refresh_token: link.refresh }) });
+			} else if (link.service === 'dropbox') {
+				r = await fetch('https://api.dropboxapi.com/oauth2/token', { method: 'POST', body: new URLSearchParams({
+					client_id: DROPBOX_KEY, grant_type: 'refresh_token', refresh_token: link.refresh }) });
+			} else return error(404, 'nessun Drive collegato');
+			const j = await r.json().catch(() => ({}));
+			if (!r.ok || !j.access_token) return error(502, 'il Drive non ha rinnovato l\'accesso: ricollegalo dal plugin');
+			return json({ service: link.service, access_token: j.access_token, expires_in: j.expires_in || 3600 });
+		}
+		if (parts[1] === 'secret' && ['se', 'drive'].includes(parts[2])) {
 			const key = `_secret/${uid}/${parts[2]}`;
 			if (request.method === 'GET') {
 				const o = await env.FILES.get(key);

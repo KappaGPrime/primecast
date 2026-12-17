@@ -180,6 +180,8 @@ QWidget *section(QWidget *parent)
 	QJsonObject st = load();
 
 	auto *hint = new QLabel(QString::fromUtf8(
+		"Google Drive o Dropbox collegato qui serve anche per salvare le scene nel cloud: sul tuo Drive trovi la "
+		"cartella «Prime Broadcaster» con dentro «VOD» e «Scene».\n"
 		"Le registrazioni vanno nel cloud che scegli e restano anche sul PC. Dal PC non si cancella mai niente "
 		"da solo: solo se spunti «Cancella dal PC» su una registrazione, quella si toglie dal PC 3 giorni dopo "
 		"il caricamento (e solo se nel cloud c'è davvero)."));
