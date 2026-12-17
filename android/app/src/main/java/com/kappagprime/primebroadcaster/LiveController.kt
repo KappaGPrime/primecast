@@ -619,7 +619,8 @@ class LiveController(
 
     private fun proceedGo() {
         if (Live.phase != Live.Phase.PREVIEW) return
-        val web = Live.overlay?.webLayers.orEmpty()
+        // le chat non fanno suoni: per quelle non serve chiedere niente ad Android
+        val web = Live.overlay?.webLayers.orEmpty().filter { it.visible && !it.source.label.contains("chat", ignoreCase = true) }
         if (web.isNotEmpty() && prefs.getBoolean("web_sound", true) && !Live.hasProjection) {
             // Android chiede il permesso per prendere i suoni degli overlay
             val mpm = activity.getSystemService(android.media.projection.MediaProjectionManager::class.java)
@@ -649,8 +650,18 @@ class LiveController(
     private val projectionLauncher = activity.registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         if (r.resultCode == android.app.Activity.RESULT_OK && r.data != null) startLive(r.resultCode, r.data)
         else {
-            toast(L.t("Diretta senza i suoni degli overlay."))
-            startLive(0, null)
+            // Annulla: la diretta NON parte da sola, si chiede cosa fare
+            AlertDialog.Builder(activity)
+                .setTitle(L.t("Suoni degli overlay"))
+                .setMessage(L.t("Android chiede questo permesso a ogni diretta (è una regola del telefono, non si può dare una volta per sempre): serve solo per far sentire in diretta i suoni degli overlay, come gli avvisi. Lo schermo non viene registrato."))
+                .setPositiveButton(L.t("Vai in diretta senza suoni")) { _, _ -> startLive(0, null) }
+                .setNeutralButton(L.t("Sempre senza suoni")) { _, _ ->
+                    prefs.edit().putBoolean("web_sound", false).apply()
+                    toast(L.t("Non te lo chiedo più: puoi riattivare i suoni degli overlay dalle Impostazioni della diretta."))
+                    startLive(0, null)
+                }
+                .setNegativeButton(L.t("Non partire"), null)
+                .show()
         }
     }
 

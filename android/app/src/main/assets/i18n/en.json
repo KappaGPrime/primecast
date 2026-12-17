@@ -562,5 +562,11 @@
  "Cambia titolo e categoria": "Change title and category",
  "{} usati": "{} used",
  "Con la rotazione automatica attiva basta girare il telefono: la diretta si mette in verticale o in orizzontale da sola.": "With auto-rotate on, just turn the phone: the stream switches to portrait or landscape by itself.",
- "Sposta e ridimensiona le fonti": "Move and resize sources"
+ "Sposta e ridimensiona le fonti": "Move and resize sources",
+ "Suoni degli overlay": "Overlay sounds",
+ "Android chiede questo permesso a ogni diretta (è una regola del telefono, non si può dare una volta per sempre): serve solo per far sentire in diretta i suoni degli overlay, come gli avvisi. Lo schermo non viene registrato.": "Android asks for this permission every stream (it's a phone rule, it can't be granted once and for all): it's only needed so overlay sounds, like alerts, can be heard in the stream. The screen isn't recorded.",
+ "Vai in diretta senza suoni": "Go live without sounds",
+ "Sempre senza suoni": "Always without sounds",
+ "Non partire": "Don't start",
+ "Non te lo chiedo più: puoi riattivare i suoni degli overlay dalle Impostazioni della diretta.": "I won't ask again: you can turn overlay sounds back on in the stream Settings."
 }
