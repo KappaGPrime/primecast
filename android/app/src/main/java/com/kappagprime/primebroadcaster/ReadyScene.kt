@@ -32,6 +32,7 @@ class ReadyScene(private val activity: AppCompatActivity, private val host: Host
         fun emptyScene()
         fun pickImage(done: (PcSource) -> Unit)
         fun askLocation()
+        fun restorePreview()
     }
 
     private val d = activity.resources.displayMetrics.density
@@ -351,6 +352,41 @@ class ReadyScene(private val activity: AppCompatActivity, private val host: Host
             clipToOutline = true
         }
         page.addView(prev, LinearLayout.LayoutParams(-1, px(230f)).apply { marginStart = px(18f); marginEnd = px(18f) })
+        // la fotocamera vera (senza gli overlay della scena attuale); «Nessuna» = nero
+        val cam = Live.camera
+        val origFront = cam?.front
+        if (cam != null) {
+            val sv = android.view.SurfaceView(activity)
+            sv.holder.addCallback(object : android.view.SurfaceHolder.Callback {
+                override fun surfaceCreated(h: android.view.SurfaceHolder) {}
+                override fun surfaceChanged(h: android.view.SurfaceHolder, f: Int, w: Int, hh: Int) {
+                    cam.previewRaw = true
+                    Live.setPreviewSurface(h.surface, w, hh)
+                }
+                override fun surfaceDestroyed(h: android.view.SurfaceHolder) {}
+            })
+            prev.addView(sv, FrameLayout.LayoutParams(-1, -1))
+        }
+        val black = View(activity).apply { setBackgroundColor(Color.BLACK); visibility = View.GONE }
+        prev.addView(black, FrameLayout.LayoutParams(-1, -1))
+        camera = when {
+            cam == null -> 0
+            cam.front -> 1
+            else -> 0
+        }
+        dialog.setOnDismissListener {
+            cam?.previewRaw = false
+            if (cam != null && origFront != null && cam.front != origFront) Live.switchCamera(remember = false)
+            host.restorePreview()
+        }
+        fun showCamera(which: Int) {
+            black.visibility = if (which == 2) View.VISIBLE else View.GONE
+            val c = Live.camera ?: return
+            // in diretta non si gira la fotocamera solo per guardare: la vedrebbero anche gli spettatori
+            val onAir = Live.phase == Live.Phase.LIVE || Live.phase == Live.Phase.RECONNECTING || Live.phase == Live.Phase.STARTING
+            if (onAir) return
+            if (which != 2 && c.front != (which == 1)) Live.switchCamera(remember = false)
+        }
         prev.addView(text(L.t("ANTEPRIMA"), 10f, 0xFF14110A.toInt(), bold).apply {
             background = round(0xFFFFC83D.toInt(), 999f)
             setPadding(px(8f), px(3f), px(8f), px(3f))
@@ -387,18 +423,38 @@ class ReadyScene(private val activity: AppCompatActivity, private val host: Host
             for ((i, v) in vs.withIndex()) addView(v, LinearLayout.LayoutParams(-1, -2).apply { if (i > 0) topMargin = px(8f) })
         }
 
+        // Nome: campo alto con la matita, si scrive con un tocco
         val name = EditText(activity).apply {
             setText(L.t("Scena") + " " + PhoneScenes.load(activity.getSharedPreferences("live", android.content.Context.MODE_PRIVATE)).size)
             setSingleLine()
             setTextColor(0xFFF4F4F7.toInt())
-            typeface = regular
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            background = round(0x0FFFFFFF, 14f, 0x1AFFFFFF)
-            setPadding(px(14f), 0, px(14f), 0)
+            typeface = semi
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            background = null
+            setPadding(0, 0, 0, 0)
+            imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_DONE
         }
-        name.layoutParams = LinearLayout.LayoutParams(-1, px(44f))
-        section(group(label(L.t("Nome")), name), 0f)
-        section(group(label(L.t("Fotocamera")), seg(listOf(L.t("Posteriore"), L.t("Frontale"), L.t("Nessuna")), camera) { camera = it }))
+        val nameBox = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = round(0x0FFFFFFF, 14f, 0x80FFC83D.toInt(), 1.5f)
+            setPadding(px(14f), 0, px(12f), 0)
+            addView(name, LinearLayout.LayoutParams(0, -1, 1f))
+            addView(icon(R.drawable.fs_ic_edit, 18f, 0xFFFFC83D.toInt()))
+            setOnClickListener {
+                name.requestFocus()
+                name.setSelection(name.text.length)
+                (activity.getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
+                    .showSoftInput(name, 0)
+            }
+        }
+        name.setOnClickListener { nameBox.performClick() }
+        nameBox.layoutParams = LinearLayout.LayoutParams(-1, px(52f))
+        section(group(label(L.t("Nome")), nameBox), 0f)
+        section(group(label(L.t("Fotocamera della scena")), seg(listOf(L.t("Posteriore"), L.t("Frontale"), L.t("Nessuna")), camera) {
+            camera = it
+            showCamera(it)
+        }))
         section(group(label(L.t("Stile della chat"), toggle(chatOn) { chatOn = it; refresh() }),
             styleCards(chatNames, chatStyle, { chatSample(it, true) }) { chatStyle = it; refresh() }))
         section(group(label(L.t("Avvisi animati"), toggle(alertsOn) { alertsOn = it; refresh() }),
@@ -519,6 +575,7 @@ class ReadyScene(private val activity: AppCompatActivity, private val host: Host
         }
         refresh()
         dialog.setContentView(page)
+        dialog.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         dialog.show()
     }
 

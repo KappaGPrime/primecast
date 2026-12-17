@@ -96,6 +96,8 @@ class CameraCapture(
 
     // Alert e chat disegnati sopra (solo nella diretta dal telefono).
     @Volatile var overlay: GlOverlay? = null
+    // Anteprima «solo fotocamera» a tutto riquadro (Scena pronta): niente overlay della scena attuale
+    @Volatile var previewRaw = false
     private var activeOverlay: GlOverlay? = null
 
     // Dimensioni dell'uscita da mostrare nell'anteprima quando il codificatore non c'è ancora.
@@ -488,11 +490,13 @@ class CameraCapture(
             // L'anteprima mostra la stessa inquadratura che arriva a OBS, adattata al riquadro.
             val outW = if (encoderW > 0) encoderW else if (plannedW > 0) plannedW else naturalSize().width
             val outH = if (encoderH > 0) encoderH else if (plannedH > 0) plannedH else naturalSize().height
-            val scale = minOf(previewW.toFloat() / outW, previewH.toFloat() / outH)
+            val raw = previewRaw
+            val scale = if (raw) maxOf(previewW.toFloat() / outW, previewH.toFloat() / outH)
+            else minOf(previewW.toFloat() / outW, previewH.toFloat() / outH)
             val w = (outW * scale).toInt()
             val h = (outH * scale).toInt()
-            drawCamera((previewW - w) / 2, (previewH - h) / 2, w, h, rotMatrix(rotation, unmirror = false), ov)
-            ov?.glDraw((previewW - w) / 2, (previewH - h) / 2, w, h, true)
+            drawCamera((previewW - w) / 2, (previewH - h) / 2, w, h, rotMatrix(rotation, unmirror = false), if (raw) null else ov)
+            if (!raw) ov?.glDraw((previewW - w) / 2, (previewH - h) / 2, w, h, true)
             EGL14.eglSwapBuffers(eglDisplay, previewSurface)
         }
     }

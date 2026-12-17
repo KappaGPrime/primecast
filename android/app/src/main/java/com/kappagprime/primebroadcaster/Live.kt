@@ -245,10 +245,16 @@ object Live {
         camera?.setPreviewSurface(surface, w, h)
     }
 
-    fun switchCamera() {
+    // remember = false: cambio solo per guardare (anteprima della Scena pronta), la scena non se lo ricorda
+    fun switchCamera(remember: Boolean = true) {
         val cam = camera ?: return
         cam.switchCamera {
             main.post {
+                if (!remember) {
+                    video?.requestKeyFrame()
+                    notifyChanged()
+                    return@post
+                }
                 val prefs = app.getSharedPreferences("live", Context.MODE_PRIVATE)
                 prefs.edit().putBoolean("front", cam.front).apply()
                 // la scena si ricorda la fotocamera scelta: girando il telefono (o riaprendo) resta quella

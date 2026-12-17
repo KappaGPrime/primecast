@@ -1976,6 +1976,9 @@ class LiveController(
             }
 
             override fun askLocation() = askLocationPermission()
+            override fun restorePreview() {
+                if (surfaceReady && preview.holder.surface.isValid) Live.setPreviewSurface(preview.holder.surface, preview.width, preview.height)
+            }
         })
     }
 
