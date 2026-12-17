@@ -330,6 +330,7 @@ class MainActivity : AppCompatActivity() {
         live.onStart()
         if (prefs.getString("page", "home") == "home") home.setVisible(true)
         AppConfig.refresh { checkSwitches() }
+        Updater.check(this) // versione di prova più nuova?
     }
 
     private fun demoMenu() {

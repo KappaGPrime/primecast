@@ -58,6 +58,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #ifdef _WIN32
 #include "discord.hpp"
 #include "multistream.hpp"
+#include "updater.hpp"
 #endif
 
 OBS_DECLARE_MODULE()
@@ -242,6 +243,7 @@ static void on_frontend_event(enum obs_frontend_event event, void *)
 #ifdef _WIN32
 		discord::gridStart(); // griglie automatiche di Discord
 #endif
+		updater::checkLater(); // versione nuova del plugin?
 		// Prima apertura col plugin: proposta delle impostazioni consigliate
 		QTimer::singleShot(2500, [] {
 			setupwizard::askOnFirstRun(static_cast<QWidget *>(obs_frontend_get_main_window()));

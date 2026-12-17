@@ -58,3 +58,7 @@ jobs:
               --notes "${notes}" --target "${GITHUB_SHA}"
           fi
           gh release upload prova PrimeBroadcaster-Setup-prova.exe --clobber
+          # per il controllo degli aggiornamenti del plugin: quale commit c'è dentro l'installazione
+          printf '{"sha":"%s","url":"https://github.com/%s/releases/download/prova/PrimeBroadcaster-Setup-prova.exe","version":"%s"}' \
+            "${GITHUB_SHA}" "${GITHUB_REPOSITORY}" "${version}" > plugin-prova.json
+          gh release upload prova plugin-prova.json --clobber

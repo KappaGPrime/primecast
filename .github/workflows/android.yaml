@@ -124,3 +124,7 @@ jobs:
               --notes "Versione di PROVA dal ramo ${GITHUB_REF_NAME}. Non è la versione pubblicata." --target "${GITHUB_SHA}"
           fi
           gh release upload prova PrimeBroadcaster-Android-prova.apk --clobber
+          # per il controllo degli aggiornamenti dell'app: quale commit c'è dentro l'APK
+          printf '{"sha":"%s","url":"https://github.com/%s/releases/download/prova/PrimeBroadcaster-Android-prova.apk"}' \
+            "${GITHUB_SHA}" "${GITHUB_REPOSITORY}" > app-prova.json
+          gh release upload prova app-prova.json --clobber

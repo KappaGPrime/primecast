@@ -19,6 +19,9 @@ android {
         targetSdk = 37
         versionCode = appVersionCode
         versionName = appVersion
+        // Aggiornamenti: commit compilato e canale («prova» dai rami di lavoro, «ultima» da main)
+        buildConfigField("String", "COMMIT", "\"${System.getenv("GITHUB_SHA") ?: ""}\"")
+        buildConfigField("String", "CHANNEL", "\"${if (System.getenv("GITHUB_REF_NAME") == "main") "ultima" else "prova"}\"")
         ndk {
             // Per ora solo i telefoni a 64 bit (Pixel compresi): APK più leggero.
             abiFilters += listOf("arm64-v8a")
