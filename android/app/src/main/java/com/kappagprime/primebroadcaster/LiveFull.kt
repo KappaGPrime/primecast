@@ -123,9 +123,9 @@ class LiveFull(private val activity: AppCompatActivity, container: ViewGroup, pr
     private val mic: ImageView = v(R.id.fsMic)
 
     // I tasti che si nascondono dopo 5 secondi (le informazioni restano)
-    private val keys: List<View> = listOfNotNull(
-        root.findViewById(R.id.fsRightBtns), root.findViewById(R.id.fsCamBtns),
-        root.findViewById(R.id.fsScenesScroll), root.findViewById(R.id.fsSources),
+    private val keys: List<View> = listOfNotNull<View>(
+        root.findViewById<View>(R.id.fsRightBtns), root.findViewById<View>(R.id.fsCamBtns),
+        root.findViewById<View>(R.id.fsScenesScroll), root.findViewById<View>(R.id.fsSources),
         pause, stop, mic,
     )
     private var keysShown = true
@@ -310,6 +310,7 @@ class LiveFull(private val activity: AppCompatActivity, container: ViewGroup, pr
 
         renderChat()
         renderScenes()
+        if (!on && !keysShown) showKeys(true)
         if (on && keysShown && !main.hasCallbacks(hideKeys)) main.postDelayed(hideKeys, 5_000)
     }
 
