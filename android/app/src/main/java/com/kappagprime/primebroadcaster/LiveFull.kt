@@ -138,6 +138,42 @@ class LiveFull(private val activity: AppCompatActivity, container: ViewGroup, pr
     var attached = false
         private set
 
+    // In diretta lo schermo resta nel verso della diretta: se giri il telefono, i tasti restano
+    // dove sono ma si girano per restare dritti (come in IRL Pro).
+    private val turnable: List<View> = listOf(
+        R.id.fsSettings, R.id.fsAlerts, R.id.fsAlertsBadge, R.id.fsExit, R.id.fsTorch, R.id.fsExposure, R.id.fsFlip,
+        R.id.fsSources, R.id.fsMic, R.id.fsLens05, R.id.fsLens1, R.id.fsLens5, R.id.fsPauseBars, R.id.fsPlay,
+    ).map { root.findViewById<View>(it) }
+    private var phoneDeg = 0
+    private var turned = 0f
+    private val tilt = object : android.view.OrientationEventListener(activity) {
+        override fun onOrientationChanged(deg: Int) {
+            if (deg == ORIENTATION_UNKNOWN) return
+            val snapped = ((deg + 45) / 90 % 4) * 90
+            // un po' di margine per non farli ballare a metà strada
+            var diff = kotlin.math.abs(deg - snapped)
+            if (diff > 180) diff = 360 - diff
+            if (diff > 30 || snapped == phoneDeg) return
+            phoneDeg = snapped
+            turnKeys()
+        }
+    }
+
+    private fun turnKeys() {
+        var want = 0f
+        if (isLive()) {
+            @Suppress("DEPRECATION")
+            val screen = activity.windowManager.defaultDisplay.rotation * 90
+            var r = ((360 - phoneDeg) % 360 - screen) % 360
+            if (r < 0) r += 360
+            if (r > 180) r -= 360
+            want = r.toFloat()
+        }
+        if (want == turned) return
+        turned = want
+        for (k in turnable) k.animate().rotation(want).setDuration(250).start()
+    }
+
     init {
         root.onUserTouch = {
             val wasHidden = !keysShown
@@ -176,12 +212,14 @@ class LiveFull(private val activity: AppCompatActivity, container: ViewGroup, pr
         main.post(meterTick)
         main.removeCallbacks(slowTick)
         main.post(slowTick)
+        if (tilt.canDetectOrientation()) tilt.enable()
         androidx.core.view.ViewCompat.requestApplyInsets(root)
     }
 
     fun detach() {
         attached = false
         root.visibility = View.GONE
+        tilt.disable()
         main.removeCallbacks(meterTick)
         main.removeCallbacks(slowTick)
         main.removeCallbacks(hideKeys)
@@ -310,6 +348,7 @@ class LiveFull(private val activity: AppCompatActivity, container: ViewGroup, pr
 
         renderChat()
         renderScenes()
+        turnKeys()
         if (!on && !keysShown) showKeys(true)
         if (on && keysShown && !main.hasCallbacks(hideKeys)) main.postDelayed(hideKeys, 5_000)
     }

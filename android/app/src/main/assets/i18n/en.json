@@ -560,5 +560,6 @@
  "Lente normale": "Normal lens",
  "Lente zoom": "Zoom lens",
  "Cambia titolo e categoria": "Change title and category",
- "{} usati": "{} used"
+ "{} usati": "{} used",
+ "Con la rotazione automatica attiva basta girare il telefono: la diretta si mette in verticale o in orizzontale da sola.": "With auto-rotate on, just turn the phone: the stream switches to portrait or landscape by itself."
 }

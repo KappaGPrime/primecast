@@ -431,6 +431,7 @@ class LiveController(
         if (v) {
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             lockOrientation()
+            followScreen()
             startPreviewIfReady()
             loadChannel()
             if (prefs.getBoolean("fullscreen", false)) applyFull(true)
@@ -450,9 +451,30 @@ class LiveController(
 
     private fun wantLandscape() = prefs.getBoolean("landscape", true)
 
+    // Rotazione automatica del telefono accesa?
+    private fun autoRotate() = try {
+        android.provider.Settings.System.getInt(activity.contentResolver, android.provider.Settings.System.ACCELEROMETER_ROTATION, 0) == 1
+    } catch (_: Exception) {
+        false
+    }
+
+    // Fuori diretta, con la rotazione automatica, la pagina gira insieme al telefono (verticale ↔ orizzontale).
+    // In diretta il verso resta quello della diretta (non si può cambiare a metà): girano solo i tasti.
     private fun lockOrientation() {
-        activity.requestedOrientation = if (wantLandscape()) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-        else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        val want = if (isLive() || !autoRotate()) {
+            if (wantLandscape()) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        } else ActivityInfo.SCREEN_ORIENTATION_USER
+        if (activity.requestedOrientation != want) activity.requestedOrientation = want
+    }
+
+    // Il verso della diretta segue quello dello schermo, senza passare dalle impostazioni
+    private fun followScreen() {
+        if (isLive() || !autoRotate()) return
+        val land = activity.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+        if (land != wantLandscape()) {
+            prefs.edit().putBoolean("landscape", land).apply()
+            if (Live.phase == Live.Phase.PREVIEW) Live.closePreview()
+        }
     }
 
     private fun startPreviewIfReady() {
@@ -744,6 +766,17 @@ class LiveController(
             }
         )
         for (g in listOf(orient, quality)) for (i in 0 until g.childCount) g.getChildAt(i).isEnabled = !live
+        if (!live && autoRotate()) {
+            for (i in 0 until orient.childCount) orient.getChildAt(i).isEnabled = false
+            (orient.parent as? ViewGroup)?.let { p ->
+                p.addView(TextView(activity).apply {
+                    text = L.t("Con la rotazione automatica attiva basta girare il telefono: la diretta si mette in verticale o in orizzontale da sola.")
+                    setTextColor(ContextCompat.getColor(activity, R.color.pb_text_dim))
+                    textSize = 12f
+                    setPadding(0, dp(6), 0, 0)
+                }, p.indexOfChild(orient) + 1)
+            }
+        }
         val natural = v.findViewById<MaterialSwitch>(R.id.liveNatural)
         natural.isChecked = !prefs.getBoolean("natural", true) // interruttore = Noise canceling (il contrario di «naturale»)
         natural.isEnabled = !live
@@ -1047,6 +1080,7 @@ class LiveController(
             return
         }
         renderScenes()
+        if (visible) lockOrientation()
         if (fullOn) {
             hideForFull()
             full?.update()
@@ -1062,11 +1096,15 @@ class LiveController(
 
     private fun applyFull(on: Boolean) {
         if (on == fullOn) return
-        fullOn = on
-        backToNormal.isEnabled = on
+        // prima si chiude «Posizioni» e si svuota la memoria della pagina normale, POI si entra:
+        // così uscendo si sa sempre com'era la pagina (prima restava tutto nascosto)
         if (on) {
             setEditing(false)
             saved.clear()
+        }
+        fullOn = on
+        backToNormal.isEnabled = on
+        if (on) {
             savedBoxBg = box.background
             hideForFull()
             box.background = null
