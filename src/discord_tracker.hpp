@@ -5,6 +5,7 @@
 // per ogni riquadro Discord espone «Riquadro chiamata, <username>» (o «…, streaming, <username>» per la
 // condivisione dello schermo) con il rettangolo esatto. Tutto in locale, niente rete, niente client modificati.
 
+#include <algorithm>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -41,6 +42,22 @@ struct Snapshot {
 		return nullptr;
 	}
 };
+
+// Condivisioni dello schermo che stai guardando, dalla più grande (quella che hai cliccato in Discord)
+inline std::vector<const Tile *> sharesBySize(const Snapshot &s)
+{
+	std::vector<const Tile *> v;
+	for (const Tile &t : s.tiles)
+		if (t.stream)
+			v.push_back(&t);
+	std::stable_sort(v.begin(), v.end(), [](const Tile *a, const Tile *b) {
+		long long aa = (long long)a->w * a->h, bb = (long long)b->w * b->h;
+		if (aa != bb)
+			return aa > bb;
+		return a->username < b->username;
+	});
+	return v;
+}
 
 namespace tracker {
 int64_t nowMs();

@@ -35,7 +35,7 @@ if(OS_WINDOWS)
   # Discord: amici in chiamata nei riquadri fissi (accessibilità di Windows + cattura finestra)
   target_sources(
     ${CMAKE_PROJECT_NAME}
-    PRIVATE src/discord.hpp src/discord_tracker.hpp src/discord_tracker.cpp src/discord_source.cpp src/discord_panel.cpp
+    PRIVATE src/discord.hpp src/discord_tracker.hpp src/discord_tracker.cpp src/discord_source.cpp src/discord_panel.cpp src/discord_grid.cpp
   )
   target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
 

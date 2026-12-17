@@ -11,6 +11,9 @@
 #include <QJsonObject>
 #include <QString>
 
+#include <string>
+#include <vector>
+
 class QWidget;
 
 namespace discord {
@@ -32,4 +35,11 @@ void saveConfig(const QJsonObject &cfg);
 bool safetyDelay();
 void setSafetyDelay(bool on);
 void readNow();
+
+// Griglia automatica (discord_grid.cpp)
+void gridStart();
+void gridStop();
+void gridKick(); // ricalcola subito la disposizione
+bool createAutoGrid(const std::vector<std::string> &users, QString &sceneName); // "" = posto vuoto
+bool isAutoGridSource(obs_source_t *src); // condivisione automatica
 } // namespace discord

@@ -235,6 +235,9 @@ static void on_frontend_event(enum obs_frontend_event event, void *)
 		}
 		groupDocksMenu();
 		freeObsDocks();
+#ifdef _WIN32
+		discord::gridStart(); // griglie automatiche di Discord
+#endif
 		// Prima apertura col plugin: proposta delle impostazioni consigliate
 		QTimer::singleShot(2500, [] {
 			setupwizard::askOnFirstRun(static_cast<QWidget *>(obs_frontend_get_main_window()));
@@ -263,6 +266,7 @@ static void on_frontend_event(enum obs_frontend_event event, void *)
 		Regia::instance().shutdown();
 		intercom::stop();
 #ifdef _WIN32
+		discord::gridStop();
 		discord::shutdown();
 #endif
 		Voice::instance().shutdown();

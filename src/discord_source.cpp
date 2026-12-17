@@ -773,6 +773,8 @@ struct Cfg {
 	int absentMode = MODE_AVATAR, camoffMode = MODE_AVATAR;
 	std::string absentImage, camoffImage, text;
 	uint32_t color = 0xFF2B2B2B;
+	int slot = 0;      // numero del posto (si vede quando il posto è vuoto)
+	int shareAuto = 0; // >0: la condivisione che guardi in Discord (1 = la più grande)
 
 	std::string key() const { return (kind == 1 ? "s:" : "c:") + user; }
 };
@@ -802,7 +804,8 @@ struct DSource {
 std::mutex sourcesMutex;
 std::set<DSource *> allSources;
 
-QImage buildStyle(int mode, const std::string &imageFile, uint32_t color, const QString &text, uint32_t cx, uint32_t cy)
+QImage buildStyle(int mode, const std::string &imageFile, uint32_t color, const QString &text, uint32_t cx, uint32_t cy,
+		  bool big = false)
 {
 	QImage img((int)cx, (int)cy, QImage::Format_ARGB32_Premultiplied);
 	img.fill(Qt::transparent);
@@ -827,7 +830,7 @@ QImage buildStyle(int mode, const std::string &imageFile, uint32_t color, const 
 	if (mode == MODE_TEXT || mode == MODE_AVATAR) {
 		QFont f;
 		f.setBold(true);
-		f.setPixelSize(std::max(12, (int)cy / 9));
+		f.setPixelSize(std::max(12, (int)cy / (big ? 2 : 9)));
 		p.setFont(f);
 		int lum = (bg.red() * 299 + bg.green() * 587 + bg.blue() * 114) / 1000;
 		p.setPen(lum > 150 ? QColor(20, 20, 20) : QColor(240, 240, 240));
@@ -859,7 +862,12 @@ void rebuildStyles(DSource *s)
 	std::string name = c.user.empty() ? std::string() : displayNameFor(c.user);
 	QString text = QString::fromStdString(c.text);
 	text.replace("{nome}", c.user.empty() ? QString::fromUtf8("Scegli la persona") : QString::fromStdString(name));
-	QImage absent = buildStyle(c.absentMode, c.absentImage, c.color, text, c.cx, c.cy);
+	// posto vuoto: solo il suo numero, grande
+	bool number = c.user.empty() && c.slot > 0 && !c.shareAuto;
+	if (number)
+		text = QString::number(c.slot);
+	int absentMode = number && c.absentMode != MODE_NONE && c.absentMode != MODE_COLOR ? MODE_TEXT : c.absentMode;
+	QImage absent = buildStyle(absentMode, c.absentImage, c.color, text, c.cx, c.cy, number);
 	QImage camoff = buildStyle(c.camoffMode, c.camoffImage, c.color, text, c.cx, c.cy);
 	std::lock_guard<std::mutex> lk(s->m);
 	if (seq != s->buildSeq)
@@ -905,6 +913,12 @@ void ds_update(void *data, obs_data_t *st)
 	c.camoffImage = obs_data_get_string(st, "camoff_image");
 	c.text = obs_data_get_string(st, "text");
 	c.color = (uint32_t)obs_data_get_int(st, "color");
+	c.slot = (int)obs_data_get_int(st, "slot");
+	c.shareAuto = (int)obs_data_get_int(st, "share_auto");
+	if (c.shareAuto > 0) {
+		c.kind = 1;
+		c.user.clear();
+	}
 	{
 		std::lock_guard<std::mutex> lk(s->m);
 		s->cfg = c;
@@ -1083,7 +1097,15 @@ void ds_render(void *data, gs_effect_t *)
 	const Tile *tile = nullptr;
 	const FrameSlot *slot = h.display >= 0 ? &h.ring[h.display] : nullptr;
 	float rx = 0, ry = 0, rw = 0, rh = 0;
-	if (c.user.empty()) {
+	if (c.shareAuto > 0 && slot && slot->valid && slot->map) {
+		// la condivisione che stai guardando in Discord (la n-esima per grandezza)
+		auto shares = sharesBySize(*slot->map);
+		if ((size_t)c.shareAuto <= shares.size())
+			c.user = shares[(size_t)c.shareAuto - 1]->username;
+	}
+	if (c.user.empty() && c.shareAuto > 0) {
+		st = SourceState::Absent;
+	} else if (c.user.empty()) {
 		st = SourceState::NoUser;
 	} else if (!slot || !slot->valid || !slot->map ||
 		   (slot->map->status != Status::InCall && slot->map->status != Status::NoCall)) {
