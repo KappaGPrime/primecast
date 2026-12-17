@@ -75,7 +75,8 @@ class BatteryIcon(context: Context, attrs: AttributeSet?) : View(context, attrs)
 // le fa LiveController attraverso Host.
 class LiveFull(private val activity: AppCompatActivity, container: ViewGroup, private val host: Host) {
     interface Host {
-        fun fsExit()
+        fun fsPositions()
+        fun fsSendChat(text: String)
         fun fsSettings()
         fun fsSources()
         fun fsGo()
@@ -122,6 +123,36 @@ class LiveFull(private val activity: AppCompatActivity, container: ViewGroup, pr
     private val stop: View = v(R.id.fsStop)
     private val stopMark: View = v(R.id.fsStopMark)
     private val mic: ImageView = v(R.id.fsMic)
+    private val chatWrite: View = v(R.id.fsChatWrite)
+    private val chatInput: android.widget.EditText = v(R.id.fsChatInput)
+    // la riga delle scene (in orizzontale insieme a Fonti) lascia il posto a quella per scrivere in chat
+    private val scenesBox: View = root.findViewById<View>(R.id.fsScenesRow) ?: root.findViewById(R.id.fsScenesScroll)
+    private var writing = false
+
+    private fun setWriting(on: Boolean) {
+        writing = on
+        val imm = activity.getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
+        if (on) {
+            showKeys(true)
+            main.removeCallbacks(hideKeys)
+            chatWrite.visibility = View.VISIBLE
+            scenesBox.visibility = View.INVISIBLE
+            chatInput.requestFocus()
+            imm.showSoftInput(chatInput, 0)
+        } else {
+            imm.hideSoftInputFromWindow(chatInput.windowToken, 0)
+            chatWrite.visibility = View.GONE
+            scenesBox.visibility = View.VISIBLE
+            showKeys(true)
+        }
+    }
+
+    private fun sendWritten() {
+        val text = chatInput.text.toString().trim()
+        if (text.isEmpty()) return
+        chatInput.setText("")
+        host.fsSendChat(text)
+    }
 
     // I tasti che si nascondono dopo 5 secondi (le informazioni restano)
     private val keys: List<View> = listOfNotNull<View>(
@@ -142,7 +173,7 @@ class LiveFull(private val activity: AppCompatActivity, container: ViewGroup, pr
     // In diretta lo schermo resta nel verso della diretta: se giri il telefono, i tasti restano
     // dove sono ma si girano per restare dritti (come in IRL Pro).
     private val turnable: List<View> = listOf(
-        R.id.fsSettings, R.id.fsAlerts, R.id.fsAlertsBadge, R.id.fsExit, R.id.fsTorch, R.id.fsExposure, R.id.fsFlip,
+        R.id.fsSettings, R.id.fsAlerts, R.id.fsAlertsBadge, R.id.fsPositions, R.id.fsChatBtn, R.id.fsTorch, R.id.fsExposure, R.id.fsFlip,
         R.id.fsSources, R.id.fsMic, R.id.fsLens05, R.id.fsLens1, R.id.fsLens5, R.id.fsPauseBars, R.id.fsPlay,
     ).map { root.findViewById<View>(it) }
     private var phoneDeg = 0
@@ -181,7 +212,12 @@ class LiveFull(private val activity: AppCompatActivity, container: ViewGroup, pr
             showKeys(true)
             wasHidden
         }
-        v<View>(R.id.fsExit).setOnClickListener { host.fsExit() }
+        v<View>(R.id.fsPositions).setOnClickListener { host.fsPositions() }
+        v<View>(R.id.fsChatBtn).setOnClickListener { setWriting(!writing) }
+        v<View>(R.id.fsChatSend).setOnClickListener { sendWritten() }
+        chatInput.setOnEditorActionListener { _, id, _ ->
+            if (id == android.view.inputmethod.EditorInfo.IME_ACTION_SEND) { sendWritten(); true } else false
+        }
         v<View>(R.id.fsSettings).setOnClickListener { host.fsSettings() }
         v<View>(R.id.fsSources).setOnClickListener { host.fsSources() }
         v<View>(R.id.fsTitle).setOnClickListener { host.fsTitle() }
@@ -198,7 +234,8 @@ class LiveFull(private val activity: AppCompatActivity, container: ViewGroup, pr
         // Senza barre di Android: i tasti restano fuori dal foro della fotocamera
         androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
             val c = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.displayCutout())
-            view.setPadding(c.left, c.top, c.right, c.bottom)
+            val b = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+            view.setPadding(maxOf(0, c.left - b.left), maxOf(0, c.top - b.top), maxOf(0, c.right - b.right), maxOf(0, c.bottom - b.bottom))
             insets
         }
     }
@@ -218,6 +255,7 @@ class LiveFull(private val activity: AppCompatActivity, container: ViewGroup, pr
     }
 
     fun detach() {
+        if (writing) setWriting(false)
         attached = false
         root.visibility = View.GONE
         tilt.disable()
@@ -245,7 +283,7 @@ class LiveFull(private val activity: AppCompatActivity, container: ViewGroup, pr
             }
         }
         // Dopo 5 secondi senza toccare i tasti si nascondono (solo in diretta: prima si prepara tutto)
-        if (on && attached && isLive()) main.postDelayed(hideKeys, 5_000)
+        if (on && attached && isLive() && !writing) main.postDelayed(hideKeys, 5_000)
     }
 
     // ---------------------------------------------------------------- aggiornamento
@@ -351,7 +389,7 @@ class LiveFull(private val activity: AppCompatActivity, container: ViewGroup, pr
         renderScenes()
         turnKeys()
         if (!on && !keysShown) showKeys(true)
-        if (on && keysShown && !main.hasCallbacks(hideKeys)) main.postDelayed(hideKeys, 5_000)
+        if (on && keysShown && !writing && !main.hasCallbacks(hideKeys)) main.postDelayed(hideKeys, 5_000)
     }
 
     // Batteria e temperatura (la temperatura è quella della batteria, come nelle app di diretta)
@@ -378,13 +416,6 @@ class LiveFull(private val activity: AppCompatActivity, container: ViewGroup, pr
     private val palette = intArrayOf(0xFF7FD3FF.toInt(), 0xFFFFB86B.toInt(), 0xFFC9A8FF.toInt(), 0xFF9FE7C0.toInt(), 0xFFFF8FA8.toInt())
     private var chatKey = ""
 
-    // Una sola chat a schermo: se la chat è già nella diretta, quella «solo per te» si spegne da sola
-    private fun chatInStream(): Boolean {
-        val ov = Live.overlay ?: return false
-        if (ov.showChat) return true
-        return ov.webLayers.any { it.visible && it.source.label.contains("chat", ignoreCase = true) }
-    }
-
     private fun nameColor(l: ChatLine): Int {
         val c = try { l.color?.let { Color.parseColor(it) } } catch (_: Exception) { null }
         // colori troppo scuri non si leggono sopra la fotocamera
@@ -395,11 +426,8 @@ class LiveFull(private val activity: AppCompatActivity, container: ViewGroup, pr
         return palette[(l.name.hashCode() and 0x7FFFFFFF) % palette.size]
     }
 
+    // La chat «solo per te» è sempre presente e piena (la chat della diretta, se c'è, la regoli in Posizioni)
     private fun renderChat() {
-        if (chatInStream()) {
-            chat.visibility = View.GONE
-            return
-        }
         chat.visibility = View.VISIBLE
         val max = if (landscape) 4 else 5
         val lines = Live.chatLog.takeLast(max)

@@ -329,8 +329,9 @@ class LiveController(
     private class Saved(val vis: Int, val pad: IntArray, val margins: IntArray?)
     private val saved = HashMap<View, Saved>()
     private var savedBoxBg: android.graphics.drawable.Drawable? = null
-    private val backToNormal = object : androidx.activity.OnBackPressedCallback(false) {
-        override fun handleOnBackPressed() = setFull(false)
+    // Indietro mentre sistemi le posizioni: chiude «Posizioni» (come «Fatto»)
+    private val backFromEditing = object : androidx.activity.OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() = setEditing(false)
     }
 
     private var visible = false
@@ -379,8 +380,7 @@ class LiveController(
         root.findViewById<View>(R.id.liveFlip).setOnClickListener { Live.switchCamera() }
         micButton.setOnClickListener { Live.micMuted = !Live.micMuted }
         pauseButton.setOnClickListener { askPause() }
-        root.findViewById<View>(R.id.liveFullBtn).setOnClickListener { setFull(true) }
-        activity.onBackPressedDispatcher.addCallback(activity, backToNormal)
+        activity.onBackPressedDispatcher.addCallback(activity, backFromEditing)
         // interfono: scritta «Mario ti parla» mentre arriva la voce del regista (si sente solo in cuffia)
         Intercom.Listener.onVoice = {
             render()
@@ -434,7 +434,7 @@ class LiveController(
             followScreen()
             startPreviewIfReady()
             loadChannel()
-            if (prefs.getBoolean("fullscreen", false)) applyFull(true)
+            applyFull(true) // la Diretta è una schermata sola (stile IRL Pro)
         } else {
             applyFull(false)
             setEditing(false)
@@ -544,6 +544,7 @@ class LiveController(
 
     private fun setEditing(v: Boolean) {
         editing = v
+        backFromEditing.isEnabled = v
         if (fullOn) {
             full?.root?.visibility = if (v) View.GONE else View.VISIBLE
             fullDone.visibility = if (v) View.VISIBLE else View.GONE
@@ -1112,6 +1113,7 @@ class LiveController(
             return
         }
         renderScenes()
+        applyImmersive()
         if (visible) lockOrientation()
         if (fullOn) {
             hideForFull()
@@ -1120,11 +1122,6 @@ class LiveController(
     }
 
     // ---------------------------------------------------------------- tutto schermo (stile IRL Pro)
-
-    private fun setFull(on: Boolean) {
-        prefs.edit().putBoolean("fullscreen", on).apply()
-        applyFull(on)
-    }
 
     private fun applyFull(on: Boolean) {
         if (on == fullOn) return
@@ -1135,7 +1132,6 @@ class LiveController(
             saved.clear()
         }
         fullOn = on
-        backToNormal.isEnabled = on
         if (on) {
             savedBoxBg = box.background
             hideForFull()
@@ -1174,8 +1170,16 @@ class LiveController(
             }
             scenesKey = ""
         }
-        onFullChanged?.invoke(on)
         render()
+    }
+
+    // Senza barre (né quella dell'app né quelle di Android) solo mentre sei in diretta
+    private var immersive = false
+    private fun applyImmersive() {
+        val want = fullOn && visible && isLive()
+        if (want == immersive) return
+        immersive = want
+        onFullChanged?.invoke(want)
     }
 
     private fun remember(v: View) {
@@ -1238,7 +1242,13 @@ class LiveController(
     }
 
     // LiveFull.Host
-    override fun fsExit() = setFull(false)
+    override fun fsPositions() = setEditing(true)
+    override fun fsSendChat(text: String) {
+        Live.sendChat(text) { err ->
+            if (err != null) toast(L.t("Chat: $err"))
+            else if (text.startsWith("/")) toast(L.t("Comando eseguito."))
+        }
+    }
     override fun fsSettings() = openSettings()
     override fun fsSources() = addSourceMenu()
     override fun fsGo() = onGo()

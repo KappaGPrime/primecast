@@ -46,11 +46,12 @@
   <ImageView android:id="@+id/fsAlerts" android:layout_width="44dp" android:layout_height="44dp" android:background="@drawable/fs_circle" android:src="@drawable/fs_ic_bell" android:padding="12.5dp" android:scaleType="fitCenter" android:clickable="true" android:focusable="true" android:contentDescription="Ultimi avvisi" android:layout_gravity="bottom|start"/>
   <TextView android:id="@+id/fsAlertsBadge" android:layout_width="wrap_content" android:layout_height="18dp" android:minWidth="18dp" android:layout_gravity="top|end" android:background="@drawable/fs_badge" android:gravity="center" android:paddingLeft="4dp" android:paddingRight="4dp" android:textColor="#14110A" android:textSize="10sp" android:fontFamily="@font/inter_bold" android:includeFontPadding="false" android:visibility="gone"/>
 </FrameLayout>
-    <ImageView android:id="@+id/fsExit" android:layout_width="44dp" android:layout_height="44dp" android:background="@drawable/fs_circle" android:src="@drawable/fs_ic_full" android:padding="13dp" android:scaleType="fitCenter" android:clickable="true" android:focusable="true" android:contentDescription="Esci dal tutto schermo" android:layout_marginTop="8dp"/>
+    <ImageView android:id="@+id/fsPositions" android:layout_width="44dp" android:layout_height="44dp" android:background="@drawable/fs_circle" android:src="@drawable/fs_ic_move" android:padding="13dp" android:scaleType="fitCenter" android:clickable="true" android:focusable="true" android:contentDescription="Posizioni" android:layout_marginTop="8dp"/>
+    <ImageView android:id="@+id/fsChatBtn" android:layout_width="44dp" android:layout_height="44dp" android:background="@drawable/fs_circle" android:src="@drawable/fs_ic_chat" android:padding="13dp" android:scaleType="fitCenter" android:clickable="true" android:focusable="true" android:contentDescription="Scrivi in chat" android:layout_marginTop="8dp"/>
   </LinearLayout>
 
   <!-- a destra in basso: fotocamera -->
-  <LinearLayout android:id="@+id/fsCamBtns" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="top|end" android:layout_marginTop="330dp" android:layout_marginEnd="12dp" android:gravity="end" android:orientation="vertical">
+  <LinearLayout android:id="@+id/fsCamBtns" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="top|end" android:layout_marginTop="380dp" android:layout_marginEnd="12dp" android:gravity="end" android:orientation="vertical">
     <LinearLayout android:id="@+id/fsLenses" android:layout_width="wrap_content" android:layout_height="wrap_content" android:background="@drawable/fs_lens_group" android:orientation="vertical" android:padding="4dp" android:layout_gravity="end">
   <TextView android:id="@+id/fsLens05" android:layout_width="36dp" android:layout_height="36dp"  android:gravity="center" android:text="0,5×" android:textColor="#F4F4F7" android:textSize="11sp" android:fontFamily="@font/inter_semibold" android:clickable="true" android:focusable="true" android:includeFontPadding="false"/>
 <TextView android:id="@+id/fsLens1" android:layout_width="36dp" android:layout_height="36dp" android:layout_marginTop="4dp" android:gravity="center" android:text="1×" android:textColor="#F4F4F7" android:textSize="11sp" android:fontFamily="@font/inter_semibold" android:clickable="true" android:focusable="true" android:includeFontPadding="false"/>
@@ -78,6 +79,12 @@
   <HorizontalScrollView android:id="@+id/fsScenesScroll" android:layout_width="match_parent" android:layout_height="36dp" android:layout_gravity="bottom" android:layout_marginStart="12dp" android:layout_marginEnd="12dp" android:layout_marginBottom="120dp" android:scrollbars="none" android:saveEnabled="false">
     <LinearLayout android:id="@+id/fsScenes" android:layout_width="wrap_content" android:layout_height="36dp" android:orientation="horizontal"/>
   </HorizontalScrollView>
+
+
+  <LinearLayout android:id="@+id/fsChatWrite" android:layout_width="match_parent" android:layout_height="40dp" android:layout_gravity="bottom" android:layout_marginStart="12dp" android:layout_marginEnd="12dp" android:layout_marginBottom="118dp" android:background="@drawable/fs_scene" android:gravity="center_vertical" android:orientation="horizontal" android:paddingStart="12dp" android:visibility="gone">
+    <EditText android:id="@+id/fsChatInput" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:background="@null" android:hint="Scrivi in chat…" android:imeOptions="actionSend" android:inputType="textShortMessage" android:maxLines="1" android:textColor="#F4F4F7" android:textColorHint="#A6A6B5" android:textSize="13sp" android:fontFamily="@font/inter_regular"/>
+    <ImageView android:id="@+id/fsChatSend" android:layout_width="40dp" android:layout_height="40dp" android:padding="10dp" android:src="@drawable/fs_ic_send" android:contentDescription="Invia" android:clickable="true" android:focusable="true"/>
+  </LinearLayout>
 
   <!-- in fondo: fonti, tempo con pausa e fine diretta, microfono -->
   <FrameLayout android:id="@+id/fsBottom" android:layout_width="match_parent" android:layout_height="84dp" android:layout_gravity="bottom" android:layout_marginStart="12dp" android:layout_marginEnd="12dp" android:layout_marginBottom="22dp">
