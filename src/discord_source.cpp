@@ -1029,13 +1029,18 @@ uint32_t ds_height(void *data)
 void ds_enum_active(void *data, obs_source_enum_proc_t cb, void *param)
 {
 	auto *s = static_cast<DSource *>(data);
-	obs_source_t *cap;
+	// Si tiene un riferimento mentre OBS la usa: questo elenco lo chiede anche il thread dell'audio, e
+	// chiudendo OBS la cattura poteva sparire a metà (crash in audio_callback alla chiusura)
+	obs_source_t *cap = nullptr;
 	{
 		std::lock_guard<std::mutex> lk(hub().m);
-		cap = hub().capture;
+		if (hub().capture)
+			cap = obs_source_get_ref(hub().capture);
 	}
-	if (cap)
+	if (cap) {
 		cb(s->self, cap, param);
+		obs_source_release(cap);
+	}
 }
 
 void ds_tick(void *data, float)
