@@ -71,3 +71,42 @@ async function send(){const t=input.value.trim();if(!t||!A)return;input.value=''
  catch(e){add('⚠ Messaggio non inviato: '+esc(e.message),'sys');input.value=t}}
 input.addEventListener('keydown',e=>{if(e.key==='Enter')send()});document.getElementById('bSend').onclick=send;
 </script></body></html>`;
+
+// La stessa pagina per la chat di YouTube (stanza YtRoom: il plugin le passa il token di YouTube,
+// che la pagina gira alla stanza per leggere la chat).
+//   /v1/chat?platform=youtube&channel=<id canale UC...>&name=<nome>[&ro=1]
+function ytPage() {
+	const swaps = [
+		['<title>Chat Kick</title>', '<title>Chat YouTube</title>'],
+		[/#53fc18/g, '#ff4e45'],
+		['#1f3313', '#3a1715'],
+		['#d9ffc4', '#ffd9d6'],
+		['>Chat Kick<', '>Chat YouTube<'],
+		["'Chat Kick · '+NAME:'Chat Kick'", "'Chat YouTube · '+NAME:'Chat YouTube'"],
+		['Accedi con Kick dal pannello Prime Broadcaster per scrivere', 'Accedi con YouTube dal pannello Prime Broadcaster per leggere e scrivere'],
+		["staff:['Staff','#ffffff']}", "staff:['Staff','#ffffff'],member:['Membro','#2ba640']}"],
+		["'● Sei in diretta su Kick':'Diretta su Kick terminata'", "'● Sei in diretta su YouTube':'Nessuna diretta su YouTube in corso'"],
+		["if(!/^\\d+$/.test(CH)){add('Canale Kick non trovato: rientra con Kick dal pannello Prime Broadcaster.','sys');return}",
+			"if(!/^UC/.test(CH)){add('Canale YouTube non trovato: rientra con YouTube dal pannello Prime Broadcaster.','sys');return}"],
+		["'/v1/kick/events?channel='+CH);", "'/v1/youtube/events?channel='+CH);"],
+		["ws.onopen=()=>{dot.classList.add('on');", "ws.onopen=()=>{dot.classList.add('on');auth();"],
+		["if(m.t==='hello'){(m.history||[]).forEach(show);if(!(m.history||[]).length)add('Collegato alla chat di Kick.','sys');return}show(m)};",
+			"if(m.t==='need_token'){auth();return}if(m.t==='delete'){const e=document.querySelector('[data-id=\"'+CSS.escape(m.id)+'\"]');if(e)e.remove();return}" +
+			"if(m.t==='hello'){(m.history||[]).forEach(show);if(!(m.history||[]).length)add(m.live?'Collegato alla chat di YouTube.':'Collegato. La chat compare quando sei in diretta su YouTube.','sys');return}show(m)};"],
+		['window.pbAuth=d=>{A=d;', 'function auth(){if(A&&A.token&&ws&&ws.readyState===1)ws.send(JSON.stringify({t:\'auth\',token:A.token}))}\nwindow.pbAuth=d=>{const old=A&&A.token;A=d;if(A&&A.token!==old)auth();'],
+		["fetch('/v1/kick/chat',{method:'POST',headers:{'Authorization':'Bearer '+A.token,'Content-Type':'application/json'},body:JSON.stringify({content:t,broadcaster_user_id:A.broadcasterId||CH})})",
+			"fetch('/v1/youtube/chat',{method:'POST',headers:{'Authorization':'Bearer '+A.token,'Content-Type':'application/json'},body:JSON.stringify({text:t,channel:CH})})"],
+		["function add(html,cls){const d=document.createElement('div');d.className='m '+(cls||'');",
+			"function add(html,cls,id){const d=document.createElement('div');d.className='m '+(cls||'');if(id)d.dataset.id=id;"],
+		["add(rp+b+'<span class=\"n\" style=\"color:'+esc(m.color||'#ff4e45')+'\">'+esc(m.name)+'</span>: '+body);",
+			"add(rp+b+'<span class=\"n\" style=\"color:'+esc(m.color||'#ff4e45')+'\">'+esc(m.name)+'</span>: '+body,'',m.id);"],
+	];
+	let s = KICK_CHAT_HTML;
+	for (const [a, b] of swaps) {
+		const before = s;
+		s = s.replace(a, b);
+		if (s === before) throw new Error('pagina chat YouTube: pezzo non trovato: ' + String(a).slice(0, 60));
+	}
+	return s;
+}
+export const YT_CHAT_HTML = ytPage();

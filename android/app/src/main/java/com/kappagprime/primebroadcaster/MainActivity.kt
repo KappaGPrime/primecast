@@ -715,6 +715,23 @@ class MainActivity : AppCompatActivity() {
                     web.visibility = View.VISIBLE
                     return@setOnCheckedChangeListener
                 }
+                if (!Demo.on && Auth.platform == Platform.YOUTUBE) {
+                    // YouTube: la nostra pagina della chat in sola lettura; il token serve al server per leggerla
+                    if (web.url == null) {
+                        web.loadUrl("${Config.CHAT_URL}?platform=youtube&ro=1&channel=" +
+                            java.net.URLEncoder.encode(Auth.platformChannelId, "UTF-8") + "&name=" + java.net.URLEncoder.encode(Auth.login, "UTF-8"))
+                        listOf(2500L, 8000L).forEach { delay ->
+                            web.postDelayed({
+                                Thread {
+                                    val t = Auth.platformToken() ?: return@Thread
+                                    web.post { web.evaluateJavascript("window.pbAuth&&window.pbAuth({token:'$t'})", null) }
+                                }.start()
+                            }, delay)
+                        }
+                    }
+                    web.visibility = View.VISIBLE
+                    return@setOnCheckedChangeListener
+                }
                 if (!Demo.on && Auth.platform != Platform.TWITCH) {
                     statusText.text = "La chat di ${Auth.platformLabel} qui arriva con il prossimo aggiornamento."
                     chatSwitch.isChecked = false

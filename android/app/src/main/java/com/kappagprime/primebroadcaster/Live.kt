@@ -116,6 +116,7 @@ object Live {
     @Volatile private var overlayAudio: OverlayAudio? = null
     private var events: TwitchEvents? = null
     private var kickChat: KickChat? = null
+    private var ytChat: YouTubeChat? = null
 
     @Volatile private var publishing = false
     @Volatile private var waitKey = true
@@ -220,7 +221,13 @@ object Live {
                 .also { it.start(Auth.platformChannelId) }
             return
         }
-        // YouTube: col prossimo aggiornamento
+        // YouTube: chat ed eventi dal nostro server (letti una volta per canale)
+        if (Auth.loggedIn && Auth.platform == Platform.YOUTUBE) {
+            val ov = overlay ?: return
+            ytChat = YouTubeChat({ ov.addChat(it) }, { ov.pushAlert(it) }, { ok -> eventsConnected = ok; notifyChanged() })
+                .also { it.start(Auth.platformChannelId) }
+            return
+        }
         if (Auth.loggedIn && Auth.platform != Platform.TWITCH) return
         val login = TwitchApi.login.ifEmpty { Auth.login }
         val ov = overlay ?: return
@@ -275,6 +282,7 @@ object Live {
                     return@post
                 }
                 url = key
+                ytChat?.chatKnown()
                 startEncoders()
             }
         }.start()
@@ -672,6 +680,12 @@ object Live {
         if (phase != Phase.LIVE && phase != Phase.STARTING && phase != Phase.RECONNECTING) return
         userStopped = true
         endLive()
+        Thread {
+            try {
+                PlatformApi.endLive()
+            } catch (_: Exception) {
+            }
+        }.start()
         phase = if (camera != null) Phase.PREVIEW else Phase.OFF
         status = "Diretta terminata."
         notifyChanged()
@@ -810,6 +824,8 @@ object Live {
         chat = null
         kickChat?.stop()
         kickChat = null
+        ytChat?.stop()
+        ytChat = null
         events?.stop()
         events = null
         val cam = camera

@@ -47,7 +47,7 @@ void ChatDock::sendAuth()
 		return;
 	QPointer<ChatDock> self(this);
 	// Kick: alla pagina basta il token di Kick e l'ID del canale
-	if (Auth::instance().platform() == "kick") {
+	if (Auth::instance().platform() == "kick" || Auth::instance().platform() == "youtube") {
 		std::thread([self]() {
 			QJsonObject a;
 			a["token"] = Auth::instance().platformAccessToken();
@@ -90,6 +90,11 @@ QString ChatDock::channel() const
 		QString id = Auth::instance().platformChannelId();
 		return id.isEmpty() ? QString() : "kick:" + id;
 	}
+	// YouTube: la chat si apre con l'ID del canale (UC...)
+	if (Auth::instance().platform() == "youtube") {
+		QString id = Auth::instance().platformChannelId();
+		return id.isEmpty() ? QString() : "yt:" + id;
+	}
 	QString c = Twitch::instance().login();
 	if (c.isEmpty())
 		c = Auth::instance().displayName();
@@ -112,6 +117,9 @@ void ChatDock::load()
 		return;
 	QString url = c.startsWith("kick:")
 			      ? QString(PRIMECAST_FILES_URL) + "/v1/chat?platform=kick&channel=" + c.mid(5) +
+					"&name=" + QUrl::toPercentEncoding(Auth::instance().displayName())
+		      : c.startsWith("yt:")
+			      ? QString(PRIMECAST_FILES_URL) + "/v1/chat?platform=youtube&channel=" + c.mid(3) +
 					"&name=" + QUrl::toPercentEncoding(Auth::instance().displayName())
 			      : QString(PRIMECAST_FILES_URL) + "/v1/chat?channel=" + QUrl::toPercentEncoding(c);
 	url += "&v=" + QString::number(QDateTime::currentSecsSinceEpoch()); // sempre la pagina nuova, mai quella vecchia salvata

@@ -11,8 +11,14 @@ import java.io.StringWriter
 // Avvio dell'app: raccoglie i crash (si mandano al cloud al giro dopo, anche senza accesso)
 // e legge gli «interruttori» del server.
 class PbApp : Application() {
+    companion object {
+        lateinit var instance: PbApp
+            private set
+    }
+
     override fun onCreate() {
         super.onCreate()
+        instance = this
         CrashReports.install(this)
         CrashReports.sendPending(this)
         AppConfig.refresh()

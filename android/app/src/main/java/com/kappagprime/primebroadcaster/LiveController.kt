@@ -546,14 +546,6 @@ class LiveController(
 
     private fun proceedGo() {
         if (Live.phase != Live.Phase.PREVIEW) return
-        // YouTube: la diretta dal telefono arriva col prossimo aggiornamento
-        if (!Demo.on && Auth.loggedIn && Auth.platform == Platform.YOUTUBE) {
-            AlertDialog.Builder(activity)
-                .setMessage("La diretta dal telefono su ${Auth.platformLabel} arriva con il prossimo aggiornamento. Per ora puoi preparare scene e fonti.")
-                .setPositiveButton("Ok", null)
-                .show()
-            return
-        }
         val web = Live.overlay?.webLayers.orEmpty()
         if (web.isNotEmpty() && prefs.getBoolean("web_sound", true) && !Live.hasProjection) {
             // Android chiede il permesso per prendere i suoni degli overlay
@@ -685,6 +677,27 @@ class LiveController(
                 category.text = "Categoria: ${c.name}"
             }
         }
+        // YouTube: anche chi può vedere la diretta
+        if (Auth.platform == Platform.YOUTUBE && category.parent is android.view.ViewGroup) {
+            val parent = category.parent as android.view.ViewGroup
+            val labels = mapOf("public" to "Pubblica", "unlisted" to "Non in elenco", "private" to "Privata")
+            val vis = MaterialButton(activity, null, com.google.android.material.R.attr.materialButtonOutlinedStyle)
+            fun showVis() { vis.text = "Visibilità: " + (labels[YouTubeApi.privacy] ?: "Pubblica") }
+            showVis()
+            vis.isAllCaps = false
+            vis.setOnClickListener {
+                val keys = labels.keys.toList()
+                AlertDialog.Builder(activity)
+                    .setTitle("Chi può vedere la diretta")
+                    .setSingleChoiceItems(keys.map { labels[it] }.toTypedArray(), keys.indexOf(YouTubeApi.privacy)) { d, i ->
+                        YouTubeApi.privacy = keys[i]
+                        showVis()
+                        d.dismiss()
+                    }
+                    .show()
+            }
+            parent.addView(vis, parent.indexOfChild(category) + 1, category.layoutParams)
+        }
         if (!PlatformApi.hasTokens) {
             v.findViewById<TextView>(R.id.liveChannelHint).text =
                 "Per titolo, categoria, alert e diretta serve il permesso di ${Auth.platformLabel}: esci e rientra con ${Auth.platformLabel} toccando il tuo nome."
@@ -751,6 +764,7 @@ class LiveController(
         v.findViewById<TextView>(R.id.liveEventsHint).text = when {
             !PlatformApi.hasTokens -> "Alert dell'app: arrivano dalla chat (sub, bit, raid). Per i follow serve rifare l'accesso con Twitch."
             Auth.platform == Platform.KICK && Live.eventsConnected -> "Alert dell'app collegati a Kick: follow, sub, sub regalate e KICKs."
+            Auth.platform == Platform.YOUTUBE && Live.eventsConnected -> "Alert dell'app collegati a YouTube: Super Chat, Super Sticker, nuovi membri e abbonamenti regalati."
             Live.eventsConnected -> "Alert dell'app collegati a Twitch: follow, sub, sub regalate, bit e raid."
             else -> "Alert dell'app: collegamento a ${Auth.platformLabel} in corso…"
         }
@@ -858,7 +872,11 @@ class LiveController(
 
     private fun pickCategory(onPick: (TwitchApi.Category) -> Unit) {
         val input = EditText(activity).apply {
-            hint = if (Auth.platform == Platform.KICK) "Cerca, almeno 3 lettere (es. Just Chatting)" else "Cerca (es. Just Chatting, Minecraft)"
+            hint = when (Auth.platform) {
+                Platform.KICK -> "Cerca, almeno 3 lettere (es. Just Chatting)"
+                Platform.YOUTUBE -> "Cerca (es. Giochi, Intrattenimento)"
+                else -> "Cerca (es. Just Chatting, Minecraft)"
+            }
             setSingleLine()
         }
         val box = LinearLayout(activity).apply {
