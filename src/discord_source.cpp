@@ -193,6 +193,7 @@ struct CamState {
 	bool off = false;
 	int uni = 0, notUni = 0;
 	int64_t offSinceMs = 0;
+	Rgb bg; // colore dello sfondo dietro l'avatar
 };
 
 struct Hub {
@@ -472,6 +473,7 @@ void Hub::analyze(const uint8_t *data, uint32_t linesize, uint64_t f, const std:
 						close++;
 				CamState &cs = cams[key];
 				if (close * 100 >= band.size() * 85) {
+					cs.bg = m;
 					cs.notUni = 0;
 					if (++cs.uni >= 6 && !cs.off) {
 						cs.off = true;
@@ -793,6 +795,8 @@ struct DSource {
 	// thread grafico
 	gs_texture_t *absentTex = nullptr, *camoffTex = nullptr;
 	gs_texrender_t *lastGood = nullptr;
+	gs_texture_t *bgTex = nullptr; // 1×1 del colore dietro l'avatar
+	uint32_t bgColor = 0;
 	int64_t lastGoodMs = 0;
 	Shown shown = SHOWN_NONE;
 	int64_t doubtSinceMs = 0;
@@ -985,6 +989,7 @@ void ds_destroy(void *data)
 	destroyTex(s->absentTex);
 	destroyTex(s->camoffTex);
 	destroyTR(s->lastGood);
+	destroyTex(s->bgTex);
 	Hub &h = hub();
 	obs_source_t *release = nullptr;
 	{
@@ -1129,9 +1134,33 @@ void ds_render(void *data, gs_effect_t *)
 		if (!s->lastGood)
 			s->lastGood = gs_texrender_create(GS_RGBA, GS_ZS_NONE);
 		float in = c.inset * slot->w / (float)std::max(slot->map->clientW, 1);
+		auto cam = h.cams.find(c.key());
+		bool avatar = st == SourceState::CamOff && cam != h.cams.end();
+		if (avatar) {
+			// colore dello sfondo dell'avatar (per allungarlo su tutto il posto)
+			const Rgb &b = cam->second.bg;
+			uint32_t col = 0xFF000000u | ((uint32_t)b.r << 16) | ((uint32_t)b.g << 8) | (uint32_t)b.b;
+			if (!s->bgTex || s->bgColor != col) {
+				QImage px(1, 1, QImage::Format_ARGB32);
+				px.setPixel(0, 0, col);
+				destroyTex(s->bgTex);
+				s->bgTex = textureFrom(px);
+				s->bgColor = col;
+			}
+		}
 		if (beginTR(s->lastGood, c.cx, c.cy)) {
-			drawFit(gs_texrender_get_texture(slot->tr), rx + in, ry + in, rw - 2 * in, rh - 2 * in, c.cx,
-				c.cy, c.cover);
+			if (avatar && s->bgTex) {
+				// webcam spenta: l'avatar intero, mai tagliato, sullo sfondo del suo colore che riempie il
+				// posto (dal riquadro si prende solo il quadrato al centro, tutto sfondo pieno attorno al tondo)
+				drawSub(s->bgTex, 0.0f, 0.0f, (float)c.cx, (float)c.cy, 0, 0, 1, 1);
+				float iw = rw - 2 * in, ih = rh - 2 * in;
+				float side = std::min(iw, ih) * 0.88f;
+				drawFit(gs_texrender_get_texture(slot->tr), rx + in + (iw - side) / 2.0f,
+					ry + in + (ih - side) / 2.0f, side, side, c.cx, c.cy, false);
+			} else {
+				drawFit(gs_texrender_get_texture(slot->tr), rx + in, ry + in, rw - 2 * in, rh - 2 * in,
+					c.cx, c.cy, c.cover);
+			}
 			endTR(s->lastGood);
 			s->lastGoodMs = now;
 			s->shown = SHOWN_LIVE;
