@@ -158,7 +158,7 @@ class CameraCapture(
             try {
                 setupGl()
             } catch (e: Exception) {
-                onError("OpenGL non disponibile: ${e.message}")
+                onError(L.t("OpenGL non disponibile: ${e.message}"))
                 return@post
             }
             openDevice(onReady)
@@ -189,7 +189,7 @@ class CameraCapture(
             manager.getCameraCharacteristics(it).get(CameraCharacteristics.LENS_FACING) == facing
         } ?: manager.cameraIdList.firstOrNull()
         if (id == null) {
-            onError("Nessuna fotocamera disponibile.")
+            onError(L.t("Nessuna fotocamera disponibile."))
             return
         }
         val chars = manager.getCameraCharacteristics(id)
@@ -215,7 +215,7 @@ class CameraCapture(
                     device.close()
                     if (camera === device) {
                         camera = null
-                        onError("La fotocamera è stata presa da un'altra app.")
+                        onError(L.t("La fotocamera è stata presa da un'altra app."))
                     }
                 }
 
@@ -223,12 +223,12 @@ class CameraCapture(
                     device.close()
                     if (camera === device) {
                         camera = null
-                        onError("Errore della fotocamera ($error).")
+                        onError(L.t("Errore della fotocamera ($error)."))
                     }
                 }
             })
         } catch (e: Exception) {
-            onError("Impossibile aprire la fotocamera: ${e.message}")
+            onError(L.t("Impossibile aprire la fotocamera: ${e.message}"))
         }
     }
 
@@ -254,12 +254,12 @@ class CameraCapture(
                     }
                     s.setRepeatingRequest(request.build(), null, handler)
                 } catch (e: Exception) {
-                    onError("La fotocamera non parte: ${e.message}")
+                    onError(L.t("La fotocamera non parte: ${e.message}"))
                 }
             }
 
             override fun onConfigureFailed(s: CameraCaptureSession) {
-                onError("Configurazione della fotocamera non riuscita.")
+                onError(L.t("Configurazione della fotocamera non riuscita."))
             }
         }
         device.createCaptureSession(

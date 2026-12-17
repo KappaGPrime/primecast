@@ -19,7 +19,7 @@ object KickApi {
         private set
 
     private fun call(method: String, path: String, body: JSONObject? = null): HttpResult? {
-        val token = Auth.platformToken() ?: run { lastError = "accesso a Kick scaduto: esci e rientra con Kick"; return null }
+        val token = Auth.platformToken() ?: run { lastError = L.t("accesso a Kick scaduto: esci e rientra con Kick"); return null }
         val h = mutableMapOf("Authorization" to "Bearer $token", "Accept" to "application/json")
         if (body != null) h["Content-Type"] = "application/json"
         val r = Http.request(method, if (path.startsWith("http")) path else API + path, h, body?.toString())
@@ -43,7 +43,7 @@ object KickApi {
         var server = s.optString("url").trim()
         val key = s.optString("key").trim()
         if (server.isEmpty() || key.isEmpty()) {
-            lastError = "Kick non ha dato la chiave della diretta"
+            lastError = L.t("Kick non ha dato la chiave della diretta")
             return null
         }
         if (!server.contains("://")) server = "rtmps://$server"
@@ -98,7 +98,7 @@ object KickApi {
         val b = JSONObject().put("type", "user").put("content", text.take(500))
         Auth.platformChannelId.toLongOrNull()?.let { b.put("broadcaster_user_id", it) }
         val r = call("POST", "/chat", b) ?: return lastError
-        return if (r.ok) null else "Kick: $lastError"
+        return if (r.ok) null else L.t("Kick: $lastError")
     }
 }
 

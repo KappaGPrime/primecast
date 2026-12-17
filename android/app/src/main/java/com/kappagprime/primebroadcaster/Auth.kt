@@ -103,12 +103,12 @@ object Auth {
         // Kick / YouTube: il nostro server ci dà un codice monouso da scambiare con la sessione
         val pbcode = uri.getQueryParameter("pbcode")
         if (!pbcode.isNullOrEmpty()) {
-            if (verifier.isEmpty()) return "Accesso scaduto: riprova."
+            if (verifier.isEmpty()) return L.t("Accesso scaduto: riprova.")
             val body = JSONObject().put("code", pbcode).put("verifier", verifier).toString()
             return try {
                 val res = Http.request("POST", "${Config.FILES_URL}/v1/login/finish", mapOf("Content-Type" to "application/json"), body)
                 if (!res.ok) serverMessage(res.body)
-                else if (!applyTokenResponse(res.body)) "Risposta del server non valida."
+                else if (!applyTokenResponse(res.body)) L.t("Risposta del server non valida.")
                 else {
                     val o = JSONObject(res.body)
                     val p = o.optString("platform", prefs.getString("login_platform", "") ?: "")
@@ -125,27 +125,27 @@ object Auth {
                     null
                 }
             } catch (e: Exception) {
-                "Connessione non riuscita: ${e.message}"
+                L.t("Connessione non riuscita: ${e.message}")
             }
         }
         val code = uri.getQueryParameter("code")
         if (code.isNullOrEmpty()) {
             return uri.getQueryParameter("error_description") ?: "Accesso annullato."
         }
-        if (verifier.isEmpty()) return "Accesso scaduto: riprova."
+        if (verifier.isEmpty()) return L.t("Accesso scaduto: riprova.")
         val body = JSONObject().put("auth_code", code).put("code_verifier", verifier).toString()
         return try {
             val res = Http.request(
                 "POST", "${Config.SUPABASE_URL}/auth/v1/token?grant_type=pkce", Http.supabaseHeaders(), body
             )
             if (!res.ok) serverMessage(res.body)
-            else if (!applyTokenResponse(res.body)) "Risposta del server non valida."
+            else if (!applyTokenResponse(res.body)) L.t("Risposta del server non valida.")
             else {
                 prefs.edit().remove("verifier").putString("platform", Platform.TWITCH).apply()
                 null
             }
         } catch (e: Exception) {
-            "Connessione non riuscita: ${e.message}"
+            L.t("Connessione non riuscita: ${e.message}")
         }
     }
 

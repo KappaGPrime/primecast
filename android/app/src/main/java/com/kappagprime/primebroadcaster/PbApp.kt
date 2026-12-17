@@ -19,6 +19,7 @@ class PbApp : Application() {
     override fun onCreate() {
         super.onCreate()
         instance = this
+        L.init(this) // lingua del telefono
         CrashReports.install(this)
         CrashReports.sendPending(this)
         AppConfig.refresh()

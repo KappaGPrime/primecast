@@ -52,7 +52,7 @@ class LiveService : Service() {
         }
         val nm = getSystemService(NotificationManager::class.java)
         if (nm.getNotificationChannel(CHANNEL) == null) {
-            nm.createNotificationChannel(NotificationChannel(CHANNEL, "Diretta dal telefono", NotificationManager.IMPORTANCE_LOW))
+            nm.createNotificationChannel(NotificationChannel(CHANNEL, L.t("Diretta dal telefono"), NotificationManager.IMPORTANCE_LOW))
         }
         val mic = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         @Suppress("DEPRECATION")
@@ -62,7 +62,7 @@ class LiveService : Service() {
         try {
             startForeground(NOTIFICATION_ID, notification(), type)
         } catch (e: Exception) {
-            Live.error = "Android non ha permesso di avviare la diretta: ${e.message}"
+            Live.error = L.t("Android non ha permesso di avviare la diretta: ${e.message}")
             Live.stopLive()
             stopSelf()
             return START_NOT_STICKY
@@ -101,11 +101,11 @@ class LiveService : Service() {
         )
         return Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat)
-            .setContentTitle(if (Live.phase == Live.Phase.PREVIEW) "Prime Broadcaster: cattura dello schermo" else "In diretta su Twitch")
-            .setContentText("Prime Broadcaster")
+            .setContentTitle(if (Live.phase == Live.Phase.PREVIEW) L.t("Prime Broadcaster: cattura dello schermo") else L.t("In diretta su Twitch"))
+            .setContentText(L.t("Prime Broadcaster"))
             .setContentIntent(open)
             .setOngoing(true)
-            .addAction(Notification.Action.Builder(null, "Termina la diretta", stop).build())
+            .addAction(Notification.Action.Builder(null, L.t("Termina la diretta"), stop).build())
             .build()
     }
 

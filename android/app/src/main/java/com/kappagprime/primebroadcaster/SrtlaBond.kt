@@ -81,9 +81,9 @@ class SrtlaBond(private val context: Context, private val host: String, private 
         Thread({ housekeeping() }, "pb-srtla-house").start()
         // una richiesta per ogni tipo di rete: Android tiene accesi i dati mobili anche col Wi-Fi
         listOf(
-            NetworkCapabilities.TRANSPORT_WIFI to "Wi-Fi",
-            NetworkCapabilities.TRANSPORT_CELLULAR to "Dati mobili",
-            NetworkCapabilities.TRANSPORT_ETHERNET to "Cavo",
+            NetworkCapabilities.TRANSPORT_WIFI to L.t("Wi-Fi"),
+            NetworkCapabilities.TRANSPORT_CELLULAR to L.t("Dati mobili"),
+            NetworkCapabilities.TRANSPORT_ETHERNET to L.t("Cavo"),
         ).forEach { (transport, label) ->
             val req = NetworkRequest.Builder()
                 .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)

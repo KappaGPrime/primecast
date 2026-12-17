@@ -82,7 +82,7 @@ class StreamServer(
                 lastError = e
             }
         }
-        val s = server ?: throw IllegalStateException("Nessuna porta libera: ${lastError?.message}")
+        val s = server ?: throw IllegalStateException(L.t("Nessuna porta libera: ${lastError?.message}"))
         running = true
         acceptThread = Thread({
             while (running) {
@@ -120,7 +120,7 @@ class StreamServer(
             val nonceC = ByteArray(16)
             input.readFully(nonceC)
             val len = input.readInt()
-            if (len !in 16..1024) throw IOException("saluto non valido")
+            if (len !in 16..1024) throw IOException(L.t("saluto non valido"))
             val sealed = ByteArray(len)
             input.readFully(sealed)
 
@@ -131,7 +131,7 @@ class StreamServer(
                 digest()
             }.copyOf(16)
             val hello = open(key, 2, 0, sealed) ?: throw IOException("chiave sbagliata")
-            if (!hello.contentEquals(HELLO)) throw IOException("saluto non valido")
+            if (!hello.contentEquals(HELLO)) throw IOException(L.t("saluto non valido"))
 
             ready()
             val newSession = Session(closer, input, output, key)

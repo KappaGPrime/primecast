@@ -82,7 +82,7 @@ object TwitchApi {
     // Richiesta alle API di Twitch (helix/...). Rinnova il permesso una volta se è scaduto.
     fun helix(method: String, path: String, body: JSONObject? = null): Result {
         val access = prefs.getString("access", "").orEmpty()
-        if (access.isEmpty()) return Result(401, "manca il permesso di Twitch")
+        if (access.isEmpty()) return Result(401, L.t("manca il permesso di Twitch"))
         var r = rawHelix(method, path, body, access)
         if (r.status == 401) {
             val fresh = refresh() ?: return r
@@ -104,7 +104,7 @@ object TwitchApi {
             } catch (_: Exception) {
                 ""
             }
-            lastError = "Twitch ha risposto ${res.status}" + if (msg.isNotEmpty()) ": $msg" else ""
+            lastError = L.t("Twitch ha risposto ${res.status}") + if (msg.isNotEmpty()) ": $msg" else ""
         }
         return Result(res.status, res.body)
     }
@@ -199,14 +199,14 @@ object TwitchApi {
 
     // Messaggio in chat oppure comando (/mod, /ban, ...). Restituisce null se tutto ok, altrimenti l'errore.
     fun sendChat(text: String): String? {
-        if (!ensureUser()) return "manca il permesso di Twitch"
+        if (!ensureUser()) return L.t("manca il permesso di Twitch")
         if (text.startsWith("/")) return command(text)
         val b = JSONObject().put("broadcaster_id", userId).put("sender_id", userId).put("message", text)
         val r = helix("POST", "chat/messages", b)
         if (!r.ok) return lastError
         val d = r.json().optJSONArray("data")?.optJSONObject(0)
         if (d != null && !d.optBoolean("is_sent", true)) {
-            return "non inviato: " + (d.optJSONObject("drop_reason")?.optString("message") ?: "")
+            return L.t("non inviato: ") + (d.optJSONObject("drop_reason")?.optString("message") ?: "")
         }
         return null
     }
@@ -232,7 +232,7 @@ object TwitchApi {
         val a = parts.drop(1)
         val b = "broadcaster_id=$userId"
         val bm = "$b&moderator_id=$userId"
-        fun user(): String = userIdOf(a.getOrNull(0)) ?: throw IllegalArgumentException("utente non trovato")
+        fun user(): String = userIdOf(a.getOrNull(0)) ?: throw IllegalArgumentException(L.t("utente non trovato"))
         fun settings(o: JSONObject) = helix("PATCH", "chat/settings?$bm", o)
         val r: Result = try {
             when (cmd) {

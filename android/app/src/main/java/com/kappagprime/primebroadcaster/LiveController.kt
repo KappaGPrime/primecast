@@ -330,10 +330,10 @@ class LiveController(
     private val permissions = activity.registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r ->
         if (r[Manifest.permission.CAMERA] == false) {
             statusText.visibility = View.VISIBLE
-            statusText.text = "Senza il permesso della fotocamera non posso andare in diretta."
+            statusText.text = L.t("Senza il permesso della fotocamera non posso andare in diretta.")
             return@registerForActivityResult
         }
-        if (r[Manifest.permission.RECORD_AUDIO] == false) toast("Senza microfono la diretta va senza audio.")
+        if (r[Manifest.permission.RECORD_AUDIO] == false) toast(L.t("Senza microfono la diretta va senza audio."))
         startPreviewIfReady()
     }
 
@@ -429,12 +429,12 @@ class LiveController(
         if (!visible || !started) return
         if (!Demo.usable) {
             statusText.visibility = View.VISIBLE
-            statusText.text = "Prima accedi con Twitch (pagina «Invia al PC»)."
+            statusText.text = L.t("Prima accedi con Twitch (pagina «Invia al PC»).")
             return
         }
         if (StreamState.running) {
             statusText.visibility = View.VISIBLE
-            statusText.text = "Il telefono sta già mandando le immagini al PC: fermalo da «Invia al PC» per andare in diretta da qui."
+            statusText.text = L.t("Il telefono sta già mandando le immagini al PC: fermalo da «Invia al PC» per andare in diretta da qui.")
             return
         }
         val wanted = mutableListOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)
@@ -449,7 +449,7 @@ class LiveController(
                 }
                 if (missing.contains(Manifest.permission.CAMERA)) {
                     statusText.visibility = View.VISIBLE
-                    statusText.text = "Manca il permesso della fotocamera: attivalo da Impostazioni del telefono › App › Prime Broadcaster › Autorizzazioni."
+                    statusText.text = L.t("Manca il permesso della fotocamera: attivalo da Impostazioni del telefono › App › Prime Broadcaster › Autorizzazioni.")
                     return
                 }
             }
@@ -479,7 +479,7 @@ class LiveController(
         edit.visibility = if (v) View.VISIBLE else View.GONE
         Live.overlay?.placeholder = v && !isLive()
         edit.invalidate()
-        layoutButton.text = if (v) "Fatto" else "Posizioni"
+        layoutButton.text = if (v) L.t("Fatto") else L.t("Posizioni")
         // Mentre sistemi le posizioni i tasti spariscono: tutta l'immagine resta libera da toccare
         for (id in listOf(R.id.liveFlip, R.id.liveMic, R.id.liveGo, R.id.liveSettings, R.id.liveSources, R.id.liveChatToggle))
             root.findViewById<View>(id).visibility = if (v) View.GONE else View.VISIBLE
@@ -496,29 +496,29 @@ class LiveController(
     private fun onGo() {
         if (Demo.on && !isLive()) {
             AlertDialog.Builder(activity)
-                .setTitle("Stai provando l'app")
-                .setMessage("Nella prova non si va in diretta. Entra con Twitch per andare in diretta sul tuo canale.")
-                .setPositiveButton("Accedi con Twitch") { _, _ -> activity.findViewById<View>(R.id.loginButton)?.performClick() }
-                .setNegativeButton("Chiudi", null)
+                .setTitle(L.t("Stai provando l'app"))
+                .setMessage(L.t("Nella prova non si va in diretta. Entra con Twitch per andare in diretta sul tuo canale."))
+                .setPositiveButton(L.t("Accedi con Twitch")) { _, _ -> activity.findViewById<View>(R.id.loginButton)?.performClick() }
+                .setNegativeButton(L.t("Chiudi"), null)
                 .show()
             return
         }
         if (isLive()) {
             AlertDialog.Builder(activity)
-                .setTitle("Diretta in corso")
-                .setItems(arrayOf("Termina la diretta", "Passa la diretta al PC (OBS)")) { _, which ->
+                .setTitle(L.t("Diretta in corso"))
+                .setItems(arrayOf(L.t("Termina la diretta"), L.t("Passa la diretta al PC (OBS)"))) { _, which ->
                     if (which == 0) {
                         AlertDialog.Builder(activity)
-                            .setMessage("Vuoi terminare la diretta?")
-                            .setPositiveButton("Termina") { _, _ -> Live.stopLive() }
-                            .setNegativeButton("Annulla", null)
+                            .setMessage(L.t("Vuoi terminare la diretta?"))
+                            .setPositiveButton(L.t("Termina")) { _, _ -> Live.stopLive() }
+                            .setNegativeButton(L.t("Annulla"), null)
                             .show()
                     } else {
-                        toast("Passo la diretta al PC…")
-                        Live.handoffToPc(activity) { err -> toast(err ?: "Diretta passata a OBS.") }
+                        toast(L.t("Passo la diretta al PC…"))
+                        Live.handoffToPc(activity) { err -> toast(err ?: L.t("Diretta passata a OBS.")) }
                     }
                 }
-                .setNegativeButton("Annulla", null)
+                .setNegativeButton(L.t("Annulla"), null)
                 .show()
             return
         }
@@ -533,12 +533,12 @@ class LiveController(
             go.isEnabled = true
             if (st?.streaming == true) {
                 AlertDialog.Builder(activity)
-                    .setMessage("OBS sul PC è in diretta. Vuoi prendere la diretta dal PC e continuarla col telefono?")
-                    .setPositiveButton("Prendi dal PC") { _, _ ->
-                        toast("Prendo la diretta dal PC…")
+                    .setMessage(L.t("OBS sul PC è in diretta. Vuoi prendere la diretta dal PC e continuarla col telefono?"))
+                    .setPositiveButton(L.t("Prendi dal PC")) { _, _ ->
+                        toast(L.t("Prendo la diretta dal PC…"))
                         Live.handoffFromPc(activity, { proceedGo() }) { err -> if (err != null) toast(err) }
                     }
-                    .setNegativeButton("Annulla", null)
+                    .setNegativeButton(L.t("Annulla"), null)
                     .show()
             } else proceedGo()
         }
@@ -567,16 +567,16 @@ class LiveController(
             activity.contentResolver.openInputStream(uri)?.use { input ->
                 java.io.File(activity.filesDir, "handoff_mask.img").outputStream().use { input.copyTo(it) }
             }
-            toast("Immagine del passaggio salvata.")
+            toast(L.t("Immagine del passaggio salvata."))
         } catch (e: Exception) {
-            toast("Non riesco a leggere l'immagine.")
+            toast(L.t("Non riesco a leggere l'immagine."))
         }
     }
 
     private val projectionLauncher = activity.registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         if (r.resultCode == android.app.Activity.RESULT_OK && r.data != null) startLive(r.resultCode, r.data)
         else {
-            toast("Diretta senza i suoni degli overlay.")
+            toast(L.t("Diretta senza i suoni degli overlay."))
             startLive(0, null)
         }
     }
@@ -598,7 +598,7 @@ class LiveController(
                 false
             }
             main.post {
-                if (!ok) toast("Non sono riuscito a cambiare titolo o categoria su ${Auth.platformLabel}: ${PlatformApi.lastError}")
+                if (!ok) toast(L.t("Non sono riuscito a cambiare titolo o categoria su ${Auth.platformLabel}: ${PlatformApi.lastError}"))
                 else {
                     if (t != null) currentTitle = t
                     gameName?.let { currentGame = it }
@@ -612,8 +612,8 @@ class LiveController(
         if (text.isEmpty()) return
         chatInput.setText("")
         Live.sendChat(text) { err ->
-            if (err != null) toast("Chat: $err")
-            else if (text.startsWith("/")) toast("Comando eseguito.")
+            if (err != null) toast(L.t("Chat: $err"))
+            else if (text.startsWith("/")) toast(L.t("Comando eseguito."))
         }
     }
 
@@ -664,31 +664,31 @@ class LiveController(
         var pendingGameName = gameName
         val scene = PhoneScenes.current(prefs)
         var pendingWeb = scene?.sources.orEmpty()
-        v.findViewById<TextView>(R.id.liveWebTitle).text = "Fonti della scena «${scene?.name ?: "—"}»"
+        v.findViewById<TextView>(R.id.liveWebTitle).text = L.t("Fonti della scena «${scene?.name ?: "—"}»")
 
         val titleEdit = v.findViewById<EditText>(R.id.liveTitle)
         titleEdit.setText(title ?: currentTitle)
         val category = v.findViewById<MaterialButton>(R.id.liveCategory)
-        category.text = "Categoria: " + (gameName ?: currentGame.ifEmpty { "—" })
+        category.text = L.t("Categoria: ") + (gameName ?: currentGame.ifEmpty { "—" })
         category.setOnClickListener {
             pickCategory { c ->
                 pendingGameId = c.id
                 pendingGameName = c.name
-                category.text = "Categoria: ${c.name}"
+                category.text = L.t("Categoria: ${c.name}")
             }
         }
         // YouTube: anche chi può vedere la diretta
         if (Auth.platform == Platform.YOUTUBE && category.parent is android.view.ViewGroup) {
             val parent = category.parent as android.view.ViewGroup
-            val labels = mapOf("public" to "Pubblica", "unlisted" to "Non in elenco", "private" to "Privata")
+            val labels = mapOf("public" to L.t("Pubblica"), "unlisted" to L.t("Non in elenco"), "private" to L.t("Privata"))
             val vis = MaterialButton(activity, null, com.google.android.material.R.attr.materialButtonOutlinedStyle)
-            fun showVis() { vis.text = "Visibilità: " + (labels[YouTubeApi.privacy] ?: "Pubblica") }
+            fun showVis() { vis.text = L.t("Visibilità: ") + (labels[YouTubeApi.privacy] ?: L.t("Pubblica")) }
             showVis()
             vis.isAllCaps = false
             vis.setOnClickListener {
                 val keys = labels.keys.toList()
                 AlertDialog.Builder(activity)
-                    .setTitle("Chi può vedere la diretta")
+                    .setTitle(L.t("Chi può vedere la diretta"))
                     .setSingleChoiceItems(keys.map { labels[it] }.toTypedArray(), keys.indexOf(YouTubeApi.privacy)) { d, i ->
                         YouTubeApi.privacy = keys[i]
                         showVis()
@@ -700,7 +700,7 @@ class LiveController(
         }
         if (!PlatformApi.hasTokens) {
             v.findViewById<TextView>(R.id.liveChannelHint).text =
-                "Per titolo, categoria, alert e diretta serve il permesso di ${Auth.platformLabel}: esci e rientra con ${Auth.platformLabel} toccando il tuo nome."
+                L.t("Per titolo, categoria, alert e diretta serve il permesso di ${Auth.platformLabel}: esci e rientra con ${Auth.platformLabel} toccando il tuo nome.")
         }
 
         val orient = v.findViewById<MaterialButtonToggleGroup>(R.id.liveOrient)
@@ -723,7 +723,7 @@ class LiveController(
         val webSound = v.findViewById<MaterialSwitch>(R.id.liveWebSound)
         webSound.isChecked = prefs.getBoolean("web_sound", true)
         fun showWeb() {
-            webList.text = if (pendingWeb.isEmpty()) "Nessun overlay scelto." else pendingWeb.joinToString("\n") { "• " + it.label }
+            webList.text = if (pendingWeb.isEmpty()) L.t("Nessun overlay scelto.") else pendingWeb.joinToString("\n") { "• " + it.label }
         }
         showWeb()
 
@@ -740,7 +740,7 @@ class LiveController(
         chatFade.isChecked = ov?.chatFade ?: false
 
         v.findViewById<MaterialButton>(R.id.liveMaskPick).apply {
-            if (java.io.File(activity.filesDir, "handoff_mask.img").isFile) text = "Immagine del passaggio telefono ↔ PC: scelta (cambia)"
+            if (java.io.File(activity.filesDir, "handoff_mask.img").isFile) text = L.t("Immagine del passaggio telefono ↔ PC: scelta (cambia)")
             setOnClickListener { maskLauncher.launch("image/*") }
         }
         v.findViewById<View>(R.id.liveWebPick).setOnClickListener {
@@ -753,7 +753,7 @@ class LiveController(
         }
         v.findViewById<View>(R.id.liveWebReload).setOnClickListener {
             Live.overlay?.reloadWeb()
-            toast("Overlay ricaricati.")
+            toast(L.t("Overlay ricaricati."))
         }
 
         val size = v.findViewById<MaterialButtonToggleGroup>(R.id.liveTextSize)
@@ -762,11 +762,11 @@ class LiveController(
         v.findViewById<View>(R.id.liveTestAlert).setOnClickListener { Live.testAlert() }
         v.findViewById<View>(R.id.liveResetPos).setOnClickListener { Live.overlay?.resetPositions(); edit.invalidate() }
         v.findViewById<TextView>(R.id.liveEventsHint).text = when {
-            !PlatformApi.hasTokens -> "Alert dell'app: arrivano dalla chat (sub, bit, raid). Per i follow serve rifare l'accesso con Twitch."
-            Auth.platform == Platform.KICK && Live.eventsConnected -> "Alert dell'app collegati a Kick: follow, sub, sub regalate e KICKs."
-            Auth.platform == Platform.YOUTUBE && Live.eventsConnected -> "Alert dell'app collegati a YouTube: Super Chat, Super Sticker, nuovi membri e abbonamenti regalati."
-            Live.eventsConnected -> "Alert dell'app collegati a Twitch: follow, sub, sub regalate, bit e raid."
-            else -> "Alert dell'app: collegamento a ${Auth.platformLabel} in corso…"
+            !PlatformApi.hasTokens -> L.t("Alert dell'app: arrivano dalla chat (sub, bit, raid). Per i follow serve rifare l'accesso con Twitch.")
+            Auth.platform == Platform.KICK && Live.eventsConnected -> L.t("Alert dell'app collegati a Kick: follow, sub, sub regalate e KICKs.")
+            Auth.platform == Platform.YOUTUBE && Live.eventsConnected -> L.t("Alert dell'app collegati a YouTube: Super Chat, Super Sticker, nuovi membri e abbonamenti regalati.")
+            Live.eventsConnected -> L.t("Alert dell'app collegati a Twitch: follow, sub, sub regalate, bit e raid.")
+            else -> L.t("Alert dell'app: collegamento a ${Auth.platformLabel} in corso…")
         }
 
         v.findViewById<View>(R.id.liveCancel).setOnClickListener { dialog.dismiss() }
@@ -821,23 +821,23 @@ class LiveController(
         val ov = Live.overlay
         val layers = ov?.webLayers.orEmpty()
         if (ov == null || layers.isEmpty()) {
-            toast("Nessuna fonte in questa scena: aggiungile da «Fonti».")
+            toast(L.t("Nessuna fonte in questa scena: aggiungile da «Fonti»."))
             return
         }
         val names = layers.map { it.source.label }.toTypedArray()
         val checked = BooleanArray(layers.size) { layers[it].visible }
         AlertDialog.Builder(activity)
-            .setTitle("Overlay visibili")
+            .setTitle(L.t("Overlay visibili"))
             .setMultiChoiceItems(names, checked) { _, i, on ->
                 ov.setWebVisible(layers[i].source.key, on)
                 edit.invalidate()
             }
-            .setPositiveButton("Chiudi", null)
+            .setPositiveButton(L.t("Chiudi"), null)
             .show()
     }
 
     private fun pickWebSources(current: List<PcSource>, onPick: (List<PcSource>) -> Unit) {
-        toast("Cerco gli overlay nelle tue scene…")
+        toast(L.t("Cerco gli overlay nelle tue scene…"))
         Thread {
             val result = try {
                 Result.success(OverlayCatalog.fetch().sources)
@@ -847,12 +847,12 @@ class LiveController(
             main.post {
                 val list = result.getOrNull()
                 if (list == null) {
-                    toast("Non riesco a leggere le scene dal cloud: ${result.exceptionOrNull()?.message}")
+                    toast(L.t("Non riesco a leggere le scene dal cloud: ${result.exceptionOrNull()?.message}"))
                     return@post
                 }
                 if (list.isEmpty()) {
                     AlertDialog.Builder(activity)
-                        .setMessage("Nel cloud non ci sono scene. In OBS, dal pannello Prime Broadcaster, carica la raccolta di scene con i tuoi overlay.")
+                        .setMessage(L.t("Nel cloud non ci sono scene. In OBS, dal pannello Prime Broadcaster, carica la raccolta di scene con i tuoi overlay."))
                         .setPositiveButton("OK", null)
                         .show()
                     return@post
@@ -861,10 +861,10 @@ class LiveController(
                 val many = list.map { it.collection }.distinct().size > 1
                 val labels = list.map { s -> s.label + if (many) "  (${s.collection})" else "" }.toTypedArray()
                 AlertDialog.Builder(activity)
-                    .setTitle("Fonti da mettere nella scena")
+                    .setTitle(L.t("Fonti da mettere nella scena"))
                     .setMultiChoiceItems(labels, checked) { _, i, on -> checked[i] = on }
                     .setPositiveButton("OK") { _, _ -> onPick(list.filterIndexed { i, _ -> checked[i] }) }
-                    .setNegativeButton("Annulla", null)
+                    .setNegativeButton(L.t("Annulla"), null)
                     .show()
             }
         }.start()
@@ -873,9 +873,9 @@ class LiveController(
     private fun pickCategory(onPick: (TwitchApi.Category) -> Unit) {
         val input = EditText(activity).apply {
             hint = when (Auth.platform) {
-                Platform.KICK -> "Cerca, almeno 3 lettere (es. Just Chatting)"
-                Platform.YOUTUBE -> "Cerca (es. Giochi, Intrattenimento)"
-                else -> "Cerca (es. Just Chatting, Minecraft)"
+                Platform.KICK -> L.t("Cerca, almeno 3 lettere (es. Just Chatting)")
+                Platform.YOUTUBE -> L.t("Cerca (es. Giochi, Intrattenimento)")
+                else -> L.t("Cerca (es. Just Chatting, Minecraft)")
             }
             setSingleLine()
         }
@@ -884,9 +884,9 @@ class LiveController(
             addView(input)
         }
         AlertDialog.Builder(activity)
-            .setTitle("Categoria")
+            .setTitle(L.t("Categoria"))
             .setView(box)
-            .setPositiveButton("Cerca") { _, _ ->
+            .setPositiveButton(L.t("Cerca")) { _, _ ->
                 val q = input.text.toString().trim()
                 if (q.isEmpty()) return@setPositiveButton
                 Thread {
@@ -899,22 +899,22 @@ class LiveController(
                     }
                     main.post {
                         if (err != null) {
-                            toast("Ricerca non riuscita ($err). Se continua, esci e rientra con Twitch.")
+                            toast(L.t("Ricerca non riuscita ($err). Se continua, esci e rientra con Twitch."))
                             return@post
                         }
                         if (list.isEmpty()) {
-                            toast("Nessuna categoria trovata.")
+                            toast(L.t("Nessuna categoria trovata."))
                             return@post
                         }
                         AlertDialog.Builder(activity)
-                            .setTitle("Scegli la categoria")
+                            .setTitle(L.t("Scegli la categoria"))
                             .setItems(list.map { it.name }.toTypedArray()) { _, i -> onPick(list[i]) }
-                            .setNegativeButton("Annulla", null)
+                            .setNegativeButton(L.t("Annulla"), null)
                             .show()
                     }
                 }.start()
             }
-            .setNegativeButton("Annulla", null)
+            .setNegativeButton(L.t("Annulla"), null)
             .show()
     }
 
@@ -952,10 +952,10 @@ class LiveController(
                 if (Live.kbps > 0) parts += "$dot ${Live.kbps} kbps"
                 parts.joinToString(" · ")
             }
-            Live.Phase.STARTING -> "Avvio…"
+            Live.Phase.STARTING -> L.t("Avvio…")
             Live.Phase.RECONNECTING -> "● Riconnessione…"
-            Live.Phase.PREVIEW -> "Anteprima"
-            Live.Phase.OFF -> "Diretta dal telefono"
+            Live.Phase.PREVIEW -> L.t("Anteprima")
+            Live.Phase.OFF -> L.t("Diretta dal telefono")
         }
         if (phase == Live.Phase.LIVE || phase == Live.Phase.RECONNECTING) {
             badge.setBackgroundResource(R.drawable.pill)
@@ -985,11 +985,11 @@ class LiveController(
         }
         if (System.currentTimeMillis() - Intercom.lastAt < 1_500) {
             statusText.visibility = View.VISIBLE
-            statusText.text = if (Intercom.headphones(activity)) "🎧 ${Intercom.lastFrom} ti parla"
-            else "🎧 ${Intercom.lastFrom} ti sta parlando: collega le cuffie per sentirlo"
+            statusText.text = if (Intercom.headphones(activity)) L.t("🎧 ${Intercom.lastFrom} ti parla")
+            else L.t("🎧 ${Intercom.lastFrom} ti sta parlando: collega le cuffie per sentirlo")
         }
         chatRow.visibility = if (chatOpen) View.VISIBLE else View.GONE
-        micButton.text = if (Live.micMuted) "Muto" else "Microfono"
+        micButton.text = if (Live.micMuted) L.t("Muto") else L.t("Microfono")
         micButton.setIconResource(if (Live.micMuted) R.drawable.ic_mic_off else R.drawable.ic_mic)
         val micColor = if (Live.micMuted) ContextCompat.getColor(activity, R.color.pb_live) else ContextCompat.getColor(activity, R.color.pb_text)
         micButton.setTextColor(micColor)
@@ -1000,13 +1000,13 @@ class LiveController(
         // PAUSA: solo in diretta; arancione quando è attiva
         pauseButton.isEnabled = live
         pauseButton.alpha = if (live) 1f else 0.4f
-        pauseButton.text = if (Live.paused) "Riprendi" else "Pausa"
+        pauseButton.text = if (Live.paused) L.t("Riprendi") else L.t("Pausa")
         val pauseColor = if (Live.paused) 0xFFFF9F1A.toInt() else ContextCompat.getColor(activity, R.color.pb_text)
         pauseButton.setTextColor(pauseColor)
         pauseButton.iconTint = android.content.res.ColorStateList.valueOf(pauseColor)
         pauseButton.backgroundTintList = android.content.res.ColorStateList.valueOf(if (Live.paused) 0x1AFF9F1A else 0x0AFFFFFF)
         pauseButton.strokeColor = android.content.res.ColorStateList.valueOf(if (Live.paused) 0x59FF9F1A else 0x14FFFFFF)
-        go.text = if (live) "Termina diretta" else "Vai in diretta"
+        go.text = if (live) "Termina diretta" else L.t("Vai in diretta")
         go.setIconResource(0)
         go.backgroundTintList = android.content.res.ColorStateList.valueOf(ContextCompat.getColor(activity, if (live) R.color.pb_live else R.color.pb_purple))
         go.setTextColor(if (live) 0xFFFFFFFF.toInt() else ContextCompat.getColor(activity, R.color.pb_on_yellow))
@@ -1077,7 +1077,7 @@ class LiveController(
             backgroundTintList = null
             setTextColor(ContextCompat.getColor(activity, R.color.pb_text_dim))
             textSize = 20f
-            contentDescription = "Nuova scena"
+            contentDescription = L.t("Nuova scena")
             setOnClickListener { newScene() }
         }
     }
@@ -1086,25 +1086,25 @@ class LiveController(
 
     private fun addSourceMenu() {
         if (PhoneScenes.current(prefs) == null) {
-            Toast.makeText(activity, "Crea prima una scena col tasto + nella riga delle scene", Toast.LENGTH_LONG).show()
+            Toast.makeText(activity, L.t("Crea prima una scena col tasto + nella riga delle scene"), Toast.LENGTH_LONG).show()
             return
         }
         val items = arrayOf(
-            "Cattura dello schermo (giochi e app)",
+            L.t("Cattura dello schermo (giochi e app)"),
             "Fotocamera posteriore",
             "Fotocamera frontale",
-            "Immagine o GIF dal telefono",
-            "Testo",
-            "Timer maratona (dal PC)",
-            "Fonti da OBS",
-            "Accendi o spegni le fonti della scena",
-            "Ordine e nomi delle fonti",
+            L.t("Immagine o GIF dal telefono"),
+            L.t("Testo"),
+            L.t("Timer maratona (dal PC)"),
+            L.t("Fonti da OBS"),
+            L.t("Accendi o spegni le fonti della scena"),
+            L.t("Ordine e nomi delle fonti"),
         )
         AlertDialog.Builder(activity)
-            .setTitle("Aggiungi alla scena «${PhoneScenes.current(prefs)?.name ?: ""}»")
+            .setTitle(L.t("Aggiungi alla scena «${PhoneScenes.current(prefs)?.name ?: ""}»"))
             .setItems(items) { _, i ->
                 when (i) {
-                    0 -> addToScene(PcSource("Schermo", "screen", null, "telefono", w = Live.screenSize().first, h = Live.screenSize().second))
+                    0 -> addToScene(PcSource(L.t("Schermo"), "screen", null, "telefono", w = Live.screenSize().first, h = Live.screenSize().second))
                     1 -> setSceneCamera("back")
                     2 -> setSceneCamera("front")
                     3 -> imagePicker.launch("image/*")
@@ -1115,7 +1115,7 @@ class LiveController(
                             .put("face", "sans-serif").put("size", (Live.outH * 0.09).toInt()).put("bold", true)
                             .put("color", "#ffffff").put("outline", true).put("ow", 4).put("oc", "#000").put("shadow", true)
                             .put("x", Live.outW / 2.0).put("y", Live.outH * 0.15).put("al", 0)
-                        addToScene(PcSource("Timer maratona", "text", phoneSpec(item), "telefono", url = "timer-" + System.currentTimeMillis()))
+                        addToScene(PcSource(L.t("Timer maratona"), "text", phoneSpec(item), "telefono", url = "timer-" + System.currentTimeMillis()))
                     }
                     6 -> pickWebSources(PhoneScenes.current(prefs)?.sources.orEmpty()) { chosen ->
                         val sc = PhoneScenes.current(prefs) ?: return@pickWebSources
@@ -1133,35 +1133,35 @@ class LiveController(
     private fun sourcesOrder() {
         val sc = PhoneScenes.current(prefs) ?: return
         val list = sc.sources.toMutableList()
-        if (list.isEmpty()) { toast("La scena non ha fonti."); return }
+        if (list.isEmpty()) { toast(L.t("La scena non ha fonti.")); return }
         val names = list.mapIndexed { i, s -> "${i + 1}. ${s.name}" }.toTypedArray()
         AlertDialog.Builder(activity)
-            .setTitle("Fonti di «${sc.name}» (l'ultima sta sopra)")
+            .setTitle(L.t("Fonti di «${sc.name}» (l'ultima sta sopra)"))
             .setItems(names) { _, i ->
                 val src = list[i]
                 AlertDialog.Builder(activity)
                     .setTitle(src.name)
-                    .setItems(arrayOf("Porta più sopra", "Porta più sotto", "Rinomina", "Togli dalla scena")) { _, a ->
+                    .setItems(arrayOf(L.t("Porta più sopra"), L.t("Porta più sotto"), L.t("Rinomina"), L.t("Togli dalla scena"))) { _, a ->
                         when (a) {
                             0 -> if (i < list.size - 1) { list.add(i + 1, list.removeAt(i)); saveSceneSources(list) }
                             1 -> if (i > 0) { list.add(i - 1, list.removeAt(i)); saveSceneSources(list) }
                             2 -> {
                                 val input = EditText(activity).apply { setText(src.name); setSingleLine(); selectAll() }
                                 val box = LinearLayout(activity).apply { setPadding(dp(20), dp(8), dp(20), 0); addView(input) }
-                                AlertDialog.Builder(activity).setTitle("Nome della fonte").setView(box)
+                                AlertDialog.Builder(activity).setTitle(L.t("Nome della fonte")).setView(box)
                                     .setPositiveButton("OK") { _, _ ->
                                         val n = input.text.toString().trim()
                                         if (n.isNotEmpty()) {
                                             list[i] = PcSource(n, src.kind, src.spec, src.collection, url = src.url, w = src.width, h = src.height, scope = src.scope)
                                             saveSceneSources(list)
                                         }
-                                    }.setNegativeButton("Annulla", null).show()
+                                    }.setNegativeButton(L.t("Annulla"), null).show()
                             }
                             else -> { list.removeAt(i); saveSceneSources(list) }
                         }
                     }.show()
             }
-            .setNegativeButton("Chiudi", null)
+            .setNegativeButton(L.t("Chiudi"), null)
             .show()
     }
 
@@ -1176,7 +1176,7 @@ class LiveController(
     private fun addToScene(src: PcSource) {
         val sc = PhoneScenes.current(prefs) ?: return
         if (sc.sources.any { it.id == src.id && src.kind == "screen" }) {
-            toast("La cattura dello schermo è già in questa scena.")
+            toast(L.t("La cattura dello schermo è già in questa scena."))
             return
         }
         saveSceneSources(sc.sources + src)
@@ -1185,7 +1185,7 @@ class LiveController(
     private fun setSceneCamera(mode: String) {
         val sc = PhoneScenes.current(prefs) ?: return
         if (PhoneScenes.isBase(sc) && mode == "none") {
-            toast("Nella «${PhoneScenes.BASE_NAME}» la fotocamera resta sempre: per una scena senza, creane una nuova col +.")
+            toast(L.t("Nella «${PhoneScenes.BASE_NAME}» la fotocamera resta sempre: per una scena senza, creane una nuova col +."))
             return
         }
         val all = PhoneScenes.load(prefs)
@@ -1205,7 +1205,7 @@ class LiveController(
 
     private val screenLauncher = activity.registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         if (r.resultCode == android.app.Activity.RESULT_OK && r.data != null) LiveService.start(activity, r.resultCode, r.data)
-        else toast("Senza il permesso la cattura dello schermo resta nera.")
+        else toast(L.t("Senza il permesso la cattura dello schermo resta nera."))
     }
 
     private val imagePicker = activity.registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
@@ -1224,9 +1224,9 @@ class LiveController(
                 activity.contentResolver.openInputStream(uri)!!.use { input -> f.outputStream().use { input.copyTo(it) } }
                 val item = org.json.JSONObject().put("t", "image").put("src", "file://" + f.absolutePath)
                     .put("x", Live.outW / 2.0).put("y", Live.outH / 2.0).put("al", 0)
-                main.post { addToScene(PcSource("Immagine", "image", phoneSpec(item), "telefono", url = f.name)) }
+                main.post { addToScene(PcSource(L.t("Immagine"), "image", phoneSpec(item), "telefono", url = f.name)) }
             } catch (e: Exception) {
-                main.post { toast("Immagine non caricata: ${e.message}") }
+                main.post { toast(L.t("Immagine non caricata: ${e.message}")) }
             }
         }.start()
     }
@@ -1235,12 +1235,12 @@ class LiveController(
         org.json.JSONObject().put("w", Live.outW).put("h", Live.outH).put("items", org.json.JSONArray().put(item))
 
     private fun askText() {
-        val input = EditText(activity).apply { hint = "Scritta da mostrare" }
+        val input = EditText(activity).apply { hint = L.t("Scritta da mostrare") }
         val box = LinearLayout(activity).apply { setPadding(dp(20), dp(8), dp(20), 0); addView(input) }
         AlertDialog.Builder(activity)
-            .setTitle("Testo")
+            .setTitle(L.t("Testo"))
             .setView(box)
-            .setPositiveButton("Aggiungi") { _, _ ->
+            .setPositiveButton(L.t("Aggiungi")) { _, _ ->
                 val t = input.text.toString().trim()
                 if (t.isEmpty()) return@setPositiveButton
                 val item = org.json.JSONObject().put("t", "text").put("text", t).put("face", "sans-serif")
@@ -1249,7 +1249,7 @@ class LiveController(
                     .put("x", Live.outW / 2.0).put("y", Live.outH / 2.0).put("al", 0)
                 addToScene(PcSource(t.take(20), "text", phoneSpec(item), "telefono", url = System.currentTimeMillis().toString()))
             }
-            .setNegativeButton("Annulla", null)
+            .setNegativeButton(L.t("Annulla"), null)
             .show()
     }
 
@@ -1257,14 +1257,14 @@ class LiveController(
     private fun deleteBox(box: LiveOverlay.Box) {
         val sc = PhoneScenes.current(prefs)
         val what = when (box.key) {
-            "camera" -> "Togliere la fotocamera dalla scena «${sc?.name ?: ""}»?"
-            "chat" -> "Spegnere la chat a schermo?"
-            "alert" -> "Spegnere gli alert dell'app?"
-            else -> "Togliere «${box.label}» dalla scena «${sc?.name ?: ""}»?"
+            "camera" -> L.t("Togliere la fotocamera dalla scena «${sc?.name ?: ""}»?")
+            "chat" -> L.t("Spegnere la chat a schermo?")
+            "alert" -> L.t("Spegnere gli alert dell'app?")
+            else -> L.t("Togliere «${box.label}» dalla scena «${sc?.name ?: ""}»?")
         }
         AlertDialog.Builder(activity)
             .setMessage(what)
-            .setPositiveButton(if (box.key.startsWith("web:") || box.key == "camera") "Togli" else "Spegni") { _, _ ->
+            .setPositiveButton(if (box.key.startsWith("web:") || box.key == "camera") L.t("Togli") else L.t("Spegni")) { _, _ ->
                 when (box.key) {
                     "camera" -> setSceneCamera("none")
                     "chat" -> Live.overlay?.showChat = false
@@ -1278,7 +1278,7 @@ class LiveController(
                 }
                 edit.invalidate()
             }
-            .setNegativeButton("Annulla", null)
+            .setNegativeButton(L.t("Annulla"), null)
             .show()
     }
 
@@ -1295,12 +1295,12 @@ class LiveController(
 
     private fun sceneMenu(sc: PhoneScene) {
         if (PhoneScenes.isBase(sc)) {
-            toast("«${PhoneScenes.BASE_NAME}» è fissa: fotocamera e chat già pronte. Le tue scene le crei col +.")
+            toast(L.t("«${PhoneScenes.BASE_NAME}» è fissa: fotocamera e chat già pronte. Le tue scene le crei col +."))
             return
         }
         AlertDialog.Builder(activity)
             .setTitle(sc.name)
-            .setItems(arrayOf("Rinomina", "Duplica", "Sposta a sinistra", "Sposta a destra", "Elimina")) { _, i ->
+            .setItems(arrayOf(L.t("Rinomina"), L.t("Duplica"), L.t("Sposta a sinistra"), L.t("Sposta a destra"), L.t("Elimina"))) { _, i ->
                 val all = PhoneScenes.load(prefs)
                 val idx = all.indexOfFirst { it.id == sc.id }
                 when (i) {
@@ -1328,17 +1328,17 @@ class LiveController(
 
     private fun confirmDelete(sc: PhoneScene, all: MutableList<PhoneScene>) {
         if (all.size <= 1) {
-            toast("Deve restare almeno una scena.")
+            toast(L.t("Deve restare almeno una scena."))
             return
         }
         AlertDialog.Builder(activity)
-            .setMessage("Eliminare la scena «${sc.name}»?")
-            .setPositiveButton("Elimina") { _, _ ->
+            .setMessage(L.t("Eliminare la scena «${sc.name}»?"))
+            .setPositiveButton(L.t("Elimina")) { _, _ ->
                 all.removeAll { it.id == sc.id }
                 PhoneScenes.save(prefs, all)
                 applyScene()
             }
-            .setNegativeButton("Annulla", null)
+            .setNegativeButton(L.t("Annulla"), null)
             .show()
     }
 
@@ -1346,10 +1346,10 @@ class LiveController(
         val input = EditText(activity).apply { setText(current); setSingleLine(); selectAll() }
         val box = LinearLayout(activity).apply { setPadding(dp(20), dp(8), dp(20), 0); addView(input) }
         AlertDialog.Builder(activity)
-            .setTitle("Nome della scena")
+            .setTitle(L.t("Nome della scena"))
             .setView(box)
             .setPositiveButton("OK") { _, _ -> input.text.toString().trim().takeIf { it.isNotEmpty() }?.let(done) }
-            .setNegativeButton("Annulla", null)
+            .setNegativeButton(L.t("Annulla"), null)
             .show()
     }
 
@@ -1364,8 +1364,8 @@ class LiveController(
 
     private fun newScene() {
         AlertDialog.Builder(activity)
-            .setTitle("Nuova scena")
-            .setItems(arrayOf("Vuota (poi scegli le fonti)", "Copia una scena di OBS")) { _, i ->
+            .setTitle(L.t("Nuova scena"))
+            .setItems(arrayOf(L.t("Vuota (poi scegli le fonti)"), L.t("Copia una scena di OBS"))) { _, i ->
                 if (i == 0) askName("Scena ${PhoneScenes.load(prefs).size + 1}") { addScene(it, emptyList()) }
                 else copyObsScene()
             }
@@ -1373,33 +1373,33 @@ class LiveController(
     }
 
     private fun copyObsScene() {
-        toast("Leggo le scene dal cloud…")
+        toast(L.t("Leggo le scene dal cloud…"))
         Thread {
             val cat = try {
                 OverlayCatalog.fetch()
             } catch (e: Exception) {
-                main.post { toast("Non riesco a leggere le scene dal cloud: ${e.message}") }
+                main.post { toast(L.t("Non riesco a leggere le scene dal cloud: ${e.message}")) }
                 return@Thread
             }
             main.post {
                 if (cat.scenes.isEmpty()) {
-                    toast("Nel cloud non ci sono scene: caricale da OBS (pannello Prime Broadcaster).")
+                    toast(L.t("Nel cloud non ci sono scene: caricale da OBS (pannello Prime Broadcaster)."))
                     return@post
                 }
                 AlertDialog.Builder(activity)
-                    .setTitle("Copia da OBS")
+                    .setTitle(L.t("Copia da OBS"))
                     .setItems(cat.scenes.map { "${it.name}  (${it.items.size} fonti)" }.toTypedArray()) { _, i ->
                         val sc = cat.scenes[i]
                         addScene(sc.name, sc.items)
-                        val msg = StringBuilder("Scena «${sc.name}» copiata con ${sc.items.size} fonti:\n")
+                        val msg = StringBuilder(L.t("Scena «${sc.name}» copiata con ${sc.items.size} fonti:\n"))
                         sc.items.forEach { msg.append("• ").append(it.label).append('\n') }
                         if (sc.skipped.isNotEmpty()) {
-                            msg.append("\nNon disponibili sul telefono (catture del gioco, finestre, schermo, file rimasti solo sul PC):\n")
+                            msg.append(L.t("\nNon disponibili sul telefono (catture del gioco, finestre, schermo, file rimasti solo sul PC):\n"))
                             sc.skipped.forEach { msg.append("• ").append(it).append('\n') }
                         }
                         AlertDialog.Builder(activity).setMessage(msg.toString()).setPositiveButton("OK", null).show()
                     }
-                    .setNegativeButton("Annulla", null)
+                    .setNegativeButton(L.t("Annulla"), null)
                     .show()
             }
         }.start()

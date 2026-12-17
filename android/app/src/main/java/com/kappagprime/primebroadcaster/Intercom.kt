@@ -169,7 +169,7 @@ object Intercom {
             val c = ctx ?: return
             val hp = headphones(c)
             socket?.send(JSONObject().put("t", "ic_ready").put("canHear", hp)
-                .put("why", if (hp) "" else "senza cuffie").toString())
+                .put("why", if (hp) "" else L.t("senza cuffie")).toString())
         }
 
         private fun connect() {

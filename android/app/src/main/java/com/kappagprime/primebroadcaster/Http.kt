@@ -47,7 +47,7 @@ object Http {
             val tmp = File(dest.path + ".part")
             dest.parentFile?.mkdirs()
             res.body!!.byteStream().use { input -> tmp.outputStream().use { input.copyTo(it) } }
-            if (!tmp.renameTo(dest)) throw IOException("file non salvato")
+            if (!tmp.renameTo(dest)) throw IOException(L.t("file non salvato"))
         }
     }
 

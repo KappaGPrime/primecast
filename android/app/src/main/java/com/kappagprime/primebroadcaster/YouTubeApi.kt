@@ -43,7 +43,7 @@ object YouTubeApi {
         set(v) = prefs.edit().putString("privacy", v).apply()
 
     private fun call(method: String, path: String, body: JSONObject? = null): HttpResult? {
-        val token = Auth.platformToken() ?: run { lastError = "accesso a YouTube scaduto: esci e rientra con YouTube"; return null }
+        val token = Auth.platformToken() ?: run { lastError = L.t("accesso a YouTube scaduto: esci e rientra con YouTube"); return null }
         val h = mutableMapOf("Authorization" to "Bearer $token", "Accept" to "application/json")
         if (body != null) h["Content-Type"] = "application/json"
         val r = Http.request(method, API + path, h, body?.toString())
@@ -56,9 +56,9 @@ object YouTubeApi {
             val e = JSONObject(body).optJSONObject("error")
             val reason = e?.optJSONArray("errors")?.optJSONObject(0)?.optString("reason").orEmpty()
             when (reason) {
-                "liveStreamingNotEnabled" -> "le dirette non sono attive sul tuo canale: attivale su youtube.com/features (la prima volta YouTube ci mette fino a 24 ore)"
-                "quotaExceeded" -> "limite giornaliero di YouTube finito: riprova domani"
-                "insufficientLivePermissions" -> "il tuo canale non può fare dirette adesso"
+                "liveStreamingNotEnabled" -> L.t("le dirette non sono attive sul tuo canale: attivale su youtube.com/features (la prima volta YouTube ci mette fino a 24 ore)")
+                "quotaExceeded" -> L.t("limite giornaliero di YouTube finito: riprova domani")
+                "insufficientLivePermissions" -> L.t("il tuo canale non può fare dirette adesso")
                 else -> e?.optString("message").orEmpty().ifEmpty { "errore $status" }
             }
         } catch (_: Exception) {
@@ -99,16 +99,16 @@ object YouTubeApi {
     // Indirizzo completo per la diretta: crea la trasmissione e la collega alla chiave
     fun ingestUrl(): String? {
         val s = stream() ?: return null
-        val ing = s.optJSONObject("cdn")?.optJSONObject("ingestionInfo") ?: run { lastError = "YouTube non ha dato la chiave"; return null }
+        val ing = s.optJSONObject("cdn")?.optJSONObject("ingestionInfo") ?: run { lastError = L.t("YouTube non ha dato la chiave"); return null }
         val name = ing.optString("streamName")
         var server = ing.optString("rtmpsIngestionAddress").ifEmpty { ing.optString("ingestionAddress") }
         if (name.isEmpty() || server.isEmpty()) {
-            lastError = "YouTube non ha dato la chiave"
+            lastError = L.t("YouTube non ha dato la chiave")
             return null
         }
         server = server.trimEnd('/')
 
-        val title = prefs.getString("title", "").orEmpty().ifEmpty { "Diretta di ${Auth.displayName}".trim() }
+        val title = prefs.getString("title", "").orEmpty().ifEmpty { L.t("Diretta di ${Auth.displayName}").trim() }
         val body = JSONObject()
             .put("snippet", JSONObject().put("title", title.take(100)).put("scheduledStartTime", isoNow()))
             .put("status", JSONObject().put("privacyStatus", privacy).put("selfDeclaredMadeForKids", false))
@@ -164,7 +164,7 @@ object YouTubeApi {
 
     private fun setCategory(videoId: String, categoryId: String, title: String): Boolean {
         val body = JSONObject().put("id", videoId)
-            .put("snippet", JSONObject().put("title", title.ifEmpty { "Diretta" }.take(100)).put("categoryId", categoryId))
+            .put("snippet", JSONObject().put("title", title.ifEmpty { L.t("Diretta") }.take(100)).put("categoryId", categoryId))
         return call("PUT", "/videos?part=snippet", body)?.ok == true
     }
 
@@ -202,7 +202,7 @@ object YouTubeApi {
         if (liveChatId.isNotEmpty()) b.put("chat", liveChatId)
         val r = Http.request("POST", "${Config.FILES_URL}/v1/youtube/chat",
             mapOf("Authorization" to "Bearer $token", "Content-Type" to "application/json"), b.toString())
-        return if (r.ok) null else "YouTube: " + Auth.serverMessage(r.body).ifEmpty { "errore ${r.status}" }
+        return if (r.ok) null else L.t("YouTube: ") + Auth.serverMessage(r.body).ifEmpty { "errore ${r.status}" }
     }
 }
 

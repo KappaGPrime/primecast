@@ -196,7 +196,7 @@ class SrtLink(
                 val links = b.linksText()
                 if (links != lastLinks) {
                     lastLinks = links
-                    onState(true, if (links.isEmpty()) "VPS IRL" else "VPS IRL · $links")
+                    onState(true, if (links.isEmpty()) "VPS IRL" else L.t("VPS IRL · $links"))
                 }
             }
             waitMs(2_000)

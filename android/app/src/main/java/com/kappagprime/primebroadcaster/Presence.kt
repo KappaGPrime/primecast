@@ -100,7 +100,7 @@ class Presence(private val context: Context) {
     private fun send(streaming: Boolean) {
         val token = Auth.accessToken()
         if (token == null) {
-            lastError = "Accesso scaduto: rientra con Twitch."
+            lastError = L.t("Accesso scaduto: rientra con Twitch.")
             return
         }
         val body = JSONObject()
@@ -118,10 +118,10 @@ class Presence(private val context: Context) {
             val res = Http.request(
                 "POST", "${Config.SUPABASE_URL}/rest/v1/phones?on_conflict=user_id,device_id", headers, body.toString()
             )
-            lastError = if (res.ok) null else "Cloud: ${Auth.serverMessage(res.body)}"
+            lastError = if (res.ok) null else L.t("Cloud: ${Auth.serverMessage(res.body)}")
             if (!res.ok) Log.w(TAG, "presenza: ${res.status} ${res.body}")
         } catch (e: Exception) {
-            lastError = "Nessuna connessione a internet."
+            lastError = L.t("Nessuna connessione a internet.")
             Log.w(TAG, "presenza: ${e.message}")
         }
     }

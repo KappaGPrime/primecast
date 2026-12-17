@@ -53,12 +53,12 @@ class PcSource(
         get() = when (kind) {
             "scene" -> "Scena"
             "browser" -> "Browser"
-            "image" -> "Immagine"
+            "image" -> L.t("Immagine")
             "video" -> "Video"
-            "text" -> "Testo"
+            "text" -> L.t("Testo")
             "color" -> "Colore"
-            "screen" -> "Schermo"
-            else -> "Overlay"
+            "screen" -> L.t("Schermo")
+            else -> L.t("Overlay")
         } + " · " + name
 
     fun toJson(): JSONObject = JSONObject().put("name", name).put("kind", kind).put("collection", collection)

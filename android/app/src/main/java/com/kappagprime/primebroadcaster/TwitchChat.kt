@@ -52,7 +52,7 @@ class TwitchChat(private val onLine: (ChatLine) -> Unit, private val onState: (S
 
     private fun connect() {
         val gen = generation
-        onState("Collegamento alla chat…")
+        onState(L.t("Collegamento alla chat…"))
         val req = Request.Builder().url("wss://irc-ws.chat.twitch.tv:443").build()
         socket = client.newWebSocket(req, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
@@ -82,7 +82,7 @@ class TwitchChat(private val onLine: (ChatLine) -> Unit, private val onState: (S
     private fun retry(gen: Int) {
         main.post {
             if (gen != generation || !running) return@post
-            onState("Chat scollegata, riprovo…")
+            onState(L.t("Chat scollegata, riprovo…"))
             val wait = backoff
             backoff = (backoff * 2).coerceAtMost(30_000)
             main.postDelayed({ if (gen == generation && running) connect() }, wait)
@@ -96,7 +96,7 @@ class TwitchChat(private val onLine: (ChatLine) -> Unit, private val onState: (S
             "001" -> {}
             "JOIN" -> {
                 backoff = 2_000
-                onState("Chat di #$channel")
+                onState(L.t("Chat di #$channel"))
             }
             "PRIVMSG" -> {
                 var text = m.trailing ?: return
@@ -105,7 +105,7 @@ class TwitchChat(private val onLine: (ChatLine) -> Unit, private val onState: (S
                 val name = m.tags["display-name"].orEmpty().ifEmpty { "?" }
                 val bits = m.tags["bits"]?.toIntOrNull() ?: 0
                 if (bits > 0) {
-                    onLine(ChatLine(name, m.tags["color"], text, "bits", "$name ha mandato $bits bit"))
+                    onLine(ChatLine(name, m.tags["color"], text, "bits", L.t("$name ha mandato $bits bit")))
                 } else {
                     val event = if (m.tags["msg-id"] == "highlighted-message") "highlight" else null
                     onLine(ChatLine(name, m.tags["color"], text, event, emotes = parseEmotes(m.tags["emotes"])))

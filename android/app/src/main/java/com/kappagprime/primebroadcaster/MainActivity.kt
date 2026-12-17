@@ -72,16 +72,16 @@ class MainActivity : AppCompatActivity() {
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
             val camera = isCamera()
             if (camera && result[Manifest.permission.CAMERA] == false) {
-                showError("Senza il permesso della fotocamera non posso mandarla al PC.")
+                showError(L.t("Senza il permesso della fotocamera non posso mandarla al PC."))
                 return@registerForActivityResult
             }
             if (result[LOCAL_NETWORK] == false) {
-                showError("Senza il permesso «Dispositivi sulla rete locale» OBS non può collegarsi al telefono.")
+                showError(L.t("Senza il permesso «Dispositivi sulla rete locale» OBS non può collegarsi al telefono."))
                 return@registerForActivityResult
             }
             if (result[Manifest.permission.RECORD_AUDIO] == false) {
                 Toast.makeText(
-                    this, if (camera) "Senza microfono arriva solo il video." else "Senza il permesso dell'audio arriva solo il video.",
+                    this, if (camera) L.t("Senza microfono arriva solo il video.") else L.t("Senza il permesso dell'audio arriva solo il video."),
                     Toast.LENGTH_LONG
                 ).show()
             }
@@ -92,10 +92,11 @@ class MainActivity : AppCompatActivity() {
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
             val data = result.data
             if (result.resultCode == RESULT_OK && data != null) startService(data, result.resultCode)
-            else statusText.text = "Condivisione dello schermo annullata."
+            else statusText.text = L.t("Condivisione dello schermo annullata.")
         }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        L.install(this) // scritte nella lingua del telefono
         super.onCreate(savedInstanceState)
         // Se l'app si chiude per un errore: si salva il motivo, e alla riapertura si riparte
         // dalla pagina «Invia al PC» in verticale (così non resta bloccata) e lo si mostra.
@@ -118,13 +119,13 @@ class MainActivity : AppCompatActivity() {
         crashPrefs.getString("last", null)?.let { trace ->
             crashPrefs.edit().remove("last").apply()
             androidx.appcompat.app.AlertDialog.Builder(this)
-                .setTitle("L'app si era chiusa per un errore")
+                .setTitle(L.t("L'app si era chiusa per un errore"))
                 .setMessage(trace.take(1500))
-                .setPositiveButton("Copia il dettaglio") { _, _ ->
+                .setPositiveButton(L.t("Copia il dettaglio")) { _, _ ->
                     getSystemService(android.content.ClipboardManager::class.java)
                         .setPrimaryClip(android.content.ClipData.newPlainText("errore", trace))
                 }
-                .setNegativeButton("Chiudi", null)
+                .setNegativeButton(L.t("Chiudi"), null)
                 .show()
         }
         accountText = findViewById(R.id.accountText)
@@ -225,8 +226,8 @@ class MainActivity : AppCompatActivity() {
         val netHint = findViewById<TextView>(R.id.netHint)
         fun netText() {
             netHint.text = if (netGroup.checkedRadioButtonId == R.id.netIrl)
-                "IRL: per quando sei in giro col 4G/5G. Il video arriva con un attimo di ritardo in più ma regge i buchi di rete."
-            else "Casa: telefono e PC sulla stessa rete, il più veloce."
+                L.t("IRL: per quando sei in giro col 4G/5G. Il video arriva con un attimo di ritardo in più ma regge i buchi di rete.")
+            else L.t("Casa: telefono e PC sulla stessa rete, il più veloce.")
         }
         netGroup.check(if (prefs.getString("net", "home") == "irl") R.id.netIrl else R.id.netHome)
         netText()
@@ -258,8 +259,8 @@ class MainActivity : AppCompatActivity() {
         loginButton.setOnClickListener {
             if (Auth.loggedIn) {
                 AlertDialog.Builder(this)
-                    .setMessage("Vuoi uscire dall'account?")
-                    .setPositiveButton("Esci") { _, _ ->
+                    .setMessage(L.t("Vuoi uscire dall'account?"))
+                    .setPositiveButton(L.t("Esci")) { _, _ ->
                         if (StreamState.running) StreamService.stop(this)
                         Live.stopAll()
                         Auth.logout()
@@ -267,7 +268,7 @@ class MainActivity : AppCompatActivity() {
                         regia.accountChanged()
                         home.accountChanged()
                     }
-                    .setNegativeButton("Annulla", null)
+                    .setNegativeButton(L.t("Annulla"), null)
                     .show()
             } else startLogin(Platform.TWITCH)
         }
@@ -335,22 +336,22 @@ class MainActivity : AppCompatActivity() {
 
     private fun demoMenu() {
         AlertDialog.Builder(this)
-            .setTitle("Stai provando l'app")
-            .setMessage("Nella prova la regia e la chat sono di esempio e non si va in diretta. Entra con Twitch, Kick o YouTube per usare il tuo canale.")
-            .setPositiveButton("Accedi") { _, _ ->
+            .setTitle(L.t("Stai provando l'app"))
+            .setMessage(L.t("Nella prova la regia e la chat sono di esempio e non si va in diretta. Entra con Twitch, Kick o YouTube per usare il tuo canale."))
+            .setPositiveButton(L.t("Accedi")) { _, _ ->
                 Demo.set(this, false)
                 refresh()
                 regia.accountChanged()
                 home.accountChanged()
             }
-            .setNeutralButton("Esci dalla prova") { _, _ ->
+            .setNeutralButton(L.t("Esci dalla prova")) { _, _ ->
                 if (StreamState.running) StreamService.stop(this)
                 Live.stopAll()
                 Demo.set(this, false)
                 refresh()
                 regia.accountChanged()
             }
-            .setNegativeButton("Chiudi", null)
+            .setNegativeButton(L.t("Chiudi"), null)
             .show()
     }
 
@@ -370,27 +371,27 @@ class MainActivity : AppCompatActivity() {
             )) { _, i ->
                 if (i == 0) loginButton.performClick() else askAccountDeletion()
             }
-            .setNegativeButton("Chiudi", null)
+            .setNegativeButton(L.t("Chiudi"), null)
             .show()
     }
 
     // Cancellazione dell'account e di tutti i dati: si manda la richiesta all'assistenza (entro 30 giorni)
     private fun askAccountDeletion() {
         AlertDialog.Builder(this)
-            .setTitle("Eliminare l'account?")
-            .setMessage("Cancelliamo il tuo account Prime Broadcaster e tutti i dati collegati (file caricati, collegamenti, impostazioni) entro 30 giorni. Si apre una mail già pronta da inviare all'assistenza.")
-            .setPositiveButton("Prepara la mail") { _, _ ->
-                val body = "Chiedo la cancellazione del mio account Prime Broadcaster e di tutti i dati collegati.\n\nAccount ${Auth.platformLabel}: ${Auth.login}\nID: ${Auth.userId}"
+            .setTitle(L.t("Eliminare l'account?"))
+            .setMessage(L.t("Cancelliamo il tuo account Prime Broadcaster e tutti i dati collegati (file caricati, collegamenti, impostazioni) entro 30 giorni. Si apre una mail già pronta da inviare all'assistenza."))
+            .setPositiveButton(L.t("Prepara la mail")) { _, _ ->
+                val body = L.t("Chiedo la cancellazione del mio account Prime Broadcaster e di tutti i dati collegati.\n\nAccount ${Auth.platformLabel}: ${Auth.login}\nID: ${Auth.userId}")
                 val i = Intent(Intent.ACTION_SENDTO, android.net.Uri.parse("mailto:")).apply {
                     putExtra(Intent.EXTRA_EMAIL, arrayOf(Config.SUPPORT_EMAIL))
-                    putExtra(Intent.EXTRA_SUBJECT, "Cancellazione account Prime Broadcaster")
+                    putExtra(Intent.EXTRA_SUBJECT, L.t("Cancellazione account Prime Broadcaster"))
                     putExtra(Intent.EXTRA_TEXT, body)
                 }
                 try { startActivity(i) } catch (_: Exception) {
-                    statusText.text = "Scrivi a ${Config.SUPPORT_EMAIL} per chiedere la cancellazione."
+                    statusText.text = L.t("Scrivi a ${Config.SUPPORT_EMAIL} per chiedere la cancellazione.")
                 }
             }
-            .setNegativeButton("Annulla", null)
+            .setNegativeButton(L.t("Annulla"), null)
             .show()
     }
 
@@ -406,10 +407,10 @@ class MainActivity : AppCompatActivity() {
             val url = if (fromPlay) "https://play.google.com/store/apps/details?id=$packageName"
                 else "https://github.com/KappaGPrime/primecast/releases/download/ultima/PrimeBroadcaster-Android.apk"
             androidx.appcompat.app.AlertDialog.Builder(this)
-                .setTitle("Aggiornamento necessario")
-                .setMessage("Questa versione di Prime Broadcaster non funziona più. Installa quella nuova per continuare.")
+                .setTitle(L.t("Aggiornamento necessario"))
+                .setMessage(L.t("Questa versione di Prime Broadcaster non funziona più. Installa quella nuova per continuare."))
                 .setCancelable(false)
-                .setPositiveButton("Aggiorna") { _, _ ->
+                .setPositiveButton(L.t("Aggiorna")) { _, _ ->
                     startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url)))
                     finish()
                 }
@@ -421,7 +422,7 @@ class MainActivity : AppCompatActivity() {
             shownMessage = msg
             getPreferences(MODE_PRIVATE).edit().putString("lastNotice", msg).apply()
             androidx.appcompat.app.AlertDialog.Builder(this)
-                .setTitle("Avviso")
+                .setTitle(L.t("Avviso"))
                 .setMessage(msg)
                 .setPositiveButton("OK", null)
                 .show()
@@ -432,9 +433,9 @@ class MainActivity : AppCompatActivity() {
     private fun startLogin(platform: String) {
         try {
             startActivity(Intent(Intent.ACTION_VIEW, Auth.loginUrl(platform)))
-            statusText.text = "Accedi con ${Platform.label(platform)} nel browser: poi si torna qui da solo."
+            statusText.text = L.t("Accedi con ${Platform.label(platform)} nel browser: poi si torna qui da solo.")
         } catch (e: Exception) {
-            Toast.makeText(this, "Non trovo un browser per l'accesso.", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, L.t("Non trovo un browser per l'accesso."), Toast.LENGTH_LONG).show()
         }
     }
 
@@ -454,13 +455,13 @@ class MainActivity : AppCompatActivity() {
         intent.data = null
         if (loggingIn) return
         loggingIn = true
-        statusText.text = "Accesso in corso…"
+        statusText.text = L.t("Accesso in corso…")
         Thread {
             val error = Auth.completeLogin(uri)
             runOnUiThread {
                 loggingIn = false
-                if (error != null) showError("Accesso non riuscito: $error")
-                else { statusText.text = "Accesso completato."; Demo.set(this, false) }
+                if (error != null) showError(L.t("Accesso non riuscito: $error"))
+                else { statusText.text = L.t("Accesso completato."); Demo.set(this, false) }
                 refresh()
                 regia.accountChanged()
                 home.accountChanged()
@@ -490,11 +491,11 @@ class MainActivity : AppCompatActivity() {
 
     private fun begin() {
         if (!Demo.usable) {
-            showError("Prima accedi: serve per far trovare il telefono a OBS.")
+            showError(L.t("Prima accedi: serve per far trovare il telefono a OBS."))
             return
         }
         if (Live.phase != Live.Phase.OFF && Live.phase != Live.Phase.PREVIEW) {
-            showError("Sei in diretta dal telefono: termina prima la diretta.")
+            showError(L.t("Sei in diretta dal telefono: termina prima la diretta."))
             return
         }
         saveSettings()
@@ -533,7 +534,7 @@ class MainActivity : AppCompatActivity() {
             i.putExtra(StreamService.EXTRA_RESULT_DATA, projectionData)
         }
         ContextCompat.startForegroundService(this, i)
-        statusText.text = "Avvio…"
+        statusText.text = L.t("Avvio…")
         // L'anteprima si aggancia appena la fotocamera è pronta.
         preview.postDelayed({ attachPreview() }, 800)
         preview.postDelayed({ attachPreview() }, 2000)
@@ -586,8 +587,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun refresh() {
         val logged = Demo.usable
-        accountText.text = if (logged) "● Collegato" else "Non collegato"
-        findViewById<TextView>(R.id.accountName).text = if (Demo.on) "Prova" else if (logged) Auth.displayName else "Prime Broadcaster"
+        accountText.text = if (logged) "● Collegato" else L.t("Non collegato")
+        findViewById<TextView>(R.id.accountName).text = if (Demo.on) L.t("Prova") else if (logged) Auth.displayName else L.t("Prime Broadcaster")
         // account collegato visibile anche su Invia al PC e Diretta (in Regia c'è già)
         val who = if (Demo.on) "● Prova  ▾" else if (logged) "● " + Auth.displayName + "  ▾" else ""
         // toccando il nome dell'account: Esci o Elimina account (nella prova: entra o esci dalla prova)
@@ -596,7 +597,7 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener { if (Demo.on) demoMenu() else if (Auth.loggedIn) accountMenu() }
         }
         findViewById<TextView>(R.id.accountAvatar).text = if (Demo.on) "P" else if (logged) Auth.displayName.take(1).uppercase() else "?"
-        loginButton.text = if (Auth.loggedIn) "Esci" else "Accedi"
+        loginButton.text = if (Auth.loggedIn) L.t("Esci") else L.t("Accedi")
         // Schermata di benvenuto col logo finché non si entra; niente barra in basso
         findViewById<View>(R.id.welcome).visibility = if (logged) View.GONE else View.VISIBLE
         findViewById<View>(R.id.bottomNav).visibility = if (logged) View.VISIBLE else View.GONE
@@ -608,7 +609,7 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.landscapeSwitch).visibility = View.GONE // ora è il tasto accanto alla fotocamera
         val orient = findViewById<MaterialButton>(R.id.orientButton)
         orient.visibility = if (camera) View.VISIBLE else View.GONE
-        orient.text = if (prefs.getBoolean("send_landscape", true)) "Passa a verticale" else "Passa a orizzontale"
+        orient.text = if (prefs.getBoolean("send_landscape", true)) L.t("Passa a verticale") else L.t("Passa a orizzontale")
         naturalSwitch.visibility = if (camera) View.VISIBLE else View.GONE
         naturalHint.visibility = if (camera) View.VISIBLE else View.GONE
         naturalSwitch.isEnabled = !running
@@ -617,7 +618,7 @@ class MainActivity : AppCompatActivity() {
         frontSwitch.isEnabled = !running
         hevcSwitch.visibility = View.GONE
 
-        startButton.text = if (running) "Ferma" else "Invia al PC"
+        startButton.text = if (running) L.t("Ferma") else L.t("Invia al PC")
         startButton.setBackgroundColor(
             if (running) ContextCompat.getColor(this, R.color.pb_live) else ContextCompat.getColor(this, R.color.pb_purple)
         )
@@ -625,9 +626,9 @@ class MainActivity : AppCompatActivity() {
         // L'anteprima c'è sempre, come nella bozza: dice cosa sta succedendo
         previewBox.visibility = View.VISIBLE
         findViewById<TextView>(R.id.previewLabel).text = when {
-            running && StreamState.mode == "camera" -> "Anteprima · come arriva in OBS"
-            running -> "Sto mandando lo schermo al PC"
-            else -> "Anteprima · ferma"
+            running && StreamState.mode == "camera" -> L.t("Anteprima · come arriva in OBS")
+            running -> L.t("Sto mandando lo schermo al PC")
+            else -> L.t("Anteprima · ferma")
         }
         findViewById<TextView>(R.id.previewRes).text = when (qualityGroup.checkedRadioButtonId) {
             R.id.qualityHigh -> "1080p · 60 fps"
@@ -638,14 +639,14 @@ class MainActivity : AppCompatActivity() {
         findViewById<TextView>(R.id.sendPill).apply {
             val pc = StreamState.pcAddress
             if (running && pc != null) {
-                text = "PC collegato"; setTextColor(Color.parseColor("#9FE7C0")); setBackgroundResource(R.drawable.ok_pill)
+                text = L.t("PC collegato"); setTextColor(Color.parseColor("#9FE7C0")); setBackgroundResource(R.drawable.ok_pill)
             } else {
-                text = if (running) "In attesa del PC…" else "Pronto"
+                text = if (running) L.t("In attesa del PC…") else L.t("Pronto")
                 setTextColor(Color.parseColor("#B4B4C2")); setBackgroundResource(R.drawable.dim_pill)
             }
         }
         switchButton.visibility = if (camera) View.VISIBLE else View.GONE
-        switchButton.text = if ((if (running) StreamService.camera?.front else null) ?: frontSwitch.isChecked) "Passa a posteriore" else "Passa a frontale"
+        switchButton.text = if ((if (running) StreamService.camera?.front else null) ?: frontSwitch.isChecked) L.t("Passa a posteriore") else L.t("Passa a frontale")
         if (!running || StreamState.mode != "camera") frontSwitch.isChecked = prefs.getBoolean("front", false)
         if (running && StreamState.mode == "camera") attachPreview()
         if (idleWasRunning && !running) {
@@ -655,18 +656,18 @@ class MainActivity : AppCompatActivity() {
         idleWasRunning = running
         updateIdlePreview()
         if (!running && idleCam != null)
-            findViewById<TextView>(R.id.previewLabel).text = "Anteprima · non stai ancora inviando"
+            findViewById<TextView>(R.id.previewLabel).text = L.t("Anteprima · non stai ancora inviando")
 
         if (running) {
             val pc = StreamState.pcAddress
             statusText.setTextColor(if (pc != null) ContextCompat.getColor(this, R.color.pb_ok) else Color.WHITE)
-            statusText.text = if (pc != null) "● In diretta su OBS ($pc)" else StreamState.status.ifEmpty { "In attesa di OBS sul PC…" }
+            statusText.text = if (pc != null) L.t("● In diretta su OBS ($pc)") else StreamState.status.ifEmpty { L.t("In attesa di OBS sul PC…") }
         } else if (StreamState.status.isNotEmpty()) {
             showError(StreamState.status)
             StreamState.status = ""
         } else if (wasRunning) {
             statusText.setTextColor(Color.WHITE)
-            statusText.text = "Trasmissione fermata."
+            statusText.text = L.t("Trasmissione fermata.")
         }
         wasRunning = running
     }
@@ -683,17 +684,17 @@ class MainActivity : AppCompatActivity() {
             setBackgroundResource(R.drawable.card)
         }
         val mic = MaterialSwitch(this).apply {
-            text = "Microfono acceso"
+            text = L.t("Microfono acceso")
             textSize = 14f
             setTextColor(ContextCompat.getColor(this@MainActivity, R.color.pb_text))
             isChecked = !StreamState.micMuted
             setOnCheckedChangeListener { _, on ->
                 StreamState.micMuted = !on
-                text = if (on) "Microfono acceso" else "Microfono spento (su OBS arriva silenzio)"
+                text = if (on) L.t("Microfono acceso") else L.t("Microfono spento (su OBS arriva silenzio)")
             }
         }
         val chatSwitch = MaterialSwitch(this).apply {
-            text = "Mostra la chat"
+            text = L.t("Mostra la chat")
             textSize = 14f
             setTextColor(ContextCompat.getColor(this@MainActivity, R.color.pb_text))
         }
@@ -734,12 +735,12 @@ class MainActivity : AppCompatActivity() {
                     return@setOnCheckedChangeListener
                 }
                 if (!Demo.on && Auth.platform != Platform.TWITCH) {
-                    statusText.text = "La chat di ${Auth.platformLabel} qui arriva con il prossimo aggiornamento."
+                    statusText.text = L.t("La chat di ${Auth.platformLabel} qui arriva con il prossimo aggiornamento.")
                     chatSwitch.isChecked = false
                     return@setOnCheckedChangeListener
                 }
                 if (login.isNullOrEmpty()) {
-                    statusText.text = "Entra per vedere la chat."
+                    statusText.text = L.t("Entra per vedere la chat.")
                     chatSwitch.isChecked = false
                     return@setOnCheckedChangeListener
                 }

@@ -41,10 +41,10 @@ object Updater {
             activity.runOnUiThread {
                 if (activity.isFinishing) return@runOnUiThread
                 AlertDialog.Builder(activity)
-                    .setTitle("Versione nuova")
-                    .setMessage("C'è una versione nuova di Prime Broadcaster. Aggiorno adesso?")
-                    .setPositiveButton("Aggiorna") { _, _ -> download(activity, url) }
-                    .setNegativeButton("Più tardi", null)
+                    .setTitle(L.t("Versione nuova"))
+                    .setMessage(L.t("C'è una versione nuova di Prime Broadcaster. Aggiorno adesso?"))
+                    .setPositiveButton(L.t("Aggiorna")) { _, _ -> download(activity, url) }
+                    .setNegativeButton(L.t("Più tardi"), null)
                     .show()
             }
         }.start()
@@ -64,7 +64,7 @@ object Updater {
             }
             activity.runOnUiThread {
                 if (!ok) {
-                    Toast.makeText(activity, "Aggiornamento non scaricato: riprovo alla prossima apertura.", Toast.LENGTH_LONG).show()
+                    Toast.makeText(activity, L.t("Aggiornamento non scaricato: riprovo alla prossima apertura."), Toast.LENGTH_LONG).show()
                     return@runOnUiThread
                 }
                 install(activity, apk)
@@ -76,13 +76,13 @@ object Updater {
         // la prima volta Android chiede il permesso di installare app da Prime Broadcaster
         if (Build.VERSION.SDK_INT >= 26 && !activity.packageManager.canRequestPackageInstalls()) {
             AlertDialog.Builder(activity)
-                .setTitle("Un permesso, una volta sola")
-                .setMessage("Per installare l'aggiornamento Android chiede di permettere a Prime Broadcaster di installare app. Accendi l'interruttore, torna indietro e premi di nuovo «Aggiorna».")
-                .setPositiveButton("Apri") { _, _ ->
+                .setTitle(L.t("Un permesso, una volta sola"))
+                .setMessage(L.t("Per installare l'aggiornamento Android chiede di permettere a Prime Broadcaster di installare app. Accendi l'interruttore, torna indietro e premi di nuovo «Aggiorna»."))
+                .setPositiveButton(L.t("Apri")) { _, _ ->
                     askedThisRun = false
                     activity.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${activity.packageName}")))
                 }
-                .setNegativeButton("Annulla", null)
+                .setNegativeButton(L.t("Annulla"), null)
                 .show()
             return
         }

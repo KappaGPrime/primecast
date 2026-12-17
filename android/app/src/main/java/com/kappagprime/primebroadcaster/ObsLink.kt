@@ -26,7 +26,7 @@ object ObsLink {
             var ok = false
             var err: String? = null
             try {
-                val token = Auth.accessToken() ?: throw Exception("Accesso scaduto: rientra con Twitch.")
+                val token = Auth.accessToken() ?: throw Exception(L.t("Accesso scaduto: rientra con Twitch."))
                 val url = Config.REGIA_URL.replace("wss://", "https://").replace("/connect", "/cmd") +
                     "?owner=" + URLEncoder.encode(Auth.userId, "UTF-8")
                 val req = Request.Builder().url(url)
@@ -36,11 +36,11 @@ object ObsLink {
                 client.newBuilder().callTimeout(20, TimeUnit.SECONDS).build().newCall(req).execute().use { r ->
                     val body = try { JSONObject(r.body?.string().orEmpty()) } catch (_: Exception) { JSONObject() }
                     ok = r.isSuccessful && body.optBoolean("ok")
-                    if (!ok) err = body.optString("error").ifEmpty { "errore del server (${r.code})" }
-                        .let { if (it == "OBS non è collegato") "Il server non vede OBS collegato alla regia." else it }
+                    if (!ok) err = body.optString("error").ifEmpty { L.t("errore del server (${r.code})") }
+                        .let { if (it == "OBS non è collegato") L.t("Il server non vede OBS collegato alla regia.") else it }
                 }
             } catch (e: Exception) {
-                err = e.message ?: "Server della regia non raggiungibile."
+                err = e.message ?: L.t("Server della regia non raggiungibile.")
             }
             main.post { done(ok, err) }
         }.start()
@@ -51,7 +51,7 @@ object ObsLink {
         Thread {
             val token = Auth.accessToken()
             if (token == null) {
-                main.post { done(false, null, "Accesso scaduto: rientra con Twitch.") }
+                main.post { done(false, null, L.t("Accesso scaduto: rientra con Twitch.")) }
                 return@Thread
             }
             var finished = false
@@ -88,19 +88,19 @@ object ObsLink {
                         }
                         "result" -> finish(
                             m.optBoolean("ok"),
-                            m.optString("error").ifEmpty { null }?.let { if (it == "OBS non è collegato") "Il server non vede OBS collegato alla regia." else it }
+                            m.optString("error").ifEmpty { null }?.let { if (it == "OBS non è collegato") L.t("Il server non vede OBS collegato alla regia.") else it }
                         )
                     }
                 }
 
                 override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                    finish(false, "Server della regia non raggiungibile (${response?.code ?: t.javaClass.simpleName}).")
+                    finish(false, L.t("Server della regia non raggiungibile (${response?.code ?: t.javaClass.simpleName})."))
                 }
             })
             main.postDelayed({
                 Thread { finish(
                     cmd == null && lastState != null,
-                    if (!opened) "Collegamento con la regia non riuscito." else if (lastState == null) "OBS non ha mandato il suo stato." else "OBS non ha risposto al comando."
+                    if (!opened) L.t("Collegamento con la regia non riuscito.") else if (lastState == null) L.t("OBS non ha mandato il suo stato.") else L.t("OBS non ha risposto al comando.")
                 ) }.start()
             }, timeoutMs)
         }.start()

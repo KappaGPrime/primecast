@@ -44,15 +44,15 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
     companion object {
         // Permessi che il proprietario può dare a ogni regista (stessi nomi del custode).
         val PERMS = listOf(
-            "scenes" to "Cambiare scena",
-            "audio" to "Audio (togliere e rimettere)",
-            "sources" to "Mostrare, nascondere e modificare le fonti",
-            "stream" to "Avviare e fermare la diretta",
-            "pause" to "Pausa e muto",
-            "intercom" to "Interfono",
-            "record" to "Avviare e fermare la registrazione",
-            "chat" to "Vedere la chat",
-            "preview" to "Anteprima con audio (in arrivo)",
+            "scenes" to L.t("Cambiare scena"),
+            "audio" to L.t("Audio (togliere e rimettere)"),
+            "sources" to L.t("Mostrare, nascondere e modificare le fonti"),
+            "stream" to L.t("Avviare e fermare la diretta"),
+            "pause" to L.t("Pausa e muto"),
+            "intercom" to L.t("Interfono"),
+            "record" to L.t("Avviare e fermare la registrazione"),
+            "chat" to L.t("Vedere la chat"),
+            "preview" to L.t("Anteprima con audio (in arrivo)"),
         )
         private const val MAX_CHAT = 250
     }
@@ -94,8 +94,8 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
     private val liveRow: View = root.findViewById(R.id.regiaLiveRow)
     // PAUSA e MUTO: gli stessi due tasti della Diretta e di OBS (permesso «Pausa e muto»)
     private val pauseRow = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
-    private val regiaPause = keyButton("Pausa", R.drawable.ic_pause)
-    private val regiaMute = keyButton("Muto", R.drawable.ic_mic)
+    private val regiaPause = keyButton(L.t("Pausa"), R.drawable.ic_pause)
+    private val regiaMute = keyButton(L.t("Muto"), R.drawable.ic_mic)
 
     private fun keyButton(text: String, icon: Int) = MaterialButton(activity).apply {
         this.text = text
@@ -203,8 +203,8 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
     private var layouts = JSONObject()
     private var arrangeButton: MaterialButton? = null
     private val SCENE_COLORS = listOf(
-        "" to "Normale", "#FF4D6A" to "Rosso", "#FF9F1A" to "Arancione", "#FFC83D" to "Giallo",
-        "#3CDC8C" to "Verde", "#4DA3FF" to "Azzurro", "#B07CFF" to "Viola"
+        "" to L.t("Normale"), "#FF4D6A" to L.t("Rosso"), "#FF9F1A" to L.t("Arancione"), "#FFC83D" to L.t("Giallo"),
+        "#3CDC8C" to L.t("Verde"), "#4DA3FF" to L.t("Azzurro"), "#B07CFF" to L.t("Viola")
     )
 
     init {
@@ -263,13 +263,13 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         }
         streamButton.setOnClickListener {
             val on = !(state?.optBoolean("streaming") ?: false)
-            confirm(if (on) "Avviare la diretta su OBS?" else "Fermare la diretta?", if (on) "Avvia" else "Ferma") {
+            confirm(if (on) L.t("Avviare la diretta su OBS?") else L.t("Fermare la diretta?"), if (on) L.t("Avvia") else L.t("Ferma")) {
                 send(JSONObject().put("cmd", "stream").put("on", on))
             }
         }
         recordButton.setOnClickListener {
             val on = !(state?.optBoolean("recording") ?: false)
-            confirm(if (on) "Avviare la registrazione su OBS?" else "Fermare la registrazione?", if (on) "Registra" else "Ferma") {
+            confirm(if (on) L.t("Avviare la registrazione su OBS?") else L.t("Fermare la registrazione?"), if (on) L.t("Registra") else L.t("Ferma")) {
                 send(JSONObject().put("cmd", "record").put("on", on))
             }
         }
@@ -314,7 +314,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         main.post(ticker)
         if (Demo.on) {
             if (channel?.ownerId != "demo") {
-                channels = listOf(RegiaChannel("demo", "prova", "Canale di prova", true))
+                channels = listOf(RegiaChannel("demo", "prova", L.t("Canale di prova"), true))
                 channel = channels[0]
             }
             connected = true
@@ -332,7 +332,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
     private fun loadChannels(then: (() -> Unit)? = null) {
         if (loadingChannels) return
         loadingChannels = true
-        statusText.text = "Carico i canali…"
+        statusText.text = L.t("Carico i canali…")
         Thread {
             val list = mutableListOf<RegiaChannel>()
             var error: String? = null
@@ -354,11 +354,11 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
                             list += RegiaChannel(owner, login, o.optString("owner_name").ifEmpty { login }, false)
                         }
                     } else if (res.status != 404) {
-                        error = "Elenco dei canali non disponibile (${res.status})."
+                        error = L.t("Elenco dei canali non disponibile (${res.status}).")
                     }
                 }
             } catch (e: Exception) {
-                error = "Connessione non riuscita."
+                error = L.t("Connessione non riuscita.")
             }
             main.post {
                 loadingChannels = false
@@ -380,10 +380,10 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
             return
         }
         loadChannels {
-            val names = channels.map { if (it.own) "${it.name} (il mio canale)" else it.name }.toMutableList()
-            names += "Esci e accedi con un altro account"
+            val names = channels.map { if (it.own) L.t("${it.name} (il mio canale)") else it.name }.toMutableList()
+            names += L.t("Esci e accedi con un altro account")
             AlertDialog.Builder(activity)
-                .setTitle("Account: ${Auth.displayName}")
+                .setTitle(L.t("Account: ${Auth.displayName}"))
                 .setItems(names.toTypedArray()) { _, which ->
                     if (which == channels.size) logout() else selectChannel(channels[which])
                 }
@@ -406,7 +406,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         val c = channel ?: return
         if (socket != null || connecting) return
         if (!AppConfig.regia) {
-            statusText.text = "La regia è momentaneamente disattivata per manutenzione. Riprova più tardi."
+            statusText.text = L.t("La regia è momentaneamente disattivata per manutenzione. Riprova più tardi.")
             return
         }
         connecting = true
@@ -417,7 +417,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
                 if (gen != generation) return@post
                 connecting = false
                 if (token == null) {
-                    statusText.text = "Accesso scaduto: rientra con Twitch."
+                    statusText.text = L.t("Accesso scaduto: rientra con Twitch.")
                     // Il rinnovo dell'accesso a volte arriva un attimo dopo: si riprova da soli
                     main.postDelayed({ if (gen == generation && started && visible) connect() }, 5_000)
                     return@post
@@ -481,7 +481,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         connected = false
         obsOnline = false
         if (httpCode == 403) {
-            statusText.text = "Non hai più il permesso di fare regia su questo canale."
+            statusText.text = L.t("Non hai più il permesso di fare regia su questo canale.")
             channels = emptyList()
             render()
             return
@@ -562,15 +562,15 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
                     // lo stesso errore una volta sola (spostando col dito arrivano tanti comandi)
                     val err = m.optString("error")
                     val now = System.currentTimeMillis()
-                    if (err != lastErr || now - lastErrAt > 4000) toast("Comando non riuscito: $err")
+                    if (err != lastErr || now - lastErrAt > 4000) toast(L.t("Comando non riuscito: $err"))
                     lastErr = err; lastErrAt = now
                 }
                 else if (m.has("precheck")) showPrecheck(m.optJSONArray("precheck") ?: JSONArray())
                 else if (m.has("assistant")) assistantSay(m.optString("assistant"))
                 else if (m.optBoolean("assistantDone")) assistantSend?.isEnabled = true
                 else if (m.has("title")) fillChannel(m)
-                else if (m.optBoolean("chatSent")) toast("Messaggio inviato in chat")
-                else if (m.optBoolean("channelSaved")) toast("Titolo e categoria aggiornati")
+                else if (m.optBoolean("chatSent")) toast(L.t("Messaggio inviato in chat"))
+                else if (m.optBoolean("channelSaved")) toast(L.t("Titolo e categoria aggiornati"))
                 return
             }
             else -> return
@@ -586,11 +586,11 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         }
         val s = socket
         if (s == null || !connected) {
-            toast("La regia non è collegata.")
+            toast(L.t("La regia non è collegata."))
             return
         }
         if (!obsOnline) {
-            toast("OBS non è collegato.")
+            toast(L.t("OBS non è collegato."))
             return
         }
         cmd.put("t", "cmd").put("id", nextId++)
@@ -608,7 +608,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         if (infoButton != null) return
         val parent = liveRow.parent as? LinearLayout ?: return
         val b = MaterialButton(activity, null, com.google.android.material.R.attr.materialButtonOutlinedStyle)
-        b.text = "Titolo, categoria e chat"
+        b.text = L.t("Titolo, categoria e chat")
         b.setOnClickListener { openChannel() }
         parent.addView(b, minOf(parent.indexOfChild(liveRow) + 1, parent.childCount),
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
@@ -628,22 +628,22 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
 
     private fun openChannel() {
         val box = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; setPadding(48, 16, 48, 0) }
-        val title = field("Titolo della live", 2)
-        val game = field("Categoria (es. Minecraft)")
-        val chat = field("Scrivi un messaggio in chat", 2)
+        val title = field(L.t("Titolo della live"), 2)
+        val game = field(L.t("Categoria (es. Minecraft)"))
+        val chat = field(L.t("Scrivi un messaggio in chat"), 2)
         box.addView(label("Titolo")); box.addView(title)
-        box.addView(label("Categoria")); box.addView(game)
-        val save = MaterialButton(activity).apply { text = "Salva titolo e categoria" }
+        box.addView(label(L.t("Categoria"))); box.addView(game)
+        val save = MaterialButton(activity).apply { text = L.t("Salva titolo e categoria") }
         box.addView(save)
-        box.addView(label("Messaggio in chat")); box.addView(chat)
-        val sendChat = MaterialButton(activity).apply { text = "Invia in chat" }
+        box.addView(label(L.t("Messaggio in chat"))); box.addView(chat)
+        val sendChat = MaterialButton(activity).apply { text = L.t("Invia in chat") }
         box.addView(sendChat)
         channelTitle = title
         channelGame = game
         val dlg = AlertDialog.Builder(activity)
-            .setTitle("Canale")
+            .setTitle(L.t("Canale"))
             .setView(ScrollView(activity).apply { addView(box) })
-            .setNegativeButton("Chiudi", null)
+            .setNegativeButton(L.t("Chiudi"), null)
             .create()
         dlg.setOnDismissListener { channelTitle = null; channelGame = null }
         save.setOnClickListener {
@@ -669,7 +669,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         if (timerButton != null) return
         val parent = liveRow.parent as? LinearLayout ?: return
         val b = MaterialButton(activity, null, com.google.android.material.R.attr.materialButtonOutlinedStyle)
-        b.text = "Timer maratona"
+        b.text = L.t("Timer maratona")
         b.setOnClickListener { openTimer() }
         parent.addView(b, minOf(parent.indexOfChild(liveRow) + 2, parent.childCount),
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
@@ -725,28 +725,28 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         }
         box.addView(quick)
         val custom = field("es. +45s, -1h30m, +2,5m")
-        box.addView(label("Aggiungi o togli")); box.addView(custom)
-        val addB = MaterialButton(activity).apply { text = "Applica" }
+        box.addView(label(L.t("Aggiungi o togli"))); box.addView(custom)
+        val addB = MaterialButton(activity).apply { text = L.t("Applica") }
         addB.setOnClickListener {
             val v = parseDur(custom.text.toString())
-            if (v == null) toast("Scrivi per esempio +45s, -10m o +1h30m") else { timerCmd("add", v); custom.setText("") }
+            if (v == null) toast(L.t("Scrivi per esempio +45s, -10m o +1h30m")) else { timerCmd("add", v); custom.setText("") }
         }
         box.addView(addB)
-        val startF = field("Durata iniziale, es. 24h")
-        box.addView(label("Avvia da capo")); box.addView(startF)
-        val startB = MaterialButton(activity, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply { text = "Avvia da capo" }
+        val startF = field(L.t("Durata iniziale, es. 24h"))
+        box.addView(label(L.t("Avvia da capo"))); box.addView(startF)
+        val startB = MaterialButton(activity, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply { text = L.t("Avvia da capo") }
         startB.setOnClickListener {
             val v = parseDur(startF.text.toString())
-            if (v == null || v <= 0) { toast("Scrivi la durata, es. 24h"); return@setOnClickListener }
-            confirm("Ripartire il timer da ${fmtTimer(v)}?", "Avvia") { timerCmd("start", v) }
+            if (v == null || v <= 0) { toast(L.t("Scrivi la durata, es. 24h")); return@setOnClickListener }
+            confirm(L.t("Ripartire il timer da ${fmtTimer(v)}?"), L.t("Avvia")) { timerCmd("start", v) }
         }
         box.addView(startB)
         timerText = big
         timerPause = pauseB
         val dlg = AlertDialog.Builder(activity)
-            .setTitle("Timer maratona")
+            .setTitle(L.t("Timer maratona"))
             .setView(ScrollView(activity).apply { addView(box) })
-            .setNegativeButton("Chiudi", null)
+            .setNegativeButton(L.t("Chiudi"), null)
             .create()
         dlg.setOnDismissListener { timerText = null; timerPause = null }
         dlg.show()
@@ -764,9 +764,9 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         val big = timerText ?: return
         val t = state?.optJSONObject("timer")
         if (t == null || !t.optBoolean("active")) {
-            big.text = "Fermo"
+            big.text = L.t("Fermo")
             timerPause?.isEnabled = false
-            timerPause?.text = "Pausa"
+            timerPause?.text = L.t("Pausa")
         } else {
             // il tempo scorre anche tra un aggiornamento e l'altro
             var rem = t.optDouble("remaining")
@@ -774,7 +774,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
             big.text = fmtTimer(rem)
             big.setTextColor(if (rem < 0) Color.parseColor("#FF4D5E") else ContextCompat.getColor(activity, R.color.pb_text))
             timerPause?.isEnabled = true
-            timerPause?.text = if (t.optBoolean("paused")) "Riprendi" else "Pausa"
+            timerPause?.text = if (t.optBoolean("paused")) L.t("Riprendi") else L.t("Pausa")
         }
         main.removeCallbacks(timerTick)
         if (timerText != null) main.postDelayed(timerTick, 500)
@@ -833,7 +833,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
             }
             b.setOnClickListener {
                 posSelected = id; posOverlay.selected = id; renderPosChips()
-                if (item.optBoolean("locked")) toast("Ha il lucchetto: tienila premuta per sbloccarla.")
+                if (item.optBoolean("locked")) toast(L.t("Ha il lucchetto: tienila premuta per sbloccarla."))
             }
             // tenendo premuto si toglie (o si rimette) il lucchetto di OBS
             b.setOnLongClickListener {
@@ -841,7 +841,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
                 posSelected = id; posOverlay.selected = id
                 send(JSONObject().put("cmd", "lock").put("scene", state?.optString("current").orEmpty())
                     .put("id", id).put("name", item.optString("name")).put("locked", !locked))
-                toast(if (locked) "Sbloccata: ora puoi spostarla." else "Bloccata col lucchetto.")
+                toast(if (locked) L.t("Sbloccata: ora puoi spostarla.") else L.t("Bloccata col lucchetto."))
                 true
             }
             posChips.addView(b, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6) })
@@ -849,7 +849,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
     }
 
     private fun posCmd(cmd: String): JSONObject? {
-        val item = posItems().firstOrNull { x -> x.optLong("id") == posSelected } ?: run { toast("Scegli prima una fonte."); return null }
+        val item = posItems().firstOrNull { x -> x.optLong("id") == posSelected } ?: run { toast(L.t("Scegli prima una fonte.")); return null }
         return JSONObject().put("cmd", cmd).put("scene", state?.optString("current").orEmpty())
             .put("id", posSelected).put("name", item.optString("name"))
     }
@@ -873,11 +873,11 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
     private fun buildPosPanel() {
         val box = posPanel
         box.setPadding(dp(4), dp(4), dp(4), dp(8))
-        box.addView(label("Scegli la fonte (o toccala sull'anteprima) e spostala col dito o con le frecce. Con il lucchetto 🔒: tienila premuta per sbloccarla."))
+        box.addView(label(L.t("Scegli la fonte (o toccala sull'anteprima) e spostala col dito o con le frecce. Con il lucchetto 🔒: tienila premuta per sbloccarla.")))
         box.addView(android.widget.HorizontalScrollView(activity).apply { isHorizontalScrollBarEnabled = false; addView(posChips) })
         // passo delle frecce
         val steps = com.google.android.material.button.MaterialButtonToggleGroup(activity).apply { isSingleSelection = true; isSelectionRequired = true }
-        for ((t, v) in listOf("Piano (1 px)" to 1, "Medio (10 px)" to 10, "Veloce (50 px)" to 50)) {
+        for ((t, v) in listOf(L.t("Piano (1 px)") to 1, "Medio (10 px)" to 10, "Veloce (50 px)" to 50)) {
             val b = MaterialButton(activity, null, com.google.android.material.R.attr.materialButtonOutlinedStyle)
             b.id = View.generateViewId(); b.text = t; b.isAllCaps = false; b.textSize = 12f; b.tag = v
             steps.addView(b, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
@@ -918,8 +918,8 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
             setOnClickListener { make()?.let { send(it) } }
         }
         fun rowOf(vararg v: View) = LinearLayout(activity).apply { for (x in v) addView(x, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(4) }) }
-        box.addView(rowOf(btn("Più grande") { posCmd("scale")?.put("factor", 1.05) }, btn("Più piccola") { posCmd("scale")?.put("factor", 1 / 1.05) }))
-        box.addView(rowOf(btn("Al centro") { posCmd("center") }, btn("Centro ↔") { posCmd("center")?.put("axis", "x") }, btn("Centro ↕") { posCmd("center")?.put("axis", "y") }))
+        box.addView(rowOf(btn(L.t("Più grande")) { posCmd("scale")?.put("factor", 1.05) }, btn(L.t("Più piccola")) { posCmd("scale")?.put("factor", 1 / 1.05) }))
+        box.addView(rowOf(btn(L.t("Al centro")) { posCmd("center") }, btn("Centro ↔") { posCmd("center")?.put("axis", "x") }, btn("Centro ↕") { posCmd("center")?.put("axis", "y") }))
     }
 
     // --- funzioni speciali: pausa d'emergenza, webcam di riserva, chiudere la diretta, stato del PC
@@ -934,9 +934,9 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         if (precheckButton != null) return
         val parent = liveRow.parent as? LinearLayout ?: return
         val b = MaterialButton(activity, null, com.google.android.material.R.attr.materialButtonOutlinedStyle)
-        b.text = "Controlla se sono pronto per la live"
+        b.text = L.t("Controlla se sono pronto per la live")
         b.setOnClickListener {
-            toast("Controllo in corso sul PC…")
+            toast(L.t("Controllo in corso sul PC…"))
             send(JSONObject().put("cmd", "precheck"))
         }
         parent.addView(b, minOf(parent.indexOfChild(pauseRow) + 1, parent.childCount),
@@ -950,7 +950,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         val want = icListen?.isChecked == true
         val hp = Intercom.headphones(activity)
         socket?.send(JSONObject().put("t", "ic_ready").put("canHear", want && hp)
-            .put("why", if (!want) "ascolto spento" else if (!hp) "senza cuffie" else "").toString())
+            .put("why", if (!want) "ascolto spento" else if (!hp) L.t("senza cuffie") else "").toString())
     }
 
     private fun ensureIntercom() {
@@ -960,7 +960,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         val tgt = MaterialButton(activity, null, com.google.android.material.R.attr.materialButtonOutlinedStyle)
         tgt.isAllCaps = false
         tgt.setOnClickListener { chooseIcTarget() }
-        val ptt = keyButton("Tieni premuto per parlare", R.drawable.ic_mic)
+        val ptt = keyButton(L.t("Tieni premuto per parlare"), R.drawable.ic_mic)
         @Suppress("ClickableViewAccessibility")
         ptt.setOnTouchListener { v, e ->
             when (e.actionMasked) {
@@ -983,7 +983,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
             }
         }
         val listen = com.google.android.material.materialswitch.MaterialSwitch(activity).apply {
-            text = "Ascolta l'interfono qui (solo in cuffia)"
+            text = L.t("Ascolta l'interfono qui (solo in cuffia)")
             setOnCheckedChangeListener { _, _ -> icAnnounce() }
         }
         // uscita del PC dove lo streamer sente la voce (si sceglie anche da qui, non solo da OBS)
@@ -1005,14 +1005,14 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
     private fun chooseIcTarget() {
         val others = icOthers()
         val ids = listOf("all") + others.map { it.optString("id") }
-        val labels = listOf("Tutti quelli che ascoltano (${others.count { it.optBoolean("canHear") }})") + others.map {
-            it.optString("label") + if (it.optBoolean("canHear")) "" else " · " + it.optString("why").ifEmpty { "non ascolta" }
+        val labels = listOf(L.t("Tutti quelli che ascoltano (${others.count { it.optBoolean("canHear") }})")) + others.map {
+            it.optString("label") + if (it.optBoolean("canHear")) "" else " · " + it.optString("why").ifEmpty { L.t("non ascolta") }
         }
         AlertDialog.Builder(activity)
-            .setTitle("A chi parli?")
+            .setTitle(L.t("A chi parli?"))
             .setItems(labels.toTypedArray()) { _, i ->
                 val o = if (i == 0) null else others[i - 1]
-                if (o != null && !o.optBoolean("canHear")) toast("${o.optString("label")} ora non può ascoltare: ${o.optString("why").ifEmpty { "non ascolta" }}.")
+                if (o != null && !o.optBoolean("canHear")) toast(L.t("${o.optString("label")} ora non può ascoltare: ${o.optString("why").ifEmpty { "non ascolta" }}."))
                 else { icTarget = ids[i]; renderIntercom() }
             }
             .show()
@@ -1022,18 +1022,18 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         val ic = state?.optJSONObject("intercom")
         val outs = ic?.optJSONArray("outputs")
         if (ic == null || outs == null) {
-            toast("Aggiorna il plugin sul PC per scegliere l'uscita da qui.")
+            toast(L.t("Aggiorna il plugin sul PC per scegliere l'uscita da qui."))
             return
         }
         val list = (0 until outs.length()).mapNotNull { outs.optJSONObject(it) }
-        val labels = listOf("Nessuna (interfono spento)") + list.map {
-            it.optString("name") + if (it.optBoolean("live")) " · va in diretta, non si può" else ""
+        val labels = listOf(L.t("Nessuna (interfono spento)")) + list.map {
+            it.optString("name") + if (it.optBoolean("live")) L.t(" · va in diretta, non si può") else ""
         }
         AlertDialog.Builder(activity)
-            .setTitle("Dove lo streamer sente la voce")
+            .setTitle(L.t("Dove lo streamer sente la voce"))
             .setItems(labels.toTypedArray()) { _, i ->
                 val o = if (i == 0) null else list[i - 1]
-                if (o != null && o.optBoolean("live")) toast("Quell'uscita è catturata da OBS: la voce andrebbe in diretta.")
+                if (o != null && o.optBoolean("live")) toast(L.t("Quell'uscita è catturata da OBS: la voce andrebbe in diretta."))
                 else send(JSONObject().put("cmd", "ic_output").put("id", o?.optString("id") ?: ""))
             }
             .show()
@@ -1045,9 +1045,9 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         box.visibility = if (connected && (can("intercom") || channel?.ownerId == Auth.userId)) View.VISIBLE else View.GONE
         val others = icOthers()
         if (icTarget != "all" && others.none { it.optString("id") == icTarget }) icTarget = "all"
-        val name = if (icTarget == "all") "Tutti quelli che ascoltano (${others.count { it.optBoolean("canHear") }})"
+        val name = if (icTarget == "all") L.t("Tutti quelli che ascoltano (${others.count { it.optBoolean("canHear") }})")
         else others.first { it.optString("id") == icTarget }.optString("label")
-        icTargetButton?.text = "Interfono → $name"
+        icTargetButton?.text = L.t("Interfono → $name")
         val ic = st?.optJSONObject("intercom")
         icOutButton?.visibility = if (ic?.optJSONArray("outputs") != null) View.VISIBLE else View.GONE
         if (ic != null) {
@@ -1055,14 +1055,14 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
             val outs = ic.optJSONArray("outputs")
             val outName = (0 until (outs?.length() ?: 0)).mapNotNull { outs?.optJSONObject(it) }
                 .firstOrNull { it.optString("id") == chosen }?.optString("name")
-            icOutButton?.text = "Uscita sul PC: " + (outName ?: "nessuna") + if (!ic.optBoolean("canHear")) " (spento)" else ""
+            icOutButton?.text = L.t("Uscita sul PC: ") + (outName ?: "nessuna") + if (!ic.optBoolean("canHear")) " (spento)" else ""
         }
         val talking = Intercom.isTalking
         val hearing = System.currentTimeMillis() - Intercom.lastAt < 1_500
         icPtt?.text = when {
             talking -> "● Stai parlando…"
             hearing -> "🎧 ${Intercom.lastFrom} parla"
-            else -> "Tieni premuto per parlare"
+            else -> L.t("Tieni premuto per parlare")
         }
         icPtt?.let { paintKey(it, talking, 0xFFFF4D6A.toInt()) }
         if (st == null) return
@@ -1089,23 +1089,23 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
             box.addView(t)
         }
         val title = when {
-            red > 0 -> "$red problemi da sistemare prima di partire"
-            yellow > 0 -> "Puoi partire, ma guarda gli avvisi"
-            else -> "Tutto pronto: puoi andare in live"
+            red > 0 -> L.t("$red problemi da sistemare prima di partire")
+            yellow > 0 -> L.t("Puoi partire, ma guarda gli avvisi")
+            else -> L.t("Tutto pronto: puoi andare in live")
         }
         val b = AlertDialog.Builder(activity)
             .setTitle(title)
             .setView(ScrollView(activity).apply { addView(box) })
-            .setPositiveButton("Chiudi", null)
-            .setNeutralButton("Ricontrolla") { _, _ -> send(JSONObject().put("cmd", "precheck")) }
-        if (red + yellow > 0 && can("stream")) b.setNegativeButton("Chiedi a Claude") { _, _ ->
+            .setPositiveButton(L.t("Chiudi"), null)
+            .setNeutralButton(L.t("Ricontrolla")) { _, _ -> send(JSONObject().put("cmd", "precheck")) }
+        if (red + yellow > 0 && can("stream")) b.setNegativeButton(L.t("Chiedi a Claude")) { _, _ ->
             val lines = (0 until items.length()).mapNotNull { items.optJSONObject(it) }.joinToString("\n") {
-                val w = when (it.optString("status")) { "green" -> "OK"; "yellow" -> "AVVISO"; "red" -> "PROBLEMA"; else -> "NON VERIFICATO" }
+                val w = when (it.optString("status")) { "green" -> "OK"; "yellow" -> "AVVISO"; "red" -> "PROBLEMA"; else -> L.t("NON VERIFICATO") }
                 "[$w] ${it.optString("label")}: ${it.optString("detail")}"
             }
             send(JSONObject().put("cmd", "assistant_ask").put("text",
-                "Ho fatto il controllo prima della live. Spiegami in modo semplice cosa non va e come lo sistemo, partendo dai problemi rossi:\n\n$lines"))
-            toast("Domanda mandata all'assistente sul PC: la risposta arriva nella scheda Assistente.")
+                L.t("Ho fatto il controllo prima della live. Spiegami in modo semplice cosa non va e come lo sistemo, partendo dai problemi rossi:\n\n$lines")))
+            toast(L.t("Domanda mandata all'assistente sul PC: la risposta arriva nella scheda Assistente."))
         }
         b.show()
     }
@@ -1114,7 +1114,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         if (extrasButton != null) return
         val parent = liveRow.parent as? LinearLayout ?: return
         val b = MaterialButton(activity, null, com.google.android.material.R.attr.materialButtonOutlinedStyle)
-        b.text = "Funzioni speciali e stato del PC"
+        b.text = L.t("Funzioni speciali e stato del PC")
         b.setOnClickListener { openExtras() }
         parent.addView(b, minOf(parent.indexOfChild(liveRow) + 4, parent.childCount),
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
@@ -1122,25 +1122,25 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
     }
 
     private fun pcStatusText(): String {
-        val st = state ?: return "OBS non è collegato."
-        val pc = st.optJSONObject("pc") ?: return "Stato del PC non disponibile (aggiorna il plugin sul PC)."
+        val st = state ?: return L.t("OBS non è collegato.")
+        val pc = st.optJSONObject("pc") ?: return L.t("Stato del PC non disponibile (aggiorna il plugin sul PC).")
         val lines = mutableListOf<String>()
         val cpu = pc.optDouble("cpu", -1.0)
         if (cpu >= 0) lines += "Processore: ${cpu.toInt()}%"
-        if (pc.has("ram_percent")) lines += "Memoria del PC: ${pc.optInt("ram_percent")}% (OBS ${pc.optInt("obs_ram_mb")} MB)"
-        if (pc.has("gpu_temp")) lines += "Scheda video: ${pc.optInt("gpu_temp")} °C, uso ${pc.optInt("gpu_use")}%"
-        else lines += "Scheda video: temperatura non disponibile (solo schede NVIDIA)"
-        lines += "Fotogrammi al secondo: ${"%.0f".format(pc.optDouble("fps"))}"
+        if (pc.has("ram_percent")) lines += L.t("Memoria del PC: ${pc.optInt("ram_percent")}% (OBS ${pc.optInt("obs_ram_mb")} MB)")
+        if (pc.has("gpu_temp")) lines += L.t("Scheda video: ${pc.optInt("gpu_temp")} °C, uso ${pc.optInt("gpu_use")}%")
+        else lines += L.t("Scheda video: temperatura non disponibile (solo schede NVIDIA)")
+        lines += L.t("Fotogrammi al secondo: ${"%.0f".format(pc.optDouble("fps"))}")
         fun pct(a: Int, b: Int) = if (b > 0) " (${"%.1f".format(a * 100.0 / b)}%)" else ""
         val rl = pc.optInt("render_lagged"); val rt = pc.optInt("render_total")
         val es = pc.optInt("encoder_skipped"); val et = pc.optInt("encoder_total")
-        lines += "Persi dalla scheda video (troppo carico grafico): $rl${pct(rl, rt)}"
-        lines += "Persi dalla codifica (PC troppo carico): $es${pct(es, et)}"
+        lines += L.t("Persi dalla scheda video (troppo carico grafico): $rl${pct(rl, rt)}")
+        lines += L.t("Persi dalla codifica (PC troppo carico): $es${pct(es, et)}")
         if (pc.has("stream_dropped")) {
             val d = pc.optInt("stream_dropped"); val t = pc.optInt("stream_total")
-            lines += "Persi dalla connessione: $d${pct(d, t)}"
+            lines += L.t("Persi dalla connessione: $d${pct(d, t)}")
         }
-        if (st.optBoolean("webcamDown")) lines += "\n⚠ Una webcam in scena non manda immagine: puoi usare il telefono come webcam di riserva."
+        if (st.optBoolean("webcamDown")) lines += L.t("\n⚠ Una webcam in scena non manda immagine: puoi usare il telefono come webcam di riserva.")
         return lines.joinToString("\n")
     }
 
@@ -1148,51 +1148,51 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         val box = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; setPadding(48, 16, 48, 0) }
         val st = state
         val pause = MaterialSwitch(activity).apply {
-            text = "Pausa d'emergenza (scena «Torno subito» e microfoni spenti)"
+            text = L.t("Pausa d'emergenza (scena «Torno subito» e microfoni spenti)")
             isChecked = st?.optBoolean("emergency") == true
             setOnCheckedChangeListener { v, on -> if (v.isPressed) send(JSONObject().put("cmd", "emergency").put("on", on)) }
         }
         if (can("pause")) {
             box.addView(pause)
-            box.addView(label("Quando la togli torna la scena di prima e si riaccendono i microfoni che erano accesi."))
+            box.addView(label(L.t("Quando la togli torna la scena di prima e si riaccendono i microfoni che erano accesi.")))
         }
         val cam = MaterialSwitch(activity).apply {
-            text = "Telefono come webcam di riserva"
+            text = L.t("Telefono come webcam di riserva")
             isChecked = st?.optBoolean("backupCam") == true
             setOnCheckedChangeListener { v, on -> if (v.isPressed) send(JSONObject().put("cmd", "backup_cam").put("on", on)) }
         }
         box.addView(cam)
-        box.addView(label("Il telefono prende il posto della webcam in tutte le scene (stessa posizione e misura). Poi apri «Invia» e manda la fotocamera al PC. Togliendola torna la webcam."))
+        box.addView(label(L.t("Il telefono prende il posto della webcam in tutte le scene (stessa posizione e misura). Poi apri «Invia» e manda la fotocamera al PC. Togliendola torna la webcam.")))
         fun action(t: String, a: String) = MaterialButton(activity, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
             text = t
-            setOnClickListener { send(JSONObject().put("cmd", "obs_action").put("action", a)); toast("Fatto") }
+            setOnClickListener { send(JSONObject().put("cmd", "obs_action").put("action", a)); toast(L.t("Fatto")) }
         }
-        box.addView(action("Foto dello schermo della diretta", "screenshot"))
+        box.addView(action(L.t("Foto dello schermo della diretta"), "screenshot"))
         val studioOn = st?.optBoolean("studioMode") == true
-        box.addView(action(if (studioOn) "Spegni la modalità studio" else "Accendi la modalità studio", if (studioOn) "studio_off" else "studio_on"))
-        box.addView(action("Accendi la fotocamera virtuale", "vcam_on"))
-        box.addView(action("Spegni la fotocamera virtuale", "vcam_off"))
+        box.addView(action(if (studioOn) L.t("Spegni la modalità studio") else L.t("Accendi la modalità studio"), if (studioOn) "studio_off" else "studio_on"))
+        box.addView(action(L.t("Accendi la fotocamera virtuale"), "vcam_on"))
+        box.addView(action(L.t("Spegni la fotocamera virtuale"), "vcam_off"))
         val stop = MaterialButton(activity).apply {
-            text = "Chiudi la diretta"
+            text = L.t("Chiudi la diretta")
             setBackgroundColor(ContextCompat.getColor(activity, R.color.pb_live))
             setOnClickListener {
                 AlertDialog.Builder(activity)
-                    .setMessage("Chiudere la diretta su OBS adesso?")
-                    .setPositiveButton("Chiudi la diretta") { _, _ -> send(JSONObject().put("cmd", "stream").put("on", false)) }
-                    .setNegativeButton("Annulla", null).show()
+                    .setMessage(L.t("Chiudere la diretta su OBS adesso?"))
+                    .setPositiveButton(L.t("Chiudi la diretta")) { _, _ -> send(JSONObject().put("cmd", "stream").put("on", false)) }
+                    .setNegativeButton(L.t("Annulla"), null).show()
             }
         }
         box.addView(stop)
-        box.addView(label("Stato del PC"))
+        box.addView(label(L.t("Stato del PC")))
         val info = TextView(activity).apply { setTextColor(ContextCompat.getColor(activity, R.color.pb_text)); textSize = 14f; text = pcStatusText() }
         box.addView(info)
         extrasText = info
         extrasPause = pause
         extrasCam = cam
         val dlg = AlertDialog.Builder(activity)
-            .setTitle("Funzioni speciali")
+            .setTitle(L.t("Funzioni speciali"))
             .setView(ScrollView(activity).apply { addView(box) })
-            .setNegativeButton("Chiudi", null)
+            .setNegativeButton(L.t("Chiudi"), null)
             .create()
         dlg.setOnDismissListener { extrasText = null; extrasPause = null; extrasCam = null }
         dlg.show()
@@ -1203,7 +1203,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         if (assistantButton != null || !AppConfig.assistant) return
         val parent = liveRow.parent as? LinearLayout ?: return
         val b = MaterialButton(activity, null, com.google.android.material.R.attr.materialButtonOutlinedStyle)
-        b.text = "Assistente (problemi di OBS)"
+        b.text = L.t("Assistente (problemi di OBS)")
         b.setOnClickListener { openAssistant() }
         parent.addView(b, minOf(parent.indexOfChild(liveRow) + 3, parent.childCount),
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
@@ -1211,7 +1211,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
     }
 
     private fun assistantSay(text: String) {
-        assistantAppend("Assistente", text)
+        assistantAppend(L.t("Assistente"), text)
         assistantLog?.text = assistantLines
         assistantScroll?.post { assistantScroll?.fullScroll(View.FOCUS_DOWN) }
     }
@@ -1219,13 +1219,13 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
     private fun openAssistant() {
         val box = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; setPadding(48, 16, 48, 0) }
         val log = TextView(activity).apply { setTextColor(ContextCompat.getColor(activity, R.color.pb_text)); textSize = 14f }
-        if (assistantLines.isEmpty()) assistantLines.append("Scrivi cosa non va in OBS: l'assistente controlla il PC e ti risponde.\n\n")
+        if (assistantLines.isEmpty()) assistantLines.append(L.t("Scrivi cosa non va in OBS: l'assistente controlla il PC e ti risponde.\n\n"))
         log.text = assistantLines
         val scroll = ScrollView(activity).apply { addView(log) }
         box.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(320)))
-        val input = field("es. la webcam è nera", 2)
+        val input = field(L.t("es. la webcam è nera"), 2)
         box.addView(input)
-        val sendB = MaterialButton(activity).apply { text = "Invia" }
+        val sendB = MaterialButton(activity).apply { text = L.t("Invia") }
         sendB.setOnClickListener {
             val t = input.text.toString().trim()
             if (t.isEmpty()) return@setOnClickListener
@@ -1241,9 +1241,9 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         assistantScroll = scroll
         assistantSend = sendB
         val dlg = AlertDialog.Builder(activity)
-            .setTitle("Assistente")
+            .setTitle(L.t("Assistente"))
             .setView(box)
-            .setNegativeButton("Chiudi", null)
+            .setNegativeButton(L.t("Chiudi"), null)
             .create()
         dlg.setOnDismissListener { assistantLog = null; assistantScroll = null; assistantSend = null }
         dlg.show()
@@ -1259,9 +1259,9 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
     private fun render() {
         val c = channel
         channelButton.text = when {
-            Demo.on -> "Canale di prova ▾"
-            !Auth.loggedIn -> "Accedi con Twitch"
-            c == null -> "Canale"
+            Demo.on -> L.t("Canale di prova ▾")
+            !Auth.loggedIn -> L.t("Accedi con Twitch")
+            c == null -> L.t("Canale")
             c.own -> "${c.name} ▾"
             else -> "${c.name} ▾"
         }
@@ -1303,15 +1303,15 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         feedBox.removeAllViews()
         if (arr.length() == 0) {
             val t = TextView(activity)
-            t.text = "Nessun evento per ora (il feed si attiva da OBS: pannello «Feed Prime Broadcaster»)."
+            t.text = L.t("Nessun evento per ora (il feed si attiva da OBS: pannello «Feed Prime Broadcaster»).")
             t.setTextColor(ContextCompat.getColor(activity, R.color.pb_text_dim))
             feedBox.addView(t)
             return
         }
         val colors = mapOf(
-            "follow" to ("Follow" to 0xFF9CC1FF.toInt()), "sub" to ("Sub" to 0xFFCBB2FF.toInt()),
-            "gift" to ("Regalo" to 0xFFCBB2FF.toInt()), "bits" to ("Bit" to 0xFF7EE6F0.toInt()),
-            "raid" to ("Raid" to 0xFFFFC27A.toInt()), "tip" to ("Donazione" to 0xFF8FF0B0.toInt()),
+            "follow" to (L.t("Follow") to 0xFF9CC1FF.toInt()), "sub" to (L.t("Sub") to 0xFFCBB2FF.toInt()),
+            "gift" to (L.t("Regalo") to 0xFFCBB2FF.toInt()), "bits" to (L.t("Bit") to 0xFF7EE6F0.toInt()),
+            "raid" to (L.t("Raid") to 0xFFFFC27A.toInt()), "tip" to (L.t("Donazione") to 0xFF8FF0B0.toInt()),
         )
         val now = System.currentTimeMillis() / 1000
         for (i in 0 until arr.length()) {
@@ -1351,30 +1351,30 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
     private fun renderStatus() {
         val st = state
         if (!Demo.usable) {
-            statusText.text = "Accedi con Twitch per usare la regia."
+            statusText.text = L.t("Accedi con Twitch per usare la regia.")
             return
         }
         if (channel == null) return
         if (!connected) {
             statusText.setTextColor(Color.WHITE)
-            statusText.text = "Collegamento alla regia…"
+            statusText.text = L.t("Collegamento alla regia…")
             return
         }
         if (!obsOnline || st == null) {
             statusText.setTextColor(ContextCompat.getColor(activity, R.color.pb_text_dim))
-            statusText.text = "OBS non è collegato: sul PC apri OBS e lascia attiva «Regia dal telefono» nel pannello Prime Broadcaster."
+            statusText.text = L.t("OBS non è collegato: sul PC apri OBS e lascia attiva «Regia dal telefono» nel pannello Prime Broadcaster.")
             return
         }
         val passed = (System.currentTimeMillis() - stateAt) / 1000
         val parts = mutableListOf<String>()
-        if (st.optBoolean("streaming")) parts += "● OBS IN DIRETTA ${clock(st.optLong("streamSecs") + passed)}"
-        else parts += "Non in diretta · anteprima del PC"
+        if (st.optBoolean("streaming")) parts += L.t("● OBS IN DIRETTA ${clock(st.optLong("streamSecs") + passed)}")
+        else parts += L.t("Non in diretta · anteprima del PC")
         if (st.optBoolean("recording")) parts += "● REC ${clock(st.optLong("recordSecs") + passed)}"
         val dropped = st.optDouble("dropped", 0.0)
         if (st.optBoolean("streaming") && dropped >= 0.5) parts += "frame persi ${"%.1f".format(dropped)}%"
         val fps = st.optDouble("fps", 0.0)
         if (fps > 0 && fps < 25) parts += "${fps.toInt()} fps"
-        if (chatStatus.isNotEmpty() && chatScroll.visibility == View.VISIBLE && !chatStatus.startsWith("Chat di")) parts += chatStatus
+        if (chatStatus.isNotEmpty() && chatScroll.visibility == View.VISIBLE && !chatStatus.startsWith(L.t("Chat di"))) parts += chatStatus
         statusText.text = parts.joinToString("   ")
         // Pillola come nella bozza: rossa in diretta, grigia fuori
         val onAir = st.optBoolean("streaming")
@@ -1385,7 +1385,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         }
         statusText.setPadding(dp(10), dp(5), dp(10), dp(5))
         val cur = st.optString("current")
-        root.findViewById<TextView>(R.id.regiaProgram).text = if (cur.isNotEmpty()) "Programma · $cur" else "Programma"
+        root.findViewById<TextView>(R.id.regiaProgram).text = if (cur.isNotEmpty()) "Programma · $cur" else L.t("Programma")
     }
 
     private fun clock(secs: Long): String {
@@ -1426,22 +1426,22 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         pauseRow.visibility = if (ready && can("pause")) View.VISIBLE else View.GONE
         state?.let { s2 ->
             val paused = s2.optBoolean("emergency")
-            regiaPause.text = if (paused) "Riprendi" else "Pausa"
+            regiaPause.text = if (paused) L.t("Riprendi") else L.t("Pausa")
             paintKey(regiaPause, paused, 0xFFFF9F1A.toInt())
             val mic = s2.optJSONObject("micMain")
             val micMuted = mic?.optBoolean("muted") == true
             regiaMute.isEnabled = !mic?.optString("name").isNullOrEmpty()
             regiaMute.alpha = if (regiaMute.isEnabled) 1f else 0.4f
-            regiaMute.text = if (micMuted) "Muto" else "Microfono"
+            regiaMute.text = if (micMuted) L.t("Muto") else L.t("Microfono")
             regiaMute.setIconResource(if (micMuted) R.drawable.ic_mic_off else R.drawable.ic_mic)
             paintKey(regiaMute, micMuted, 0xFFFF8098.toInt())
         }
         if (st != null) {
             val live = st.optBoolean("streaming")
-            streamButton.text = if (live) "Ferma diretta" else "Avvia diretta"
+            streamButton.text = if (live) "Ferma diretta" else L.t("Avvia diretta")
             streamButton.setBackgroundColor(ContextCompat.getColor(activity, if (live) R.color.pb_live else R.color.pb_purple))
             streamButton.setTextColor(if (live) Color.WHITE else ContextCompat.getColor(activity, R.color.pb_on_yellow))
-            recordButton.text = if (st.optBoolean("recording")) "Ferma registrazione" else "Registra"
+            recordButton.text = if (st.optBoolean("recording")) "Ferma registrazione" else L.t("Registra")
         }
 
         val scenes = st?.optJSONArray("scenes") ?: JSONArray()
@@ -1540,7 +1540,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         if (arrangeButton != null) return
         val parent = scenesBox.parent as? LinearLayout ?: return
         val b = MaterialButton(activity, null, com.google.android.material.R.attr.borderlessButtonStyle)
-        b.text = "Sistema i tasti della regia"
+        b.text = L.t("Sistema i tasti della regia")
         b.isAllCaps = false
         b.setTextColor(ContextCompat.getColor(activity, R.color.pb_text))
         b.setOnClickListener { openArrange() }
@@ -1561,8 +1561,8 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
 
         val box = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(8), dp(16), 0) }
         fun label(t: String) = TextView(activity).apply { text = t; setPadding(0, dp(10), 0, dp(4)); setTypeface(typeface, android.graphics.Typeface.BOLD) }
-        box.addView(label("Grandezza dei tasti"))
-        val sizes = listOf("s" to "Piccoli", "m" to "Medi", "l" to "Grandi")
+        box.addView(label(L.t("Grandezza dei tasti")))
+        val sizes = listOf("s" to L.t("Piccoli"), "m" to L.t("Medi"), "l" to L.t("Grandi"))
         val sizeGroup = android.widget.RadioGroup(activity).apply { orientation = LinearLayout.HORIZONTAL }
         sizes.forEachIndexed { i, (k, t) ->
             sizeGroup.addView(android.widget.RadioButton(activity).apply { id = 1000 + i; text = t; isChecked = k == size })
@@ -1570,7 +1570,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         sizeGroup.setOnCheckedChangeListener { _, id -> size = sizes[id - 1000].first }
         box.addView(sizeGroup)
 
-        box.addView(label("Scene (frecce per l'ordine, spunta per mostrarla, colore)"))
+        box.addView(label(L.t("Scene (frecce per l'ordine, spunta per mostrarla, colore)")))
         val list = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
         box.addView(list)
         fun fill() {
@@ -1591,7 +1591,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
                 val c = MaterialButton(activity, null, com.google.android.material.R.attr.borderlessButtonStyle)
                 fun paint() {
                     val hex = colors.optString(id)
-                    c.text = SCENE_COLORS.firstOrNull { it.first == hex }?.second ?: "Normale"
+                    c.text = SCENE_COLORS.firstOrNull { it.first == hex }?.second ?: L.t("Normale")
                     c.setTextColor(if (hex.isEmpty()) ContextCompat.getColor(activity, R.color.pb_text) else Color.parseColor(hex))
                 }
                 paint()
@@ -1609,7 +1609,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
 
         val items = st.optJSONArray("items") ?: JSONArray()
         if (items.length() > 0) {
-            box.addView(label("Fonti della scena in onda da mostrare nella regia"))
+            box.addView(label(L.t("Fonti della scena in onda da mostrare nella regia")))
             for (i in 0 until items.length()) {
                 val n = items.optJSONObject(i)?.optString("name") ?: continue
                 box.addView(CheckBox(activity).apply {
@@ -1621,9 +1621,9 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         }
 
         AlertDialog.Builder(activity)
-            .setTitle("Tasti della regia · $coll")
+            .setTitle(L.t("Tasti della regia · $coll"))
             .setView(ScrollView(activity).apply { addView(box) })
-            .setPositiveButton("Salva") { _, _ ->
+            .setPositiveButton(L.t("Salva")) { _, _ ->
                 val out = JSONObject()
                     .put("order", JSONArray(rows.map { it.first }))
                     .put("hidden", JSONArray(hidden.toList()))
@@ -1635,13 +1635,13 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
                 render()
                 socket?.send(JSONObject().put("t", "layout_set").put("collection", coll).put("layout", out).toString())
             }
-            .setNeutralButton("Come in OBS") { _, _ ->
+            .setNeutralButton(L.t("Come in OBS")) { _, _ ->
                 layouts.remove(coll)
                 structureKey = ""
                 render()
                 socket?.send(JSONObject().put("t", "layout_set").put("collection", coll).put("layout", JSONObject()).toString())
             }
-            .setNegativeButton("Annulla", null)
+            .setNegativeButton(L.t("Annulla"), null)
             .show()
     }
 
@@ -1727,16 +1727,16 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         // aggiungere le fonti della maratona alla scena in onda
         if (can("sources")) {
             val add = MaterialButton(activity, null, com.google.android.material.R.attr.materialButtonOutlinedStyle)
-            add.text = "+ Aggiungi una fonte"
+            add.text = L.t("+ Aggiungi una fonte")
             add.isAllCaps = false
             add.setOnClickListener {
                 val what = arrayOf("timer", "goal", "effetti")
                 AlertDialog.Builder(activity)
-                    .setTitle("Aggiungi a «$scene»")
-                    .setItems(arrayOf("Timer maratona", "Barra obiettivo", "Effetti della maratona")) { _, i ->
+                    .setTitle(L.t("Aggiungi a «$scene»"))
+                    .setItems(arrayOf(L.t("Timer maratona"), "Barra obiettivo", L.t("Effetti della maratona"))) { _, i ->
                         send(JSONObject().put("cmd", "timer").put("action", "add_source").put("what", what[i]))
                     }
-                    .setNegativeButton("Annulla", null)
+                    .setNegativeButton(L.t("Annulla"), null)
                     .show()
             }
             itemsBox.addView(add, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) })
@@ -1781,7 +1781,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         box.orientation = LinearLayout.VERTICAL
         box.setPadding(dp(20), dp(8), dp(20), dp(8))
         val wait = TextView(activity)
-        wait.text = "Carico le proprietà…"
+        wait.text = L.t("Carico le proprietà…")
         box.addView(wait)
         val scroll = ScrollView(activity)
         scroll.addView(box)
@@ -1790,7 +1790,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         propsDialog = AlertDialog.Builder(activity)
             .setTitle(source)
             .setView(scroll)
-            .setPositiveButton("Chiudi", null)
+            .setPositiveButton(L.t("Chiudi"), null)
             .setOnDismissListener { propsBox = null; propsSource = "" }
             .show()
         send(JSONObject().put("cmd", "props").put("source", source))
@@ -1810,7 +1810,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         val list = m.optJSONArray("list") ?: JSONArray()
         if (list.length() == 0) {
             val t = TextView(activity)
-            t.text = "Questa fonte non ha proprietà da cambiare dal telefono."
+            t.text = L.t("Questa fonte non ha proprietà da cambiare dal telefono.")
             box.addView(t)
         }
         for (i in 0 until list.length()) {
@@ -1911,14 +1911,14 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
                         Http.supabaseHeaders(token)
                     )
                     if (res.ok) rows = JSONArray(res.body)
-                    else if (res.status == 404) main.post { toast("Manca la tabella dei registi su Supabase.") }
+                    else if (res.status == 404) main.post { toast(L.t("Manca la tabella dei registi su Supabase.")) }
                 }
             } catch (_: Exception) {
             }
             main.post {
                 val list = rows
                 if (list == null) {
-                    toast("Elenco dei registi non disponibile.")
+                    toast(L.t("Elenco dei registi non disponibile."))
                     return@post
                 }
                 val names = (0 until list.length()).map { i ->
@@ -1928,10 +1928,10 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
                     "${o.optString("member_login")}  ($count permessi)"
                 }.toTypedArray()
                 val b = AlertDialog.Builder(activity)
-                    .setTitle("Registi del tuo canale")
-                    .setPositiveButton("Aggiungi regista") { _, _ -> editMember(null, JSONObject()) }
-                    .setNegativeButton("Chiudi", null)
-                if (names.isEmpty()) b.setMessage("Nessuno per ora. Aggiungi un moderatore con il suo nome Twitch e scegli cosa può fare.")
+                    .setTitle(L.t("Registi del tuo canale"))
+                    .setPositiveButton(L.t("Aggiungi regista")) { _, _ -> editMember(null, JSONObject()) }
+                    .setNegativeButton(L.t("Chiudi"), null)
+                if (names.isEmpty()) b.setMessage(L.t("Nessuno per ora. Aggiungi un moderatore con il suo nome Twitch e scegli cosa può fare."))
                 else b.setItems(names) { _, which ->
                     val o = list.getJSONObject(which)
                     editMember(o.optString("member_login"), o.optJSONObject("perms") ?: JSONObject())
@@ -1946,7 +1946,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         box.orientation = LinearLayout.VERTICAL
         box.setPadding(dp(20), dp(8), dp(20), 0)
         val input = EditText(activity)
-        input.hint = "Nome Twitch (es. polterguys)"
+        input.hint = L.t("Nome Twitch (es. polterguys)")
         input.isSingleLine = true
         if (login != null) {
             input.setText(login)
@@ -1969,25 +1969,25 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         val scroll = ScrollView(activity)
         scroll.addView(box)
         val b = AlertDialog.Builder(activity)
-            .setTitle(if (login == null) "Nuovo regista" else "Permessi di $login")
+            .setTitle(if (login == null) "Nuovo regista" else L.t("Permessi di $login"))
             .setView(scroll)
-            .setPositiveButton("Salva") { _, _ ->
+            .setPositiveButton(L.t("Salva")) { _, _ ->
                 val l = input.text.toString().trim().removePrefix("@").lowercase()
                 if (!l.matches(Regex("[a-z0-9_]{2,25}"))) {
-                    toast("Nome Twitch non valido.")
+                    toast(L.t("Nome Twitch non valido."))
                     return@setPositiveButton
                 }
                 if (l == Auth.login) {
-                    toast("Il tuo canale lo comandi già tu.")
+                    toast(L.t("Il tuo canale lo comandi già tu."))
                     return@setPositiveButton
                 }
                 val p = JSONObject()
                 for ((key, cb) in checks) p.put(key, cb.isChecked)
                 saveMember(l, p)
             }
-            .setNegativeButton("Annulla", null)
-        if (login != null) b.setNeutralButton("Rimuovi") { _, _ ->
-            confirm("Togliere a $login la regia del tuo canale?", "Rimuovi") { removeMember(login) }
+            .setNegativeButton(L.t("Annulla"), null)
+        if (login != null) b.setNeutralButton(L.t("Rimuovi")) { _, _ ->
+            confirm(L.t("Togliere a $login la regia del tuo canale?"), L.t("Rimuovi")) { removeMember(login) }
         }
         b.show()
     }
@@ -2015,7 +2015,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
                 false
             }
             main.post {
-                toast(if (ok) "Fatto: $login ora può fare regia (gli basta entrare nell'app con il suo Twitch)." else "Salvataggio non riuscito.")
+                toast(if (ok) L.t("Fatto: $login ora può fare regia (gli basta entrare nell'app con il suo Twitch).") else L.t("Salvataggio non riuscito."))
             }
         }.start()
     }
@@ -2043,7 +2043,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
             } catch (_: Exception) {
                 false
             }
-            main.post { toast(if (ok) "$login rimosso." else "Rimozione non riuscita.") }
+            main.post { toast(if (ok) "$login rimosso." else L.t("Rimozione non riuscita.")) }
         }.start()
     }
 
@@ -2053,7 +2053,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         AlertDialog.Builder(activity)
             .setMessage(message)
             .setPositiveButton(yes) { _, _ -> action() }
-            .setNegativeButton("Annulla", null)
+            .setNegativeButton(L.t("Annulla"), null)
             .show()
     }
 

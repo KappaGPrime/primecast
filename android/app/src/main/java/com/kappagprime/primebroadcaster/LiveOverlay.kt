@@ -261,9 +261,9 @@ class LiveOverlay(private val context: android.content.Context) : GlOverlay {
 
     fun boxes(): List<Box> {
         val out = mutableListOf<Box>()
-        if (cameraVisible) out += Box("camera", "Fotocamera", outW.toFloat() / outH)
+        if (cameraVisible) out += Box("camera", L.t("Fotocamera"), outW.toFloat() / outH)
         for (w in webLayers) if (w.visible) out += Box(w.source.key, w.source.name, w.aspect)
-        if (showChat) out += Box("chat", "Chat", null)
+        if (showChat) out += Box("chat", L.t("Chat"), null)
         if (showAlerts) out += Box("alert", "Alert dell'app", null)
         return out
     }
@@ -379,9 +379,9 @@ class LiveOverlay(private val context: android.content.Context) : GlOverlay {
     }
 
     private fun samples() = listOf(
-        LiveChatEntry(ChatLine("Spettatore", "#1E90FF", "Ciao a tutti! Qui si vede la chat")),
-        LiveChatEntry(ChatLine("Moderatore", "#00C853", "Trascina il riquadro dove vuoi")),
-        LiveChatEntry(ChatLine("Amico", "#FF7F50", "e allarga l'angolo per ingrandirlo")),
+        LiveChatEntry(ChatLine(L.t("Spettatore"), "#1E90FF", L.t("Ciao a tutti! Qui si vede la chat"))),
+        LiveChatEntry(ChatLine(L.t("Moderatore"), "#00C853", L.t("Trascina il riquadro dove vuoi"))),
+        LiveChatEntry(ChatLine(L.t("Amico"), "#FF7F50", L.t("e allarga l'angolo per ingrandirlo"))),
     )
 
     private fun baseText() = minOf(outW, outH) * 0.036f * textScale

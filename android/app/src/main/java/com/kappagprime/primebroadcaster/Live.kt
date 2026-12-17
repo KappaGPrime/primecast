@@ -247,13 +247,13 @@ object Live {
     private fun chatEventToAlert(l: ChatLine): LiveAlert? = when (val ev = l.event) {
         "sub", "resub" -> LiveAlert(ev ?: "sub", l.name, "Nuovo abbonato", l.text)
         "subgift" -> LiveAlert("subgift", l.name, l.system ?: "Sub regalata")
-        "raid" -> LiveAlert("raid", l.name, l.system ?: "Raid")
-        "bits" -> LiveAlert("bits", l.name, l.system ?: "Bit", l.text)
+        "raid" -> LiveAlert("raid", l.name, l.system ?: L.t("Raid"))
+        "bits" -> LiveAlert("bits", l.name, l.system ?: L.t("Bit"), l.text)
         else -> null
     }
 
     fun testAlert() {
-        overlay?.pushAlert(LiveAlert("follow", Auth.displayName.ifEmpty { "Spettatore" }, "Alert di prova"), force = true)
+        overlay?.pushAlert(LiveAlert("follow", Auth.displayName.ifEmpty { L.t("Spettatore") }, L.t("Alert di prova")), force = true)
     }
 
     // ---------------------------------------------------------------- diretta
@@ -264,7 +264,7 @@ object Live {
         phase = Phase.STARTING
         error = null
         userStopped = false
-        status = "Chiedo la chiave della diretta a ${Auth.platformLabel}…"
+        status = L.t("Chiedo la chiave della diretta a ${Auth.platformLabel}…")
         notifyChanged()
         Thread {
             val key = try {
@@ -276,8 +276,8 @@ object Live {
                 if (phase != Phase.STARTING) return@post
                 if (key == null) {
                     fail(
-                        if (!PlatformApi.hasTokens) "Manca il permesso di ${Auth.platformLabel} per la diretta: esci e rientra con ${Auth.platformLabel} (toccando il tuo nome)."
-                        else "${Auth.platformLabel} non mi ha dato la chiave della diretta (${PlatformApi.lastError}). Controlla la connessione e riprova."
+                        if (!PlatformApi.hasTokens) L.t("Manca il permesso di ${Auth.platformLabel} per la diretta: esci e rientra con ${Auth.platformLabel} (toccando il tuo nome).")
+                        else L.t("${Auth.platformLabel} non mi ha dato la chiave della diretta (${PlatformApi.lastError}). Controlla la connessione e riprova.")
                     )
                     return@post
                 }
@@ -289,8 +289,8 @@ object Live {
     }
 
     private fun startEncoders() {
-        val cam = camera ?: return fail("Fotocamera non pronta.")
-        status = "Collegamento a ${Auth.platformLabel}…"
+        val cam = camera ?: return fail(L.t("Fotocamera non pronta."))
+        status = L.t("Collegamento a ${Auth.platformLabel}…")
         notifyChanged()
         sps = null
         publishing = false
@@ -309,7 +309,7 @@ object Live {
         try {
             enc.start()
         } catch (e: Exception) {
-            return fail("Il codificatore video non parte: ${e.message}")
+            return fail(L.t("Il codificatore video non parte: ${e.message}"))
         }
         video = enc
         cam.setEncoderSurface(enc.inputSurface, enc.width, enc.height)
@@ -438,11 +438,11 @@ object Live {
                 if (userStopped) return@post
                 if (client.shouldRetry(reason)) {
                     phase = Phase.RECONNECTING
-                    status = "Rete persa, mi ricollego a ${Auth.platformLabel}…"
+                    status = L.t("Rete persa, mi ricollego a ${Auth.platformLabel}…")
                     notifyChanged()
                     client.reConnect(3_000)
                 } else {
-                    fail("Collegamento a ${Auth.platformLabel} perso: $reason")
+                    fail(L.t("Collegamento a ${Auth.platformLabel} perso: $reason"))
                 }
             }
         }
@@ -452,7 +452,7 @@ object Live {
         }
 
         override fun onAuthError() {
-            main.post { fail("${Auth.platformLabel} ha rifiutato la chiave della diretta.") }
+            main.post { fail(L.t("${Auth.platformLabel} ha rifiutato la chiave della diretta.")) }
         }
 
         override fun onAuthSuccess() {}
@@ -519,12 +519,12 @@ object Live {
         val level = bat?.let { it.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1) * 100 / maxOf(1, it.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, 100)) } ?: -1
         val plugged = (bat?.getIntExtra(android.os.BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0
         warning = when {
-            t >= android.os.PowerManager.THERMAL_STATUS_CRITICAL -> "🔥 Telefono bollente: qualità al minimo. Toglilo dal sole e dalla cover, o rischia di spegnersi."
-            t >= android.os.PowerManager.THERMAL_STATUS_SEVERE -> "🔥 Telefono molto caldo: ho abbassato la qualità per non farlo spegnere."
+            t >= android.os.PowerManager.THERMAL_STATUS_CRITICAL -> L.t("🔥 Telefono bollente: qualità al minimo. Toglilo dal sole e dalla cover, o rischia di spegnersi.")
+            t >= android.os.PowerManager.THERMAL_STATUS_SEVERE -> L.t("🔥 Telefono molto caldo: ho abbassato la qualità per non farlo spegnere.")
             netNote != null && System.currentTimeMillis() < netNoteUntil -> netNote
-            level in 0..10 && !plugged -> "🔋 Batteria al $level%: collega il caricatore."
-            t >= android.os.PowerManager.THERMAL_STATUS_MODERATE -> "🌡 Il telefono si sta scaldando."
-            level in 0..20 && !plugged -> "🔋 Batteria al $level%."
+            level in 0..10 && !plugged -> L.t("🔋 Batteria al $level%: collega il caricatore.")
+            t >= android.os.PowerManager.THERMAL_STATUS_MODERATE -> L.t("🌡 Il telefono si sta scaldando.")
+            level in 0..20 && !plugged -> L.t("🔋 Batteria al $level%.")
             else -> null
         }
     }
@@ -546,14 +546,14 @@ object Live {
                     if (old == null || old == network || phase != Phase.LIVE) return@post
                     val caps = cm.getNetworkCapabilities(network)
                     val name = when {
-                        caps?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) == true -> "Wi-Fi"
+                        caps?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) == true -> L.t("Wi-Fi")
                         caps?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR) == true -> "rete mobile"
                         else -> "rete nuova"
                     }
-                    netNote = "📶 Passata a $name: mi ricollego subito."
+                    netNote = L.t("📶 Passata a $name: mi ricollego subito.")
                     netNoteUntil = System.currentTimeMillis() + 8_000
                     phase = Phase.RECONNECTING
-                    status = "Cambio rete: mi ricollego su $name…"
+                    status = L.t("Cambio rete: mi ricollego su $name…")
                     applyBitrate(currentBitrate * 7 / 10, "cambio rete")
                     notifyChanged()
                     try { rtmp?.reConnect(300) } catch (e: Exception) { Log.w(TAG, "ricollegamento: ${e.message}") }
@@ -626,7 +626,7 @@ object Live {
 
     // Dal telefono al PC: maschera, si chiude la diretta del telefono e OBS parte sulla sua maschera.
     fun handoffToPc(ctx: android.content.Context, done: (String?) -> Unit) {
-        if (phase != Phase.LIVE) return done("Il telefono non è in diretta.")
+        if (phase != Phase.LIVE) return done(L.t("Il telefono non è in diretta."))
         run {
             val masked = showMask(ctx, true)
             main.postDelayed({
@@ -635,7 +635,7 @@ object Live {
                 // Mentre il telefono trasmette, la sua rete è piena e il comando non passa: prima il telefono
                 // si stacca «a strappo» (Twitch tiene aperta la diretta qualche istante), poi parte OBS.
                 dropLive()
-                status = "Passo la diretta al PC…"
+                status = L.t("Passo la diretta al PC…")
                 notifyChanged()
                 fun ask(left: Int): Unit = ObsLink.command("handoff_to_pc") { ok, e ->
                     if (!ok && left > 0) {
@@ -643,9 +643,9 @@ object Live {
                         return@command
                     }
                     showMask(ctx, false)
-                    status = if (ok) "Diretta passata al PC." else "OBS non è partito: avvialo da OBS."
+                    status = if (ok) L.t("Diretta passata al PC.") else L.t("OBS non è partito: avvialo da OBS.")
                     notifyChanged()
-                    done(if (ok) null else (e ?: "OBS non ha risposto.") + " Avvia la diretta da OBS.")
+                    done(if (ok) null else (e ?: L.t("OBS non ha risposto.")) + L.t(" Avvia la diretta da OBS."))
                 }
                 main.postDelayed({ ask(2) }, 500)
             }, if (masked) 2000 else 0)
@@ -660,7 +660,7 @@ object Live {
         if (masked) main.postDelayed({ showMask(ctx, false) }, 7000)
         main.postDelayed({
             ObsLink.command("handoff_to_phone") { ok, err ->
-                done(if (ok) null else (err ?: "OBS non ha risposto: chiudi la diretta da OBS."))
+                done(if (ok) null else (err ?: L.t("OBS non ha risposto: chiudi la diretta da OBS.")))
             }
         }, 3000)
     }
@@ -687,7 +687,7 @@ object Live {
             }
         }.start()
         phase = if (camera != null) Phase.PREVIEW else Phase.OFF
-        status = "Diretta terminata."
+        status = L.t("Diretta terminata.")
         notifyChanged()
     }
 
@@ -778,7 +778,7 @@ object Live {
             )
         } catch (e: Exception) {
             Log.w(TAG, "cattura dello schermo: ${e.message}")
-            error = "Cattura dello schermo non riuscita: ${e.message}"
+            error = L.t("Cattura dello schermo non riuscita: ${e.message}")
             notifyChanged()
         }
     }
@@ -878,7 +878,7 @@ object Live {
             rec.release()
             rec = make(AudioFormat.CHANNEL_IN_MONO)
         }
-        check(rec.state == AudioRecord.STATE_INITIALIZED) { "microfono non pronto" }
+        check(rec.state == AudioRecord.STATE_INITIALIZED) { L.t("microfono non pronto") }
         val id = rec.audioSessionId
         val on = !natural
         try {
@@ -965,7 +965,7 @@ class OverlayAudio(projection: android.media.projection.MediaProjection) {
         @SuppressLint("MissingPermission")
         val r = AudioRecord.Builder().setAudioFormat(format).setAudioPlaybackCaptureConfig(config)
             .setBufferSizeInBytes(48_000 / 5 * 4).build()
-        check(r.state == AudioRecord.STATE_INITIALIZED) { "cattura dei suoni non pronta" }
+        check(r.state == AudioRecord.STATE_INITIALIZED) { L.t("cattura dei suoni non pronta") }
         record = r
     }
 

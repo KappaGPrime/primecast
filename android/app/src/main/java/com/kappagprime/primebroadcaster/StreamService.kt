@@ -145,10 +145,10 @@ class StreamService : Service() {
                 (if (micGranted) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0)
         } else ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
         try {
-            startForeground(NOTIFICATION_ID, buildNotification("Avvio…"), type)
+            startForeground(NOTIFICATION_ID, buildNotification(L.t("Avvio…")), type)
         } catch (e: Exception) {
             Log.e(TAG, "startForeground", e)
-            fail("Android non ha permesso di avviare la trasmissione: ${e.message}")
+            fail(L.t("Android non ha permesso di avviare la trasmissione: ${e.message}"))
             return
         }
 
@@ -156,7 +156,7 @@ class StreamService : Service() {
         StreamState.mode = mode
         StreamState.pcAddress = null
         stopping = false
-        setStatus("Avvio…", null)
+        setStatus(L.t("Avvio…"), null)
 
         wifiLock = (applicationContext.getSystemService(WIFI_SERVICE) as WifiManager)
             .createWifiLock(WifiManager.WIFI_MODE_FULL_LOW_LATENCY, "PrimeBroadcaster").apply {
@@ -176,8 +176,8 @@ class StreamService : Service() {
             // Rete IRL: è il telefono a collegarsi in SRT al PC (che si mette in ascolto quando lo vede)
             srt = SrtLink(this,
                 onState = { connected, where ->
-                    if (connected) setStatus("Collegato a OBS in SRT", where ?: "PC")
-                    else setStatus("In attesa di OBS sul PC (SRT)…", null)
+                    if (connected) setStatus(L.t("Collegato a OBS in SRT"), where ?: "PC")
+                    else setStatus(L.t("In attesa di OBS sul PC (SRT)…"), null)
                 },
                 onKeyFrameNeeded = { video?.requestKeyFrame() },
                 onVia = { vps ->
@@ -190,14 +190,14 @@ class StreamService : Service() {
         } else {
             val srv = StreamServer(passphrase,
                 onClient = { connected, address ->
-                    if (connected) setStatus("Collegato a OBS", address ?: "PC")
-                    else setStatus("In attesa di OBS sul PC…", null)
+                    if (connected) setStatus(L.t("Collegato a OBS"), address ?: "PC")
+                    else setStatus(L.t("In attesa di OBS sul PC…"), null)
                 },
                 onKeyFrameNeeded = { video?.requestKeyFrame() })
             try {
                 srv.start()
             } catch (e: Exception) {
-                fail("Impossibile preparare la rete: ${e.message}")
+                fail(L.t("Impossibile preparare la rete: ${e.message}"))
                 return
             }
             server = srv
@@ -212,7 +212,7 @@ class StreamService : Service() {
             else startScreen(intent, micGranted)
         } catch (e: Exception) {
             Log.e(TAG, "avvio", e)
-            fail("Avvio non riuscito: ${e.message}")
+            fail(L.t("Avvio non riuscito: ${e.message}"))
             return
         }
 
@@ -228,7 +228,7 @@ class StreamService : Service() {
             start()
         }
         watchNetwork()
-        setStatus(if (irl) "In attesa di OBS sul PC (SRT)…" else "In attesa di OBS sul PC…", null)
+        setStatus(if (irl) L.t("In attesa di OBS sul PC (SRT)…") else L.t("In attesa di OBS sul PC…"), null)
     }
 
     private fun newVideoEncoder(width: Int, height: Int): VideoEncoder {
@@ -272,9 +272,9 @@ class StreamService : Service() {
         val code = intent.getIntExtra(EXTRA_RESULT_CODE, 0)
         @Suppress("DEPRECATION")
         val data: Intent = intent.getParcelableExtra(EXTRA_RESULT_DATA)
-            ?: throw IllegalStateException("manca il permesso di registrare lo schermo")
+            ?: throw IllegalStateException(L.t("manca il permesso di registrare lo schermo"))
         val projection = getSystemService(MediaProjectionManager::class.java).getMediaProjection(code, data)
-            ?: throw IllegalStateException("permesso di registrare lo schermo non valido")
+            ?: throw IllegalStateException(L.t("permesso di registrare lo schermo non valido"))
 
         val capture = ScreenCapture(this, projection,
             onOrientation = { landscape -> main.post { rotateScreen(landscape) } },
@@ -331,7 +331,7 @@ class StreamService : Service() {
     private var micFrameTimer: Runnable? = null
 
     private fun startMic(micGranted: Boolean) {
-        if (!micGranted) throw IllegalStateException("serve il permesso del microfono")
+        if (!micGranted) throw IllegalStateException(L.t("serve il permesso del microfono"))
         // un'immagine fissa piccola (serve al collegamento; OBS non la mostra)
         val enc = newVideoEncoder(640, 360)
         video = enc
@@ -514,7 +514,7 @@ class StreamService : Service() {
             rec.release()
             rec = make(AudioFormat.CHANNEL_IN_MONO)
         }
-        check(rec.state == AudioRecord.STATE_INITIALIZED) { "registratore audio non pronto" }
+        check(rec.state == AudioRecord.STATE_INITIALIZED) { L.t("registratore audio non pronto") }
         if (source != null) applyAudioEffects(rec)
         return rec
     }
@@ -650,7 +650,7 @@ class StreamService : Service() {
         val nm = getSystemService(NotificationManager::class.java)
         if (nm.getNotificationChannel(CHANNEL) == null) {
             nm.createNotificationChannel(
-                NotificationChannel(CHANNEL, "Trasmissione al PC", NotificationManager.IMPORTANCE_LOW)
+                NotificationChannel(CHANNEL, L.t("Trasmissione al PC"), NotificationManager.IMPORTANCE_LOW)
             )
         }
     }
@@ -662,7 +662,7 @@ class StreamService : Service() {
         val stop = PendingIntent.getService(
             this, 1, Intent(this, StreamService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE
         )
-        val title = if (isCamera) "Fotocamera inviata al PC" else "Schermo inviato al PC"
+        val title = if (isCamera) L.t("Fotocamera inviata al PC") else L.t("Schermo inviato al PC")
         val b = Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat)
             .setContentTitle(title)
@@ -676,12 +676,12 @@ class StreamService : Service() {
             )
             b.addAction(Notification.Action.Builder(null, "Cambia fotocamera", switch).build())
         }
-        return b.addAction(Notification.Action.Builder(null, "Ferma", stop).build()).build()
+        return b.addAction(Notification.Action.Builder(null, L.t("Ferma"), stop).build()).build()
     }
 
     private fun updateNotification() {
         if (!StreamState.running) return
-        val text = StreamState.status.ifEmpty { "In attesa di OBS sul PC…" }
+        val text = StreamState.status.ifEmpty { L.t("In attesa di OBS sul PC…") }
         getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, buildNotification(text))
     }
 

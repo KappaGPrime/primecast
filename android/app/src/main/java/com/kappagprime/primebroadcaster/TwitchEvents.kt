@@ -141,12 +141,12 @@ class TwitchEvents(private val onAlert: (LiveAlert) -> Unit, private val onState
             "channel.subscription.message" -> {
                 val months = e.optInt("cumulative_months", 0)
                 val msg = e.optJSONObject("message")?.optString("text").orEmpty()
-                LiveAlert("resub", user, "Abbonato da $months mesi" + tier(e.optString("tier")), msg)
+                LiveAlert("resub", user, L.t("Abbonato da $months mesi") + tier(e.optString("tier")), msg)
             }
             "channel.subscription.gift" -> {
                 val n = e.optInt("total", 1)
                 val who = if (e.optBoolean("is_anonymous")) "Anonimo" else user
-                LiveAlert("subgift", who, if (n == 1) "Ha regalato una sub" else "Ha regalato $n sub")
+                LiveAlert("subgift", who, if (n == 1) L.t("Ha regalato una sub") else L.t("Ha regalato $n sub"))
             }
             "channel.cheer" -> {
                 val who = if (e.optBoolean("is_anonymous")) "Anonimo" else user
@@ -155,7 +155,7 @@ class TwitchEvents(private val onAlert: (LiveAlert) -> Unit, private val onState
             }
             "channel.raid" -> {
                 val n = e.optInt("viewers", 0)
-                LiveAlert("raid", e.optString("from_broadcaster_user_name"), "Raid con $n spettatori")
+                LiveAlert("raid", e.optString("from_broadcaster_user_name"), L.t("Raid con $n spettatori"))
             }
             else -> null
         }

@@ -90,12 +90,12 @@ class HomeController(
         val demo = Demo.on
         val p = Auth.platform
         root.findViewById<TextView>(R.id.homeName).text = when {
-            demo -> "Prova"
+            demo -> L.t("Prova")
             Auth.loggedIn -> Auth.displayName
-            else -> "Non collegato"
+            else -> L.t("Non collegato")
         }
         root.findViewById<TextView>(R.id.homePlatform).text =
-            if (demo) "Stai provando l'app senza account" else "Collegato con ${Platform.label(p)} · tocca per l'account"
+            if (demo) L.t("Stai provando l'app senza account") else L.t("Collegato con ${Platform.label(p)} · tocca per l'account")
         root.findViewById<TextView>(R.id.homeAvatar).apply {
             text = if (demo) "P" else Auth.displayName.take(1).uppercase().ifEmpty { "?" }
             backgroundTintList = ColorStateList.valueOf(
@@ -113,13 +113,13 @@ class HomeController(
             box.addView(row(
                 dotColor = Platform.color(p),
                 title = Platform.label(p),
-                value = if (mine) "Collegato" else "Non collegato",
+                value = if (mine) "Collegato" else L.t("Non collegato"),
                 valueColor = if (mine) Color.parseColor("#9FE7C0") else ContextCompat.getColor(activity, R.color.pb_text_dim),
                 hint = if (mine) "@${Auth.login}" else "",
             ))
         }
         box.addView(TextView(activity).apply {
-            text = "L'app usa la piattaforma con cui sei entrato. Per cambiarla esci e rientra con un'altra."
+            text = L.t("L'app usa la piattaforma con cui sei entrato. Per cambiarla esci e rientra con un'altra.")
             setTextColor(ContextCompat.getColor(activity, R.color.pb_text_dim))
             textSize = 12f
             setPadding(0, dp(6), 0, dp(6))
@@ -138,30 +138,30 @@ class HomeController(
         val text = ContextCompat.getColor(activity, R.color.pb_text)
 
         val online = if (Demo.on) true else obsOnline
-        val pc = if (Demo.on) "PC di prova" else pcName
+        val pc = if (Demo.on) L.t("PC di prova") else pcName
         val pcValue = when (online) {
             null -> if (loading) "Controllo…" else "—"
             true -> pc.ifEmpty { "Collegato" }
-            false -> "Nessun PC collegato"
+            false -> L.t("Nessun PC collegato")
         }
         box.addView(row(if (online == true) ok else off, "PC", pcValue, if (online == true) text else dim, ""))
         box.addView(row(
             if (online == true) ok else off, "OBS",
-            when (online) { null -> "—"; true -> "Aperto col plugin"; false -> "Chiuso" },
+            when (online) { null -> "—"; true -> L.t("Aperto col plugin"); false -> "Chiuso" },
             if (online == true) text else dim,
-            if (online == false) "Apri OBS sul PC con lo stesso account" else "",
+            if (online == false) L.t("Apri OBS sul PC con lo stesso account") else "",
         ))
 
         // Diretta: dal telefono (questa app) oppure da OBS
         val phoneLive = Live.phase == Live.Phase.LIVE || Live.phase == Live.Phase.RECONNECTING
         val obsLive = if (Demo.on) true else obsStreaming
         val (liveText, liveColor) = when {
-            phoneLive -> "In diretta dal telefono" to live
-            obsLive -> "In diretta da OBS" to live
-            else -> "Spenta" to dim
+            phoneLive -> L.t("In diretta dal telefono") to live
+            obsLive -> L.t("In diretta da OBS") to live
+            else -> L.t("Spenta") to dim
         }
-        box.addView(row(if (phoneLive || obsLive) live else off, "Diretta", liveText, liveColor,
-            if (obsRecording && !Demo.on) "OBS sta anche registrando" else ""))
+        box.addView(row(if (phoneLive || obsLive) live else off, L.t("Diretta"), liveText, liveColor,
+            if (obsRecording && !Demo.on) L.t("OBS sta anche registrando") else ""))
     }
 
     private fun load(force: Boolean = false) {
@@ -199,9 +199,9 @@ class HomeController(
         val box = root.findViewById<LinearLayout>(R.id.homeTiles)
         box.removeAllViews()
         val tiles = listOf(
-            Triple("send", R.drawable.ic_nav_send, "Invia al PC" to "Schermo, fotocamera o microfono del telefono dentro OBS"),
-            Triple("live", R.drawable.ic_nav_live, "Diretta" to "Vai in diretta dal telefono con chat e avvisi"),
-            Triple("regia", R.drawable.ic_nav_regia, "Regia" to "Comanda OBS da lontano: scene, fonti, audio"),
+            Triple("send", R.drawable.ic_nav_send, L.t("Invia al PC") to L.t("Schermo, fotocamera o microfono del telefono dentro OBS")),
+            Triple("live", R.drawable.ic_nav_live, L.t("Diretta") to L.t("Vai in diretta dal telefono con chat e avvisi")),
+            Triple("regia", R.drawable.ic_nav_regia, L.t("Regia") to L.t("Comanda OBS da lontano: scene, fonti, audio")),
         )
         for ((i, t) in tiles.withIndex()) {
             val (page, icon, texts) = t
@@ -310,8 +310,8 @@ class HomeController(
 // Novità dell'app mostrate nella Home (le più recenti in alto)
 object News {
     val items = listOf(
-        "Diretta su Kick" to "Chi entra con Kick va in diretta dal telefono su Kick, con chat, avvisi (follow, sub, KICKs), titolo e categoria.",
-        "Entra con Twitch, Kick o YouTube" to "Alla prima apertura scegli dove fai le dirette: l'app si adatta a quella piattaforma.",
-        "Nuova Home" to "Da qui vedi il tuo account, se il PC e OBS sono collegati e se sei in diretta, e vai subito alla funzione che ti serve.",
+        L.t("Diretta su Kick") to L.t("Chi entra con Kick va in diretta dal telefono su Kick, con chat, avvisi (follow, sub, KICKs), titolo e categoria."),
+        L.t("Entra con Twitch, Kick o YouTube") to L.t("Alla prima apertura scegli dove fai le dirette: l'app si adatta a quella piattaforma."),
+        "Nuova Home" to L.t("Da qui vedi il tuo account, se il PC e OBS sono collegati e se sei in diretta, e vai subito alla funzione che ti serve."),
     )
 }
