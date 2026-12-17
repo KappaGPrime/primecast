@@ -298,6 +298,20 @@ public:
 			ar->addWidget(new QLabel(QString::fromUtf8("il posto va a chi è in chiamata senza posto")));
 			ar->addStretch(1);
 			pl->addLayout(ar);
+			auto *sr = new QHBoxLayout();
+			sr->addWidget(new QLabel(QString::fromUtf8("Griglia automatica, quando qualcuno condivide lo schermo:")));
+			auto *sd = new QComboBox();
+			sd->addItem(QString::fromUtf8("Non mostrarla"));
+			sd->addItem(QString::fromUtf8("Lasciala piccola"));
+			sd->addItem(QString::fromUtf8("Mettila grande"));
+			sd->setCurrentIndex(shareDefault());
+			sd->setToolTip(QString::fromUtf8(
+				"Vale per le condivisioni nuove. Ognuna poi la cambi quando vuoi dalla sua tendina in "
+				"«In chiamata adesso»."));
+			connect(sd, &QComboBox::activated, this, [](int i) { setShareDefault(i); });
+			sr->addWidget(sd);
+			sr->addStretch(1);
+			pl->addLayout(sr);
 		}
 		auto *pb = new QHBoxLayout();
 		auto *addEmpty = new QPushButton(QString::fromUtf8("Nuovo posto vuoto"));
@@ -445,16 +459,19 @@ private:
 		status->setText(statusText(*snap));
 		{
 			// condivisione piccola in Discord = sgranata in OBS (OBS prende solo i pixel che Discord mostra)
-			auto shares = sharesBySize(*snap);
-			int w = shares.empty() ? 0 : shares[0]->w;
-			bool small = snap->status == Status::InCall && w > 0 && w < 1100;
-			if (small)
+			// solo per quelle messe «Grande»: OBS può prendere solo i pixel che Discord mostra
+			QString who;
+			if (snap->status == Status::InCall)
+				for (const Tile *t : sharesBySize(*snap))
+					if (shareMode(t->username) == 2 && t->w < 1000)
+						who = QString::fromStdString(t->display.empty() ? t->username : t->display);
+			if (!who.isEmpty())
 				shareTip->setText(QString::fromUtf8(
-							  "La condivisione in Discord è piccola (larga %1 pixel): in OBS si vede "
-							  "sgranata. Cliccala in Discord per ingrandirla e tieni Discord a schermo "
-							  "intero: così in OBS è nitida.")
-							  .arg(w));
-			shareTip->setVisible(small);
+							  "La condivisione di %1 in Discord è piccola, quindi messa grande si vede "
+							  "sgranata. Per averla nitida cliccaci sopra in Discord (così Discord la "
+							  "mostra in grande), oppure mettila «Piccola».")
+							  .arg(who));
+			shareTip->setVisible(!who.isEmpty());
 		}
 		std::vector<obs_source_t *> srcs = ourSources();
 
@@ -468,6 +485,9 @@ private:
 					 tracker::normalizeUser(settingString(s, "user")));
 		for (const std::string &p : placed)
 			sig << QString::fromStdString("posto " + p);
+		for (const Tile &t : snap->tiles)
+			if (t.stream)
+				sig << QString::fromStdString("modo " + t.username + std::to_string(shareMode(t.username)));
 		bool callChanged = force || sig != callSig;
 		if (callChanged) {
 			callSig = sig;
@@ -502,6 +522,18 @@ private:
 				});
 				add->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
 				row->addWidget(add);
+				if (t.stream) {
+					// come mostrarla nella griglia automatica
+					auto *sm = new QComboBox();
+					sm->addItem(QString::fromUtf8("Griglia: non mostrare"));
+					sm->addItem(QString::fromUtf8("Griglia: piccola"));
+					sm->addItem(QString::fromUtf8("Griglia: grande"));
+					sm->setCurrentIndex(shareMode(t.username));
+					sm->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+					std::string su = t.username;
+					connect(sm, &QComboBox::activated, this, [su](int i) { setShareMode(su, i); });
+					row->addWidget(sm);
+				}
 				row->addStretch(1);
 				callLay->addLayout(row);
 			}

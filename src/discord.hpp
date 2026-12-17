@@ -47,4 +47,15 @@ bool autoAssignOn();
 int autoAssignMinutes();
 void setAutoAssign(bool on, int minutes);
 int freeInSeconds(obs_source_t *src); // -1 = non si libera
+// Condivisioni nella griglia automatica: 0 non mostrare, 1 piccola, 2 grande (per persona; default per le nuove)
+int shareMode(const std::string &user);
+void setShareMode(const std::string &user, int mode);
+int shareDefault();
+void setShareDefault(int mode);
+struct Snapshot;
+struct ShownShare {
+	std::string user;
+	bool big = false;
+};
+std::vector<ShownShare> shownShares(const Snapshot &s); // prima le grandi, poi le piccole
 } // namespace discord

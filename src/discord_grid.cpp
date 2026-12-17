@@ -18,6 +18,7 @@
 #include <cmath>
 #include <cstring>
 #include <map>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -45,6 +46,9 @@ struct Anim {
 };
 
 QTimer *g_timer = nullptr;
+std::mutex g_shareM;
+std::map<std::string, int> g_shareMode; // username -> 0 non mostrare, 1 piccola, 2 grande
+int g_shareDefault = 1;
 bool g_autoOn = false;
 int g_autoMin = 2;
 std::map<std::string, int64_t> g_absent; // posto -> da quando la sua persona non è in chiamata
@@ -267,23 +271,7 @@ void setRect(obs_sceneitem_t *item, const Rect &r)
 	obs_sceneitem_defer_update_end(item);
 }
 
-// Quante condivisioni mostrare: quelle che guardi in Discord. Se una l'hai cliccata (molto più grande delle
-// altre), solo quella.
-int activeShares()
-{
-	auto snap = tracker::latest();
-	if (!snap || snap->status != Status::InCall)
-		return 0;
-	auto v = sharesBySize(*snap);
-	if (v.size() >= 2) {
-		long long a0 = (long long)v[0]->w * v[0]->h, a1 = (long long)v[1]->w * v[1]->h;
-		if (a0 >= 3 * a1)
-			return 1;
-	}
-	return (int)v.size();
-}
-
-void arrangeScene(obs_source_t *sceneSrc, int shares, float W, float H)
+void arrangeScene(obs_source_t *sceneSrc, int nBig, int nSmall, float W, float H)
 {
 	obs_scene_t *scene = obs_scene_from_source(sceneSrc);
 	if (!scene)
@@ -308,13 +296,22 @@ void arrangeScene(obs_source_t *sceneSrc, int shares, float W, float H)
 	auto byOrder = [](const Item &a, const Item &b) { return a.order < b.order; };
 	std::stable_sort(cams.begin(), cams.end(), byOrder);
 	std::stable_sort(shareItems.begin(), shareItems.end(), byOrder);
-	int nShares = std::min(shares, (int)shareItems.size());
+	// le condivisioni si mostrano nelle prime fonti «Condivisione» (prima le grandi, poi le piccole);
+	// le piccole vanno in fondo alla griglia come le webcam
+	nBig = std::min(nBig, (int)shareItems.size());
+	nSmall = std::min(nSmall, (int)shareItems.size() - nBig);
+	int nShares = nBig + nSmall;
 
 	std::vector<Rect> shareR, camR;
-	layout(nShares, (int)cams.size(), W, H, shareR, camR);
+	layout(nBig, (int)cams.size() + nSmall, W, H, shareR, camR);
+	for (int i = 0; i < nSmall && (int)camR.size() > (int)cams.size(); i++) {
+		shareR.push_back(camR[cams.size()]);
+		camR.erase(camR.begin() + (long)cams.size());
+	}
 
 	std::string name = obs_source_get_name(sceneSrc);
-	std::string sig = std::to_string((int)W) + "x" + std::to_string((int)H) + "|" + std::to_string(nShares);
+	std::string sig = std::to_string((int)W) + "x" + std::to_string((int)H) + "|" + std::to_string(nBig) + "+" +
+			  std::to_string(nSmall);
 	for (const Item &c : cams)
 		sig += "|" + std::to_string(obs_sceneitem_get_id(c.item));
 	if (g_lastSig[name] == sig)
@@ -337,7 +334,7 @@ void arrangeScene(obs_source_t *sceneSrc, int shares, float W, float H)
 	};
 	for (size_t i = 0; i < shareItems.size(); i++) {
 		obs_sceneitem_t *it = shareItems[i].item;
-		bool show = (int)i < nShares;
+		bool show = (int)i < nShares && i < shareR.size();
 		bool wasVisible = obs_sceneitem_visible(it);
 		if (show) {
 			animate(it, shareR[i], !wasVisible);
@@ -381,13 +378,17 @@ void recompute()
 	obs_video_info ovi;
 	if (!obs_get_video_info(&ovi))
 		return;
-	int shares = activeShares();
+	int nBig = 0, nSmall = 0;
+	auto snap = tracker::latest();
+	if (snap && snap->status == Status::InCall)
+		for (const ShownShare &sh : shownShares(*snap))
+			(sh.big ? nBig : nSmall)++;
 	struct obs_frontend_source_list scenes = {};
 	obs_frontend_get_scenes(&scenes);
 	for (size_t i = 0; i < scenes.sources.num; i++) {
 		obs_source_t *s = scenes.sources.array[i];
 		if (isGridScene(s))
-			arrangeScene(s, shares, (float)ovi.base_width, (float)ovi.base_height);
+			arrangeScene(s, nBig, nSmall, (float)ovi.base_width, (float)ovi.base_height);
 	}
 	obs_frontend_source_list_free(&scenes);
 }
@@ -405,6 +406,59 @@ void tick()
 }
 
 } // namespace
+
+int shareMode(const std::string &user)
+{
+	std::lock_guard<std::mutex> lk(g_shareM);
+	auto it = g_shareMode.find(user);
+	return it != g_shareMode.end() ? it->second : g_shareDefault;
+}
+
+void setShareMode(const std::string &user, int mode)
+{
+	{
+		std::lock_guard<std::mutex> lk(g_shareM);
+		g_shareMode[user] = std::clamp(mode, 0, 2);
+	}
+	QJsonObject cfg = loadConfig();
+	QJsonObject m = cfg.value("share_modes").toObject();
+	m[QString::fromStdString(user)] = std::clamp(mode, 0, 2);
+	cfg["share_modes"] = m;
+	saveConfig(cfg);
+	gridKick();
+}
+
+int shareDefault()
+{
+	std::lock_guard<std::mutex> lk(g_shareM);
+	return g_shareDefault;
+}
+
+void setShareDefault(int mode)
+{
+	{
+		std::lock_guard<std::mutex> lk(g_shareM);
+		g_shareDefault = std::clamp(mode, 0, 2);
+	}
+	QJsonObject cfg = loadConfig();
+	cfg["share_default"] = std::clamp(mode, 0, 2);
+	saveConfig(cfg);
+	gridKick();
+}
+
+std::vector<ShownShare> shownShares(const Snapshot &s)
+{
+	std::vector<ShownShare> big, small;
+	for (const Tile *t : sharesBySize(s)) {
+		int m = shareMode(t->username);
+		if (m == 2)
+			big.push_back({t->username, true});
+		else if (m == 1)
+			small.push_back({t->username, false});
+	}
+	big.insert(big.end(), small.begin(), small.end());
+	return big;
+}
 
 bool autoAssignOn()
 {
@@ -445,6 +499,11 @@ void gridStart()
 		QJsonObject cfg = loadConfig();
 		g_autoOn = cfg.value("auto_assign").toBool(false);
 		g_autoMin = cfg.value("auto_minutes").toInt(2);
+		std::lock_guard<std::mutex> lk(g_shareM);
+		g_shareDefault = cfg.value("share_default").toInt(1);
+		QJsonObject m = cfg.value("share_modes").toObject();
+		for (auto it = m.begin(); it != m.end(); ++it)
+			g_shareMode[it.key().toStdString()] = it.value().toInt(1);
 	}
 	g_timer = new QTimer();
 	QObject::connect(g_timer, &QTimer::timeout, [] { tick(); });

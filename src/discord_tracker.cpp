@@ -320,6 +320,14 @@ bool isUiWord(const std::wstring &n)
 	for (const wchar_t *w : words)
 		if (l == w)
 			return true;
+	// tasti sopra il riquadro (es. «Ingrandisci»), mai il nome di una persona
+	static const wchar_t *parts[] = {L"ingrandisci", L"riduci", L"schermo intero", L"espandi", L"comprimi",
+					 L"a fuoco", L"apri in una finestra", L"chiudi", L"volume", L"guarda",
+					 L"maximize", L"minimize", L"full screen", L"fullscreen", L"expand",
+					 L"collapse", L"focus", L"pop out", L"close", L"watch"};
+	for (const wchar_t *w : parts)
+		if (l.find(w) != std::wstring::npos)
+			return true;
 	return l.find(L"microfono") != std::wstring::npos || l.find(L"silenzia") != std::wstring::npos ||
 	       l.find(L"microphone") != std::wstring::npos || l.find(L"mute") != std::wstring::npos;
 }

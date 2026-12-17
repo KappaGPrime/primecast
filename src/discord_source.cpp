@@ -1104,9 +1104,9 @@ void ds_render(void *data, gs_effect_t *)
 	float rx = 0, ry = 0, rw = 0, rh = 0;
 	if (c.shareAuto > 0 && slot && slot->valid && slot->map) {
 		// la condivisione che stai guardando in Discord (la n-esima per grandezza)
-		auto shares = sharesBySize(*slot->map);
+		auto shares = shownShares(*slot->map);
 		if ((size_t)c.shareAuto <= shares.size())
-			c.user = shares[(size_t)c.shareAuto - 1]->username;
+			c.user = shares[(size_t)c.shareAuto - 1].user;
 	}
 	if (c.user.empty() && c.shareAuto > 0) {
 		st = SourceState::Absent;
