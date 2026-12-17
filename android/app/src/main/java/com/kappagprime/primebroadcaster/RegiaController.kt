@@ -1125,20 +1125,51 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         val st = state ?: return L.t("OBS non è collegato.")
         val pc = st.optJSONObject("pc") ?: return L.t("Stato del PC non disponibile (aggiorna il plugin sul PC).")
         val lines = mutableListOf<String>()
-        val cpu = pc.optDouble("cpu", -1.0)
-        if (cpu >= 0) lines += "Processore: ${cpu.toInt()}%"
-        if (pc.has("ram_percent")) lines += L.t("Memoria del PC: ${pc.optInt("ram_percent")}% (OBS ${pc.optInt("obs_ram_mb")} MB)")
-        if (pc.has("gpu_temp")) lines += L.t("Scheda video: ${pc.optInt("gpu_temp")} °C, uso ${pc.optInt("gpu_use")}%")
-        else lines += L.t("Scheda video: temperatura non disponibile (solo schede NVIDIA)")
-        lines += L.t("Fotogrammi al secondo: ${"%.0f".format(pc.optDouble("fps"))}")
         fun pct(a: Int, b: Int) = if (b > 0) " (${"%.1f".format(a * 100.0 / b)}%)" else ""
+        fun mb(v: Double) = if (v >= 1024) "%.2f GB".format(v / 1024) else "%.1f MB".format(v)
+        // PC
+        val cpu = pc.optDouble("cpu", -1.0)
+        if (cpu >= 0) lines += L.t("Processore: ${cpu.toInt()}%")
+        if (pc.has("ram_percent")) lines += L.t("Memoria del PC: ${pc.optInt("ram_percent")}% (OBS ${pc.optInt("obs_ram_mb")} MB)")
+        if (pc.has("gpu_temp") || pc.has("gpu_use")) {
+            val t = if (pc.has("gpu_temp")) "${pc.optInt("gpu_temp")} °C" else L.t("temperatura non letta")
+            val u = if (pc.has("gpu_use")) L.t(", uso ${pc.optInt("gpu_use")}%") else ""
+            lines += L.t("Scheda video: $t$u")
+        } else lines += L.t("Scheda video: non leggibile su questo PC")
+        if (pc.has("disk_free_gb")) lines += L.t("Spazio libero per le registrazioni: ${"%.1f".format(pc.optDouble("disk_free_gb"))} GB")
+        if (pc.has("disk_full_min")) {
+            val m = pc.optInt("disk_full_min")
+            lines += L.t("Disco pieno tra circa ") + (if (m >= 120) L.t("${m / 60} ore") else L.t("$m minuti"))
+        }
+        // Video
+        lines += ""
+        lines += L.t("Fotogrammi al secondo: ${"%.0f".format(pc.optDouble("fps"))}")
+        if (pc.has("render_ms")) lines += L.t("Tempo medio per creare un fotogramma: ${"%.1f".format(pc.optDouble("render_ms"))} ms")
         val rl = pc.optInt("render_lagged"); val rt = pc.optInt("render_total")
         val es = pc.optInt("encoder_skipped"); val et = pc.optInt("encoder_total")
         lines += L.t("Persi dalla scheda video (troppo carico grafico): $rl${pct(rl, rt)}")
         lines += L.t("Persi dalla codifica (PC troppo carico): $es${pct(es, et)}")
-        if (pc.has("stream_dropped")) {
-            val d = pc.optInt("stream_dropped"); val t = pc.optInt("stream_total")
-            lines += L.t("Persi dalla connessione: $d${pct(d, t)}")
+        // Diretta e registrazione
+        lines += ""
+        val live = st.optBoolean("streaming")
+        lines += L.t("Diretta: ") + when {
+            pc.optBoolean("stream_reconnecting") -> L.t("si sta ricollegando")
+            live -> L.t("attiva")
+            else -> L.t("non attiva")
+        }
+        if (live) {
+            if (pc.has("stream_kbps")) lines += L.t("   Velocità di invio: ${pc.optInt("stream_kbps")} kb/s")
+            if (pc.has("stream_mb")) lines += L.t("   Dati mandati: ") + mb(pc.optDouble("stream_mb"))
+            if (pc.has("stream_dropped")) {
+                val d = pc.optInt("stream_dropped"); val t = pc.optInt("stream_total")
+                lines += L.t("   Persi dalla connessione: $d${pct(d, t)}")
+            }
+        }
+        val rec = pc.optBoolean("recording")
+        lines += L.t("Registrazione: ") + (if (rec) L.t("attiva") else L.t("non attiva"))
+        if (rec) {
+            if (pc.has("rec_kbps")) lines += L.t("   Velocità di scrittura: ${pc.optInt("rec_kbps")} kb/s")
+            if (pc.has("rec_mb")) lines += L.t("   Dati registrati: ") + mb(pc.optDouble("rec_mb"))
         }
         if (st.optBoolean("webcamDown")) lines += L.t("\n⚠ Una webcam in scena non manda immagine: puoi usare il telefono come webcam di riserva.")
         return lines.joinToString("\n")

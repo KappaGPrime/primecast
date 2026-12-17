@@ -9,11 +9,14 @@
 #include <QString>
 #include <QStringList>
 
+#include <algorithm>
 #include <cstring>
 #include <vector>
 
 #ifdef _WIN32
 #include <windows.h>
+#include <dxgi.h>
+#include <pdh.h>
 #endif
 
 namespace {
@@ -324,6 +327,97 @@ struct Nvml {
 		ok = init && get && temp && util && init() == 0 && get(0, &dev) == 0;
 	}
 };
+
+// Scheda video di qualsiasi marca (AMD, Intel, NVIDIA senza nvml): temperatura chiesta a Windows come fa
+// Gestione attività (D3DKMT, driver WDDM 2.4 e successivi) e uso letto dai contatori «GPU Engine».
+typedef UINT D3DKMT_HANDLE_PB;
+struct OpenFromLuid {
+	LUID luid;
+	D3DKMT_HANDLE_PB h;
+};
+struct QueryInfo {
+	D3DKMT_HANDLE_PB h;
+	UINT type;
+	void *data;
+	UINT size;
+};
+struct AdapterPerf {
+	UINT32 index;
+	ULONGLONG memFreq, maxMemFreq, maxMemFreqOc, memBandwidth, pcieBandwidth;
+	ULONG fanRpm, power, temperature; // temperatura in decimi di grado
+	UCHAR powerOverride;
+};
+typedef LONG(APIENTRY *OpenFromLuid_t)(OpenFromLuid *);
+typedef LONG(APIENTRY *QueryInfo_t)(const QueryInfo *);
+struct WinGpu {
+	bool ok = false;
+	D3DKMT_HANDLE_PB h = 0;
+	QueryInfo_t query = nullptr;
+	PDH_HQUERY pdh = nullptr;
+	PDH_HCOUNTER counter = nullptr;
+	QString luidTag; // «luid_0x00000000_0x0000XXXX» nei nomi dei contatori
+	WinGpu()
+	{
+		HMODULE g = LoadLibraryA("gdi32.dll");
+		auto open = g ? (OpenFromLuid_t)GetProcAddress(g, "D3DKMTOpenAdapterFromLuid") : nullptr;
+		query = g ? (QueryInfo_t)GetProcAddress(g, "D3DKMTQueryAdapterInfo") : nullptr;
+		// la scheda con più memoria dedicata (quella che usa OBS per i giochi)
+		IDXGIFactory1 *f = nullptr;
+		LUID best{};
+		SIZE_T bestMem = 0;
+		if (SUCCEEDED(CreateDXGIFactory1(__uuidof(IDXGIFactory1), (void **)&f))) {
+			IDXGIAdapter1 *a = nullptr;
+			for (UINT i = 0; f->EnumAdapters1(i, &a) != DXGI_ERROR_NOT_FOUND; i++) {
+				DXGI_ADAPTER_DESC1 d{};
+				if (SUCCEEDED(a->GetDesc1(&d)) && !(d.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) && d.DedicatedVideoMemory > bestMem) {
+					bestMem = d.DedicatedVideoMemory;
+					best = d.AdapterLuid;
+				}
+				a->Release();
+			}
+			f->Release();
+		}
+		if (!bestMem)
+			return;
+		luidTag = QString::asprintf("luid_0x%08X_0x%08X", (unsigned)best.HighPart, (unsigned)best.LowPart).toLower();
+		if (open && query) {
+			OpenFromLuid o{best, 0};
+			if (open(&o) == 0)
+				h = o.h;
+		}
+		if (PdhOpenQueryW(nullptr, 0, &pdh) == ERROR_SUCCESS &&
+		    PdhAddEnglishCounterW(pdh, L"\\GPU Engine(*engtype_3D)\\Utilization Percentage", 0, &counter) == ERROR_SUCCESS)
+			PdhCollectQueryData(pdh); // la prima lettura serve solo da partenza
+		ok = true;
+	}
+	int temperature()
+	{
+		if (!h || !query)
+			return -1;
+		AdapterPerf p{};
+		QueryInfo q{h, 62 /* KMTQAITYPE_ADAPTERPERFDATA */, &p, sizeof(p)};
+		if (query(&q) != 0 || p.temperature == 0)
+			return -1;
+		return (int)(p.temperature / 10);
+	}
+	int usage()
+	{
+		if (!pdh || !counter || PdhCollectQueryData(pdh) != ERROR_SUCCESS)
+			return -1;
+		DWORD size = 0, count = 0;
+		if (PdhGetFormattedCounterArrayW(counter, PDH_FMT_DOUBLE, &size, &count, nullptr) != PDH_MORE_DATA)
+			return -1;
+		std::vector<unsigned char> buf(size);
+		auto *items = (PDH_FMT_COUNTERVALUE_ITEM_W *)buf.data();
+		if (PdhGetFormattedCounterArrayW(counter, PDH_FMT_DOUBLE, &size, &count, items) != ERROR_SUCCESS)
+			return -1;
+		double total = 0;
+		for (DWORD i = 0; i < count; i++)
+			if (QString::fromWCharArray(items[i].szName).toLower().contains(luidTag))
+				total += items[i].FmtValue.doubleValue;
+		return (int)std::min(100.0, total + 0.5);
+	}
+};
 } // namespace
 #endif
 
@@ -347,8 +441,22 @@ QJsonObject extras::pcStatus()
 		if (nv.util(nv.dev, &u) == 0)
 			o["gpu_use"] = (int)u.gpu;
 	}
+	static WinGpu wg;
+	if (wg.ok) {
+		if (!o.contains("gpu_temp")) {
+			int t = wg.temperature();
+			if (t > 0)
+				o["gpu_temp"] = t;
+		}
+		if (!o.contains("gpu_use")) {
+			int u = wg.usage();
+			if (u >= 0)
+				o["gpu_use"] = u;
+		}
+	}
 #endif
 	o["fps"] = obs_get_active_fps();
+	o["render_ms"] = (double)obs_get_average_frame_time_ns() / 1000000.0; // tempo medio per disegnare un fotogramma
 	o["render_lagged"] = (int)obs_get_lagged_frames();
 	o["render_total"] = (int)obs_get_total_frames();
 	video_t *v = obs_get_video();
@@ -357,7 +465,50 @@ QJsonObject extras::pcStatus()
 	if (obs_output_t *out = obs_frontend_get_streaming_output()) {
 		o["stream_dropped"] = obs_output_get_frames_dropped(out);
 		o["stream_total"] = obs_output_get_total_frames(out);
+		// velocità di invio: differenza dei byte mandati dall'ultima lettura
+		static uint64_t lastBytes = 0, lastNs = 0;
+		uint64_t bytes = obs_output_get_total_bytes(out), now = os_gettime_ns();
+		if (obs_output_active(out)) {
+			o["stream_mb"] = (double)bytes / 1048576.0;
+			if (lastNs && bytes >= lastBytes && now > lastNs)
+				o["stream_kbps"] = (int)((bytes - lastBytes) * 8.0 / ((now - lastNs) / 1e9) / 1000.0);
+		}
+		lastBytes = bytes;
+		lastNs = now;
 		obs_output_release(out);
+	}
+	o["stream_reconnecting"] = obs_frontend_streaming_active() && [] {
+		obs_output_t *out = obs_frontend_get_streaming_output();
+		bool r = out && obs_output_reconnecting(out);
+		obs_output_release(out);
+		return r;
+	}();
+	// Registrazione, come nella tabella delle Statistiche di OBS
+	o["recording"] = obs_frontend_recording_active();
+	int recKbps = 0;
+	if (obs_output_t *rec = obs_frontend_get_recording_output()) {
+		static uint64_t lastRec = 0, lastRecNs = 0;
+		uint64_t bytes = obs_output_get_total_bytes(rec), now = os_gettime_ns();
+		if (obs_output_active(rec)) {
+			o["rec_mb"] = (double)bytes / 1048576.0;
+			if (lastRecNs && bytes >= lastRec && now > lastRecNs) {
+				recKbps = (int)((bytes - lastRec) * 8.0 / ((now - lastRecNs) / 1e9) / 1000.0);
+				o["rec_kbps"] = recKbps;
+			}
+		}
+		lastRec = bytes;
+		lastRecNs = now;
+		obs_output_release(rec);
+	}
+	// Spazio su disco disponibile e «disco pieno in» (solo mentre registra)
+	if (char *path = obs_frontend_get_current_record_output_path()) {
+		uint64_t free = os_get_free_disk_space(path);
+		if (free) {
+			o["disk_free_gb"] = (double)free / 1073741824.0;
+			if (recKbps > 0)
+				o["disk_full_min"] = (int)((double)free * 8.0 / (recKbps * 1000.0) / 60.0);
+		}
+		bfree(path);
 	}
 	return o;
 }

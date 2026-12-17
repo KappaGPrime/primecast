@@ -960,10 +960,43 @@ function live2() {
 	if (tl && st.timer) tl.textContent = fmtTime(st.timer.remaining);
 	const pt = $('#pctext');
 	if (pt && st.pc) {
-		const pc = st.pc;
-		pt.textContent = (pc.cpu >= 0 ? 'Processore ' + Math.round(pc.cpu) + '% · ' : '') + (pc.ram_percent != null ? 'Memoria ' + pc.ram_percent + '% · ' : '') +
-			(pc.gpu_temp != null ? 'Scheda video ' + pc.gpu_temp + ' °C, ' + pc.gpu_use + '% · ' : '') + Math.round(pc.fps || 0) + ' FPS';
+		const h = pcHtml(st);
+		if (pt.innerHTML !== h) pt.innerHTML = h;
 	}
+}
+// Stato del PC come le Statistiche di OBS: PC, video, diretta e registrazione
+function pcHtml(st) {
+	const pc = st.pc;
+	const pct = (a, b) => (b > 0 ? ' (' + ((a * 100) / b).toFixed(1) + '%)' : '');
+	const mb = (v) => (v >= 1024 ? (v / 1024).toFixed(2) + ' GB' : v.toFixed(1) + ' MB');
+	const rows = [];
+	const row = (k, v) => rows.push('<div class="dim">' + k + '</div><div>' + v + '</div>');
+	const sep = () => rows.push('<div style="grid-column:1/-1;height:6px"></div>');
+	if (pc.cpu >= 0) row('Processore', Math.round(pc.cpu) + '%');
+	if (pc.ram_percent != null) row('Memoria del PC', pc.ram_percent + '% (OBS ' + pc.obs_ram_mb + ' MB)');
+	row('Scheda video', pc.gpu_temp != null || pc.gpu_use != null
+		? (pc.gpu_temp != null ? pc.gpu_temp + ' °C' : 'temperatura non letta') + (pc.gpu_use != null ? ', ' + 'uso' + ' ' + pc.gpu_use + '%' : '')
+		: 'non leggibile su questo PC');
+	if (pc.disk_free_gb != null) row('Spazio libero per le registrazioni', pc.disk_free_gb.toFixed(1) + ' GB');
+	if (pc.disk_full_min != null) row('Disco pieno tra circa', pc.disk_full_min >= 120 ? Math.floor(pc.disk_full_min / 60) + ' ' + 'ore' : pc.disk_full_min + ' ' + 'minuti');
+	sep();
+	row('Fotogrammi al secondo', Math.round(pc.fps || 0));
+	if (pc.render_ms != null) row('Tempo medio per creare un fotogramma', pc.render_ms.toFixed(1) + ' ms');
+	row('Persi dalla scheda video', (pc.render_lagged || 0) + pct(pc.render_lagged || 0, pc.render_total || 0));
+	row('Persi dalla codifica', (pc.encoder_skipped || 0) + pct(pc.encoder_skipped || 0, pc.encoder_total || 0));
+	sep();
+	row('Diretta', pc.stream_reconnecting ? '<b style="color:#FF6B6B">' + 'si sta ricollegando' + '</b>' : st.streaming ? 'attiva' : 'non attiva');
+	if (st.streaming) {
+		if (pc.stream_kbps != null) row('&nbsp;&nbsp;' + 'Velocità di invio', pc.stream_kbps + ' kb/s');
+		if (pc.stream_mb != null) row('&nbsp;&nbsp;' + 'Dati mandati', mb(pc.stream_mb));
+		if (pc.stream_dropped != null) row('&nbsp;&nbsp;' + 'Persi dalla connessione', pc.stream_dropped + pct(pc.stream_dropped, pc.stream_total || 0));
+	}
+	row('Registrazione', pc.recording ? 'attiva' : 'non attiva');
+	if (pc.recording) {
+		if (pc.rec_kbps != null) row('&nbsp;&nbsp;' + 'Velocità di scrittura', pc.rec_kbps + ' kb/s');
+		if (pc.rec_mb != null) row('&nbsp;&nbsp;' + 'Dati registrati', mb(pc.rec_mb));
+	}
+	return '<div style="display:grid;grid-template-columns:auto 1fr;gap:3px 14px">' + rows.join('') + '</div>';
 }
 // Attività accanto alla chat (sul PC largo): si ridisegna solo se cambia
 let sideHtml = null;
@@ -1146,6 +1179,9 @@ function scenesOrderedAll(L, names, ids) {
 (async () => {
 	await finishLoginFromUrl();
 	if (session && !(await token())) saveSession(null);
+	// arrivati qui dal pannello admin solo per entrare: si torna là
+	const next = store('pb_next');
+	if (next) { store('pb_next', null); if (session && next === '/admin') { location.href = next; return; } }
 	render();
 	if (!session) return;
 	await loadChannels();

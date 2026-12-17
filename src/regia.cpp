@@ -584,6 +584,7 @@ void Regia::publish(bool force)
 	cmp.remove("recordSecs");
 	cmp.remove("fps");
 	cmp.remove("dropped");
+	cmp.remove("pc"); // processore e scheda video cambiano sempre: vanno col segnale dei 5 secondi, non 4 volte al secondo
 	QString key = QString::fromUtf8(QJsonDocument(cmp).toJson(QJsonDocument::Compact));
 	bool changed = key != d->lastState;
 	if (!force && !changed && now - d->lastSent < 5000000000ULL)

@@ -7,6 +7,29 @@
 // I messaggi della chat (scritti dagli spettatori) non si toccano.
 
 const EN = {
+	// --- stato del PC nella regia
+	'Memoria del PC': 'PC memory',
+	'temperatura non letta': 'temperature not read',
+	'uso': 'usage',
+	'non leggibile su questo PC': 'not readable on this PC',
+	'Spazio libero per le registrazioni': 'Free space for recordings',
+	'Disco pieno tra circa': 'Disk full in about',
+	'ore': 'hours',
+	'minuti': 'minutes',
+	'Fotogrammi al secondo': 'Frames per second',
+	'Tempo medio per creare un fotogramma': 'Average time to render a frame',
+	'Persi dalla scheda video': 'Lost by the graphics card',
+	'Persi dalla codifica': 'Lost by encoding',
+	'Diretta': 'Stream',
+	'si sta ricollegando': 'reconnecting',
+	'attiva': 'active',
+	'non attiva': 'inactive',
+	'Velocità di invio': 'Upload speed',
+	'Dati mandati': 'Data sent',
+	'Persi dalla connessione': 'Lost by the connection',
+	'Registrazione': 'Recording',
+	'Velocità di scrittura': 'Write speed',
+	'Dati registrati': 'Data recorded',
 	// --- regia nel browser
 	'Regia · Prime Broadcaster': 'Remote control · Prime Broadcaster',
 	"Qualità dell'anteprima": 'Preview quality',

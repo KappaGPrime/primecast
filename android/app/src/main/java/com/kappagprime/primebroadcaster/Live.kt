@@ -491,6 +491,7 @@ object Live {
             main.post {
                 if (liveSinceMs == 0L) liveSinceMs = System.currentTimeMillis()
                 phase = Phase.LIVE
+                announceLive(true)
                 // interfono della propria regia: si ascolta in cuffia mentre si è in diretta
                 Intercom.Listener.start(app)
                 watchNetwork()
@@ -761,7 +762,26 @@ object Live {
         notifyChanged()
     }
 
+    // Per il pannello admin: chi è in diretta dal telefono adesso (una richiesta all'inizio e una alla fine)
+    private var announced = false
+    private fun announceLive(on: Boolean) {
+        if (on == announced) return
+        announced = on
+        Thread {
+            try {
+                val t = Auth.accessToken() ?: return@Thread
+                Http.request(
+                    "POST", "${Config.FILES_URL}/v1/live",
+                    mapOf("Authorization" to "Bearer $t", "Content-Type" to "application/json"),
+                    org.json.JSONObject().put("on", on).put("kind", "phone").toString()
+                )
+            } catch (_: Exception) {
+            }
+        }.start()
+    }
+
     private fun endLive() {
+        announceLive(false)
         main.removeCallbacks(tick)
         Intercom.Listener.stop()
         unwatchNetwork()

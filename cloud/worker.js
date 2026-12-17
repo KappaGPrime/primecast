@@ -9,6 +9,7 @@ import { i18nScript } from './i18n.js';
 // Pagine nella lingua del browser (traduttore in fondo alla pagina; vedi i18n.js)
 const withI18n = (html, skip = '') => html.replace(/<\/body>(?![\s\S]*<\/body>)/, () => i18nScript(skip) + '</body>');
 import { regiaWeb } from './regia_web.js';
+import { adminRoute, adminPage, markSeen, isBlocked, setLive, cleanAdminData } from './admin.js';
 // App Dropbox di Prime Broadcaster (chiave pubblica: con PKCE non serve il segreto)
 const DROPBOX_KEY = 'e9g5yi03yyhduj3';
 export { KickRoom, YtRoom };
@@ -65,6 +66,20 @@ async function readSwitches(env) {
 	return value;
 }
 
+async function writeSwitches(env, b) {
+	const cur = await readSwitches(env);
+	const next = {
+		features: { ...cur.features, ...(b.features || {}) },
+		min: { ...cur.min, ...(b.min || {}) },
+		limits: { ...cur.limits, ...(b.limits || {}) },
+		message: typeof b.message === 'string' ? b.message.slice(0, 500) : cur.message,
+		updated: new Date().toISOString(),
+	};
+	await env.FILES.put('_config/switches.json', JSON.stringify(next));
+	switchCache = null;
+	return next;
+}
+
 function json(body, status = 200) {
 	return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 }
@@ -80,21 +95,39 @@ function wsToken(request) {
 	return p[0] === 'pb' && p[1] ? p[1] : '';
 }
 
-async function userId(request, env) {
+// Chi fa la richiesta: { uid, name, provider } (null se l'accesso non vale o l'account è bloccato)
+async function userInfo(request, env) {
 	const auth = request.headers.get('authorization') || '';
 	const token = auth.startsWith('Bearer ') ? auth.slice(7) : wsToken(request);
 	if (!token) return null;
+	let info;
 	const cached = tokenCache.get(token);
-	if (cached && cached.until > Date.now()) return cached.uid;
-	const res = await fetch(`${env.SUPABASE_URL}/auth/v1/user`, {
-		headers: { apikey: env.SUPABASE_KEY, authorization: `Bearer ${token}` },
-	});
-	if (!res.ok) return null;
-	const user = await res.json();
-	if (!user || !user.id) return null;
-	if (tokenCache.size > 500) tokenCache.clear();
-	tokenCache.set(token, { uid: user.id, until: Date.now() + 5 * 60 * 1000 });
-	return user.id;
+	if (cached && cached.until > Date.now()) info = cached;
+	else {
+		const res = await fetch(`${env.SUPABASE_URL}/auth/v1/user`, {
+			headers: { apikey: env.SUPABASE_KEY, authorization: `Bearer ${token}` },
+		});
+		if (!res.ok) return null;
+		const user = await res.json();
+		if (!user || !user.id) return null;
+		const m = user.user_metadata || {};
+		info = {
+			uid: user.id,
+			name: m.full_name || m.name || m.preferred_username || m.nickname || m.user_name || '',
+			provider: (user.app_metadata || {}).provider || m.platform || '',
+			until: Date.now() + 5 * 60 * 1000,
+		};
+		if (tokenCache.size > 500) tokenCache.clear();
+		tokenCache.set(token, info);
+	}
+	if (await isBlocked(env, info.uid)) return null;
+	await markSeen(env, request, info); // per il pannello admin: una volta al giorno a testa
+	return info;
+}
+
+async function userId(request, env) {
+	const info = await userInfo(request, env);
+	return info ? info.uid : null;
 }
 
 async function totalUsed(env) {
@@ -218,6 +251,8 @@ export default {
 		ctx.waitUntil(cleanLogins(env).catch(() => {}));
 		// contatori dello spazio ricalcolati da capo (correggono eventuali scarti del giorno)
 		ctx.waitUntil(recountUsage(env).catch(() => {}));
+		// dati del pannello admin: chi è entrato (60 giorni) e dirette rimaste accese per errore
+		ctx.waitUntil(cleanAdminData(env).catch(() => {}));
 		// segnalazioni dei problemi più vecchie di 90 giorni: si cancellano (come scritto nella privacy)
 		ctx.waitUntil((async () => {
 			const limit = Date.now() - 90 * 24 * 3600 * 1000;
@@ -238,6 +273,8 @@ export default {
 		if (parts[0] === 'regia' && request.method === 'GET') return regiaWeb(url, env);
 		// Lampo e bip sul telefono, da tenere davanti alla webcam (sincronia audio-video di OBS)
 		if (parts[0] === 'sync' && request.method === 'GET') return new Response(withI18n(SYNC_HTML), { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } });
+		// Pannello admin (pagina privata: i dati li danno solo le richieste /v1/admin con un account admin)
+		if (parts[0] === 'admin' && request.method === 'GET') return adminPage(env);
 		if (parts[0] !== 'v1') return error(404, 'non trovato');
 		if (parts[1] === 'regia' && parts[2] === 'cmd') return regiaCmd(request, env, url);
 		if (parts[1] === 'regia' && parts[2] === 'status') return regiaStatus(request, env, url);
@@ -265,24 +302,16 @@ export default {
 			return json({ twitch_client_id: env.TWITCH_CLIENT_ID || '', ...sw }, 200);
 		}
 		//   POST /v1/admin/switches   intestazione x-admin: <REPORTS_KEY>   corpo: { features, min, message }
-		if (parts[1] === 'admin' && parts[2] === 'switches' && request.method === 'POST') {
+		// (dal pannello admin si cambiano col proprio accesso: vedi /v1/admin più sotto)
+		if (parts[1] === 'admin' && parts[2] === 'switches' && request.method === 'POST' && request.headers.get('x-admin')) {
 			if (!env.REPORTS_KEY || request.headers.get('x-admin') !== env.REPORTS_KEY) return error(403, 'vietato');
 			const b = await request.json().catch(() => null);
 			if (!b) return error(400, 'non valido');
-			const cur = await readSwitches(env);
-			const next = {
-				features: { ...cur.features, ...(b.features || {}) },
-				min: { ...cur.min, ...(b.min || {}) },
-				limits: { ...cur.limits, ...(b.limits || {}) },
-				message: typeof b.message === 'string' ? b.message.slice(0, 500) : cur.message,
-				updated: new Date().toISOString(),
-			};
-			await env.FILES.put('_config/switches.json', JSON.stringify(next));
-			return json(next);
+			return json(await writeSwitches(env, b));
 		}
 		// Consumo del ponte del telefono, giorno per giorno (per noi: chiave admin)
 		//   GET /v1/admin/relay?days=30   intestazione x-admin: <REPORTS_KEY>
-		if (parts[1] === 'admin' && parts[2] === 'relay' && request.method === 'GET') {
+		if (parts[1] === 'admin' && parts[2] === 'relay' && request.method === 'GET' && request.headers.get('x-admin')) {
 			if (!env.REPORTS_KEY || request.headers.get('x-admin') !== env.REPORTS_KEY) return error(403, 'vietato');
 			const days = Math.min(Number(url.searchParams.get('days') || 30), 90);
 			const kind = url.searchParams.get('kind') === 'regia' ? 'regia' : 'relay';
@@ -340,7 +369,10 @@ export default {
 			let b;
 			try { b = JSON.parse(raw); } catch { return error(400, 'non valida'); }
 			const key = `_reports/${Date.now()}_${uid}_${Math.random().toString(36).slice(2, 8)}.json`;
-			await env.FILES.put(key, JSON.stringify({ ...b, uid, at: new Date().toISOString() }));
+			// riassunto nei metadati: il pannello admin elenca le segnalazioni senza aprirle tutte
+			const meta = { k: String(b.kind || '').slice(0, 40), v: String(b.app || b.version || '').slice(0, 30),
+				w: String(b.login || b.device || b.pc || '').slice(0, 60), e: String(b.error || b.message || b.text || '').slice(0, 200) };
+			await env.FILES.put(key, JSON.stringify({ ...b, uid, at: new Date().toISOString() }), { customMetadata: meta });
 			return json({ ok: true });
 		}
 
@@ -375,8 +407,20 @@ export default {
 			return json({ ok: !!o });
 		}
 
-		const uid = await userId(request, env);
-		if (!uid) return error(401, 'accesso non valido');
+		const me = await userInfo(request, env);
+		if (!me) return error(401, 'accesso non valido');
+		const uid = me.uid;
+
+		// Pannello admin: solo gli account in ADMIN_UIDS (variabile del Worker)
+		if (parts[1] === 'admin')
+			return adminRoute(request, env, url, parts, me, { json, error, readSwitches, writeSwitches, readUsage });
+
+		// Diretta dal telefono iniziata o finita (per il pannello admin: chi è in diretta adesso)
+		if (parts[1] === 'live' && request.method === 'POST') {
+			const b = await request.json().catch(() => ({}));
+			await setLive(env, uid, 'phone', !!b.on);
+			return json({ ok: true });
+		}
 
 		// Live IRL tramite la nostra VPS: chiave segreta dell'account (la stessa per telefono e plugin)
 		//   GET /v1/irl  ->  { ready, host, srtla_port, srt_port, key, pass, latency }
@@ -858,6 +902,18 @@ export class RegiaRoom {
 		} catch (e) {}
 	}
 
+	// Per il pannello admin: segna chi è in diretta da OBS (scrive solo quando cambia)
+	trackLive(on, info) {
+		if (on === this.liveOn) return;
+		this.liveOn = on;
+		this.ctx.waitUntil((async () => {
+			const was = !!(await this.ctx.storage.get('live'));
+			if (was === on) return;
+			await this.ctx.storage.put('live', on);
+			await setLive(this.env, info.room, 'obs', on, { pc: String(info.pc || '').slice(0, 60) });
+		})().catch(() => {}));
+	}
+
 	// Consumo della regia: una riga per collegamento (ore e messaggi), letta con /v1/admin/relay?kind=regia
 	async saveStat(info) {
 		if (!info.start) return;
@@ -1119,6 +1175,7 @@ export class RegiaRoom {
 		if (info.role === 'obs' && message.startsWith('{"t":"state"')) {
 			if (!(await this.isTarget(ws))) return;
 			this.state = message;
+			this.trackLive(message.includes('"streaming":true'), info);
 			this.broadcast(message);
 			return;
 		}
@@ -1234,6 +1291,7 @@ export class RegiaRoom {
 			}
 		}
 		if (info.role === 'obs' && this.ctx.getWebSockets('obs').filter((w) => w !== ws).length === 0) {
+			this.trackLive(false, info);
 			this.state = null;
 			this.broadcast({ t: 'obs', online: false });
 		}
