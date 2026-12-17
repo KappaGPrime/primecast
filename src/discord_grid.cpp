@@ -11,6 +11,7 @@
 #include <graphics/vec2.h>
 #include <util/platform.h>
 
+#include <QJsonObject>
 #include <QTimer>
 
 #include <algorithm>
@@ -44,6 +45,10 @@ struct Anim {
 };
 
 QTimer *g_timer = nullptr;
+bool g_autoOn = false;
+int g_autoMin = 2;
+std::map<std::string, int64_t> g_absent; // posto -> da quando la sua persona non è in chiamata
+int64_t g_lastAssign = 0;
 int g_tick = 0;
 std::map<std::string, std::string> g_lastSig; // scena -> disposizione applicata
 std::vector<Anim> g_anims;
@@ -59,6 +64,104 @@ int intSetting(obs_source_t *src, const char *key)
 	int v = (int)obs_data_get_int(st, key);
 	obs_data_release(st);
 	return v;
+}
+
+std::string strSetting(obs_source_t *src, const char *key)
+{
+	obs_data_t *st = obs_source_get_settings(src);
+	std::string v = obs_data_get_string(st, key);
+	obs_data_release(st);
+	return v;
+}
+
+// Tiene il posto bloccato o lo riassegna? (assign_mode: 0 come tutti, 1 automatico, 2 bloccato)
+bool isAuto(obs_source_t *src)
+{
+	int m = intSetting(src, "assign_mode");
+	return m == 1 || (m == 0 && g_autoOn);
+}
+
+// Posti con webcam (non le condivisioni automatiche), in ordine di numero e poi di nome
+std::vector<obs_source_t *> camPlaces()
+{
+	std::vector<obs_source_t *> v;
+	obs_enum_sources(
+		[](void *p, obs_source_t *s) {
+			if (std::strcmp(obs_source_get_id(s), SOURCE_ID) == 0 && intSetting(s, "share_auto") <= 0 &&
+			    intSetting(s, "kind") == 0)
+				if (obs_source_t *r = obs_source_get_ref(s))
+					static_cast<std::vector<obs_source_t *> *>(p)->push_back(r);
+			return true;
+		},
+		&v);
+	std::stable_sort(v.begin(), v.end(), [](obs_source_t *a, obs_source_t *b) {
+		int sa = intSetting(a, "slot"), sb = intSetting(b, "slot");
+		sa = sa > 0 ? sa : 100000;
+		sb = sb > 0 ? sb : 100000;
+		if (sa != sb)
+			return sa < sb;
+		return std::strcmp(obs_source_get_name(a), obs_source_get_name(b)) < 0;
+	});
+	return v;
+}
+
+// Posti automatici: chi non rientra entro i minuti scelti lascia il posto a chi è in chiamata senza posto;
+// i posti vuoti si riempiono subito. Con Discord non visibile il conto si ferma.
+void autoAssign()
+{
+	auto snap = tracker::latest();
+	if (!snap || snap->status != Status::InCall) {
+		g_absent.clear();
+		return;
+	}
+	std::vector<std::string> inCall; // nell'ordine di Discord
+	for (const Tile &t : snap->tiles)
+		if (!t.stream && std::find(inCall.begin(), inCall.end(), t.username) == inCall.end())
+			inCall.push_back(t.username);
+	auto here = [&](const std::string &u) { return std::find(inCall.begin(), inCall.end(), u) != inCall.end(); };
+
+	int64_t now = nowMs();
+	std::vector<obs_source_t *> places = camPlaces();
+	std::vector<std::string> placed;
+	std::vector<obs_source_t *> free;
+	std::map<std::string, int64_t> absent;
+	for (obs_source_t *s : places) {
+		std::string name = obs_source_get_name(s);
+		std::string user = tracker::normalizeUser(strSetting(s, "user"));
+		if (!user.empty())
+			placed.push_back(user);
+		if (!isAuto(s))
+			continue;
+		if (user.empty()) {
+			free.push_back(s);
+		} else if (!here(user)) {
+			auto it = g_absent.find(name);
+			int64_t since = it != g_absent.end() ? it->second : now;
+			absent[name] = since;
+			if (now - since >= (int64_t)g_autoMin * 60000)
+				free.push_back(s);
+		}
+	}
+	g_absent.swap(absent);
+
+	size_t next = 0;
+	for (obs_source_t *s : free) {
+		while (next < inCall.size() &&
+		       std::find(placed.begin(), placed.end(), inCall[next]) != placed.end())
+			next++;
+		if (next >= inCall.size())
+			break;
+		obs_data_t *st = obs_data_create();
+		obs_data_set_string(st, "user", inCall[next].c_str());
+		obs_source_update(s, st);
+		obs_data_release(st);
+		placed.push_back(inCall[next]);
+		g_absent.erase(obs_source_get_name(s));
+		blog(LOG_INFO, "[Prime Broadcaster] Discord: posto «%s» assegnato a %s", obs_source_get_name(s),
+		     inCall[next].c_str());
+	}
+	for (obs_source_t *s : places)
+		obs_source_release(s);
 }
 
 bool isGridScene(obs_source_t *sceneSrc)
@@ -294,14 +397,55 @@ void tick()
 	step();
 	if (++g_tick % 8 == 0)
 		recompute();
+	int64_t now = nowMs();
+	if (now - g_lastAssign >= 1000) {
+		g_lastAssign = now;
+		autoAssign();
+	}
 }
 
 } // namespace
+
+bool autoAssignOn()
+{
+	return g_autoOn;
+}
+
+int autoAssignMinutes()
+{
+	return g_autoMin;
+}
+
+void setAutoAssign(bool on, int minutes)
+{
+	g_autoOn = on;
+	g_autoMin = std::clamp(minutes, 0, 120);
+	QJsonObject cfg = loadConfig();
+	cfg["auto_assign"] = on;
+	cfg["auto_minutes"] = g_autoMin;
+	saveConfig(cfg);
+}
+
+int freeInSeconds(obs_source_t *src)
+{
+	if (!src || !isAuto(src))
+		return -1;
+	auto it = g_absent.find(obs_source_get_name(src));
+	if (it == g_absent.end())
+		return -1;
+	int64_t left = (int64_t)g_autoMin * 60000 - (nowMs() - it->second);
+	return (int)std::max<int64_t>(0, (left + 999) / 1000);
+}
 
 void gridStart()
 {
 	if (g_timer)
 		return;
+	{
+		QJsonObject cfg = loadConfig();
+		g_autoOn = cfg.value("auto_assign").toBool(false);
+		g_autoMin = cfg.value("auto_minutes").toInt(2);
+	}
 	g_timer = new QTimer();
 	QObject::connect(g_timer, &QTimer::timeout, [] { tick(); });
 	g_timer->start(33);

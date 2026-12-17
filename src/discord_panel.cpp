@@ -275,8 +275,30 @@ public:
 			new QGroupBox(QString::fromUtf8("Posti (fonti Discord in questa raccolta di scene)"));
 		auto *pl = new QVBoxLayout(placeGroup);
 		placesGrid = new QGridLayout();
-		placesGrid->setColumnStretch(5, 1); // le colonne restano strette, lo spazio in più va in fondo
+		placesGrid->setColumnStretch(6, 1); // le colonne restano strette, lo spazio in più va in fondo
 		pl->addLayout(placesGrid);
+		{
+			// posti automatici (per tutti; ogni posto può fare diversamente dalla sua tendina)
+			auto *ar = new QHBoxLayout();
+			autoBox = new QCheckBox(QString::fromUtf8("Posti automatici: se la persona non rientra entro"));
+			autoBox->setToolTip(QString::fromUtf8(
+				"Il posto passa a chi è in chiamata ma non ha ancora un posto; i posti vuoti si riempiono "
+				"subito. Ogni posto può fare diversamente: tendina «Come tutti / Automatico / Bloccato»."));
+			autoMin = new QSpinBox();
+			autoMin->setRange(0, 120);
+			autoMin->setSpecialValueText(QString::fromUtf8("subito"));
+			autoMin->setSuffix(QString::fromUtf8(" min"));
+			autoBox->setChecked(autoAssignOn());
+			autoMin->setValue(autoAssignMinutes());
+			auto save = [this] { setAutoAssign(autoBox->isChecked(), autoMin->value()); };
+			connect(autoBox, &QCheckBox::toggled, this, save);
+			connect(autoMin, &QSpinBox::valueChanged, this, save);
+			ar->addWidget(autoBox);
+			ar->addWidget(autoMin);
+			ar->addWidget(new QLabel(QString::fromUtf8("il posto va a chi è in chiamata senza posto")));
+			ar->addStretch(1);
+			pl->addLayout(ar);
+		}
 		auto *pb = new QHBoxLayout();
 		auto *addEmpty = new QPushButton(QString::fromUtf8("Nuovo posto vuoto"));
 		connect(addEmpty, &QPushButton::clicked, this, [this] {
@@ -369,6 +391,8 @@ private:
 
 	QLabel *status = nullptr;
 	QLabel *shareTip = nullptr;
+	QCheckBox *autoBox = nullptr;
+	QSpinBox *autoMin = nullptr;
 	QVBoxLayout *callLay = nullptr;
 	QGridLayout *placesGrid = nullptr;
 	QComboBox *presets = nullptr;
@@ -495,7 +519,7 @@ private:
 				placesGrid->addWidget(
 					new QLabel(QString::fromUtf8(
 						"Nessun posto. Usa «Aggiungi alla scena» qui sopra, oppure «Nuovo posto vuoto».")),
-					0, 0, 1, 5);
+					0, 0, 1, 6);
 			int r = 0;
 			for (obs_source_t *s : srcs) {
 				Row row;
@@ -512,6 +536,14 @@ private:
 				row.kind->addItem(QString::fromUtf8("Schermo"));
 				row.kind->setCurrentIndex(settingInt(s, "kind") == 1 ? 1 : 0);
 				row.state = new QLabel();
+				auto *mode = new QComboBox();
+				mode->addItem(QString::fromUtf8("Come tutti"));
+				mode->addItem(QString::fromUtf8("Automatico"));
+				mode->addItem(QString::fromUtf8("Bloccato"));
+				mode->setToolTip(QString::fromUtf8(
+					"Come tutti: segue «Posti automatici». Automatico: se la persona non rientra il posto "
+					"va a un altro. Bloccato: resta sempre a questa persona."));
+				mode->setCurrentIndex(std::clamp(settingInt(s, "assign_mode"), 0, 2));
 				auto *props = new QPushButton(QString::fromUtf8("Proprietà"));
 				std::string srcName = row.name;
 				QComboBox *ub = row.user;
@@ -542,6 +574,15 @@ private:
 						obs_source_release(src);
 					}
 				});
+				connect(mode, &QComboBox::currentIndexChanged, this, [srcName](int i) {
+					if (obs_source_t *src = obs_get_source_by_name(srcName.c_str())) {
+						obs_data_t *st = obs_data_create();
+						obs_data_set_int(st, "assign_mode", i);
+						obs_source_update(src, st);
+						obs_data_release(st);
+						obs_source_release(src);
+					}
+				});
 				connect(props, &QPushButton::clicked, this, [srcName] {
 					if (obs_source_t *src = obs_get_source_by_name(srcName.c_str())) {
 						obs_frontend_open_source_properties(src);
@@ -560,8 +601,12 @@ private:
 					placesGrid->addWidget(row.user, r, 1);
 				}
 				placesGrid->addWidget(row.kind, r, 2);
-				placesGrid->addWidget(row.state, r, 3);
-				placesGrid->addWidget(props, r, 4);
+				if (!autoShare)
+					placesGrid->addWidget(mode, r, 3);
+				else
+					mode->deleteLater();
+				placesGrid->addWidget(row.state, r, 4);
+				placesGrid->addWidget(props, r, 5);
 				if (!autoShare)
 					fillUserBox(row.user, tracker::normalizeUser(settingString(s, "user")));
 				rows.push_back(row);
@@ -576,7 +621,13 @@ private:
 						    tracker::normalizeUser(settingString(srcs[i], "user")));
 		}
 		for (size_t i = 0; i < rows.size() && i < srcs.size(); i++)
-			rows[i].state->setText(stateText(sourceState(srcs[i])));
+		{
+			QString t = stateText(sourceState(srcs[i]));
+			int left = freeInSeconds(srcs[i]);
+			if (left >= 0)
+				t += QString::fromUtf8(" · libero tra %1:%2").arg(left / 60).arg(left % 60, 2, 10, QChar('0'));
+			rows[i].state->setText(t);
+		}
 		releaseAll(srcs);
 	}
 
@@ -696,6 +747,19 @@ private:
 		};
 		rebuild();
 		connect(count, &QSpinBox::valueChanged, &dlg, [&](int) { rebuild(); });
+		auto *ar = new QHBoxLayout();
+		auto *autoChk = new QCheckBox(QString::fromUtf8("Posti automatici: se la persona non rientra entro"));
+		auto *autoSpin = new QSpinBox();
+		autoSpin->setRange(0, 120);
+		autoSpin->setSpecialValueText(QString::fromUtf8("subito"));
+		autoSpin->setSuffix(QString::fromUtf8(" min"));
+		autoChk->setChecked(autoAssignOn());
+		autoSpin->setValue(autoAssignMinutes());
+		ar->addWidget(autoChk);
+		ar->addWidget(autoSpin);
+		ar->addWidget(new QLabel(QString::fromUtf8("il posto va a un altro")));
+		ar->addStretch(1);
+		v->addLayout(ar);
 		auto *bb = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
 		bb->button(QDialogButtonBox::Ok)->setText(QString::fromUtf8("Crea la griglia"));
 		bb->button(QDialogButtonBox::Cancel)->setText(QString::fromUtf8("Annulla"));
@@ -706,6 +770,9 @@ private:
 		if (dlg.exec() != QDialog::Accepted)
 			return;
 
+		setAutoAssign(autoChk->isChecked(), autoSpin->value());
+		autoBox->setChecked(autoChk->isChecked());
+		autoMin->setValue(autoSpin->value());
 		std::vector<std::string> users;
 		for (QComboBox *b : boxes) {
 			int i = b->findText(b->currentText());

@@ -82,7 +82,10 @@ void open(QWidget *parent)
 		  "sistema da solo. Usa Claude con una chiave API (si collega dal tasto «Chiave»).");
 	html += s("Discord",
 		  "Ogni amico in chiamata su Discord compare in OBS sempre nel suo riquadro fisso (anche con la webcam spenta, "
-		  "con cornice e immagine del profilo). Gli amici non devono installare niente.");
+		  "con cornice e immagine del profilo). Gli amici non devono installare niente. «Crea griglia automatica» fa "
+		  "una scena con i posti numerati: la condivisione che guardi in Discord va grande e le webcam piccole "
+		  "intorno. Con «Posti automatici» chi non rientra entro i minuti scelti lascia il posto a chi è appena "
+		  "entrato; i posti «Bloccati» restano sempre alla stessa persona.");
 	html += s("Regia dal telefono e dal browser",
 		  "Dall'app o dal browser (anche iPhone, iPad, Mac) cambi scena, alzi o abbassi l'audio, accendi e spegni "
 		  "fonti, avvii e fermi diretta e registrazione, cambi titolo e categoria, leggi e scrivi in chat (con i tasti "

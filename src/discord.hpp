@@ -42,4 +42,9 @@ void gridStop();
 void gridKick(); // ricalcola subito la disposizione
 bool createAutoGrid(const std::vector<std::string> &users, QString &sceneName); // "" = posto vuoto
 bool isAutoGridSource(obs_source_t *src); // condivisione automatica
+// Posti automatici (chi non rientra entro N minuti lascia il posto a chi è in chiamata senza posto)
+bool autoAssignOn();
+int autoAssignMinutes();
+void setAutoAssign(bool on, int minutes);
+int freeInSeconds(obs_source_t *src); // -1 = non si libera
 } // namespace discord
