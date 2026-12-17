@@ -184,9 +184,11 @@ class LayoutEditView(context: Context, attrs: AttributeSet?) : View(context, att
             canvas.drawRect(px, fill)
             canvas.drawRect(px, stroke)
             fill.color = 0xCC000000.toInt()
-            canvas.drawCircle(px.left + handle * 0.6f, px.top + handle * 0.6f, handle / 2f, fill)
-            canvas.drawText("🗑", px.left + handle * 0.6f - label.textSize * 0.55f, px.top + handle * 0.6f + label.textSize * 0.38f, label)
-            canvas.drawText(box.label, px.left + handle * 1.3f, px.top + 20 * density, label)
+            val tp = trashAt(px)
+            canvas.drawCircle(tp.x, tp.y, handle / 2f, fill)
+            canvas.drawText("🗑", tp.x - label.textSize * 0.55f, tp.y + label.textSize * 0.38f, label)
+            if (small(px)) canvas.drawText(box.label, tp.x + handle * 0.7f, tp.y + label.textSize * 0.38f, label)
+            else canvas.drawText(box.label, px.left + handle * 1.3f, px.top + 20 * density, label)
             if (ov.web(box.key)?.hasMedia == true) {
                 // ⏯ pausa/play e ⟲ ricomincia, in basso a sinistra
                 fill.color = 0xCC000000.toInt()
@@ -197,8 +199,9 @@ class LayoutEditView(context: Context, attrs: AttributeSet?) : View(context, att
             }
             val locked = ov.isLocked(box.key)
             fill.color = if (locked) 0xFFEB0400.toInt() else 0xCC000000.toInt()
-            canvas.drawCircle(px.right - handle * 0.6f, px.top + handle * 0.6f, handle / 2f, fill)
-            canvas.drawText(if (locked) "🔒" else "🔓", px.right - handle * 0.6f - label.textSize * 0.55f, px.top + handle * 0.6f + label.textSize * 0.38f, label)
+            val lp = lockAt(px)
+            canvas.drawCircle(lp.x, lp.y, handle / 2f, fill)
+            canvas.drawText(if (locked) "🔒" else "🔓", lp.x - label.textSize * 0.55f, lp.y + label.textSize * 0.38f, label)
             if (!locked) {
                 fill.color = color
                 canvas.drawCircle(px.right, px.bottom, handle / 2.2f, fill)
@@ -218,6 +221,15 @@ class LayoutEditView(context: Context, attrs: AttributeSet?) : View(context, att
 
     private fun near(x: Float, y: Float, px: Float, py: Float, d: Float) = kotlin.math.hypot(x - px, y - py) < d
 
+    // Riquadri piccoli: cestino e lucchetto stanno fuori, sopra gli angoli, così il riquadro resta libero da prendere
+    private fun small(px: RectF) = px.width() < handle * 3.2f || px.height() < handle * 2.4f
+    private fun trashAt(px: RectF) = if (small(px)) android.graphics.PointF(px.left - handle * 0.55f, px.top - handle * 0.55f)
+        else android.graphics.PointF(px.left + handle * 0.6f, px.top + handle * 0.6f)
+    private fun lockAt(px: RectF) = if (small(px)) android.graphics.PointF(px.right + handle * 0.55f, px.top - handle * 0.55f)
+        else android.graphics.PointF(px.right - handle * 0.6f, px.top + handle * 0.6f)
+    // cestino e lucchetto scattano solo con un tocco (non sfiorandoli o trascinando)
+    private var tapAction: (() -> Unit)? = null
+
     override fun onTouchEvent(e: MotionEvent): Boolean {
         val ov = Live.overlay ?: return false
         when (e.actionMasked) {
@@ -226,6 +238,7 @@ class LayoutEditView(context: Context, attrs: AttributeSet?) : View(context, att
                 pinchRect = null
                 downX = e.x
                 downY = e.y
+                tapAction = null
                 removeCallbacks(longPress)
                 // tieni premuto un widget (non la fotocamera) per selezionarlo; un tocco fuori lo deseleziona
                 pressBox = ov.boxes().asReversed().firstOrNull { b ->
@@ -239,8 +252,11 @@ class LayoutEditView(context: Context, attrs: AttributeSet?) : View(context, att
                 val boxes = ov.boxes().asReversed()
                 for (box in boxes) {
                     val r = ov.rectOf(box.key) ?: continue
-                    if (near(e.x, e.y, r.left * width + handle * 0.6f, r.top * height + handle * 0.6f, handle * 0.7f)) {
-                        onDelete?.invoke(box)
+                    val bpx = RectF(r.left * width, r.top * height, r.right * width, r.bottom * height)
+                    val tp = trashAt(bpx)
+                    if (near(e.x, e.y, tp.x, tp.y, handle * 0.7f)) {
+                        removeCallbacks(longPress)
+                        tapAction = { onDelete?.invoke(box) }
                         return true
                     }
                     val wl = ov.web(box.key)
@@ -252,9 +268,13 @@ class LayoutEditView(context: Context, attrs: AttributeSet?) : View(context, att
                             wl.restart(); return true
                         }
                     }
-                    if (near(e.x, e.y, r.right * width - handle * 0.6f, r.top * height + handle * 0.6f, handle * 0.7f)) {
-                        ov.setLocked(box.key, !ov.isLocked(box.key))
-                        invalidate()
+                    val lp = lockAt(bpx)
+                    if (near(e.x, e.y, lp.x, lp.y, handle * 0.7f)) {
+                        removeCallbacks(longPress)
+                        tapAction = {
+                            ov.setLocked(box.key, !ov.isLocked(box.key))
+                            invalidate()
+                        }
                         return true
                     }
                 }
@@ -311,7 +331,10 @@ class LayoutEditView(context: Context, attrs: AttributeSet?) : View(context, att
                 return true
             }
             MotionEvent.ACTION_MOVE -> {
-                if (kotlin.math.hypot(e.x - downX, e.y - downY) > 10 * density) removeCallbacks(longPress)
+                if (kotlin.math.hypot(e.x - downX, e.y - downY) > 10 * density) {
+                    removeCallbacks(longPress)
+                    tapAction = null
+                }
                 val box = drag ?: return false
                 val start = pinchRect
                 if (start != null && e.pointerCount >= 2) {
@@ -369,6 +392,9 @@ class LayoutEditView(context: Context, attrs: AttributeSet?) : View(context, att
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 removeCallbacks(longPress)
+                val tap = tapAction
+                tapAction = null
+                if (tap != null && e.actionMasked == MotionEvent.ACTION_UP) tap()
                 drag?.let { b ->
                     ov.rectOf(b.key)?.let { ov.setRectOf(b.key, it, persist = true) }
                     if (mode == 2) ov.web(b.key)?.let { ov.setCrop(b.key, it.crop, persist = true) }

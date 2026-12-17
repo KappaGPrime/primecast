@@ -119,6 +119,11 @@ class ReadyScene(private val activity: AppCompatActivity, private val host: Host
             background = round(0, 16f, 0x1AFFFFFF)
             setOnClickListener { sheet.dismiss() }
         }, LinearLayout.LayoutParams(-1, px(46f)).apply { topMargin = px(14f) })
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(box) { v, insets ->
+            val b = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+            v.setPadding(px(18f), px(10f), px(18f), px(26f) + b.bottom)
+            insets
+        }
         sheet.setContentView(box)
         sheet.window?.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)?.setBackgroundColor(Color.TRANSPARENT)
         sheet.show()
@@ -134,8 +139,22 @@ class ReadyScene(private val activity: AppCompatActivity, private val host: Host
     private val kinds = linkedSetOf("follow", "subs", "bits", "raid", "superchat")
     private var paypal = false
     private var timer = 1 // 0 nessuno, 1 tempo di live, 2 maratona
-    // widget scelti, con quello che serve per crearli
-    private val widgets = LinkedHashMap<String, () -> PcSource?>()
+    // widget scelti: come crearli e come mostrarli nell'anteprima
+    private class Sel(val make: () -> PcSource?, val sample: String, val image: String? = null)
+    private val widgets = LinkedHashMap<String, Sel>()
+    // dove stanno nell'anteprima (centro, in frazioni dell'immagine): si spostano trascinandoli
+    private val pos = HashMap<String, Pair<Float, Float>>()
+    private fun defaultPos(key: String) = when (key) {
+        "timer" -> 0.5f to 0.07f
+        "countdown" -> 0.5f to 0.15f
+        "clock" -> 0.15f to 0.07f
+        "text" -> 0.5f to 0.6f
+        "lastfs" -> 0.7f to 0.88f
+        "speed" -> 0.82f to 0.15f
+        "goal" -> 0.35f to 0.24f
+        "image" -> 0.5f to 0.4f
+        else -> 0.5f to 0.5f
+    }
 
     private val chatNames = listOf("Classica", "Bolle", "Neon", "Pulita")
     private val alertNames = listOf("Pop", "Banner", "Neon")
@@ -317,7 +336,7 @@ class ReadyScene(private val activity: AppCompatActivity, private val host: Host
     fun showBuilder() {
         camera = 0; chatOn = true; chatStyle = 0; alertsOn = true; alertStyle = 0
         kinds.clear(); kinds.addAll(listOf("follow", "subs", "bits", "raid", "superchat"))
-        paypal = false; timer = 1; widgets.clear()
+        paypal = false; timer = 1; widgets.clear(); pos.clear()
         val dialog = Dialog(activity, R.style.PB_FullDialog)
         val page = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
@@ -351,7 +370,19 @@ class ReadyScene(private val activity: AppCompatActivity, private val host: Host
             }
             clipToOutline = true
         }
-        page.addView(prev, LinearLayout.LayoutParams(-1, px(230f)).apply { marginStart = px(18f); marginEnd = px(18f) })
+        val outW = maxOf(1, Live.outW)
+        val outH = maxOf(1, Live.outH)
+        val screenW = activity.resources.displayMetrics.widthPixels
+        val prevW: Int
+        val prevH: Int
+        if (outH > outW) {
+            prevH = px(300f)
+            prevW = prevH * outW / outH
+        } else {
+            prevW = screenW - px(36f)
+            prevH = prevW * outH / outW
+        }
+        page.addView(prev, LinearLayout.LayoutParams(prevW, prevH).apply { gravity = Gravity.CENTER_HORIZONTAL })
         // la fotocamera vera (senza gli overlay della scena attuale); «Nessuna» = nero
         val cam = Live.camera
         val origFront = cam?.front
@@ -391,22 +422,123 @@ class ReadyScene(private val activity: AppCompatActivity, private val host: Host
             background = round(0xFFFFC83D.toInt(), 999f)
             setPadding(px(8f), px(3f), px(8f), px(3f))
         }, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply { leftMargin = px(10f); topMargin = px(10f) })
-        val pTimer = text("01:24:07", 13f, 0xFFF4F4F7.toInt(), grotesk).apply {
-            background = round(0x990A0A0F.toInt(), 999f)
-            setPadding(px(10f), px(3f), px(10f), px(3f))
-        }
-        prev.addView(pTimer, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply { rightMargin = px(12f); topMargin = px(10f) })
         val pChat = FrameLayout(activity)
         prev.addView(pChat, FrameLayout.LayoutParams(px(170f), -2, Gravity.BOTTOM or Gravity.START).apply { leftMargin = px(12f); bottomMargin = px(14f) })
         val pAlert = FrameLayout(activity)
         prev.addView(pAlert, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = px(52f) })
+        // widget sopra a tutto, con lo stile della chat; si trascinano col dito
+        val wLayer = FrameLayout(activity)
+        prev.addView(wLayer, FrameLayout.LayoutParams(-1, -1))
+        val scale = prevW.toFloat() / outW
+        val minSide = minOf(outW, outH)
+        fun place(v: View, key: String) {
+            val (fx, fy) = pos[key] ?: defaultPos(key)
+            v.x = (fx * prevW - v.width / 2f).coerceIn(-v.width / 2f, prevW - v.width / 2f)
+            v.y = (fy * prevH - v.height / 2f).coerceIn(-v.height / 2f, prevH - v.height / 2f)
+        }
+        @android.annotation.SuppressLint("ClickableViewAccessibility")
+        fun draggable(v: View, key: String) {
+            var dx = 0f
+            var dy = 0f
+            v.setOnTouchListener { view, e ->
+                when (e.actionMasked) {
+                    android.view.MotionEvent.ACTION_DOWN -> {
+                        dx = e.rawX - view.x
+                        dy = e.rawY - view.y
+                        view.parent?.requestDisallowInterceptTouchEvent(true)
+                    }
+                    android.view.MotionEvent.ACTION_MOVE -> {
+                        val nx = (e.rawX - dx).coerceIn(-view.width / 2f, prevW - view.width / 2f)
+                        val ny = (e.rawY - dy).coerceIn(-view.height / 2f, prevH - view.height / 2f)
+                        view.x = nx
+                        view.y = ny
+                        pos[key] = (nx + view.width / 2f) / prevW to (ny + view.height / 2f) / prevH
+                    }
+                }
+                true
+            }
+            v.addOnLayoutChangeListener { view, _, _, _, _, _, _, _, _ -> place(view, key) }
+        }
+        fun styledText(t: String, frac: Double): TextView = TextView(activity).apply {
+            text = t
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, (minSide * frac * scale).toFloat().coerceAtLeast(6f))
+            includeFontPadding = false
+            val sz = textSize
+            when (chatStyle) {
+                0 -> {
+                    background = GradientDrawable().apply { setColor(0xA60A0A0F.toInt()); cornerRadius = sz * 0.35f }
+                    setPadding((sz * 0.5f).toInt(), (sz * 0.18f).toInt(), (sz * 0.5f).toInt(), (sz * 0.18f).toInt())
+                }
+                1 -> {
+                    background = GradientDrawable().apply {
+                        setColor(0xFF9146FF.toInt())
+                        val r = sz * 0.7f
+                        cornerRadii = floatArrayOf(r, r, r, r, r, r, sz * 0.15f, sz * 0.15f)
+                    }
+                    setPadding((sz * 0.6f).toInt(), (sz * 0.18f).toInt(), (sz * 0.6f).toInt(), (sz * 0.18f).toInt())
+                }
+                2 -> setShadowLayer(sz * 0.4f, 0f, 0f, 0xFF00E5FF.toInt())
+                else -> setShadowLayer(sz * 0.15f, 0f, sz * 0.05f, Color.BLACK)
+            }
+        }
+        fun sampleFor(key: String, sel: Sel?): View? = when (key) {
+            "goal" -> LinearLayout(activity).apply {
+                orientation = LinearLayout.VERTICAL
+                val w = (minSide * Widgets.GOAL_W * scale).toInt()
+                val h = (w * 0.15f)
+                val head = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
+                val parts = sel?.sample?.split('|') ?: listOf("", "")
+                head.addView(TextView(activity).apply {
+                    text = parts.getOrElse(0) { "" }; setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD
+                    setTextSize(TypedValue.COMPLEX_UNIT_PX, h * 0.3f); setShadowLayer(4f, 0f, 2f, Color.BLACK)
+                }, LinearLayout.LayoutParams(0, -2, 1f))
+                head.addView(TextView(activity).apply {
+                    text = parts.getOrElse(1) { "" }; setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD
+                    setTextSize(TypedValue.COMPLEX_UNIT_PX, h * 0.3f); setShadowLayer(4f, 0f, 2f, Color.BLACK)
+                })
+                addView(head)
+                val bar = FrameLayout(activity).apply { background = GradientDrawable().apply { setColor(0xA60A0A0F.toInt()); cornerRadius = h * 0.2f; setStroke(2, 0x40FFFFFF) } }
+                bar.addView(View(activity).apply { background = GradientDrawable().apply { setColor(0xFFFFC83D.toInt()); cornerRadius = h * 0.2f } },
+                    FrameLayout.LayoutParams((w * 0.3f).toInt(), -1))
+                addView(bar, LinearLayout.LayoutParams(w, (h * 0.4f).toInt()).apply { topMargin = (h * 0.12f).toInt() })
+            }
+            "image" -> ImageView(activity).apply {
+                val path = sel?.image
+                val bmp = path?.let {
+                    val o = android.graphics.BitmapFactory.Options().apply { inSampleSize = 4 }
+                    android.graphics.BitmapFactory.decodeFile(it, o)
+                }
+                if (bmp != null) {
+                    setImageBitmap(bmp)
+                    // l'immagine va in diretta alla sua grandezza vera
+                    val o = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    android.graphics.BitmapFactory.decodeFile(path, o)
+                    layoutParams = FrameLayout.LayoutParams((o.outWidth * scale).toInt().coerceAtLeast(px(24f)), (o.outHeight * scale).toInt().coerceAtLeast(px(24f)))
+                    scaleType = ImageView.ScaleType.FIT_XY
+                }
+            }
+            "web" -> null // la pagina web copre tutta l'immagine: si sistema dopo con l'Editor
+            "lastfs" -> styledText(sel?.sample ?: "", Widgets.SIZE_SMALL)
+            "text" -> styledText(sel?.sample ?: "", Widgets.SIZE_TEXT)
+            else -> styledText(sel?.sample ?: "", Widgets.SIZE_NORMAL)
+        }
         fun refresh() {
             pChat.removeAllViews()
             if (chatOn) pChat.addView(chatSample(chatStyle, false))
             pAlert.removeAllViews()
             if (alertsOn) pAlert.addView(alertSample(alertStyle, false, "★ lucia_b " + L.t("ti segue!")))
-            pTimer.visibility = if (timer == 0) View.GONE else View.VISIBLE
-            pTimer.text = if (timer == 2) "47:59:12" else "01:24:07"
+            wLayer.removeAllViews()
+            val items = ArrayList<Pair<String, Sel?>>()
+            if (timer != 0) items += "timer" to Sel({ null }, if (timer == 2) "47:59:12" else "01:24:07")
+            for ((k, v) in widgets) items += k to v
+            for ((k, sel) in items) {
+                val v = sampleFor(k, sel) ?: continue
+                val lp = (v.layoutParams as? FrameLayout.LayoutParams) ?: FrameLayout.LayoutParams(-2, -2)
+                wLayer.addView(v, lp)
+                draggable(v, k)
+            }
         }
 
         // le scelte
@@ -533,11 +665,13 @@ class ReadyScene(private val activity: AppCompatActivity, private val host: Host
                 tile.setOnClickListener {
                     if (widgets.remove(w.key) != null) {
                         paint()
+                        refresh()
                         return@setOnClickListener
                     }
-                    askWidget(w.key) { make ->
-                        widgets[w.key] = make
+                    askWidget(w.key) { make, sample, image ->
+                        widgets[w.key] = Sel(make, sample, image)
                         paint()
+                        refresh()
                     }
                 }
                 row.addView(tile, LinearLayout.LayoutParams(0, px(74f), 1f).apply { if (c > 0) marginStart = px(6f) })
@@ -562,11 +696,16 @@ class ReadyScene(private val activity: AppCompatActivity, private val host: Host
                 return@setOnClickListener
             }
             val sources = ArrayList<PcSource>()
-            when (timer) {
-                1 -> sources += Widgets.liveTime()
-                2 -> sources += Widgets.marathon()
+            fun placed(key: String, src: PcSource): PcSource {
+                if (key == "web") return src
+                val (fx, fy) = pos[key] ?: defaultPos(key)
+                return Widgets.placeAt(src, fx.toDouble(), fy.toDouble())
             }
-            for (make in widgets.values) make()?.let { sources += it }
+            when (timer) {
+                1 -> sources += placed("timer", Widgets.liveTime())
+                2 -> sources += placed("timer", Widgets.marathon())
+            }
+            for ((k, sel) in widgets) sel.make()?.let { sources += placed(k, it) }
             if (paypal) sources += Widgets.web(L.t("Avvisi PayPal"), link)
             val look = JSONObject().put("chat", chatOn).put("cs", chatStyle).put("alerts", alertsOn).put("as", alertStyle)
                 .put("kinds", JSONArray(kinds.toList()))
@@ -576,13 +715,18 @@ class ReadyScene(private val activity: AppCompatActivity, private val host: Host
         refresh()
         dialog.setContentView(page)
         dialog.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(page) { v, insets ->
+            val b = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars() or androidx.core.view.WindowInsetsCompat.Type.ime())
+            v.setPadding(b.left, b.top, b.right, b.bottom)
+            insets
+        }
         dialog.show()
     }
 
     private fun toast(msg: String) = android.widget.Toast.makeText(activity, msg, android.widget.Toast.LENGTH_LONG).show()
 
     // Alcuni widget chiedono qualcosa prima (minuti, testo, obiettivo, link, immagine)
-    private fun askWidget(key: String, done: (() -> PcSource?) -> Unit) {
+    private fun askWidget(key: String, done: (() -> PcSource?, String, String?) -> Unit) {
         fun input(hint: String, value: String = "", number: Boolean = false) = EditText(activity).apply {
             this.hint = hint
             setText(value)
@@ -600,7 +744,7 @@ class ReadyScene(private val activity: AppCompatActivity, private val host: Host
                 AlertDialog.Builder(activity).setTitle(L.t("Conto alla rovescia")).setView(form(m))
                     .setPositiveButton("OK") { _, _ ->
                         val mins = m.text.toString().toIntOrNull()?.coerceIn(1, 24 * 60) ?: 10
-                        done { Widgets.countdown(mins) }
+                        done({ Widgets.countdown(mins) }, "%02d:%02d:00".format(mins / 60, mins % 60), null)
                     }.setNegativeButton(L.t("Annulla"), null).show()
             }
             "text" -> {
@@ -608,7 +752,7 @@ class ReadyScene(private val activity: AppCompatActivity, private val host: Host
                 AlertDialog.Builder(activity).setTitle(L.t("Testo")).setView(form(t))
                     .setPositiveButton("OK") { _, _ ->
                         val s = t.text.toString().trim()
-                        if (s.isNotEmpty()) done { Widgets.customText(s) }
+                        if (s.isNotEmpty()) done({ Widgets.customText(s) }, s, null)
                     }.setNegativeButton(L.t("Annulla"), null).show()
             }
             "goal" -> {
@@ -620,7 +764,7 @@ class ReadyScene(private val activity: AppCompatActivity, private val host: Host
                         val tt = title.text.toString().trim().ifEmpty { L.t("Obiettivo abbonati") }
                         val s = start.text.toString().toIntOrNull() ?: 0
                         val g = target.text.toString().toIntOrNull()?.coerceAtLeast(1) ?: 50
-                        done { Widgets.subGoal(tt, s, g) }
+                        done({ Widgets.subGoal(tt, s, g) }, "$tt|$s / $g", null)
                     }.setNegativeButton(L.t("Annulla"), null).show()
             }
             "web" -> {
@@ -629,17 +773,20 @@ class ReadyScene(private val activity: AppCompatActivity, private val host: Host
                 AlertDialog.Builder(activity).setTitle(L.t("Pagina web (link)")).setView(form(n, u))
                     .setPositiveButton("OK") { _, _ ->
                         val url = u.text.toString().trim()
-                        if (url.startsWith("http")) done { Widgets.web(n.text.toString().trim().ifEmpty { L.t("Pagina web") }, url) }
+                        if (url.startsWith("http")) done({ Widgets.web(n.text.toString().trim().ifEmpty { L.t("Pagina web") }, url) }, "", null)
                         else toast(L.t("Il link deve iniziare con https://"))
                     }.setNegativeButton(L.t("Annulla"), null).show()
             }
-            "image" -> host.pickImage { src -> done { src } }
+            "image" -> host.pickImage { src ->
+                val path = src.spec?.optJSONArray("items")?.optJSONObject(0)?.optString("src")?.removePrefix("file://")
+                done({ src }, "", path)
+            }
             "speed" -> {
                 host.askLocation()
-                done { Widgets.speed() }
+                done({ Widgets.speed() }, "42 km/h", null)
             }
-            "lastfs" -> done { Widgets.lastFollowSub() }
-            "clock" -> done { Widgets.clock() }
+            "lastfs" -> done({ Widgets.lastFollowSub() }, L.t("Ultimo follower") + ": mimmo\n" + L.t("Ultimo abbonato") + ": x_hiro", null)
+            "clock" -> done({ Widgets.clock() }, java.text.SimpleDateFormat("HH:mm", java.util.Locale.ITALY).format(java.util.Date()), null)
         }
     }
 }

@@ -55,6 +55,7 @@ object WidgetInfo {
         .put("sub", lastSub)
         .put("subs", subs())
         .put("speed", speedKmh.toDouble())
+        .put("cs", Live.overlay?.chatStyle ?: 0)
         .toString()
 
     // ---------------------------------------------------------------- velocità (GPS)
@@ -97,8 +98,21 @@ object Widgets {
     // al: 1 sinistra, 2 destra, 4 sopra, 8 sotto (come in OBS)
     private fun text(text: String, x: Double, y: Double, al: Int, size: Int = textSize()) = JSONObject()
         .put("t", "text").put("text", text).put("face", "sans-serif").put("size", size).put("bold", true)
-        .put("color", "#ffffff").put("outline", true).put("ow", 3).put("oc", "#000").put("shadow", true)
+        .put("color", "#ffffff").put("w", true)
         .put("x", x).put("y", y).put("al", al)
+
+    // Grandezze in frazioni del lato corto dell'immagine (servono anche all'anteprima della Scena pronta)
+    const val SIZE_NORMAL = 0.06
+    const val SIZE_TEXT = 0.07
+    const val SIZE_SMALL = 0.04
+    const val GOAL_W = 0.62
+
+    // Sposta il widget: centro in frazioni dell'immagine (dall'anteprima della Scena pronta)
+    fun placeAt(src: PcSource, fx: Double, fy: Double): PcSource {
+        val it = src.spec?.optJSONArray("items")?.optJSONObject(0) ?: return src
+        it.put("x", fx * Live.outW).put("y", fy * Live.outH).put("al", 0)
+        return src
+    }
 
     private fun phone(name: String, kind: String, item: JSONObject) =
         PcSource(name, kind, spec(item), "telefono", url = "w-" + System.nanoTime())
@@ -131,7 +145,7 @@ object Widgets {
     }
 
     fun marathon() = phone(L.t("Timer maratona"), "text",
-        text("--:--:--", Live.outW / 2.0, Live.outH * 0.15, 0, (Live.outH * 0.09).toInt()).put("timer", true))
+        text("--:--:--", Live.outW / 2.0, Live.outH * 0.15, 0, textSize()).put("timer", true))
 
     // Pagina web (overlay del bot, widget…): come le fonti personalizzate, solo il link
     fun web(name: String, url: String) = PcSource(name, "browser", null, "telefono", url = url)

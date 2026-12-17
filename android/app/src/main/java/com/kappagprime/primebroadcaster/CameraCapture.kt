@@ -250,6 +250,9 @@ class CameraCapture(
     }
 
     // Passa dalla fotocamera posteriore a quella frontale (e viceversa) senza fermare l'invio.
+    // ogni apertura ha il suo numero: se nel frattempo è partita un'altra (cambi veloci), quella vecchia si chiude
+    private var openGen = 0
+
     fun switchCamera(onSwitched: () -> Unit) {
         handler.post {
             try {
@@ -288,9 +291,15 @@ class CameraCapture(
             ?: ranges.filter { it.upper >= fps }.minByOrNull { it.upper }
             ?: Range(fps, fps)
         Log.i(TAG, "fotocamera $id ${captureSize.width}x${captureSize.height} sensore $sensorOrientation° fps $range")
+        val gen = ++openGen
         try {
             manager.openCamera(id, executor, object : CameraDevice.StateCallback() {
                 override fun onOpened(device: CameraDevice) {
+                    if (gen != openGen) {
+                        // superata da un cambio più recente
+                        try { device.close() } catch (_: Exception) {}
+                        return
+                    }
                     camera = device
                     startSession(device, range)
                     onReady()
@@ -329,6 +338,10 @@ class CameraCapture(
         val surface = cameraSurface ?: return
         val callback = object : CameraCaptureSession.StateCallback() {
             override fun onConfigured(s: CameraCaptureSession) {
+                if (camera !== device) {
+                    try { s.close() } catch (_: Exception) {}
+                    return
+                }
                 session = s
                 fpsRange = range
                 try {
@@ -340,12 +353,18 @@ class CameraCapture(
             }
 
             override fun onConfigureFailed(s: CameraCaptureSession) {
+                if (camera !== device) return // fotocamera vecchia, già sostituita
                 onError(L.t("Configurazione della fotocamera non riuscita."))
             }
         }
-        device.createCaptureSession(
-            SessionConfiguration(SessionConfiguration.SESSION_REGULAR, listOf(OutputConfiguration(surface)), executor, callback)
-        )
+        try {
+            device.createCaptureSession(
+                SessionConfiguration(SessionConfiguration.SESSION_REGULAR, listOf(OutputConfiguration(surface)), executor, callback)
+            )
+        } catch (e: Exception) {
+            // la fotocamera è stata chiusa nel frattempo (es. cambio veloce): ci pensa l'apertura più recente
+            Log.w(TAG, "sessione non creata: ${e.message}")
+        }
     }
 
     // ---------------------------------------------------------------- OpenGL
