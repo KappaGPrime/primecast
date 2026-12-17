@@ -1,3 +1,4 @@
+#include "i18n.hpp"
 #include "cloud.hpp"
 #include "auth.hpp"
 #include "config.hpp"
@@ -167,7 +168,7 @@ QString fetchCloudFile(const QString &token, const QString &uid, const QString &
 	if (store == "gdrive" || store == "dropbox") {
 		scenedrive::Access drive = scenedrive::access(token);
 		if (!drive.ok() || drive.service != store) {
-			error = QString::fromUtf8("il file è sul %1 collegato all'account, ma ora non è collegato (tasto «Cloud» → «VOD nel cloud»)")
+			error = TR("il file è sul %1 collegato all'account, ma ora non è collegato (tasto «Cloud» → «VOD nel cloud»)")
 					.arg(store == "dropbox" ? QString("Dropbox") : QString("Google Drive"));
 			return QString();
 		}
@@ -470,7 +471,7 @@ bool upload(const QString &name, const QByteArray &collectionJson, const Progres
 	// I file delle scene vanno sul Drive dell'utente (Google Drive o Dropbox), mai nel nostro spazio
 	scenedrive::Access drive = driveAccess(token);
 	if (!drive.ok()) {
-		error = QString::fromUtf8("Per salvare le scene nel cloud collega il tuo Google Drive o Dropbox: tasto «Cloud» → "
+		error = TR("Per salvare le scene nel cloud collega il tuo Google Drive o Dropbox: tasto «Cloud» → "
 					  "«VOD nel cloud» → «Dove salvare». I file andranno nel tuo Drive, nella cartella "
 					  "«Prime Broadcaster» → «Scene».");
 		return false;
@@ -657,8 +658,8 @@ bool upload(const QString &name, const QByteArray &collectionJson, const Progres
 		QStringList shown = fullFiles.mid(0, 4);
 		QString names = shown.join(", ");
 		if (fullFiles.size() > shown.size())
-			names += QString::fromUtf8(" e altri %1").arg(fullFiles.size() - shown.size());
-		warnings << QString::fromUtf8("Spazio del tuo %1 pieno: %2 file sono rimasti solo su questo PC (%3). "
+			names += TR(" e altri %1").arg(fullFiles.size() - shown.size());
+		warnings << TR("Spazio del tuo %1 pieno: %2 file sono rimasti solo su questo PC (%3). "
 					      "Qui le scene funzionano lo stesso. Fai spazio sul Drive e ricarica.")
 				    .arg(drive.service == "dropbox" ? QString("Dropbox") : QString("Google Drive"))
 				    .arg(fullFiles.size())

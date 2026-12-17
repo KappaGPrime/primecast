@@ -1,3 +1,4 @@
+#include "i18n.hpp"
 #include "close_button.hpp"
 #include <memory>
 #include <QIcon>
@@ -187,7 +188,7 @@ FeedDock::FeedDock(QWidget *parent) : QWidget(parent)
 		pause->setCheckable(true);
 		pause->setIcon(drawIcon("pause"));
 		pause->setIconSize(QSize(18, 18));
-		pause->setToolTip(QString::fromUtf8("Metti in pausa gli avvisi (non partono a schermo)"));
+		pause->setToolTip(TR("Metti in pausa gli avvisi (non partono a schermo)"));
 		pause->setStyleSheet(st);
 		pause->setCursor(Qt::PointingHandCursor);
 		connect(pause, &QToolButton::toggled, this, [pause](bool on) {
@@ -200,7 +201,7 @@ FeedDock::FeedDock(QWidget *parent) : QWidget(parent)
 		mute->setCheckable(true);
 		mute->setIcon(drawIcon("bell"));
 		mute->setIconSize(QSize(18, 18));
-		mute->setToolTip(QString::fromUtf8("Togli l'audio agli avvisi"));
+		mute->setToolTip(TR("Togli l'audio agli avvisi"));
 		mute->setStyleSheet(st);
 		mute->setCursor(Qt::PointingHandCursor);
 		connect(mute, &QToolButton::toggled, this, [mute](bool on) {
@@ -212,7 +213,7 @@ FeedDock::FeedDock(QWidget *parent) : QWidget(parent)
 		auto *refresh = new QToolButton(header);
 		refresh->setIcon(drawIcon("refresh"));
 		refresh->setIconSize(QSize(18, 18));
-		refresh->setToolTip(QString::fromUtf8("Aggiorna il feed"));
+		refresh->setToolTip(TR("Aggiorna il feed"));
 		refresh->setStyleSheet(st);
 		refresh->setCursor(Qt::PointingHandCursor);
 		connect(refresh, &QToolButton::clicked, this, []() { Feed::instance().reloadHistory(); });

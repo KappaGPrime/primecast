@@ -1,3 +1,4 @@
+#include "i18n.hpp"
 #include "twitch.hpp"
 #include "config.hpp"
 #include "http.hpp"
@@ -497,9 +498,9 @@ QString Twitch::feedScopesInfo()
 		if (!grantedScopes.contains(QString::fromLatin1(sc)))
 			missing << QString::fromLatin1(sc);
 	QString who = userLogin.isEmpty() ? QString::fromUtf8("nessun account") : userLogin;
-	QString s = QString::fromUtf8("(Twitch: %1, modalità %2").arg(who, mode.isEmpty() ? QString("-") : mode);
+	QString s = TR("(Twitch: %1, modalità %2").arg(who, mode.isEmpty() ? QString("-") : mode);
 	if (refreshToken.isEmpty())
-		s += QString::fromUtf8(", senza rinnovo");
+		s += TR(", senza rinnovo");
 	if (!missing.isEmpty())
 		s += QString::fromUtf8(", mancano: ") + missing.join(", ");
 	return s + ")";

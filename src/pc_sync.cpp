@@ -5,6 +5,7 @@
 // l'immagine finale della diretta (dove c'è la webcam) e l'audio del microfono scelto, con i tempi
 // della diretta. Misura di quanto il microfono arriva prima (o dopo) della webcam e, se l'utente
 // conferma, imposta il «Ritardo di sincronizzazione» del microfono (Proprietà audio avanzate).
+#include "i18n.hpp"
 #include "pc_sync.hpp"
 #include "thirdparty/qrcodegen.hpp"
 
@@ -98,7 +99,7 @@ public:
 	explicit PcSyncDialog(QWidget *parent) : QDialog(parent)
 	{
 		setAttribute(Qt::WA_DeleteOnClose);
-		setWindowTitle(QString::fromUtf8("Sincronizza webcam e microfono"));
+		setWindowTitle(TR("Sincronizza webcam e microfono"));
 		setStyleSheet("QDialog{background:#15161c} QLabel{color:#e6e7ee;font-size:14px}"
 			      "QComboBox{background:#1e2028;color:#e6e7ee;border:1px solid #2c2f3a;border-radius:6px;padding:6px 8px}"
 			      "QPushButton{background:#FFC83D;color:#14110A;border:0;border-radius:8px;padding:9px 22px;"
@@ -107,7 +108,7 @@ public:
 		auto *lay = new QVBoxLayout(this);
 		lay->setContentsMargins(20, 18, 20, 18);
 		lay->setSpacing(12);
-		auto *head = new QLabel(QString::fromUtf8("Sincronizza webcam e microfono"), this);
+		auto *head = new QLabel(TR("Sincronizza webcam e microfono"), this);
 		head->setStyleSheet("font-size:18px;font-weight:700;color:#FFC83D");
 		lay->addWidget(head);
 
@@ -120,7 +121,7 @@ public:
 		auto *steps = new QLabel(this);
 		steps->setWordWrap(true);
 		steps->setTextFormat(Qt::RichText);
-		steps->setText(QString::fromUtf8(
+		steps->setText(TR(
 			"<b>1.</b> Inquadra il codice col telefono: si apre la pagina del lampo e bip.<br>"
 			"<b>2.</b> Controlla che la webcam sia nella scena in onda.<br>"
 			"<b>3.</b> Qui sotto scegli il microfono che usi in diretta.<br>"
@@ -133,7 +134,7 @@ public:
 		lay->addLayout(top);
 
 		auto *micRow = new QHBoxLayout();
-		micRow->addWidget(new QLabel(QString::fromUtf8("Microfono:"), this));
+		micRow->addWidget(new QLabel(TR("Microfono:"), this));
 		mics = new QComboBox(this);
 		micRow->addWidget(mics, 1);
 		lay->addLayout(micRow);
@@ -142,15 +143,15 @@ public:
 		info = new QLabel(this);
 		info->setWordWrap(true);
 		info->setStyleSheet("color:#c9cbd6;font-size:14px;background:#1e2028;border-radius:8px;padding:10px");
-		info->setText(QString::fromUtf8("Pronto. Premi «Inizia» quando hai la pagina aperta sul telefono."));
+		info->setText(TR("Pronto. Premi «Inizia» quando hai la pagina aperta sul telefono."));
 		lay->addWidget(info);
 
 		auto *row = new QHBoxLayout();
 		row->addStretch();
-		apply = new QPushButton(QString::fromUtf8("Applica"), this);
+		apply = new QPushButton(TR("Applica"), this);
 		apply->setVisible(false);
-		start = new QPushButton(QString::fromUtf8("Inizia"), this);
-		auto *close = new QPushButton(QString::fromUtf8("Chiudi"), this);
+		start = new QPushButton(TR("Inizia"), this);
+		auto *close = new QPushButton(TR("Chiudi"), this);
 		close->setObjectName("pbSecondary");
 		row->addWidget(apply);
 		row->addWidget(start);
@@ -198,7 +199,7 @@ private:
 		if (ctx.preferred >= 0)
 			mics->setCurrentIndex(ctx.preferred);
 		if (mics->count() == 0)
-			mics->addItem(QString::fromUtf8("(nessun microfono in OBS)"), QString());
+			mics->addItem(TR("(nessun microfono in OBS)"), QString());
 	}
 
 	void begin()
@@ -210,7 +211,7 @@ private:
 		if (!name.isEmpty())
 			mic = obs_get_source_by_name(name.toUtf8().constData());
 		if (!mic) {
-			info->setText(QString::fromUtf8("Scegli il microfono che usi in diretta."));
+			info->setText(TR("Scegli il microfono che usi in diretta."));
 			return;
 		}
 		{
@@ -234,7 +235,7 @@ private:
 		apply->setVisible(false);
 		start->setEnabled(false);
 		mics->setEnabled(false);
-		info->setText(QString::fromUtf8("Ora premi «Inizia» sul telefono e tienilo davanti alla webcam…"));
+		info->setText(TR("Ora premi «Inizia» sul telefono e tienilo davanti alla webcam…"));
 		timer.start();
 	}
 
@@ -248,13 +249,13 @@ private:
 			return;
 		}
 		if (!d.empty())
-			info->setText(QString::fromUtf8("Misuro… %1 lampi su 7. Tieni il telefono fermo.").arg(d.size()));
+			info->setText(TR("Misuro… %1 lampi su 7. Tieni il telefono fermo.").arg(d.size()));
 		if (secs > 45) {
 			timer.stop();
 			finishCapture();
 			start->setEnabled(true);
 			mics->setEnabled(true);
-			start->setText(QString::fromUtf8("Riprova"));
+			start->setText(TR("Riprova"));
 			info->setText(failText());
 		}
 	}
@@ -286,12 +287,12 @@ private:
 	QString failText() const
 	{
 		if (lastFlashes.size() < 3)
-			return QString::fromUtf8("Non vedo i lampi: tieni lo schermo del telefono vicino alla webcam e "
+			return TR("Non vedo i lampi: tieni lo schermo del telefono vicino alla webcam e "
 						 "controlla che la webcam sia nella scena in onda. Poi premi «Riprova».");
 		if (lastBeeps.size() < 3)
-			return QString::fromUtf8("Non sento i bip nel microfono scelto: alza il volume del telefono, "
+			return TR("Non sento i bip nel microfono scelto: alza il volume del telefono, "
 						 "avvicinalo al microfono e controlla di aver scelto quello giusto. Poi «Riprova».");
-		return QString::fromUtf8("Lampi e bip non combaciano: riprova tenendo il telefono fermo.");
+		return TR("Lampi e bip non combaciano: riprova tenendo il telefono fermo.");
 	}
 
 	void done(const std::vector<double> &diffs)
@@ -300,7 +301,7 @@ private:
 		finishCapture();
 		start->setEnabled(true);
 		mics->setEnabled(true);
-		start->setText(QString::fromUtf8("Rifai la misura"));
+		start->setText(TR("Rifai la misura"));
 		// >0: il microfono arriva dopo la webcam; <0: arriva prima (il caso solito: la webcam è più lenta)
 		double late = percentile(diffs, 0.5);
 		double cur = (double)obs_source_get_sync_offset(mic) / 1e6;
@@ -309,20 +310,20 @@ private:
 		int n = (int)std::lround(std::fabs(now));
 		QString micName = QString::fromUtf8(obs_source_get_name(mic));
 		double spread = percentile(diffs, 0.8) - percentile(diffs, 0.2);
-		QString warn = spread > 60 ? QString::fromUtf8("<br><span style='color:#FFC83D'>La misura era un po' ballerina: "
+		QString warn = spread > 60 ? TR("<br><span style='color:#FFC83D'>La misura era un po' ballerina: "
 								  "se vuoi, rifalla col telefono più fermo.</span>")
 					   : QString();
 		if (n < 20) {
-			info->setText(QString::fromUtf8("<span style='color:#3ddc84'><b>Webcam e microfono sono già "
+			info->setText(TR("<span style='color:#3ddc84'><b>Webcam e microfono sono già "
 							 "sincronizzati.</b></span> Non serve cambiare niente.") +
 				      warn);
 			apply->setVisible(false);
 			return;
 		}
-		QString what = now < 0 ? QString::fromUtf8("Il microfono «%1» arriva <b>%2 ms prima</b> della webcam.")
-				       : QString::fromUtf8("Il microfono «%1» arriva <b>%2 ms dopo</b> la webcam.");
+		QString what = now < 0 ? TR("Il microfono «%1» arriva <b>%2 ms prima</b> della webcam.")
+				       : TR("Il microfono «%1» arriva <b>%2 ms dopo</b> la webcam.");
 		info->setText(what.arg(micName.toHtmlEscaped()).arg(n) +
-			      QString::fromUtf8("<br>Vuoi applicare la correzione? Il ritardo del microfono diventa "
+			      TR("<br>Vuoi applicare la correzione? Il ritardo del microfono diventa "
 						"<b>%1 ms</b> (Proprietà audio avanzate → Ritardo di sincronizzazione).")
 				      .arg((int)std::llround(target)) +
 			      warn);
@@ -335,7 +336,7 @@ private:
 			return;
 		obs_source_set_sync_offset(mic, (int64_t)std::llround(target) * 1000000LL);
 		apply->setVisible(false);
-		info->setText(QString::fromUtf8("<span style='color:#3ddc84'><b>Fatto:</b></span> ritardo del microfono «%1» "
+		info->setText(TR("<span style='color:#3ddc84'><b>Fatto:</b></span> ritardo del microfono «%1» "
 						 "impostato a %2 ms. Webcam e microfono ora sono sincronizzati.")
 				      .arg(QString::fromUtf8(obs_source_get_name(mic)).toHtmlEscaped())
 				      .arg((int)std::llround(target)));

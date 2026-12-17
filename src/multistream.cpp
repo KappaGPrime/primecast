@@ -1,3 +1,4 @@
+#include "i18n.hpp"
 #include "multistream.hpp"
 
 #include "auth.hpp"
@@ -95,9 +96,9 @@ QJsonObject getJson(const std::string &method, const std::string &url, const QSt
 		QJsonObject e = o.value("error").toObject();
 		QString reason = e.value("errors").toArray().at(0).toObject().value("reason").toString();
 		if (reason == "liveStreamingNotEnabled")
-			err = QString::fromUtf8("dirette non attive sul canale (attivale su youtube.com/features)");
+			err = TR("dirette non attive sul canale (attivale su youtube.com/features)");
 		else if (reason == "quotaExceeded")
-			err = QString::fromUtf8("limite giornaliero di YouTube finito");
+			err = TR("limite giornaliero di YouTube finito");
 		else
 			err = !r.error.empty() ? QString::fromStdString(r.error)
 					       : e.value("message").toString().isEmpty() ? QString("errore %1").arg(r.status)
@@ -121,7 +122,7 @@ bool ingest(const QString &p, QString &server, QString &key, QString &broadcast,
 		QJsonObject out;
 		if (!Twitch::instance().helix("GET", "streams/key?broadcaster_id=" + linked::channelId("twitch"),
 					      QJsonObject(), &out)) {
-			err = QString::fromUtf8("Twitch non dà la chiave: premi «Ricollega» su Twitch");
+			err = TR("Twitch non dà la chiave: premi «Ricollega» su Twitch");
 			return false;
 		}
 		key = out.value("data").toArray().at(0).toObject().value("stream_key").toString();
@@ -135,7 +136,7 @@ bool ingest(const QString &p, QString &server, QString &key, QString &broadcast,
 		key = s.value("key").toString().trimmed();
 		if (server.isEmpty() || key.isEmpty()) {
 			if (err.isEmpty())
-				err = QString::fromUtf8("Kick non ha dato la chiave");
+				err = TR("Kick non ha dato la chiave");
 			return false;
 		}
 		if (!server.contains("://"))
@@ -169,7 +170,7 @@ bool ingest(const QString &p, QString &server, QString &key, QString &broadcast,
 	server = ing.value("rtmpsIngestionAddress").toString();
 	if (server.isEmpty())
 		server = ing.value("ingestionAddress").toString();
-	QString title = QString::fromUtf8("Diretta di ") + Auth::instance().displayName();
+	QString title = TR("Diretta di ") + Auth::instance().displayName();
 	{
 		// stesso titolo della diretta su Twitch, se c'è
 		Twitch::Channel ch = Twitch::instance().linked() ? Twitch::instance().channel() : Twitch::Channel();
@@ -214,7 +215,7 @@ void startOne(const QString &p, int gen)
 			if (!venc || !aenc) {
 				if (main)
 					obs_output_release(main);
-				states[p] = QString::fromUtf8("✗ codifica di OBS non condivisibile (togli «Enhanced Broadcasting»)");
+				states[p] = TR("✗ codifica di OBS non condivisibile (togli «Enhanced Broadcasting»)");
 				return;
 			}
 			obs_data_t *ss = obs_data_create();
@@ -237,7 +238,7 @@ void startOne(const QString &p, int gen)
 				obs_log(LOG_INFO, "multistream: in diretta anche su %s", p.toUtf8().constData());
 			} else {
 				const char *le = obs_output_get_last_error(e.output);
-				states[p] = QString::fromUtf8("✗ non parte") + (le ? QString(" (") + le + ")" : QString());
+				states[p] = TR("✗ non parte") + (le ? QString(" (") + le + ")" : QString());
 			}
 			extras.push_back(e);
 		});
@@ -256,7 +257,7 @@ void onStreamingStarted()
 		QString p = pc;
 		if (p == mainP || !linked::multistream(p) || !linked::has(p))
 			continue;
-		states[p] = QString::fromUtf8("in partenza…");
+		states[p] = TR("in partenza…");
 		startOne(p, generation);
 	}
 }
@@ -303,9 +304,9 @@ QString statusText()
 
 QWidget *section(QWidget *parent)
 {
-	auto *box = new QGroupBox(QString::fromUtf8("Account collegati (chat unificata e multistream)"), parent);
+	auto *box = new QGroupBox(TR("Account collegati (chat unificata e multistream)"), parent);
 	auto *v = new QVBoxLayout(box);
-	auto *intro = new QLabel(QString::fromUtf8(
+	auto *intro = new QLabel(TR(
 		"Collega le altre piattaforme: le loro chat finiscono nel pannello «Chat unificata» e, con la spunta, "
 		"quando avvii la diretta in OBS parte anche lì (stessa codifica: al PC non pesa di più, serve solo più "
 		"connessione in uscita). L'account con cui sei entrato non cambia."),
@@ -326,7 +327,7 @@ QWidget *section(QWidget *parent)
 		auto *state = new QLabel(box);
 		state->setMinimumWidth(180);
 		auto *btn = new QPushButton(box);
-		auto *multi = new QCheckBox(QString::fromUtf8("Manda la diretta anche qui"), box);
+		auto *multi = new QCheckBox(TR("Manda la diretta anche qui"), box);
 		multi->setChecked(linked::multistream(p));
 		QObject::connect(multi, &QCheckBox::toggled, box, [p](bool on) { linked::setMultistream(p, on); });
 		QPointer<QWidget> self(box);
@@ -363,12 +364,12 @@ QWidget *section(QWidget *parent)
 			QString n = linked::name(r.p);
 			r.state->setText("<b>" + label(r.p) + "</b>: " +
 					 (has ? n.toHtmlEscaped() + (main ? QString::fromUtf8(" (account principale)") : QString())
-					      : QString::fromUtf8("non collegato")));
+					      : TR("non collegato")));
 			r.btn->setVisible(!main);
 			r.btn->setText(has ? (r.p == "twitch" ? QString::fromUtf8("Ricollega") : QString::fromUtf8("Scollega"))
 					   : QString::fromUtf8("Collega"));
 			r.multi->setEnabled(has && r.p != mainP);
-			r.multi->setToolTip(r.p == mainP ? QString::fromUtf8("OBS manda già la diretta qui (Impostazioni → Stream)")
+			r.multi->setToolTip(r.p == mainP ? TR("OBS manda già la diretta qui (Impostazioni → Stream)")
 							 : QString());
 		}
 		status->setText(statusText());

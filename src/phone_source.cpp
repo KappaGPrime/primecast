@@ -1,3 +1,4 @@
+#include "i18n.hpp"
 #include "phone_source.hpp"
 #include <algorithm>
 #include <util/platform.h>
@@ -283,7 +284,7 @@ void showLost(PhoneSource *s, const std::string &phoneName)
 		p.setFont(f);
 		p.setPen(QColor(230, 231, 238));
 		p.drawText(img.rect().adjusted(0, (int)h / 8, 0, 0), Qt::AlignCenter,
-			   QString::fromUtf8("%1 si sta ricollegando…").arg(QString::fromStdString(phoneName)));
+			   TR("%1 si sta ricollegando…").arg(QString::fromStdString(phoneName)));
 	}
 	struct obs_source_frame frame = {};
 	frame.format = VIDEO_FORMAT_BGRA;

@@ -1,3 +1,4 @@
+#include "i18n.hpp"
 #include "close_button.hpp"
 #include <QHBoxLayout>
 #include <QDateTime>
@@ -160,7 +161,7 @@ UnifiedChatDock::UnifiedChatDock(QWidget *parent) : QWidget(parent)
 {
 	auto *layout = new QVBoxLayout(this);
 	layout->setContentsMargins(0, 0, 0, 0);
-	hint = new QLabel(QString::fromUtf8("Collega le piattaforme da Prime Broadcaster → Impostazioni → Account collegati: "
+	hint = new QLabel(TR("Collega le piattaforme da Prime Broadcaster → Impostazioni → Account collegati: "
 					    "qui compaiono le loro chat insieme."),
 			  this);
 	hint->setWordWrap(true);

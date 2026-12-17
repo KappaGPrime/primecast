@@ -1,3 +1,4 @@
+#include "i18n.hpp"
 #include "discord.hpp"
 #include "discord_tracker.hpp"
 
@@ -213,22 +214,22 @@ QString statusText(const Snapshot &s)
 {
 	switch (s.status) {
 	case Status::NoDiscord:
-		return QString::fromUtf8("Discord non è aperto (o è chiuso nella barra delle applicazioni).");
+		return TR("Discord non è aperto (o è chiuso nella barra delle applicazioni).");
 	case Status::Minimized:
-		return QString::fromUtf8(
+		return TR(
 			"Discord è ridotto a icona: riaprilo, OBS non vede le finestre ridotte a icona.");
 	case Status::NoCall:
-		return QString::fromUtf8(
+		return TR(
 			"Discord è aperto, ma non vedo una chiamata. Entra in chiamata e lascia "
 			"visibile la finestra con i riquadri (anche dietro ad altre finestre va bene).");
 	case Status::InCall: {
 		int people = 0, streams = 0;
 		for (const Tile &t : s.tiles)
 			(t.stream ? streams : people)++;
-		QString txt = QString::fromUtf8("In chiamata: %1 riquadri").arg(people);
+		QString txt = TR("In chiamata: %1 riquadri").arg(people);
 		if (streams)
 			txt += QString::fromUtf8(", %1 condivisioni dello schermo").arg(streams);
-		return txt + QString::fromUtf8(" (lettura in %1 ms).").arg(s.readMs);
+		return txt + TR(" (lettura in %1 ms).").arg(s.readMs);
 	}
 	default:
 		return QString::fromUtf8("Cerco Discord…");
@@ -241,7 +242,7 @@ class Panel : public QWidget {
 public:
 	explicit Panel(QWidget *parent) : QWidget(parent, Qt::Window)
 	{
-		setWindowTitle(QString::fromUtf8("Discord · Prime Broadcaster"));
+		setWindowTitle(TR("Discord · Prime Broadcaster"));
 		resize(780, 640);
 		auto *outer = new QVBoxLayout(this);
 
@@ -254,14 +255,14 @@ public:
 		auto *top = new QHBoxLayout();
 		top->addWidget(status, 1);
 		undoBtn = new QPushButton();
-		undoBtn->setToolTip(QString::fromUtf8("Torna indietro di un passo (fino a 10)"));
+		undoBtn->setToolTip(TR("Torna indietro di un passo (fino a 10)"));
 		connect(undoBtn, &QPushButton::clicked, this, [this] {
 			undoPop();
 			refresh(true);
 		});
 		top->addWidget(undoBtn);
-		auto *reread = new QPushButton(QString::fromUtf8("⟳ Rileggi Discord"));
-		reread->setToolTip(QString::fromUtf8("Rilegge subito chi è in chiamata e dove"));
+		auto *reread = new QPushButton(TR("⟳ Rileggi Discord"));
+		reread->setToolTip(TR("Rilegge subito chi è in chiamata e dove"));
 		connect(reread, &QPushButton::clicked, this, [] { readNow(); });
 		top->addWidget(reread);
 		outer->addLayout(top);
@@ -291,7 +292,7 @@ public:
 
 		// --- Chiamata ---
 		QVBoxLayout *cl = page(QString::fromUtf8("Chiamata"));
-		cl->addWidget(note(QString::fromUtf8(
+		cl->addWidget(note(TR(
 			"Chi è in chiamata adesso. «Aggiungi alla scena» crea un posto per quella persona nella scena "
 			"attuale. Per ogni condivisione dello schermo scegli come vederla nella griglia automatica: grande, "
 			"piccola insieme alle webcam, oppure non mostrarla. Le condivisioni compaiono solo dopo che in "
@@ -303,33 +304,33 @@ public:
 		// --- Posti ---
 		QVBoxLayout *pl = page(QString::fromUtf8("Posti"));
 		auto *pb = new QHBoxLayout();
-		auto *autoGrid = new QPushButton(QString::fromUtf8("Crea griglia automatica…"));
+		auto *autoGrid = new QPushButton(TR("Crea griglia automatica…"));
 		connect(autoGrid, &QPushButton::clicked, this, [this] { autoGridDialog(); });
-		auto *addEmpty = new QPushButton(QString::fromUtf8("Aggiungi un posto"));
+		auto *addEmpty = new QPushButton(TR("Aggiungi un posto"));
 		connect(addEmpty, &QPushButton::clicked, this, [this] {
-			undoPush(QString::fromUtf8("Aggiungi un posto"));
+			undoPush(TR("Aggiungi un posto"));
 			if (!createPlace(QString::fromUtf8("Discord · Posto"), std::string(), 0)) {
 				undoPop();
 				QMessageBox::warning(this, windowTitle(),
-						     QString::fromUtf8("Scegli prima una scena in OBS."));
+						     TR("Scegli prima una scena in OBS."));
 			}
 			refresh(true);
 		});
-		auto *grid = new QPushButton(QString::fromUtf8("Rimetti in griglia (scena attuale)"));
+		auto *grid = new QPushButton(TR("Rimetti in griglia (scena attuale)"));
 		connect(grid, &QPushButton::clicked, this, [this] { arrange(); });
 		pb->addWidget(autoGrid);
 		pb->addWidget(addEmpty);
 		pb->addWidget(grid);
 		pb->addStretch(1);
 		pl->addLayout(pb);
-		pl->addWidget(note(QString::fromUtf8(
+		pl->addWidget(note(TR(
 			"«Crea griglia automatica» fa una scena nuova che si sistema da sola. «Aggiungi un posto» mette un "
 			"riquadro nella scena attuale. «Rimetti in griglia» allinea i posti della scena attuale (se non ti "
 			"piace, «↶ Annulla» in alto).")));
 		placesGrid = new QGridLayout();
 		placesGrid->setColumnStretch(6, 1); // le colonne restano strette, lo spazio in più va in fondo
 		pl->addLayout(placesGrid);
-		pl->addWidget(note(QString::fromUtf8(
+		pl->addWidget(note(TR(
 			"PERSONA: chi va in quel posto («— Posto vuoto —» lascia solo il numero; se scegli una persona che "
 			"è già in un altro posto, i due si scambiano). ASSEGNAZIONE: «🔒 Fisso» resta sempre a quella "
 			"persona, «↻ Si libera» passa a un altro se non rientra, «Come nelle Opzioni» segue la scheda "
@@ -339,10 +340,10 @@ public:
 		// --- Opzioni ---
 		QVBoxLayout *ol = page(QString::fromUtf8("Opzioni"));
 		{
-			auto *g = new QGroupBox(QString::fromUtf8("Posti automatici"));
+			auto *g = new QGroupBox(TR("Posti automatici"));
 			auto *gl = new QVBoxLayout(g);
 			auto *ar = new QHBoxLayout();
-			autoBox = new QCheckBox(QString::fromUtf8("Se la persona di un posto non rientra entro"));
+			autoBox = new QCheckBox(TR("Se la persona di un posto non rientra entro"));
 			autoMin = new QSpinBox();
 			autoMin->setRange(0, 120);
 			autoMin->setSpecialValueText(QString::fromUtf8("subito"));
@@ -357,24 +358,24 @@ public:
 			connect(autoMin, &QSpinBox::valueChanged, this, save);
 			ar->addWidget(autoBox);
 			ar->addWidget(autoMin);
-			ar->addWidget(new QLabel(QString::fromUtf8("il posto va a chi è in chiamata senza posto")));
+			ar->addWidget(new QLabel(TR("il posto va a chi è in chiamata senza posto")));
 			ar->addStretch(1);
 			gl->addLayout(ar);
-			gl->addWidget(note(QString::fromUtf8(
+			gl->addWidget(note(TR(
 				"Così non devi cambiare i posti a mano quando la gente entra ed esce. I posti vuoti si "
 				"riempiono subito. Vale per i posti con «Come nelle Opzioni»; quelli «🔒 Fisso» non cambiano "
 				"mai. Se Discord è chiuso o ridotto a icona il conto si ferma.")));
 			ol->addWidget(g);
 		}
 		{
-			auto *g = new QGroupBox(QString::fromUtf8("Condivisioni dello schermo nuove"));
+			auto *g = new QGroupBox(TR("Condivisioni dello schermo nuove"));
 			auto *gl = new QVBoxLayout(g);
 			auto *sr = new QHBoxLayout();
-			sr->addWidget(new QLabel(QString::fromUtf8("Nella griglia automatica, quando qualcuno condivide:")));
+			sr->addWidget(new QLabel(TR("Nella griglia automatica, quando qualcuno condivide:")));
 			auto *sd = new QComboBox();
-			sd->addItem(QString::fromUtf8("Non mostrarla"));
-			sd->addItem(QString::fromUtf8("Lasciala piccola"));
-			sd->addItem(QString::fromUtf8("Mettila grande"));
+			sd->addItem(TR("Non mostrarla"));
+			sd->addItem(TR("Lasciala piccola"));
+			sd->addItem(TR("Mettila grande"));
 			sd->setCurrentIndex(shareDefault());
 			connect(sd, &QComboBox::activated, this, [this](int i) {
 				setShareDefault(i);
@@ -383,21 +384,21 @@ public:
 			sr->addWidget(sd);
 			sr->addStretch(1);
 			gl->addLayout(sr);
-			gl->addWidget(note(QString::fromUtf8(
+			gl->addWidget(note(TR(
 				"Vale per chi condivide per la prima volta: ognuno poi lo cambi dalla scheda Chiamata e "
 				"resta così anche le volte dopo. Grande: la condivisione occupa quasi tutto e le webcam "
 				"vanno piccole intorno. Piccola: sta nella griglia come una webcam.")));
 			ol->addWidget(g);
 		}
 		{
-			auto *g = new QGroupBox(QString::fromUtf8("Configurazioni salvate"));
+			auto *g = new QGroupBox(TR("Configurazioni salvate"));
 			auto *gl = new QVBoxLayout(g);
 			auto *prl = new QHBoxLayout();
 			presets = new QComboBox();
 			presets->setMinimumWidth(200);
-			auto *load = new QPushButton(QString::fromUtf8("Carica"));
-			auto *savep = new QPushButton(QString::fromUtf8("Salva come…"));
-			auto *del = new QPushButton(QString::fromUtf8("Elimina"));
+			auto *load = new QPushButton(TR("Carica"));
+			auto *savep = new QPushButton(TR("Salva come…"));
+			auto *del = new QPushButton(TR("Elimina"));
 			connect(load, &QPushButton::clicked, this, [this] { loadPreset(); });
 			connect(savep, &QPushButton::clicked, this, [this] { savePreset(); });
 			connect(del, &QPushButton::clicked, this, [this] { deletePreset(); });
@@ -406,24 +407,24 @@ public:
 			prl->addWidget(savep);
 			prl->addWidget(del);
 			gl->addLayout(prl);
-			gl->addWidget(note(QString::fromUtf8(
+			gl->addWidget(note(TR(
 				"Salva chi è in quale posto (es. «Serata Minecraft») e lo rimetti con «Carica». I posti "
 				"che mancano si ricreano nella scena attuale.")));
 			ol->addWidget(g);
 		}
 		{
-			auto *g = new QGroupBox(QString::fromUtf8("Sicurezza"));
+			auto *g = new QGroupBox(TR("Sicurezza"));
 			auto *gl = new QVBoxLayout(g);
-			delay = new QCheckBox(QString::fromUtf8("Ritardo di sicurezza (consigliato)"));
+			delay = new QCheckBox(TR("Ritardo di sicurezza (consigliato)"));
 			delay->setChecked(safetyDelay());
 			connect(delay, &QCheckBox::toggled, this, [](bool on) { setSafetyDelay(on); });
 			gl->addWidget(delay);
-			gl->addWidget(note(QString::fromUtf8(
+			gl->addWidget(note(TR(
 				"Il video di Discord va in onda 3 fotogrammi dopo: così quando la griglia di Discord si "
 				"sposta il controllo arriva prima e non si vede mai la persona sbagliata.")));
 			ol->addWidget(g);
 		}
-		ol->addWidget(note(QString::fromUtf8(
+		ol->addWidget(note(TR(
 			"Come funziona: entra in chiamata su Discord e lascia aperta la finestra con i riquadri (anche dietro "
 			"ad altre finestre). Ogni posto mostra sempre la stessa persona (riconosciuta dallo username "
 			"Discord), anche quando qualcuno entra o esce e la griglia di Discord si sposta. Nessuno deve "
@@ -507,8 +508,8 @@ private:
 	{
 		box->blockSignals(true);
 		box->clear();
-		box->addItem(QString::fromUtf8("— Posto vuoto —"), QString::fromUtf8(EMPTY));
-		box->addItem(QString::fromUtf8("✖ Togli questo posto"), QString::fromUtf8(REMOVE));
+		box->addItem(TR("— Posto vuoto —"), QString::fromUtf8(EMPTY));
+		box->addItem(TR("✖ Togli questo posto"), QString::fromUtf8(REMOVE));
 		box->insertSeparator(2);
 		std::vector<std::string> seen;
 		for (const Tile &t : callTiles) {
@@ -539,7 +540,7 @@ private:
 					if (shareMode(t->username) == 2 && t->w < 1000)
 						who = QString::fromStdString(t->display.empty() ? t->username : t->display);
 			if (!who.isEmpty())
-				shareTip->setText(QString::fromUtf8(
+				shareTip->setText(TR(
 							  "La condivisione di %1 in Discord è piccola, quindi messa grande si vede "
 							  "sgranata. Per averla nitida cliccaci sopra in Discord (così Discord la "
 							  "mostra in grande), oppure mettila «Piccola».")
@@ -567,18 +568,18 @@ private:
 			callTiles = snap->tiles;
 			clearLayout(callLay);
 			if (snap->tiles.empty())
-				callLay->addWidget(new QLabel(QString::fromUtf8("Nessuno (o Discord non visibile).")));
+				callLay->addWidget(new QLabel(TR("Nessuno (o Discord non visibile).")));
 			for (const Tile &t : snap->tiles) {
 				auto *row = new QHBoxLayout();
 				QString label = tileLabel(t);
 				if (t.stream)
-					label += QString::fromUtf8(" · condivide lo schermo");
+					label += TR(" · condivide lo schermo");
 				// il tasto subito dopo il nome (si sposta solo se il nome è lungo) e mai schiacciato
 				row->addWidget(new QLabel(label), 0);
 				row->addSpacing(12);
 				bool already = std::find(placed.begin(), placed.end(), t.key()) != placed.end();
-				auto *add = new QPushButton(already ? QString::fromUtf8("Già in un posto")
-								    : QString::fromUtf8("Aggiungi alla scena"));
+				auto *add = new QPushButton(already ? TR("Già in un posto")
+								    : TR("Aggiungi alla scena"));
 				add->setEnabled(!already);
 				std::string user = t.username;
 				int kind = t.stream ? 1 : 0;
@@ -587,11 +588,11 @@ private:
 								  : QString::fromStdString(t.display)) +
 					       (t.stream ? QString::fromUtf8(" (schermo)") : QString());
 				connect(add, &QPushButton::clicked, this, [this, name, user, kind] {
-					undoPush(QString::fromUtf8("Aggiungi alla scena"));
+					undoPush(TR("Aggiungi alla scena"));
 					if (!createPlace(name, user, kind) && undoPop())
 						QMessageBox::warning(
 							this, windowTitle(),
-							QString::fromUtf8("Scegli prima una scena in OBS."));
+							TR("Scegli prima una scena in OBS."));
 					refresh(true);
 				});
 				add->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
@@ -599,9 +600,9 @@ private:
 				if (t.stream) {
 					// come mostrarla nella griglia automatica
 					auto *sm = new QComboBox();
-					sm->addItem(QString::fromUtf8("Griglia: non mostrare"));
-					sm->addItem(QString::fromUtf8("Griglia: piccola"));
-					sm->addItem(QString::fromUtf8("Griglia: grande"));
+					sm->addItem(TR("Griglia: non mostrare"));
+					sm->addItem(TR("Griglia: piccola"));
+					sm->addItem(TR("Griglia: grande"));
 					sm->setCurrentIndex(shareMode(t.username));
 					sm->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
 					std::string su = t.username;
@@ -623,7 +624,7 @@ private:
 			rows.clear();
 			if (srcs.empty())
 				placesGrid->addWidget(
-					new QLabel(QString::fromUtf8(
+					new QLabel(TR(
 						"Nessun posto. Premi «Crea griglia automatica…», oppure «Aggiungi alla scena» nella "
 						"scheda Chiamata.")),
 					0, 0, 1, 6);
@@ -657,25 +658,25 @@ private:
 				row.user->setMinimumWidth(150);
 				row.user->lineEdit()->setPlaceholderText(QString::fromUtf8("username Discord"));
 				row.kind = new QComboBox();
-				row.kind->addItem(QString::fromUtf8("Webcam"));
-				row.kind->addItem(QString::fromUtf8("Schermo"));
+				row.kind->addItem(TR("Webcam"));
+				row.kind->addItem(TR("Schermo"));
 				row.kind->setCurrentIndex(settingInt(s, "kind") == 1 ? 1 : 0);
 				row.state = new QLabel();
 				auto *mode = new QComboBox();
 				QString after = autoAssignMinutes() > 0
-							? QString::fromUtf8(" dopo %1 min").arg(autoAssignMinutes())
+							? TR(" dopo %1 min").arg(autoAssignMinutes())
 							: QString::fromUtf8(" subito");
-				mode->addItem(autoAssignOn() ? QString::fromUtf8("Come nelle Opzioni (si libera)")
-							     : QString::fromUtf8("Come nelle Opzioni (fisso)"));
-				mode->addItem(QString::fromUtf8("↻ Si libera") + after);
-				mode->addItem(QString::fromUtf8("🔒 Fisso"));
-				mode->setToolTip(QString::fromUtf8(
+				mode->addItem(autoAssignOn() ? TR("Come nelle Opzioni (si libera)")
+							     : TR("Come nelle Opzioni (fisso)"));
+				mode->addItem(TR("↻ Si libera") + after);
+				mode->addItem(TR("🔒 Fisso"));
+				mode->setToolTip(TR(
 					"🔒 Fisso: resta sempre a questa persona. ↻ Si libera: se non rientra in tempo il posto va "
 					"a chi è in chiamata senza posto. Come nelle Opzioni: segue «Posti automatici»."));
 				mode->setCurrentIndex(std::clamp(settingInt(s, "assign_mode"), 0, 2));
 				auto *props = new QToolButton();
 				props->setText(QString::fromUtf8("⚙"));
-				props->setToolTip(QString::fromUtf8("Proprietà del posto (immagini, colori, scritta)"));
+				props->setToolTip(TR("Proprietà del posto (immagini, colori, scritta)"));
 				std::string srcName = row.name;
 				QComboBox *ub = row.user;
 				int rowNo = r; // la riga 0 è l'intestazione
@@ -689,7 +690,7 @@ private:
 						emptyPlace(srcName, rowNo);
 						return;
 					}
-					undoPush(QString::fromUtf8("Persona in «%1»").arg(QString::fromStdString(srcName)));
+					undoPush(TR("Persona in «%1»").arg(QString::fromStdString(srcName)));
 					applyUser(srcName, d.toStdString());
 					refresh(true);
 				});
@@ -705,7 +706,7 @@ private:
 						obs_source_release(cur);
 					if (same)
 						return;
-					undoPush(QString::fromUtf8("Persona in «%1»").arg(QString::fromStdString(srcName)));
+					undoPush(TR("Persona in «%1»").arg(QString::fromStdString(srcName)));
 					applyUser(srcName, d.toStdString());
 				});
 				connect(row.kind, &QComboBox::activated, this, [this, srcName](int i) {
@@ -738,7 +739,7 @@ private:
 					// condivisione automatica: quella che guardi in Discord, la più grande per prima
 					row.user->hide();
 					row.kind->setEnabled(false);
-					auto *info = new QLabel(QString::fromUtf8("Automatica (la scegli nella scheda Chiamata)"));
+					auto *info = new QLabel(TR("Automatica (la scegli nella scheda Chiamata)"));
 					info->setStyleSheet("color: gray;");
 					placesGrid->addWidget(info, r, 1);
 				} else {
@@ -826,7 +827,7 @@ private:
 	void removePlace(const std::string &srcName)
 	{
 		if (QMessageBox::question(this, windowTitle(),
-					  QString::fromUtf8("Togliere «%1» da tutte le scene?")
+					  TR("Togliere «%1» da tutte le scene?")
 						  .arg(QString::fromStdString(srcName))) == QMessageBox::Yes) {
 			undoPush(QString::fromUtf8("Togli «%1»").arg(QString::fromStdString(srcName)));
 			if (obs_source_t *src = obs_get_source_by_name(srcName.c_str())) {
@@ -847,16 +848,16 @@ private:
 				people.push_back(&t);
 
 		QDialog dlg(this);
-		dlg.setWindowTitle(QString::fromUtf8("Griglia automatica di Discord"));
+		dlg.setWindowTitle(TR("Griglia automatica di Discord"));
 		auto *v = new QVBoxLayout(&dlg);
-		auto *intro = new QLabel(QString::fromUtf8(
+		auto *intro = new QLabel(TR(
 			"Creo una scena nuova «Discord · Griglia» con i posti numerati. Ogni posto resta legato alla persona "
 			"che scegli (la cambi quando vuoi dalla tendina nel pannello). Le condivisioni dello schermo si "
 			"aggiungono da sole: quella che guardi in Discord va grande e le webcam si mettono piccole intorno."));
 		intro->setWordWrap(true);
 		v->addWidget(intro);
 		auto *top = new QHBoxLayout();
-		top->addWidget(new QLabel(QString::fromUtf8("Quanti posti?")));
+		top->addWidget(new QLabel(TR("Quanti posti?")));
 		auto *count = new QSpinBox();
 		count->setRange(1, 25);
 		count->setValue(people.empty() ? 4 : (int)people.size());
@@ -883,7 +884,7 @@ private:
 				b->setEditable(true);
 				b->setInsertPolicy(QComboBox::NoInsert);
 				b->setMinimumWidth(240);
-				b->addItem(QString::fromUtf8("— Posto vuoto —"), QString());
+				b->addItem(TR("— Posto vuoto —"), QString());
 				for (const Tile *t : people)
 					b->addItem(tileLabel(*t), QString::fromStdString(t->username));
 				b->setCurrentIndex(i < (int)people.size() ? i + 1 : 0);
@@ -894,7 +895,7 @@ private:
 		rebuild();
 		connect(count, &QSpinBox::valueChanged, &dlg, [&](int) { rebuild(); });
 		auto *ar = new QHBoxLayout();
-		auto *autoChk = new QCheckBox(QString::fromUtf8("Posti automatici: se la persona non rientra entro"));
+		auto *autoChk = new QCheckBox(TR("Posti automatici: se la persona non rientra entro"));
 		auto *autoSpin = new QSpinBox();
 		autoSpin->setRange(0, 120);
 		autoSpin->setSpecialValueText(QString::fromUtf8("subito"));
@@ -903,12 +904,12 @@ private:
 		autoSpin->setValue(autoAssignMinutes());
 		ar->addWidget(autoChk);
 		ar->addWidget(autoSpin);
-		ar->addWidget(new QLabel(QString::fromUtf8("il posto va a un altro")));
+		ar->addWidget(new QLabel(TR("il posto va a un altro")));
 		ar->addStretch(1);
 		v->addLayout(ar);
 		auto *bb = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
-		bb->button(QDialogButtonBox::Ok)->setText(QString::fromUtf8("Crea la griglia"));
-		bb->button(QDialogButtonBox::Cancel)->setText(QString::fromUtf8("Annulla"));
+		bb->button(QDialogButtonBox::Ok)->setText(TR("Crea la griglia"));
+		bb->button(QDialogButtonBox::Cancel)->setText(TR("Annulla"));
 		connect(bb, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
 		connect(bb, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
 		v->addWidget(bb);
@@ -926,15 +927,15 @@ private:
 			users.push_back(tracker::normalizeUser(d.toStdString()));
 		}
 		QString sceneName;
-		undoPush(QString::fromUtf8("Crea griglia automatica"));
+		undoPush(TR("Crea griglia automatica"));
 		if (!createAutoGrid(users, sceneName)) {
 			undoPop();
-			QMessageBox::warning(this, windowTitle(), QString::fromUtf8("Non sono riuscito a creare la scena."));
+			QMessageBox::warning(this, windowTitle(), TR("Non sono riuscito a creare la scena."));
 			return;
 		}
 		QMessageBox::information(
 			this, windowTitle(),
-			QString::fromUtf8("Ho creato la scena «%1» con %2 posti. Passaci sopra quando vuoi, oppure "
+			TR("Ho creato la scena «%1» con %2 posti. Passaci sopra quando vuoi, oppure "
 					  "aggiungila dentro un'altra scena (fonte «Scena»).")
 				.arg(sceneName)
 				.arg((int)users.size()));
@@ -956,9 +957,9 @@ private:
 		int n = (int)items.size();
 		if (n == 0) {
 			QMessageBox::information(this, windowTitle(),
-						 QString::fromUtf8("Nella scena attuale non ci sono posti Discord."));
+						 TR("Nella scena attuale non ci sono posti Discord."));
 		} else {
-			undoPush(QString::fromUtf8("Rimetti in griglia"));
+			undoPush(TR("Rimetti in griglia"));
 			refreshUndo();
 			int cols = (int)std::ceil(std::sqrt((double)n));
 			int rowsN = (n + cols - 1) / cols;
@@ -984,7 +985,7 @@ private:
 		bool ok = false;
 		QString name =
 			QInputDialog::getText(this, windowTitle(),
-					      QString::fromUtf8("Nome della configurazione (es. Serata Minecraft):"),
+					      TR("Nome della configurazione (es. Serata Minecraft):"),
 					      QLineEdit::Normal, presets->currentText(), &ok)
 				.trimmed();
 		if (!ok || name.isEmpty())
@@ -1038,7 +1039,7 @@ private:
 		if (created)
 			QMessageBox::information(
 				this, windowTitle(),
-				QString::fromUtf8("Ho aggiunto %1 posti mancanti nella scena attuale.").arg(created));
+				TR("Ho aggiunto %1 posti mancanti nella scena attuale.").arg(created));
 		refresh(true);
 	}
 
@@ -1048,7 +1049,7 @@ private:
 		if (name.isEmpty())
 			return;
 		if (QMessageBox::question(this, windowTitle(),
-					  QString::fromUtf8("Eliminare la configurazione «%1»?").arg(name)) !=
+					  TR("Eliminare la configurazione «%1»?").arg(name)) !=
 		    QMessageBox::Yes)
 			return;
 		QJsonObject cfg = loadConfig();

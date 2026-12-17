@@ -1,3 +1,4 @@
+#include "i18n.hpp"
 #include "updater.hpp"
 
 #include "config.hpp"
@@ -50,19 +51,19 @@ void install(const QString &file)
 					  {"-NoProfile", "-WindowStyle", "Hidden", "-ExecutionPolicy", "Bypass", "-Command", ps});
 	if (!ok) {
 		QMessageBox::warning(mainWindow(), QString::fromUtf8("Prime Broadcaster"),
-				     QString::fromUtf8("Non riesco a preparare l'installazione. Il file è qui:\n%1").arg(file));
+				     TR("Non riesco a preparare l'installazione. Il file è qui:\n%1").arg(file));
 		return;
 	}
 	QMessageBox box(mainWindow());
-	box.setWindowTitle(QString::fromUtf8("Aggiornamento pronto"));
-	box.setText(QString::fromUtf8("L'aggiornamento è scaricato. Si installa da solo appena chiudi OBS: poi riaprilo."));
-	auto *now = box.addButton(QString::fromUtf8("Chiudi OBS adesso"), QMessageBox::AcceptRole);
-	box.addButton(QString::fromUtf8("Più tardi"), QMessageBox::RejectRole);
+	box.setWindowTitle(TR("Aggiornamento pronto"));
+	box.setText(TR("L'aggiornamento è scaricato. Si installa da solo appena chiudi OBS: poi riaprilo."));
+	auto *now = box.addButton(TR("Chiudi OBS adesso"), QMessageBox::AcceptRole);
+	box.addButton(TR("Più tardi"), QMessageBox::RejectRole);
 	box.exec();
 	if (box.clickedButton() == now) {
 		if (obs_frontend_streaming_active() || obs_frontend_recording_active()) {
 			QMessageBox::information(mainWindow(), QString::fromUtf8("Prime Broadcaster"),
-						 QString::fromUtf8("Sei in diretta o stai registrando: chiudi OBS quando hai finito, "
+						 TR("Sei in diretta o stai registrando: chiudi OBS quando hai finito, "
 								   "l'aggiornamento si installa allora."));
 			return;
 		}
@@ -75,9 +76,9 @@ void download(const QString &url)
 {
 	QString dir = QStandardPaths::writableLocation(QStandardPaths::TempLocation);
 	QString file = dir + "/PrimeBroadcaster-Setup-aggiornamento.exe";
-	auto *dlg = new QProgressDialog(QString::fromUtf8("Scarico l'aggiornamento di Prime Broadcaster…"),
+	auto *dlg = new QProgressDialog(TR("Scarico l'aggiornamento di Prime Broadcaster…"),
 					QString::fromUtf8("Annulla"), 0, 100, mainWindow());
-	dlg->setWindowTitle(QString::fromUtf8("Prime Broadcaster"));
+	dlg->setWindowTitle(TR("Prime Broadcaster"));
 	dlg->setMinimumDuration(0);
 	dlg->setValue(0);
 	auto cancelled = std::make_shared<std::atomic<bool>>(false);
@@ -98,7 +99,7 @@ void download(const QString &url)
 				return;
 			if (!r.ok()) {
 				QMessageBox::warning(mainWindow(), QString::fromUtf8("Prime Broadcaster"),
-						     QString::fromUtf8("Aggiornamento non scaricato (%1). Riprovo al prossimo avvio.")
+						     TR("Aggiornamento non scaricato (%1). Riprovo al prossimo avvio.")
 							     .arg(QString::fromStdString(r.error.empty() ? "errore " + std::to_string(r.status)
 													  : r.error)));
 				return;
@@ -128,12 +129,12 @@ void checkLater()
 			obs_log(LOG_INFO, "aggiornamento disponibile: %s", sha.left(9).toUtf8().constData());
 			QMetaObject::invokeMethod(qApp, [setup]() {
 				QMessageBox box(mainWindow());
-				box.setWindowTitle(QString::fromUtf8("Prime Broadcaster"));
-				box.setText(QString::fromUtf8("C'è una versione nuova di Prime Broadcaster. Aggiorno adesso?"));
-				box.setInformativeText(QString::fromUtf8(
+				box.setWindowTitle(TR("Prime Broadcaster"));
+				box.setText(TR("C'è una versione nuova di Prime Broadcaster. Aggiorno adesso?"));
+				box.setInformativeText(TR(
 					"Si scarica in un attimo; poi si installa da sola quando chiudi OBS."));
-				auto *yes = box.addButton(QString::fromUtf8("Aggiorna"), QMessageBox::AcceptRole);
-				box.addButton(QString::fromUtf8("Più tardi"), QMessageBox::RejectRole);
+				auto *yes = box.addButton(TR("Aggiorna"), QMessageBox::AcceptRole);
+				box.addButton(TR("Più tardi"), QMessageBox::RejectRole);
 				box.exec();
 				if (box.clickedButton() == yes)
 					download(setup);

@@ -1,3 +1,4 @@
+#include "i18n.hpp"
 #include "discord.hpp"
 #include "discord_tracker.hpp"
 
@@ -868,7 +869,7 @@ void rebuildStyles(DSource *s)
 	}
 	std::string name = c.user.empty() ? std::string() : displayNameFor(c.user);
 	QString text = QString::fromStdString(c.text);
-	text.replace("{nome}", c.user.empty() ? QString::fromUtf8("Scegli la persona") : QString::fromStdString(name));
+	text.replace("{nome}", c.user.empty() ? TR("Scegli la persona") : QString::fromStdString(name));
 	// posto vuoto: solo il suo numero, grande
 	bool number = c.user.empty() && c.slot > 0 && !c.shareAuto;
 	if (number)
@@ -1317,19 +1318,19 @@ QString stateText(SourceState st)
 {
 	switch (st) {
 	case SourceState::NoUser:
-		return QString::fromUtf8("Nessuna persona scelta");
+		return TR("Nessuna persona scelta");
 	case SourceState::Live:
-		return QString::fromUtf8("In onda");
+		return TR("In onda");
 	case SourceState::CamOff:
 		return QString::fromUtf8("Webcam spenta");
 	case SourceState::Absent:
-		return QString::fromUtf8("Non è in chiamata");
+		return TR("Non è in chiamata");
 	case SourceState::Waiting:
-		return QString::fromUtf8("Griglia in movimento: in attesa di conferma");
+		return TR("Griglia in movimento: in attesa di conferma");
 	case SourceState::NoDiscord:
-		return QString::fromUtf8("Discord non visibile (chiuso o ridotto a icona)");
+		return TR("Discord non visibile (chiuso o ridotto a icona)");
 	case SourceState::Hidden:
-		return QString::fromUtf8("Non è in una scena visibile");
+		return TR("Non è in una scena visibile");
 	}
 	return QString();
 }

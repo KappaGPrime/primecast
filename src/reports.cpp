@@ -1,3 +1,4 @@
+#include "i18n.hpp"
 #include "reports.hpp"
 #include "auth.hpp"
 #include "config.hpp"
@@ -123,24 +124,24 @@ void reports::openDialog(QWidget *parent)
 {
 	auto *dlg = new QDialog(parent);
 	dlg->setAttribute(Qt::WA_DeleteOnClose);
-	dlg->setWindowTitle(QString::fromUtf8("Segnala un problema · Prime Broadcaster"));
+	dlg->setWindowTitle(TR("Segnala un problema · Prime Broadcaster"));
 	dlg->resize(480, 320);
 	auto *lay = new QVBoxLayout(dlg);
-	auto *info = new QLabel(QString::fromUtf8(
+	auto *info = new QLabel(TR(
 		"Scrivi cosa non va e cosa stavi facendo. Insieme al messaggio mandiamo il log di OBS di questa sessione, "
 		"così vediamo da cosa è causato."));
 	info->setWordWrap(true);
 	lay->addWidget(info);
 	auto *text = new QPlainTextEdit();
-	text->setPlaceholderText(QString::fromUtf8("es. aprendo il feed OBS si è bloccato per 10 secondi…"));
+	text->setPlaceholderText(TR("es. aprendo il feed OBS si è bloccato per 10 secondi…"));
 	lay->addWidget(text, 1);
-	auto *send = new QPushButton(QString::fromUtf8("Invia segnalazione"));
+	auto *send = new QPushButton(TR("Invia segnalazione"));
 	lay->addWidget(send);
 	QObject::connect(send, &QPushButton::clicked, dlg, [dlg, text, send]() {
 		if (text->toPlainText().trimmed().isEmpty())
 			return;
 		send->setEnabled(false);
-		send->setText(QString::fromUtf8("Invio…"));
+		send->setText(TR("Invio…"));
 		QPointer<QDialog> g(dlg);
 		post(QJsonObject{{"kind", "problema"}, {"text", text->toPlainText()}, {"log", readTail(logFile(0), 300000)}},
 		     [g, send](bool ok) {
@@ -151,9 +152,9 @@ void reports::openDialog(QWidget *parent)
 				     g->close();
 			     } else {
 				     send->setEnabled(true);
-				     send->setText(QString::fromUtf8("Invia segnalazione"));
+				     send->setText(TR("Invia segnalazione"));
 				     QMessageBox::warning(g, QString::fromUtf8("Segnalazione"),
-							  QString::fromUtf8("Non sono riuscito a inviarla: controlla di essere entrato con Twitch e la connessione."));
+							  TR("Non sono riuscito a inviarla: controlla di essere entrato con Twitch e la connessione."));
 			     }
 		     });
 	});

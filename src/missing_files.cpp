@@ -1,3 +1,4 @@
+#include "i18n.hpp"
 #include "missing_files.hpp"
 
 #include <obs.h>
@@ -105,7 +106,7 @@ public:
 			l->setStyleSheet("font-weight: bold;");
 			auto *x = new QToolButton();
 			x->setText(QString::fromUtf8("✕"));
-			x->setToolTip(QString::fromUtf8("Elimina questa fonte da OBS"));
+			x->setToolTip(TR("Elimina questa fonte da OBS"));
 			x->setCursor(Qt::PointingHandCursor);
 			x->setStyleSheet("QToolButton { color: #ff5a6e; font-weight: bold; border: 0; background: transparent; padding: 0 4px; }"
 					 "QToolButton:hover { color: white; background: #c8233c; border-radius: 4px; }");
@@ -116,7 +117,7 @@ public:
 			QObject::connect(x, &QToolButton::clicked, dlg, [dlg, view, model, r]() {
 				QString name = model->data(model->index(r, Source)).toString();
 				if (QMessageBox::question(dlg, QString::fromUtf8("Elimina fonte"),
-							  QString::fromUtf8("Eliminare la fonte «%1» da tutte le scene?\n"
+							  TR("Eliminare la fonte «%1» da tutte le scene?\n"
 									    "Non si può annullare.")
 								  .arg(name)) != QMessageBox::Yes)
 					return;
@@ -145,8 +146,8 @@ public:
 		QObject::connect(model, &QAbstractItemModel::dataChanged, dlg, refreshStates);
 
 		// --- Tasto «Cerca nel PC» ---
-		auto *search = new QPushButton(QString::fromUtf8("Cerca nel PC"));
-		search->setToolTip(QString::fromUtf8("Cerca i file mancanti per nome su tutti i dischi del computer"));
+		auto *search = new QPushButton(TR("Cerca nel PC"));
+		search->setToolTip(TR("Cerca i file mancanti per nome su tutti i dischi del computer"));
 		search->setStyleSheet("QPushButton { background: #FFC83D; color: #14110A; font-weight: 600; border: 0;"
 				      " border-radius: 6px; padding: 6px 14px; }");
 		if (browse && browse->parentWidget() && browse->parentWidget()->layout()) {
@@ -177,7 +178,7 @@ public:
 			QPointer<QDialog> guard(dlg);
 			auto *timer = new QTimer(search);
 			QObject::connect(timer, &QTimer::timeout, search, [search, seen]() {
-				search->setText(QString::fromUtf8("Cerco… %1 file visti").arg(seen->load()));
+				search->setText(TR("Cerco… %1 file visti").arg(seen->load()));
 			});
 			timer->start(300);
 			std::thread([guard, view, model, search, names, rowName, seen, timer]() {
@@ -199,8 +200,8 @@ public:
 						if (it->second.size() > 1) {
 							bool chosen = false;
 							path = QInputDialog::getItem(
-								guard, QString::fromUtf8("Più file con lo stesso nome"),
-								QString::fromUtf8("«%1» è in più posti. Quale usare?").arg(name),
+								guard, TR("Più file con lo stesso nome"),
+								TR("«%1» è in più posti. Quale usare?").arg(name),
 								it->second, 0, false, &chosen);
 							if (!chosen)
 								continue;
@@ -208,14 +209,14 @@ public:
 						model->setData(model->index(row, NewPath), path, Qt::EditRole);
 						++ok;
 					}
-					search->setText(QString::fromUtf8("Cerca nel PC"));
+					search->setText(TR("Cerca nel PC"));
 					QMessageBox::information(
 						guard, QString::fromUtf8("Ricerca finita"),
-						ok ? QString::fromUtf8("Trovati %1 file su %2. Controlla la colonna «Nuovo file» e "
+						ok ? TR("Trovati %1 file su %2. Controlla la colonna «Nuovo file» e "
 								       "premi Applica.")
 							     .arg(ok)
 							     .arg(rowName.size())
-						   : QString::fromUtf8("Nessuno dei file mancanti è sul computer."));
+						   : TR("Nessuno dei file mancanti è sul computer."));
 					(void)view;
 				});
 			}).detach();

@@ -1,3 +1,4 @@
+#include "i18n.hpp"
 #include "vod.hpp"
 #include "vod_cloud.hpp"
 #include "twitch.hpp"
@@ -113,13 +114,13 @@ void startUpload(const QString &path, QPointer<QPushButton> btn)
 		return; // sta già caricando
 	if (dest.isEmpty()) {
 		QMessageBox::information(btn ? btn->window() : nullptr, QString::fromUtf8("Cloud"),
-					 QString::fromUtf8("Collega prima un servizio (Google Drive, YouTube o Dropbox)."));
+					 TR("Collega prima un servizio (Google Drive, YouTube o Dropbox)."));
 		return;
 	}
 	active()[path] = {0, QFileInfo(path).size()};
 	if (btn) {
 		btn->setEnabled(false);
-		btn->setText(QString::fromUtf8("Carico… 0%"));
+		btn->setText(TR("Carico… 0%"));
 		if (auto *bar = qobject_cast<QProgressBar *>(btn->property("bar").value<QObject *>())) {
 			bar->setValue(0);
 			bar->show();
@@ -135,10 +136,10 @@ void startUpload(const QString &path, QPointer<QPushButton> btn)
 					active()[path] = {done, total};
 				if (!btn)
 					return;
-				btn->setText(QString::fromUtf8("Carico… %1%").arg(per / 10));
+				btn->setText(TR("Carico… %1%").arg(per / 10));
 				if (auto *bar = qobject_cast<QProgressBar *>(btn->property("bar").value<QObject *>())) {
 					bar->setValue(per);
-					bar->setToolTip(QString::fromUtf8("%1 / %2 MB").arg(done >> 20).arg(total >> 20));
+					bar->setToolTip(TR("%1 / %2 MB").arg(done >> 20).arg(total >> 20));
 				}
 			});
 		}, fileId.get(), title);
@@ -158,16 +159,16 @@ void startUpload(const QString &path, QPointer<QPushButton> btn)
 				st["queue"] = q;
 				save(st);
 				if (btn) {
-					btn->setText(QString::fromUtf8("✓ Caricato"));
+					btn->setText(TR("✓ Caricato"));
 					btn->setStyleSheet("color: #3cdc8c;");
 				}
 				refreshList(true); // diventa subito verde (anche se prima era «cancellato dal cloud»)
 			} else if (btn) {
 				btn->setEnabled(true);
-				btn->setText(QString::fromUtf8("Riprova"));
+				btn->setText(TR("Riprova"));
 				btn->setToolTip(err);
 				QMessageBox::warning(btn->window(), QString::fromUtf8("Cloud"),
-						     QString::fromUtf8("Caricamento non riuscito: %1").arg(err));
+						     TR("Caricamento non riuscito: %1").arg(err));
 			}
 		});
 	}).detach();
@@ -203,7 +204,7 @@ void fillList(QWidget *host, QVBoxLayout *lay)
 {
 	QJsonObject st = load();
 	// Elenco delle registrazioni: spunta verde se è nel cloud, X rossa se no
-	auto *listTitle = new QLabel(QString::fromUtf8("<b>Registrazioni</b>"));
+	auto *listTitle = new QLabel(TR("<b>Registrazioni</b>"));
 	lay->addWidget(listTitle);
 	QDir dir(recordFolder());
 	QFileInfoList files = dir.entryInfoList({"*.mkv", "*.mp4", "*.mov", "*.flv", "*.ts"}, QDir::Files, QDir::Time);
@@ -221,19 +222,19 @@ void fillList(QWidget *host, QVBoxLayout *lay)
 				    : gone ? "color: #FFC83D; font-weight: bold; font-size: 15px;"
 					   : "color: #ff5a6e; font-weight: bold; font-size: 15px;");
 		if (gone)
-			mark->setToolTip(QString::fromUtf8("Il file è stato cancellato dal cloud"));
+			mark->setToolTip(TR("Il file è stato cancellato dal cloud"));
 		else if (info.contains("check"))
-			mark->setToolTip(QString::fromUtf8("Ultimo controllo: ") + info.value("check").toString());
+			mark->setToolTip(TR("Ultimo controllo: ") + info.value("check").toString());
 		mark->setFixedWidth(18);
 		QString when;
 		if (ok && !info.value("remove").toBool())
-			when = QString::fromUtf8(" · <span style='color:#3cdc8c'>nel cloud, resta anche sul PC</span>");
+			when = TR(" · <span style='color:#3cdc8c'>nel cloud, resta anche sul PC</span>");
 		else if (ok) {
 			// il giorno in cui verrà tolto dal PC (3 giorni dopo il caricamento)
 			QDateTime del = QDateTime::fromSecsSinceEpoch((qint64)info.value("at").toDouble() + 3 * 24 * 3600);
-			when = QString::fromUtf8(" · <span style='color:#3cdc8c'>nel cloud, si cancella dal PC il %1</span>").arg(del.toString("dd/MM HH:mm"));
+			when = TR(" · <span style='color:#3cdc8c'>nel cloud, si cancella dal PC il %1</span>").arg(del.toString("dd/MM HH:mm"));
 		} else if (gone)
-			when = QString::fromUtf8(" · <span style='color:#FFC83D'>il file è stato cancellato dal cloud</span>");
+			when = TR(" · <span style='color:#FFC83D'>il file è stato cancellato dal cloud</span>");
 		// col titolo della live (se c'è) è più facile riconoscerla; sotto, piccolo, il nome del file
 		QString recTitle = recordingTitle(fi.fileName());
 		QString shown = recTitle.isEmpty() ? fi.fileName().toHtmlEscaped()
@@ -260,8 +261,8 @@ void fillList(QWidget *host, QVBoxLayout *lay)
 		row->addLayout(col, 1);
 		if (ok) {
 			// Sicurezza: di base dal PC non si cancella niente; la spunta va messa apposta
-			auto *keep = new QCheckBox(QString::fromUtf8("Cancella dal PC dopo 3 giorni"));
-			keep->setToolTip(QString::fromUtf8("Toglie la registrazione dal PC 3 giorni dopo il caricamento, "
+			auto *keep = new QCheckBox(TR("Cancella dal PC dopo 3 giorni"));
+			keep->setToolTip(TR("Toglie la registrazione dal PC 3 giorni dopo il caricamento, "
 							   "solo se nel cloud c'è davvero"));
 			keep->setChecked(info.value("remove").toBool());
 			QString fname = fi.fileName();
@@ -292,7 +293,7 @@ void fillList(QWidget *host, QVBoxLayout *lay)
 				if (!active().contains(path)) {
 					if (pb->isVisible() && ub->isEnabled() == false && load().value("uploaded").toObject().contains(QFileInfo(path).fileName())) {
 						pb->hide();
-						ub->setText(QString::fromUtf8("✓ Caricato"));
+						ub->setText(TR("✓ Caricato"));
 						ub->setStyleSheet("color: #3cdc8c;");
 					}
 					return;
@@ -301,9 +302,9 @@ void fillList(QWidget *host, QVBoxLayout *lay)
 				int per = p.second ? (int)(p.first * 1000 / p.second) : 0;
 				pb->show();
 				pb->setValue(per);
-				pb->setToolTip(QString::fromUtf8("%1 / %2 MB").arg(p.first >> 20).arg(p.second >> 20));
+				pb->setToolTip(TR("%1 / %2 MB").arg(p.first >> 20).arg(p.second >> 20));
 				ub->setEnabled(false);
-				ub->setText(QString::fromUtf8("Carico… %1%").arg(per / 10));
+				ub->setText(TR("Carico… %1%").arg(per / 10));
 			});
 			tick->start(500);
 			QObject::connect(up, &QPushButton::clicked, host, [path, ub]() { startUpload(path, ub); });
@@ -312,7 +313,7 @@ void fillList(QWidget *host, QVBoxLayout *lay)
 		lay->addLayout(row);
 	}
 	if (files.isEmpty()) {
-		auto *none = new QLabel(QString::fromUtf8("Nessuna registrazione nella cartella di OBS."));
+		auto *none = new QLabel(TR("Nessuna registrazione nella cartella di OBS."));
 		none->setStyleSheet("color: #8a8d9a;");
 		lay->addWidget(none);
 	}
@@ -342,11 +343,11 @@ void refreshList(bool force)
 QWidget *section(QWidget *parent)
 {
 	verifyCloud(); // aprendo la sezione si ricontrolla cosa c'è nel cloud
-	auto *box = new QGroupBox(QString::fromUtf8("VOD nel cloud"), parent);
+	auto *box = new QGroupBox(TR("VOD nel cloud"), parent);
 	auto *lay = new QVBoxLayout(box);
 	QJsonObject st = load();
 
-	auto *hint = new QLabel(QString::fromUtf8(
+	auto *hint = new QLabel(TR(
 		"Google Drive o Dropbox collegato qui serve anche per salvare le scene nel cloud: sul tuo Drive trovi la "
 		"cartella «Prime Broadcaster» con dentro «VOD» e «Scene».\n"
 		"Le registrazioni vanno nel cloud che scegli e restano anche sul PC. Dal PC non si cancella mai niente "
@@ -357,7 +358,7 @@ QWidget *section(QWidget *parent)
 	lay->addWidget(hint);
 
 	// Dove salvare: un tasto per servizio, con il suo logo
-	auto *where = new QLabel(QString::fromUtf8("<b>Dove salvare</b>"));
+	auto *where = new QLabel(TR("<b>Dove salvare</b>"));
 	lay->addWidget(where);
 	QString chosen = st.value("service").toString();
 	for (const Service &s : SERVICES) {
@@ -376,13 +377,13 @@ QWidget *section(QWidget *parent)
 			if (!stGuard)
 				return;
 			if (id == "onedrive") {
-				stGuard->setText(QString::fromUtf8("Arriverà in futuro"));
+				stGuard->setText(TR("Arriverà in futuro"));
 				return;
 			}
 			bool on = vodcloud::linked(id);
 			bool dest = on && destination() == id;
 			stGuard->setText(on ? QString::fromUtf8(dest ? "★ Collegato: %1" : "Collegato: %1").arg(vodcloud::accountName(id))
-					    : QString::fromUtf8("Non collegato"));
+					    : TR("Non collegato"));
 			stGuard->setStyleSheet(on ? "color: #3cdc8c;" : "color: #8a8d9a;");
 		};
 		refresh();
@@ -390,17 +391,17 @@ QWidget *section(QWidget *parent)
 		QObject::connect(b, &QPushButton::clicked, box, [guard, id, refresh]() {
 			if (id == "onedrive") {
 				QMessageBox::information(guard, QString::fromUtf8("Cloud"),
-							 QString::fromUtf8("Il collegamento con OneDrive arriverà in futuro."));
+							 TR("Il collegamento con OneDrive arriverà in futuro."));
 				return;
 			}
 			if (vodcloud::linked(id)) {
 				QMessageBox m(guard);
-				m.setWindowTitle(QString::fromUtf8("Cloud"));
-				m.setText(QString::fromUtf8("Cosa vuoi fare con questo account?"));
-				auto *use = m.addButton(QString::fromUtf8("Salva qui i VOD"), QMessageBox::AcceptRole);
-				auto *web = m.addButton(QString::fromUtf8("Apri nel browser"), QMessageBox::ActionRole);
-				auto *off = m.addButton(QString::fromUtf8("Scollega"), QMessageBox::DestructiveRole);
-				m.addButton(QString::fromUtf8("Annulla"), QMessageBox::RejectRole);
+				m.setWindowTitle(TR("Cloud"));
+				m.setText(TR("Cosa vuoi fare con questo account?"));
+				auto *use = m.addButton(TR("Salva qui i VOD"), QMessageBox::AcceptRole);
+				auto *web = m.addButton(TR("Apri nel browser"), QMessageBox::ActionRole);
+				auto *off = m.addButton(TR("Scollega"), QMessageBox::DestructiveRole);
+				m.addButton(TR("Annulla"), QMessageBox::RejectRole);
 				m.exec();
 				QJsonObject st = load();
 				if (m.clickedButton() == web) {
@@ -422,13 +423,13 @@ QWidget *section(QWidget *parent)
 					save(st);
 				} else if (guard)
 					QMessageBox::warning(guard, QString::fromUtf8("Cloud"),
-							     QString::fromUtf8("Collegamento non riuscito: %1").arg(err));
+							     TR("Collegamento non riuscito: %1").arg(err));
 				refresh();
 			});
 		});
 	}
 
-	auto *ask = new QCheckBox(QString::fromUtf8("Quando avvio la registrazione, chiedimi se salvarla nel cloud"));
+	auto *ask = new QCheckBox(TR("Quando avvio la registrazione, chiedimi se salvarla nel cloud"));
 	ask->setChecked(st.value("ask").toBool(true));
 	QObject::connect(ask, &QCheckBox::toggled, box, [](bool on) {
 		QJsonObject o = load();
@@ -486,7 +487,7 @@ void onRecordingStarted()
 		return;
 	auto *main = static_cast<QWidget *>(obs_frontend_get_main_window());
 	auto r = QMessageBox::question(main, QString::fromUtf8("Prime Broadcaster"),
-				       QString::fromUtf8("Vuoi salvare questa registrazione (VOD) nel cloud?"));
+				       TR("Vuoi salvare questa registrazione (VOD) nel cloud?"));
 	st["pending"] = r == QMessageBox::Yes; // a fine registrazione si carica (quando i servizi sono collegati)
 	save(st);
 }

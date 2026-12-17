@@ -1,3 +1,4 @@
+#include "i18n.hpp"
 #include "intercom.hpp"
 
 #include <obs-frontend-api.h>
@@ -262,24 +263,24 @@ bool canHear(QString &why)
 #ifdef _WIN32
 	QString dev = chosenDevice();
 	if (dev.isEmpty()) {
-		why = QString::fromUtf8("uscita non scelta (Strumenti › Prime Broadcaster › Interfono)");
+		why = TR("uscita non scelta (Strumenti › Prime Broadcaster › Interfono)");
 		return false;
 	}
 	bool exists = false;
 	for (const Device &d : outputs())
 		exists = exists || d.id == dev;
 	if (!exists) {
-		why = QString::fromUtf8("l'uscita scelta non è collegata");
+		why = TR("l'uscita scelta non è collegata");
 		return false;
 	}
 	if (capturedByObs(dev, defaultOutput())) {
-		why = QString::fromUtf8("uscita catturata da OBS: andrebbe in diretta");
+		why = TR("uscita catturata da OBS: andrebbe in diretta");
 		return false;
 	}
 	why.clear();
 	return true;
 #else
-	why = QString::fromUtf8("solo su Windows");
+	why = TR("solo su Windows");
 	return false;
 #endif
 }
@@ -323,13 +324,13 @@ void settings(QWidget *parent)
 {
 	auto *dlg = new QDialog(parent);
 	dlg->setAttribute(Qt::WA_DeleteOnClose);
-	dlg->setWindowTitle(QString::fromUtf8("Interfono · Prime Broadcaster"));
+	dlg->setWindowTitle(TR("Interfono · Prime Broadcaster"));
 	dlg->setStyleSheet("QDialog { background: #16171D; color: #E6E7EE; } QLabel { color: #E6E7EE; }"
 			   "QComboBox { background: #1E2028; color: #E6E7EE; border: 1px solid #3A3D4A; border-radius: 6px; padding: 6px; }"
 			   "QPushButton { background: #272A34; border: 1px solid #3A3D4A; border-radius: 6px; padding: 7px 14px; color: #E6E7EE; }"
 			   "QPushButton#main { background: #FFC83D; border: 0; color: #14110A; font-weight: 600; }");
 	auto *lay = new QVBoxLayout(dlg);
-	auto *intro = new QLabel(QString::fromUtf8(
+	auto *intro = new QLabel(TR(
 		"Il regista ti parla dalla regia (telefono o browser) e la voce esce solo dall'uscita che scegli qui: "
 		"per esempio un secondo paio di cuffie o un auricolare.<br><br>"
 		"<b>Non scegliere l'uscita che OBS cattura come «Audio del desktop»</b>: la voce finirebbe in diretta. "
@@ -351,7 +352,7 @@ void settings(QWidget *parent)
 	auto refresh = [state]() {
 		QString why;
 		bool ok = canHear(why);
-		state->setText(ok ? QString::fromUtf8("<span style='color:#3CDC8C'>● Interfono pronto: la voce del regista esce da qui e non va in diretta.</span>")
+		state->setText(ok ? TR("<span style='color:#3CDC8C'>● Interfono pronto: la voce del regista esce da qui e non va in diretta.</span>")
 				  : QString::fromUtf8("<span style='color:#FFC83D'>● Interfono spento: %1.</span>").arg(why.toHtmlEscaped()));
 	};
 	refresh();
@@ -361,7 +362,7 @@ void settings(QWidget *parent)
 	});
 	auto *row = new QHBoxLayout;
 	row->addStretch(1);
-	auto *close = new QPushButton(QString::fromUtf8("Fatto"));
+	auto *close = new QPushButton(TR("Fatto"));
 	close->setObjectName("main");
 	row->addWidget(close);
 	lay->addLayout(row);
@@ -408,11 +409,11 @@ bool choose(const QString &id, QString &error)
 		for (const Device &d : outputs())
 			exists = exists || d.id == id;
 		if (!exists) {
-			error = QString::fromUtf8("quell'uscita non è più collegata al PC");
+			error = TR("quell'uscita non è più collegata al PC");
 			return false;
 		}
 		if (capturedByObs(id, defaultOutput())) {
-			error = QString::fromUtf8("quell'uscita è catturata da OBS: la voce andrebbe in diretta");
+			error = TR("quell'uscita è catturata da OBS: la voce andrebbe in diretta");
 			return false;
 		}
 	}
@@ -420,7 +421,7 @@ bool choose(const QString &id, QString &error)
 	return true;
 #else
 	(void)id;
-	error = QString::fromUtf8("solo su Windows");
+	error = TR("solo su Windows");
 	return false;
 #endif
 }

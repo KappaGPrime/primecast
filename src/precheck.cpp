@@ -1,3 +1,4 @@
+#include "i18n.hpp"
 #include "precheck.hpp"
 
 #include "assistant.hpp"
@@ -323,7 +324,7 @@ void showWindow(QWidget *parent)
 	}
 	dlg = new QDialog(parent);
 	dlg->setAttribute(Qt::WA_DeleteOnClose);
-	dlg->setWindowTitle(QString::fromUtf8("Pronto per la live? · Prime Broadcaster"));
+	dlg->setWindowTitle(TR("Pronto per la live? · Prime Broadcaster"));
 	dlg->setMinimumWidth(520);
 	dlg->setStyleSheet("QDialog { background: #16171D; color: #E6E7EE; }"
 			   "QLabel { color: #E6E7EE; }"
@@ -374,17 +375,17 @@ void showWindow(QWidget *parent)
 			ll->addWidget(row);
 		}
 		ll->addStretch(1);
-		title->setText(red ? QString::fromUtf8("<h3 style='color:#FF4D6A'>%1 problemi da sistemare prima di partire</h3>").arg(red)
-			       : yellow ? QString::fromUtf8("<h3 style='color:#FFC83D'>Puoi partire, ma guarda gli avvisi</h3>")
-					: QString::fromUtf8("<h3 style='color:#3CDC8C'>Tutto pronto: puoi andare in live</h3>"));
+		title->setText(red ? TR("<h3 style='color:#FF4D6A'>%1 problemi da sistemare prima di partire</h3>").arg(red)
+			       : yellow ? TR("<h3 style='color:#FFC83D'>Puoi partire, ma guarda gli avvisi</h3>")
+					: TR("<h3 style='color:#3CDC8C'>Tutto pronto: puoi andare in live</h3>"));
 	};
 	fill();
 
 	auto *buttons = new QHBoxLayout;
-	auto *again = new QPushButton(QString::fromUtf8("Ricontrolla"));
-	auto *claude = new QPushButton(QString::fromUtf8("Chiedi a Claude come risolvere"));
+	auto *again = new QPushButton(TR("Ricontrolla"));
+	auto *claude = new QPushButton(TR("Chiedi a Claude come risolvere"));
 	claude->setObjectName("main");
-	auto *close = new QPushButton(QString::fromUtf8("Chiudi"));
+	auto *close = new QPushButton(TR("Chiudi"));
 	buttons->addWidget(again);
 	buttons->addStretch(1);
 	buttons->addWidget(claude);
@@ -400,7 +401,7 @@ void showWindow(QWidget *parent)
 		w->show();
 		w->raise();
 		if (ClaudeDock *a = ClaudeDock::instance())
-			a->ask(QString::fromUtf8("Ho fatto il controllo prima della live. Spiegami in modo semplice cosa non va e "
+			a->ask(TR("Ho fatto il controllo prima della live. Spiegami in modo semplice cosa non va e "
 						 "come lo sistemo, partendo dai problemi rossi:\n\n") +
 			       asText(*items));
 	});

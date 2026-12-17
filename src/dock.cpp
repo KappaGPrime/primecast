@@ -1,3 +1,4 @@
+#include "i18n.hpp"
 #include "dock.hpp"
 #include "multistream.hpp"
 #include "pc_sync.hpp"
@@ -180,8 +181,8 @@ PrimeCastDock::PrimeCastDock(QWidget *parent) : QWidget(parent)
 	popupCheck->setToolTip(T("Help.GamePopupTip"));
 	helpLayout->addWidget(assistCheck);
 	helpLayout->addWidget(popupCheck);
-	auto *setupButton = new QPushButton(QString::fromUtf8("Impostazioni consigliate"), helpBox);
-	setupButton->setToolTip(QString::fromUtf8("Controlla PC e connessione e prepara OBS per la diretta"));
+	auto *setupButton = new QPushButton(TR("Impostazioni consigliate"), helpBox);
+	setupButton->setToolTip(TR("Controlla PC e connessione e prepara OBS per la diretta"));
 	connect(setupButton, &QPushButton::clicked, this, [this]() { setupwizard::run(this); });
 	helpLayout->addWidget(setupButton);
 	helpLayout->addWidget(twitchButton);
@@ -212,8 +213,8 @@ PrimeCastDock::PrimeCastDock(QWidget *parent) : QWidget(parent)
 		scrollhint::attach(sa); // freccia che lampeggia se sotto c'è altro
 		return dlg;
 	};
-	localBox->setTitle(QString::fromUtf8("Scene · su questo PC"));
-	cloudBox->setTitle(QString::fromUtf8("Scene · nel cloud"));
+	localBox->setTitle(TR("Scene · su questo PC"));
+	cloudBox->setTitle(TR("Scene · nel cloud"));
 	QWidget *vodBox = vod::section(content);
 	root->addWidget(vodBox);
 	cloudDialog = makeDialog(QString::fromUtf8("Cloud"), {localBox, cloudBox, vodBox});
@@ -265,7 +266,7 @@ PrimeCastDock::PrimeCastDock(QWidget *parent) : QWidget(parent)
 		grid->setSpacing(6);
 		grid->setContentsMargins(0, 4, 0, 0);
 		const char *names[] = {"Registi", "Passaggio", "Cloud", "Impostazioni"};
-		auto *howButton = new QPushButton(QString::fromUtf8("Come funziona"), content);
+		auto *howButton = new QPushButton(TR("Come funziona"), content);
 		howButton->setMinimumHeight(30);
 		connect(howButton, &QPushButton::clicked, this, [this]() { pbhelp::open(this); });
 		for (int i = 0; i < 4; ++i) {
@@ -286,16 +287,16 @@ PrimeCastDock::PrimeCastDock(QWidget *parent) : QWidget(parent)
 			});
 		}
 		// «Controlla le fonti» in vista, accanto a «Come funziona» (prima era nascosto nelle Impostazioni)
-		auto *checkButton = new QPushButton(QString::fromUtf8("Controlla le fonti"), content);
+		auto *checkButton = new QPushButton(TR("Controlla le fonti"), content);
 		checkButton->setMinimumHeight(30);
-		checkButton->setToolTip(QString::fromUtf8("Prima della live: microfono, audio del gioco, camere, scena, titolo e categoria"));
+		checkButton->setToolTip(TR("Prima della live: microfono, audio del gioco, camere, scena, titolo e categoria"));
 		connect(checkButton, &QPushButton::clicked, this, []() { Assistant::instance().showCheck(); });
 		grid->addWidget(checkButton, 2, 0);
 		grid->addWidget(howButton, 2, 1);
 		// sincronia di webcam e microfono del PC (lampo e bip col telefono davanti alla webcam)
-		auto *syncButton = new QPushButton(QString::fromUtf8("Sincronizza webcam e microfono"), content);
+		auto *syncButton = new QPushButton(TR("Sincronizza webcam e microfono"), content);
 		syncButton->setMinimumHeight(30);
-		syncButton->setToolTip(QString::fromUtf8("Misura quanto il microfono è avanti o indietro rispetto alla webcam e lo corregge"));
+		syncButton->setToolTip(TR("Misura quanto il microfono è avanti o indietro rispetto alla webcam e lo corregge"));
 		connect(syncButton, &QPushButton::clicked, this, [this]() { pcSyncOpen(this); });
 		grid->addWidget(syncButton, 3, 0, 1, 2);
 		root->addLayout(grid);
@@ -673,7 +674,7 @@ void PrimeCastDock::onUploadClicked()
 							 QMessageBox::AcceptRole);
 			QPushButton *keep = box.addButton(T("Button.KeepLocal"), QMessageBox::NoRole);
 			// La X (o Esc) annulla il caricamento: non parte niente
-			QPushButton *cancel = box.addButton(QString::fromUtf8("Annulla"), QMessageBox::RejectRole);
+			QPushButton *cancel = box.addButton(TR("Annulla"), QMessageBox::RejectRole);
 			box.setEscapeButton(cancel);
 			box.setDefaultButton(yes);
 			box.exec();
@@ -1081,7 +1082,7 @@ void PrimeCastDock::installControlsButton()
 	}
 	if (!box || box->indexOf(settings) < 0)
 		return;
-	auto *button = new QPushButton(QString::fromUtf8("Prime Broadcaster"), settings->parentWidget());
+	auto *button = new QPushButton(TR("Prime Broadcaster"), settings->parentWidget());
 	button->setObjectName("primeBroadcasterButton");
 	button->setCursor(Qt::PointingHandCursor);
 	button->setMinimumHeight(settings->minimumHeight());
@@ -1122,11 +1123,11 @@ void PrimeCastDock::installPauseButton()
 	}
 	if (!box)
 		return;
-	auto *pause = new QPushButton(QString::fromUtf8("Pausa"), stream->parentWidget());
+	auto *pause = new QPushButton(TR("Pausa"), stream->parentWidget());
 	pause->setObjectName("primeBroadcasterPause");
 	pause->setCursor(Qt::PointingHandCursor);
 	pause->setMinimumHeight(stream->minimumHeight());
-	pause->setToolTip(QString::fromUtf8("Mette «Torno subito» e spegne tutto l'audio; la diretta resta collegata. "
+	pause->setToolTip(TR("Mette «Torno subito» e spegne tutto l'audio; la diretta resta collegata. "
 					    "«Riprendi» rimette la scena e l'audio di prima."));
 	// stretto: lo spazio resta ad «Avvia la trasmissione»
 	pause->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Preferred);
@@ -1228,17 +1229,17 @@ void PrimeCastDock::refreshState()
 	bool logged = Auth::instance().loggedIn();
 	stateAccount->setText(logged ? (Twitch::instance().login().isEmpty() ? Auth::instance().displayName()
 									    : Twitch::instance().login())
-				     : QString::fromUtf8("non collegato"));
+				     : TR("non collegato"));
 	dot(stateAccountDot, logged ? "#3cdc8c" : "#5c5f6b");
 	if (stateLogin)
 	{
 		// «Aggiorna accesso»: rinnova il collegamento (prima diceva «Ricollegati» e sembrava che fossi scollegato)
 		stateLogin->setText(logged ? QString::fromUtf8("↻ Aggiorna accesso") : QString::fromUtf8("Accedi"));
-		stateLogin->setToolTip(logged ? QString::fromUtf8("Sei collegato. Se qualcosa non va con l'account, rinnova l'accesso da qui.")
+		stateLogin->setToolTip(logged ? TR("Sei collegato. Se qualcosa non va con l'account, rinnova l'accesso da qui.")
 					      : QString());
 	}
 	bool on = Regia::instance().enabled(), conn = Regia::instance().connected();
-	stateRegia->setText(!on ? QString::fromUtf8("spenta") : conn ? QString::fromUtf8("OBS pronto per i telefoni") : QString::fromUtf8("mi collego…"));
+	stateRegia->setText(!on ? QString::fromUtf8("spenta") : conn ? TR("OBS pronto per i telefoni") : TR("mi collego…"));
 	dot(stateRegiaDot, !on ? "#5c5f6b" : conn ? "#3cdc8c" : "#ffc94a");
 	bool working = progressBar && progressBar->isVisible();
 	stateCloud->setText(working ? QString::fromUtf8("sto lavorando…")

@@ -1,3 +1,4 @@
+#include "i18n.hpp"
 #include "marathon.hpp"
 #include "feed.hpp"
 #include "http.hpp"
@@ -760,7 +761,7 @@ QDoubleSpinBox *secBox(double v)
 	b->setSingleStep(1);
 	b->setSuffix(" s");
 	b->setValue(v);
-	b->setToolTip(QString::fromUtf8("Secondi aggiunti (positivi) o tolti (negativi). Anche con la virgola, es. 1,5"));
+	b->setToolTip(TR("Secondi aggiunti (positivi) o tolti (negativi). Anche con la virgola, es. 1,5"));
 	return b;
 }
 QPushButton *colorButton(const QString &color)
@@ -832,7 +833,7 @@ void Marathon::openWindow(QWidget *parent)
 	auto *dlg = new QDialog(parent);
 	open = dlg;
 	dlg->setAttribute(Qt::WA_DeleteOnClose);
-	dlg->setWindowTitle(QString::fromUtf8("Timer maratona · Prime Broadcaster"));
+	dlg->setWindowTitle(TR("Timer maratona · Prime Broadcaster"));
 	dlg->resize(560, 680);
 	auto *root = new QVBoxLayout(dlg);
 	auto *tabs = new QTabWidget();
@@ -860,8 +861,8 @@ void Marathon::openWindow(QWidget *parent)
 	startHours->setDecimals(2);
 	startHours->setSuffix(QString::fromUtf8(" ore"));
 	startHours->setValue(c.value("startHours").toDouble());
-	auto *startBtn = new QPushButton(QString::fromUtf8("▶ Avvia da capo"));
-	startRow->addWidget(new QLabel(QString::fromUtf8("Durata iniziale")));
+	auto *startBtn = new QPushButton(TR("▶ Avvia da capo"));
+	startRow->addWidget(new QLabel(TR("Durata iniziale")));
 	startRow->addWidget(startHours, 1);
 	startRow->addWidget(startBtn);
 	lc->addLayout(startRow);
@@ -877,21 +878,21 @@ void Marathon::openWindow(QWidget *parent)
 	auto *customRow = new QHBoxLayout();
 	auto *custom = new QLineEdit();
 	custom->setPlaceholderText(QString::fromUtf8("es. +45s, -1h30m, +2.5m, 90"));
-	auto *customAdd = new QPushButton(QString::fromUtf8("Aggiungi / togli"));
+	auto *customAdd = new QPushButton(TR("Aggiungi / togli"));
 	customRow->addWidget(custom, 1);
 	customRow->addWidget(customAdd);
 	lc->addLayout(customRow);
-	auto *resetBtn = new QPushButton(QString::fromUtf8("Azzera timer"));
+	auto *resetBtn = new QPushButton(TR("Azzera timer"));
 	lc->addWidget(resetBtn);
 	auto *srcRow = new QHBoxLayout();
-	auto *srcTitle = new QLabel(QString::fromUtf8("<b>Aggiungi alla scena attuale</b>"));
+	auto *srcTitle = new QLabel(TR("<b>Aggiungi alla scena attuale</b>"));
 	lc->addWidget(srcTitle);
-	auto *addTimer = new QPushButton(QString::fromUtf8("Metti il timer"));
-	auto *addGoal = new QPushButton(QString::fromUtf8("Metti la barra obiettivo"));
+	auto *addTimer = new QPushButton(TR("Metti il timer"));
+	auto *addGoal = new QPushButton(TR("Metti la barra obiettivo"));
 	srcRow->addWidget(addTimer);
 	srcRow->addWidget(addGoal);
 	lc->addLayout(srcRow);
-	auto *help = new QLabel(QString::fromUtf8(
+	auto *help = new QLabel(TR(
 		"Comandi in chat per te e i mod: <b>!timer +10m</b>, <b>!timer -30s</b>, <b>!timer pausa</b>, "
 		"<b>!timer riprendi</b>, <b>!timer avvia 24h</b>. Dal telefono: Regia → Fonti → tocca il timer."));
 	help->setWordWrap(true);
@@ -914,39 +915,39 @@ void Marathon::openWindow(QWidget *parent)
 	bitsPer->setRange(1, 100000);
 	bitsPer->setValue(ev.value("bitsPer").toInt(100));
 	bitsPer->setSuffix(" bit");
-	fe->addRow(new QLabel(QString::fromUtf8("Secondi per ogni evento: positivi aggiungono, negativi tolgono (anche 1,5 s). 0 = spento.")));
+	fe->addRow(new QLabel(TR("Secondi per ogni evento: positivi aggiungono, negativi tolgono (anche 1,5 s). 0 = spento.")));
 	fe->addRow(QString::fromUtf8("Sub Tier 1"), eT1);
 	fe->addRow(QString::fromUtf8("Sub Tier 2"), eT2);
 	fe->addRow(QString::fromUtf8("Sub Tier 3"), eT3);
 	fe->addRow(QString::fromUtf8("Sub Prime"), ePrime);
-	fe->addRow(QString::fromUtf8("Ogni sub regalata Tier 1"), eGift);
-	fe->addRow(QString::fromUtf8("Ogni sub regalata Tier 2"), eGift2);
-	fe->addRow(QString::fromUtf8("Ogni sub regalata Tier 3"), eGift3);
+	fe->addRow(TR("Ogni sub regalata Tier 1"), eGift);
+	fe->addRow(TR("Ogni sub regalata Tier 2"), eGift2);
+	fe->addRow(TR("Ogni sub regalata Tier 3"), eGift3);
 	auto *bitsRow = new QHBoxLayout();
 	bitsRow->addWidget(eBits);
 	bitsRow->addWidget(new QLabel(QString::fromUtf8("ogni")));
 	bitsRow->addWidget(bitsPer);
 	fe->addRow(QString::fromUtf8("Bit"), bitsRow);
-	fe->addRow(QString::fromUtf8("Donazioni (ogni 1 €, le altre valute convertite)"), eTip);
-	fe->addRow(QString::fromUtf8("Follow (una volta a persona)"), eFollow);
+	fe->addRow(TR("Donazioni (ogni 1 €, le altre valute convertite)"), eTip);
+	fe->addRow(TR("Follow (una volta a persona)"), eFollow);
 	fe->addRow(QString::fromUtf8("Raid (fisso)"), eRaid);
-	fe->addRow(QString::fromUtf8("Raid (ogni spettatore)"), eRaidV);
-	auto *pointsOn = new QCheckBox(QString::fromUtf8("I punti canale cambiano il timer"));
+	fe->addRow(TR("Raid (ogni spettatore)"), eRaidV);
+	auto *pointsOn = new QCheckBox(TR("I punti canale cambiano il timer"));
 	pointsOn->setChecked(ev.value("pointsOn").toBool());
 	auto *pointsReward = new QLineEdit(ev.value("pointsReward").toString());
-	pointsReward->setPlaceholderText(QString::fromUtf8("nome del premio (vuoto = tutti i premi)"));
+	pointsReward->setPlaceholderText(TR("nome del premio (vuoto = tutti i premi)"));
 	fe->addRow(pointsOn);
-	fe->addRow(QString::fromUtf8("Solo il premio"), pointsReward);
-	fe->addRow(QString::fromUtf8("Punti canale (ogni riscatto)"), ePoints);
-	auto *testTitle = new QLabel(QString::fromUtf8("<b>Prova</b> (il timer deve essere avviato: la prova cambia davvero il timer e la barra)"));
+	fe->addRow(TR("Solo il premio"), pointsReward);
+	fe->addRow(TR("Punti canale (ogni riscatto)"), ePoints);
+	auto *testTitle = new QLabel(TR("<b>Prova</b> (il timer deve essere avviato: la prova cambia davvero il timer e la barra)"));
 	testTitle->setWordWrap(true);
-	auto *testKind = choice({QString::fromUtf8("Tempo a mano"), QString::fromUtf8("Sub Tier 1"), QString::fromUtf8("Sub Tier 2"),
+	auto *testKind = choice({TR("Tempo a mano"), QString::fromUtf8("Sub Tier 1"), QString::fromUtf8("Sub Tier 2"),
 				 QString::fromUtf8("Sub Tier 3"), QString::fromUtf8("Sub Prime"), QString::fromUtf8("Sub regalate"),
-				 QString::fromUtf8("Bit"), QString::fromUtf8("Donazione in euro"), QString::fromUtf8("Raid (spettatori)")},
+				 QString::fromUtf8("Bit"), TR("Donazione in euro"), QString::fromUtf8("Raid (spettatori)")},
 				{"time", "t1", "t2", "t3", "prime", "gift", "bits", "tip", "raid"}, "time");
 	auto *testValue = new QLineEdit();
-	testValue->setPlaceholderText(QString::fromUtf8("tempo: +30s, -5m, +1h · sub: quante (es. 10) · regalate/bit/euro/raid: quantità"));
-	auto *testBtn = new QPushButton(QString::fromUtf8("Prova"));
+	testValue->setPlaceholderText(TR("tempo: +30s, -5m, +1h · sub: quante (es. 10) · regalate/bit/euro/raid: quantità"));
+	auto *testBtn = new QPushButton(TR("Prova"));
 	auto *testRow = new QHBoxLayout();
 	testRow->addWidget(testKind);
 	testRow->addWidget(testValue, 1);
@@ -955,7 +956,7 @@ void Marathon::openWindow(QWidget *parent)
 	{
 		auto *w = new QWidget();
 		auto *f = new QVBoxLayout(w);
-		testTitle->setText(QString::fromUtf8(
+		testTitle->setText(TR(
 			"Simula un evento per vedere timer, barra ed effetti. Il timer deve essere avviato: la prova cambia "
 			"davvero il tempo e la barra (poi li sistemi da «Controlli»)."));
 		f->addWidget(testTitle);
@@ -964,9 +965,9 @@ void Marathon::openWindow(QWidget *parent)
 		auto *clearInfo = new QLabel();
 		clearInfo->setWordWrap(true);
 		clearInfo->setStyleSheet("color: #8a8d9a;");
-		auto *clearTime = new QCheckBox(QString::fromUtf8("Togli anche il tempo che le prove hanno aggiunto al timer"));
+		auto *clearTime = new QCheckBox(TR("Togli anche il tempo che le prove hanno aggiunto al timer"));
 		clearTime->setChecked(true);
-		auto *clearBtn = new QPushButton(QString::fromUtf8("Togli le prove dalla barra"));
+		auto *clearBtn = new QPushButton(TR("Togli le prove dalla barra"));
 		auto refreshInfo = [this, clearInfo, clearBtn]() {
 			QStringList parts;
 			if (testSubs > 0)
@@ -976,11 +977,11 @@ void Marathon::openWindow(QWidget *parent)
 			if (testEuro > 0)
 				parts << QString::fromUtf8("%1 €").arg(testEuro, 0, 'f', 2);
 			if (testSecs != 0)
-				parts << QString::fromUtf8("%1 di tempo").arg(fmt(std::fabs(testSecs)));
+				parts << TR("%1 di tempo").arg(fmt(std::fabs(testSecs)));
 			clearBtn->setEnabled(!parts.isEmpty());
 			clearInfo->setText(parts.isEmpty()
-						   ? QString::fromUtf8("Nessuna prova da togliere: la barra conta solo gli eventi veri.")
-						   : QString::fromUtf8("Le prove hanno messo: %1. Toglile per riportare la barra ai soli eventi veri "
+						   ? TR("Nessuna prova da togliere: la barra conta solo gli eventi veri.")
+						   : TR("Le prove hanno messo: %1. Toglile per riportare la barra ai soli eventi veri "
 								       "(quelli veri arrivati nel frattempo restano).")
 							     .arg(parts.join(", ")));
 		};
@@ -988,7 +989,7 @@ void Marathon::openWindow(QWidget *parent)
 		connect(this, &Marathon::changed, clearInfo, refreshInfo);
 		connect(clearBtn, &QPushButton::clicked, clearInfo, [this, clearTime]() { clearTests(clearTime->isChecked()); });
 		f->addSpacing(12);
-		f->addWidget(new QLabel(QString::fromUtf8("<b>Togli le prove</b>")));
+		f->addWidget(new QLabel(TR("<b>Togli le prove</b>")));
 		f->addWidget(clearInfo);
 		f->addWidget(clearTime);
 		f->addWidget(clearBtn);
@@ -1004,20 +1005,20 @@ void Marathon::openWindow(QWidget *parent)
 	cap->setDecimals(2);
 	cap->setSuffix(QString::fromUtf8(" ore"));
 	cap->setValue(c.value("capHours").toDouble());
-	fl->addRow(QString::fromUtf8("Tetto massimo (0 = nessuno)"), cap);
-	auto *capInfo = new QLabel(QString::fromUtf8(
+	fl->addRow(TR("Tetto massimo (0 = nessuno)"), cap);
+	auto *capInfo = new QLabel(TR(
 		"Il tetto si conta dall'avvio: con 72 ore la maratona non può finire dopo quella data e ora, "
 		"nemmeno mettendo in pausa. Arrivati al tetto il timer non sale più, nemmeno quando passa il tempo."));
 	capInfo->setWordWrap(true);
 	capInfo->setStyleSheet("color: #8a8d9a;");
 	fl->addRow(capInfo);
-	auto *resume = choice({QString::fromUtf8("Riprende da dov'era (il tempo a OBS chiuso non conta)"),
-			       QString::fromUtf8("Va avanti lo stesso anche a OBS chiuso")},
+	auto *resume = choice({TR("Riprende da dov'era (il tempo a OBS chiuso non conta)"),
+			       TR("Va avanti lo stesso anche a OBS chiuso")},
 			      {"pause", "run"}, c.value("resume").toString());
-	fl->addRow(QString::fromUtf8("Se OBS si chiude o crasha"), resume);
-	auto *mods = new QCheckBox(QString::fromUtf8("I mod possono usare !timer in chat"));
+	fl->addRow(TR("Se OBS si chiude o crasha"), resume);
+	auto *mods = new QCheckBox(TR("I mod possono usare !timer in chat"));
 	mods->setChecked(c.value("mods").toBool(true));
-	tabs->addTab(pl, QString::fromUtf8("Tetto e ripresa"));
+	tabs->addTab(pl, TR("Tetto e ripresa"));
 	lc->insertWidget(lc->count() - 1, mods); // sotto ai comandi della chat
 
 	// ---- Aspetto
@@ -1038,9 +1039,9 @@ void Marathon::openWindow(QWidget *parent)
 	auto *outlineW = new QSpinBox();
 	outlineW->setRange(0, 30);
 	outlineW->setValue(look.value("outlineW").toInt(4));
-	auto *shadow = new QCheckBox(QString::fromUtf8("Ombra"));
+	auto *shadow = new QCheckBox(TR("Ombra"));
 	shadow->setChecked(look.value("shadow").toBool(true));
-	auto *bg = choice({QString::fromUtf8("Trasparente"), QString::fromUtf8("Colore"), QString::fromUtf8("Immagine o GIF")},
+	auto *bg = choice({QString::fromUtf8("Trasparente"), QString::fromUtf8("Colore"), TR("Immagine o GIF")},
 			  {"none", "color", "image"}, look.value("bg").toString());
 	auto *bgColor = colorButton(look.value("bgColor").toString());
 	auto *bgOpacity = new QSpinBox();
@@ -1048,9 +1049,9 @@ void Marathon::openWindow(QWidget *parent)
 	bgOpacity->setSuffix(" %");
 	bgOpacity->setValue(look.value("bgOpacity").toInt(60));
 	auto *bgImage = new QLineEdit(look.value("bgImage").toString());
-	auto *bgPick = new QPushButton(QString::fromUtf8("Scegli…"));
+	auto *bgPick = new QPushButton(TR("Scegli…"));
 	connect(bgPick, &QPushButton::clicked, dlg, [dlg, bgImage]() {
-		QString f = QFileDialog::getOpenFileName(dlg, QString::fromUtf8("Sfondo del timer"), QString(),
+		QString f = QFileDialog::getOpenFileName(dlg, TR("Sfondo del timer"), QString(),
 							 "Immagini (*.png *.jpg *.jpeg *.gif *.webp)");
 		if (!f.isEmpty())
 			bgImage->setText(f);
@@ -1058,11 +1059,11 @@ void Marathon::openWindow(QWidget *parent)
 	auto *imgRow = new QHBoxLayout();
 	imgRow->addWidget(bgImage, 1);
 	imgRow->addWidget(bgPick);
-	auto *imgHint = new QLabel(QString::fromUtf8("Consigliata: 1000 × 400 px (la misura della fonte del timer). Se è diversa, regolala qui sotto."));
+	auto *imgHint = new QLabel(TR("Consigliata: 1000 × 400 px (la misura della fonte del timer). Se è diversa, regolala qui sotto."));
 	imgHint->setWordWrap(true);
 	imgHint->setStyleSheet("color: #8a8d9a;");
-	auto *bgFit = choice({QString::fromUtf8("Intera, senza tagli"), QString::fromUtf8("Riempie tutto (taglia i bordi)"),
-			      QString::fromUtf8("Stirata alla misura")},
+	auto *bgFit = choice({TR("Intera, senza tagli"), TR("Riempie tutto (taglia i bordi)"),
+			      TR("Stirata alla misura")},
 			     {"contain", "cover", "stretch"}, look.value("bgFit").toString());
 	auto *bgZoom = new QSpinBox();
 	bgZoom->setRange(10, 400);
@@ -1074,7 +1075,7 @@ void Marathon::openWindow(QWidget *parent)
 	bgX->setValue(look.value("bgX").toInt(50));
 	auto *bgY = new QSpinBox();
 	bgY->setRange(0, 100);
-	bgY->setSuffix(QString::fromUtf8(" % (0 = in alto, 100 = in basso)"));
+	bgY->setSuffix(TR(" % (0 = in alto, 100 = in basso)"));
 	bgY->setValue(look.value("bgY").toInt(50));
 	auto *radius = new QSpinBox();
 	radius->setRange(0, 200);
@@ -1082,17 +1083,17 @@ void Marathon::openWindow(QWidget *parent)
 	auto *top = new QLineEdit(look.value("top").toString());
 	top->setPlaceholderText(QString::fromUtf8("es. MARATONA iFoderi"));
 	auto *bottom = new QLineEdit(look.value("bottom").toString());
-	auto *days = choice({QString::fromUtf8("I giorni (es. 1g 02:30:00)"), QString::fromUtf8("Solo le ore (es. 26:30:00)")},
+	auto *days = choice({TR("I giorni (es. 1g 02:30:00)"), TR("Solo le ore (es. 26:30:00)")},
 			    {"auto", "hours"}, look.value("days").toString());
 	auto *labColor = colorButton(look.value("labColor").toString());
 	auto *labBg = colorButton(look.value("labBg").toString());
 	auto *labBgOpacity = new QSpinBox();
 	labBgOpacity->setRange(0, 100);
-	labBgOpacity->setSuffix(QString::fromUtf8(" % (0 = senza sfondo)"));
+	labBgOpacity->setSuffix(TR(" % (0 = senza sfondo)"));
 	labBgOpacity->setValue(look.value("labBgOpacity").toInt(0));
 	auto *labSize = new QSpinBox();
 	labSize->setRange(5, 300);
-	labSize->setSuffix(QString::fromUtf8(" % della grandezza del timer"));
+	labSize->setSuffix(TR(" % della grandezza del timer"));
 	labSize->setValue(look.value("labSize").toInt(28));
 	// regole di colore
 	auto *rules = new QListWidget();
@@ -1109,7 +1110,7 @@ void Marathon::openWindow(QWidget *parent)
 		rules->addItem(it);
 	}
 	auto *ruleRow = new QHBoxLayout();
-	auto *ruleKind = choice({QString::fromUtf8("Quando il timer scende sotto"), QString::fromUtf8("A un orario")},
+	auto *ruleKind = choice({TR("Quando il timer scende sotto"), TR("A un orario")},
 				{"below", "clock"}, "below");
 	auto *ruleSec = new QLineEdit();
 	ruleSec->setPlaceholderText(QString::fromUtf8("es. 1h, 10m, 0, -30m"));
@@ -1118,7 +1119,7 @@ void Marathon::openWindow(QWidget *parent)
 	ruleTime->hide();
 	auto *ruleColor = colorButton("#FF4D5E");
 	auto *ruleAdd = new QPushButton("+");
-	auto *ruleDel = new QPushButton(QString::fromUtf8("Togli"));
+	auto *ruleDel = new QPushButton(TR("Togli"));
 	connect(ruleKind, &QComboBox::currentIndexChanged, dlg, [ruleKind, ruleSec, ruleTime]() {
 		bool clock = ruleKind->currentData().toString() == "clock";
 		ruleSec->setVisible(!clock);
@@ -1158,42 +1159,42 @@ void Marathon::openWindow(QWidget *parent)
 		return std::make_pair(w, f);
 	};
 	{
-		auto [w, f] = formPage(QString::fromUtf8("Come appaiono i numeri del timer."));
+		auto [w, f] = formPage(TR("Come appaiono i numeri del timer."));
 		f->addRow(QString::fromUtf8("Carattere"), font);
 		f->addRow(QString::fromUtf8("Grandezza"), size);
 		f->addRow(QString::fromUtf8("Colore"), color);
-		f->addRow(QString::fromUtf8("Colore del contorno"), outline);
-		f->addRow(QString::fromUtf8("Spessore del contorno"), outlineW);
+		f->addRow(TR("Colore del contorno"), outline);
+		f->addRow(TR("Spessore del contorno"), outlineW);
 		f->addRow(shadow);
-		f->addRow(QString::fromUtf8("Oltre le 24 ore mostra"), days);
+		f->addRow(TR("Oltre le 24 ore mostra"), days);
 		tabs->addTab(scrollPage(w), QString::fromUtf8("Timer"));
 	}
 	{
-		auto [w, f] = formPage(QString::fromUtf8("Il riquadro dietro al timer."));
-		f->addRow(QString::fromUtf8("Tipo di sfondo"), bg);
+		auto [w, f] = formPage(TR("Il riquadro dietro al timer."));
+		f->addRow(TR("Tipo di sfondo"), bg);
 		f->addRow(QString::fromUtf8("Colore"), bgColor);
-		f->addRow(QString::fromUtf8("Opacità"), bgOpacity);
+		f->addRow(TR("Opacità"), bgOpacity);
 		f->addRow(QString::fromUtf8("Angoli arrotondati"), radius);
-		f->addRow(QString::fromUtf8("Immagine o GIF"), imgRow);
+		f->addRow(TR("Immagine o GIF"), imgRow);
 		f->addRow(imgHint);
-		f->addRow(QString::fromUtf8("Come sta l'immagine"), bgFit);
+		f->addRow(TR("Come sta l'immagine"), bgFit);
 		f->addRow(QString::fromUtf8("Ingrandimento"), bgZoom);
 		f->addRow(QString::fromUtf8("Spostamento orizzontale"), bgX);
 		f->addRow(QString::fromUtf8("Spostamento verticale"), bgY);
 		tabs->addTab(scrollPage(w), QString::fromUtf8("Sfondo"));
 	}
 	{
-		auto [w, f] = formPage(QString::fromUtf8("Le due scritte facoltative sopra e sotto il timer."));
+		auto [w, f] = formPage(TR("Le due scritte facoltative sopra e sotto il timer."));
 		f->addRow(QString::fromUtf8("Scritta sopra"), top);
 		f->addRow(QString::fromUtf8("Scritta sotto"), bottom);
 		f->addRow(QString::fromUtf8("Colore"), labColor);
 		f->addRow(QString::fromUtf8("Grandezza"), labSize);
-		f->addRow(QString::fromUtf8("Colore dello sfondo"), labBg);
-		f->addRow(QString::fromUtf8("Opacità dello sfondo"), labBgOpacity);
+		f->addRow(TR("Colore dello sfondo"), labBg);
+		f->addRow(TR("Opacità dello sfondo"), labBgOpacity);
 		tabs->addTab(scrollPage(w), QString::fromUtf8("Scritte"));
 	}
 	{
-		auto [w, f] = formPage(QString::fromUtf8(
+		auto [w, f] = formPage(TR(
 			"Il timer cambia colore da solo: quando scende sotto un tempo (anche negativo) o a un orario. "
 			"Se più regole valgono insieme, vince l'ultima della lista."));
 		f->addRow(rules);
@@ -1207,38 +1208,38 @@ void Marathon::openWindow(QWidget *parent)
 	auto *aTimer = choice({QString::fromUtf8("Nessuna"), QString::fromUtf8("Trema"), QString::fromUtf8("Salto"),
 			       QString::fromUtf8("Pulsa"), QString::fromUtf8("Bagliore"), QString::fromUtf8("Rimbalzo")},
 			      {"none", "trema", "salto", "pulsa", "bagliore", "rimbalzo"}, anim.value("timer").toString());
-	auto *aDelta = choice({QString::fromUtf8("Nessuna"), QString::fromUtf8("Cade dentro al timer"),
-			       QString::fromUtf8("Sale e svanisce"), QString::fromUtf8("Esplode (pop)"),
-			       QString::fromUtf8("Scivola da destra"), QString::fromUtf8("Pioggia di numeri")},
+	auto *aDelta = choice({QString::fromUtf8("Nessuna"), TR("Cade dentro al timer"),
+			       TR("Sale e svanisce"), QString::fromUtf8("Esplode (pop)"),
+			       TR("Scivola da destra"), TR("Pioggia di numeri")},
 			      {"none", "cade", "sale", "pop", "scivola", "pioggia"}, anim.value("delta").toString());
 	auto *aZero = choice({QString::fromUtf8("Niente"), QString::fromUtf8("Lampeggia"), QString::fromUtf8("Trema forte")},
 			     {"none", "lampeggia", "tremaforte"}, anim.value("zero").toString());
-	fn->addRow(QString::fromUtf8("Il timer quando cambia"), aTimer);
-	fn->addRow(QString::fromUtf8("Scritta dei secondi aggiunti o tolti (es. +20s)"), aDelta);
-	fn->addRow(QString::fromUtf8("Quando arriva a zero"), aZero);
-	auto *aGoal = choice({QString::fromUtf8("Liscia"), QString::fromUtf8("Liquido con onde"), QString::fromUtf8("Rimbalzo"),
+	fn->addRow(TR("Il timer quando cambia"), aTimer);
+	fn->addRow(TR("Scritta dei secondi aggiunti o tolti (es. +20s)"), aDelta);
+	fn->addRow(TR("Quando arriva a zero"), aZero);
+	auto *aGoal = choice({QString::fromUtf8("Liscia"), TR("Liquido con onde"), QString::fromUtf8("Rimbalzo"),
 			      QString::fromUtf8("A scatti")},
 			     {"liscia", "liquido", "rimbalzo", "scatti"}, anim.value("goalFill").toString());
-	auto *aFlow = choice({QString::fromUtf8("Nessuno"), QString::fromUtf8("Bolle dal timer alla barra"),
-			      QString::fromUtf8("Tifosi che esultano sopra la barra"), QString::fromUtf8("Monete e gemme che volano nella barra"),
-			      QString::fromUtf8("Stelle cadenti dal timer alla barra"), QString::fromUtf8("Fuochi d'artificio sopra la barra"),
-			      QString::fromUtf8("Cuoricini che volano nella barra"), QString::fromUtf8("Il tempo aggiunto vola nella barra")},
+	auto *aFlow = choice({QString::fromUtf8("Nessuno"), TR("Bolle dal timer alla barra"),
+			      TR("Tifosi che esultano sopra la barra"), TR("Monete e gemme che volano nella barra"),
+			      TR("Stelle cadenti dal timer alla barra"), TR("Fuochi d'artificio sopra la barra"),
+			      TR("Cuoricini che volano nella barra"), TR("Il tempo aggiunto vola nella barra")},
 			     {"none", "bolle", "tifosi", "monete", "stelle", "fuochi", "cuori", "numeri"}, anim.value("flow").toString());
 	auto *aFlowSize = choice({QString::fromUtf8("Molto piccolo"), QString::fromUtf8("Piccolo"), QString::fromUtf8("Normale"),
 				  QString::fromUtf8("Grande")},
 				 {"0.4", "0.65", "1", "1.4"}, anim.value("flowSize").toString("1"));
-	auto *flowHint = new QLabel(QString::fromUtf8(
+	auto *flowHint = new QLabel(TR(
 		"Parte a ogni evento che aggiunge tempo. Serve la fonte «Effetti maratona» (tasto in «Controlli»): "
 		"trova da sola il timer e la barra ovunque siano nella scena. Lasciala grande come lo schermo, "
 		"sopra alle altre fonti."));
 	flowHint->setWordWrap(true);
 	flowHint->setStyleSheet("color: #8a8d9a;");
 	auto *cheerColor = colorButton(anim.value("cheerColor").toString("#FFC83D"));
-	auto *cheerOutline = new QCheckBox(QString::fromUtf8("Contorno attorno agli omini"));
+	auto *cheerOutline = new QCheckBox(TR("Contorno attorno agli omini"));
 	cheerOutline->setChecked(anim.value("cheerOutline").toBool());
 	auto *cheerOutlineColor = colorButton(anim.value("cheerOutlineColor").toString("#000000"));
-	auto *addFx = new QPushButton(QString::fromUtf8("Metti gli effetti"));
-	addFx->setToolTip(QString::fromUtf8("Aggiunge la fonte «Effetti maratona», grande come lo schermo"));
+	auto *addFx = new QPushButton(TR("Metti gli effetti"));
+	addFx->setToolTip(TR("Aggiunge la fonte «Effetti maratona», grande come lo schermo"));
 	connect(addFx, &QPushButton::clicked, dlg, []() {
 		obs_video_info ovi;
 		int w = 1920, h = 1080;
@@ -1248,23 +1249,23 @@ void Marathon::openWindow(QWidget *parent)
 		}
 		addBrowserSource(QString::fromUtf8("Effetti maratona"), QString("http://localhost:%1/effetti").arg(PORT), w, h);
 	});
-	auto *test = new QPushButton(QString::fromUtf8("Prova l'animazione (+20 s finti)"));
+	auto *test = new QPushButton(TR("Prova l'animazione (+20 s finti)"));
 	connect(test, &QPushButton::clicked, dlg, [this]() {
 		deltas.append(QJsonObject{{"id", ++deltaId}, {"s", 20.0}, {"test", true}});
 		emit changed();
 	});
 	fn->addRow(test);
-	fn->insertRow(0, new QLabel(QString::fromUtf8("Movimenti del timer.")));
+	fn->insertRow(0, new QLabel(TR("Movimenti del timer.")));
 	tabs->addTab(pn, QString::fromUtf8("Animazioni"));
 	{
 		auto *w = new QWidget();
 		auto *f = new QFormLayout(w);
 		f->addRow(QString::fromUtf8("Effetto"), aFlow);
 		f->addRow(QString::fromUtf8("Grandezza"), aFlowSize);
-		f->addRow(new QLabel(QString::fromUtf8("<b>Tifosi</b>")));
-		f->addRow(QString::fromUtf8("Colore degli omini"), cheerColor);
+		f->addRow(new QLabel(TR("<b>Tifosi</b>")));
+		f->addRow(TR("Colore degli omini"), cheerColor);
 		f->addRow(cheerOutline);
-		f->addRow(QString::fromUtf8("Colore del contorno"), cheerOutlineColor);
+		f->addRow(TR("Colore del contorno"), cheerOutlineColor);
 		f->addRow(flowHint);
 		effectsPage = w;
 	}
@@ -1273,10 +1274,10 @@ void Marathon::openWindow(QWidget *parent)
 	// ---- Barra obiettivo
 	auto *pg = new QWidget();
 	auto *fg = new QFormLayout(pg);
-	auto *gOn = new QCheckBox(QString::fromUtf8("Barra obiettivo attiva"));
+	auto *gOn = new QCheckBox(TR("Barra obiettivo attiva"));
 	gOn->setChecked(goal.value("on").toBool());
-	auto *gSrc = choice({QString::fromUtf8("Sub (anche regalate)"), QString::fromUtf8("Bit"), QString::fromUtf8("Euro donati"),
-			     QString::fromUtf8("Ore rimaste sul timer"), QString::fromUtf8("A mano")},
+	auto *gSrc = choice({TR("Sub (anche regalate)"), QString::fromUtf8("Bit"), QString::fromUtf8("Euro donati"),
+			     TR("Ore rimaste sul timer"), QString::fromUtf8("A mano")},
 			    {"subs", "bits", "euro", "tempo", "manuale"}, goal.value("source").toString());
 	auto *gTarget = new QDoubleSpinBox();
 	gTarget->setRange(0.01, 1e9);
@@ -1296,7 +1297,7 @@ void Marathon::openWindow(QWidget *parent)
 	auto *gEmpty = colorButton(goal.value("empty").toString());
 	auto *gText = colorButton(goal.value("text").toString());
 	auto *gPos = choice({QString::fromUtf8("Sopra"), QString::fromUtf8("Sotto"), QString::fromUtf8("A sinistra"),
-			     QString::fromUtf8("A destra"), QString::fromUtf8("Dentro la forma")},
+			     QString::fromUtf8("A destra"), TR("Dentro la forma")},
 			    {"sopra", "sotto", "sinistra", "destra", "dentro"}, goal.value("pos").toString());
 	auto *gLabelSize = new QSpinBox();
 	gLabelSize->setRange(6, 300);
@@ -1308,11 +1309,11 @@ void Marathon::openWindow(QWidget *parent)
 	gNumSize->setValue(goal.value("numSize").toInt(26));
 	auto *gLen = new QSpinBox();
 	gLen->setRange(10, 100);
-	gLen->setSuffix(QString::fromUtf8(" % della larghezza della fonte"));
+	gLen->setSuffix(TR(" % della larghezza della fonte"));
 	gLen->setValue(goal.value("barLen").toInt(92));
 	auto *gThick = new QSpinBox();
 	gThick->setRange(2, 100);
-	gThick->setSuffix(QString::fromUtf8(" % dell'altezza della fonte"));
+	gThick->setSuffix(TR(" % dell'altezza della fonte"));
 	gThick->setValue(goal.value("barThick").toInt(14));
 	// traguardi intermedi: uno per riga, «numero scritta» (la scritta si può lasciare vuota)
 	auto *gMarks = new QPlainTextEdit();
@@ -1326,30 +1327,30 @@ void Marathon::openWindow(QWidget *parent)
 		}
 		gMarks->setPlainText(lines.join("\n"));
 	}
-	gMarks->setPlaceholderText(QString::fromUtf8("Uno per riga, prima il numero e poi la scritta:\n1000 Nuova webcam\n2500 Giornata in piscina\n4860 Tatuaggio"));
+	gMarks->setPlaceholderText(TR("Uno per riga, prima il numero e poi la scritta:\n1000 Nuova webcam\n2500 Giornata in piscina\n4860 Tatuaggio"));
 	gMarks->setMinimumHeight(110);
 	auto *gMarkColor = colorButton(goal.value("markColor").toString("#FFFFFF"));
-	auto *gMarkText = new QCheckBox(QString::fromUtf8("Mostra la scritta accanto alle tacche"));
+	auto *gMarkText = new QCheckBox(TR("Mostra la scritta accanto alle tacche"));
 	gMarkText->setChecked(goal.value("markText").toBool(true));
 	auto *gMarkSize = new QSpinBox();
 	gMarkSize->setRange(6, 200);
 	gMarkSize->setSuffix(" px");
 	gMarkSize->setValue(goal.value("markSize").toInt(18));
 	fg->addRow(gOn);
-	fg->addRow(new QLabel(QString::fromUtf8("<b>Cosa conta</b>")));
+	fg->addRow(new QLabel(TR("<b>Cosa conta</b>")));
 	fg->addRow(QString::fromUtf8("Conta"), gSrc);
-	fg->addRow(QString::fromUtf8("Obiettivo da raggiungere"), gTarget);
-	fg->addRow(QString::fromUtf8("Valore (solo «A mano»)"), gManual);
-	fg->addRow(new QLabel(QString::fromUtf8("<b>Forma</b>")));
+	fg->addRow(TR("Obiettivo da raggiungere"), gTarget);
+	fg->addRow(TR("Valore (solo «A mano»)"), gManual);
+	fg->addRow(new QLabel(TR("<b>Forma</b>")));
 	fg->addRow(QString::fromUtf8("Forma"), gShape);
-	fg->addRow(QString::fromUtf8("Lunghezza (solo barra)"), gLen);
-	fg->addRow(QString::fromUtf8("Spessore (solo barra)"), gThick);
+	fg->addRow(TR("Lunghezza (solo barra)"), gLen);
+	fg->addRow(TR("Spessore (solo barra)"), gThick);
 	fg->addRow(QString::fromUtf8("Colore pieno"), gFill);
 	fg->addRow(QString::fromUtf8("Colore vuoto"), gEmpty);
-	fg->addRow(QString::fromUtf8("Come si riempie"), aGoal);
-	fg->addRow(new QLabel(QString::fromUtf8("<b>Traguardi intermedi</b>")));
+	fg->addRow(TR("Come si riempie"), aGoal);
+	fg->addRow(new QLabel(TR("<b>Traguardi intermedi</b>")));
 	{
-		auto *h = new QLabel(QString::fromUtf8(
+		auto *h = new QLabel(TR(
 			"Tacche dentro la forma con la loro scritta (es. su 10000 sub: 1000, 2500, 4860…). "
 			"Quando il riempimento ci arriva, la tacca si illumina."));
 		h->setWordWrap(true);
@@ -1358,13 +1359,13 @@ void Marathon::openWindow(QWidget *parent)
 	}
 	fg->addRow(gMarks);
 	fg->addRow(gMarkText);
-	fg->addRow(QString::fromUtf8("Colore delle tacche"), gMarkColor);
-	fg->addRow(QString::fromUtf8("Grandezza delle scritte"), gMarkSize);
-	fg->addRow(new QLabel(QString::fromUtf8("<b>Scritta</b>")));
+	fg->addRow(TR("Colore delle tacche"), gMarkColor);
+	fg->addRow(TR("Grandezza delle scritte"), gMarkSize);
+	fg->addRow(new QLabel(TR("<b>Scritta</b>")));
 	fg->addRow(QString::fromUtf8("Testo"), gLabel);
 	fg->addRow(QString::fromUtf8("Posizione"), gPos);
-	fg->addRow(QString::fromUtf8("Grandezza del testo"), gLabelSize);
-	fg->addRow(QString::fromUtf8("Grandezza dei numeri"), gNumSize);
+	fg->addRow(TR("Grandezza del testo"), gLabelSize);
+	fg->addRow(TR("Grandezza dei numeri"), gNumSize);
 	fg->addRow(QString::fromUtf8("Colore"), gText);
 	tabs->addTab(scrollPage(pg), QString::fromUtf8("Barra obiettivo"));
 	tabs->addTab(effectsPage, QString::fromUtf8("Effetti"));
@@ -1438,15 +1439,15 @@ void Marathon::openWindow(QWidget *parent)
 		return n;
 	};
 	auto *saveRow = new QHBoxLayout();
-	auto *undoBtn = new QPushButton(QString::fromUtf8("Annulla le modifiche"));
-	auto *saveBtn = new QPushButton(QString::fromUtf8("Salva impostazioni"));
+	auto *undoBtn = new QPushButton(TR("Annulla le modifiche"));
+	auto *saveBtn = new QPushButton(TR("Salva impostazioni"));
 	saveBtn->setDefault(true);
-	auto *liveHint = new QLabel(QString::fromUtf8("Le modifiche si vedono subito"));
+	auto *liveHint = new QLabel(TR("Le modifiche si vedono subito"));
 	liveHint->setStyleSheet("color: #8a8d9a;");
 	saveRow->addWidget(liveHint);
 	saveRow->addStretch();
-	auto *presetBtn = new QPushButton(QString::fromUtf8("Impostazioni consigliate"));
-	presetBtn->setToolTip(QString::fromUtf8("Timer giallo su nero con un bel carattere, 24 ore, tetto di una settimana, "
+	auto *presetBtn = new QPushButton(TR("Impostazioni consigliate"));
+	presetBtn->setToolTip(TR("Timer giallo su nero con un bel carattere, 24 ore, tetto di una settimana, "
 						"eventi calcolati sul prezzo (1 sub = 5 minuti)"));
 	saveRow->addWidget(presetBtn);
 	saveRow->addWidget(undoBtn);
@@ -1490,7 +1491,7 @@ void Marathon::openWindow(QWidget *parent)
 	});
 	connect(presetBtn, &QPushButton::clicked, dlg, [this, dlg]() {
 		if (QMessageBox::question(dlg, QString::fromUtf8("Timer maratona"),
-					  QString::fromUtf8("Metto le impostazioni consigliate (aspetto, durata, tetto ed eventi)? "
+					  TR("Metto le impostazioni consigliate (aspetto, durata, tetto ed eventi)? "
 							    "Con «Annulla le modifiche» puoi tornare indietro.")) != QMessageBox::Yes)
 			return;
 		// 1 sub Tier 1 (4,99 €) = 5 minuti → circa 1 minuto per ogni euro; il resto in proporzione
@@ -1534,7 +1535,7 @@ void Marathon::openWindow(QWidget *parent)
 	connect(testBtn, &QPushButton::clicked, dlg, [this, dlg, collect, testKind, testValue]() {
 		if (!active) {
 			QMessageBox::information(dlg, QString::fromUtf8("Timer maratona"),
-						 QString::fromUtf8("Avvia prima il timer (scheda Controlli), poi fai la prova."));
+						 TR("Avvia prima il timer (scheda Controlli), poi fai la prova."));
 			return;
 		}
 		setConfig(collect()); // la prova usa i valori appena scritti
@@ -1543,7 +1544,7 @@ void Marathon::openWindow(QWidget *parent)
 		if (k == "time") {
 			double sec;
 			if (!parseDuration(txt, sec)) {
-				QMessageBox::information(dlg, QString::fromUtf8("Timer maratona"), QString::fromUtf8("Scrivi per esempio +30s, -5m o +1h."));
+				QMessageBox::information(dlg, QString::fromUtf8("Timer maratona"), TR("Scrivi per esempio +30s, -5m o +1h."));
 				return;
 			}
 			addSeconds(sec, "prova");
@@ -1558,7 +1559,7 @@ void Marathon::openWindow(QWidget *parent)
 		if (k == "gift") {
 			e.type = "gift";
 			e.value = std::max(1.0, amount);
-			e.what = QString::fromUtf8("ha regalato %1 sub").arg((int)e.value);
+			e.what = TR("ha regalato %1 sub").arg((int)e.value);
 		} else if (k == "bits" || k == "tip" || k == "raid") {
 			e.type = k;
 			e.value = amount;
@@ -1608,7 +1609,7 @@ void Marathon::openWindow(QWidget *parent)
 
 	connect(startBtn, &QPushButton::clicked, dlg, [this, dlg, collect, startHours]() {
 		if (active && QMessageBox::question(dlg, QString::fromUtf8("Timer maratona"),
-						    QString::fromUtf8("Il timer è già in corso. Lo riparto da capo?")) != QMessageBox::Yes)
+						    TR("Il timer è già in corso. Lo riparto da capo?")) != QMessageBox::Yes)
 			return;
 		setConfig(collect());
 		begin(startHours->value() * 3600);
@@ -1618,7 +1619,7 @@ void Marathon::openWindow(QWidget *parent)
 		double s;
 		if (!parseDuration(custom->text(), s)) {
 			QMessageBox::information(dlg, QString::fromUtf8("Timer maratona"),
-						 QString::fromUtf8("Scrivi per esempio +45s, -10m, +1h30m o 90 (secondi)."));
+						 TR("Scrivi per esempio +45s, -10m, +1h30m o 90 (secondi)."));
 			return;
 		}
 		addSeconds(s, "manuale");
@@ -1627,7 +1628,7 @@ void Marathon::openWindow(QWidget *parent)
 	connect(customAdd, &QPushButton::clicked, dlg, doCustom);
 	connect(custom, &QLineEdit::returnPressed, dlg, doCustom);
 	connect(resetBtn, &QPushButton::clicked, dlg, [this, dlg]() {
-		if (QMessageBox::question(dlg, QString::fromUtf8("Timer maratona"), QString::fromUtf8("Azzerare il timer?")) ==
+		if (QMessageBox::question(dlg, QString::fromUtf8("Timer maratona"), TR("Azzerare il timer?")) ==
 		    QMessageBox::Yes)
 			reset();
 	});
@@ -1645,11 +1646,11 @@ void Marathon::openWindow(QWidget *parent)
 		double r = remaining();
 		big->setText(fmt(r));
 		big->setStyleSheet(QString("font-size: 40px; font-weight: bold; padding: 10px; color: %1;").arg(r < 0 ? "#FF4D5E" : "#FFFFFF"));
-		pauseBtn->setText(!active ? QString::fromUtf8("(il timer non è avviato)")
+		pauseBtn->setText(!active ? TR("(il timer non è avviato)")
 				  : isPaused ? QString::fromUtf8("▶ Riprendi")
 					     : QString::fromUtf8("⏸ Pausa"));
 		pauseBtn->setEnabled(active);
-		QString s = !active ? QString::fromUtf8("Fermo") : isPaused ? QString::fromUtf8("In pausa") : QString::fromUtf8("In corso");
+		QString s = !active ? QString::fromUtf8("Fermo") : isPaused ? TR("In pausa") : TR("In corso");
 		if (active && capEnd)
 			s += QString::fromUtf8(" · tetto: %1").arg(QDateTime::fromMSecsSinceEpoch(capEnd).toString("dd/MM HH:mm"));
 		if (active && !isPaused)

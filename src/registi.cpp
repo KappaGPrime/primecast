@@ -1,3 +1,4 @@
+#include "i18n.hpp"
 #include "registi.hpp"
 
 #include "auth.hpp"
@@ -71,19 +72,19 @@ class Dialog : public QDialog {
 public:
 	explicit Dialog(QWidget *parent) : QDialog(parent)
 	{
-		setWindowTitle(QString::fromUtf8("Registi · Prime Broadcaster"));
+		setWindowTitle(TR("Registi · Prime Broadcaster"));
 		setStyleSheet(STYLE);
 		resize(460, 520);
 		auto *lay = new QVBoxLayout(this);
-		auto *hint = new QLabel(QString::fromUtf8(
+		auto *hint = new QLabel(TR(
 			"Chi può comandare il tuo OBS dalla Regia dell'app. Gli stessi registi li vedi anche sul telefono."));
 		hint->setObjectName("hint");
 		hint->setWordWrap(true);
 		lay->addWidget(hint);
 		auto *row = new QHBoxLayout();
 		name = new QLineEdit();
-		name->setPlaceholderText(QString::fromUtf8("Nome Twitch del regista"));
-		auto *add = new QPushButton(QString::fromUtf8("+ Aggiungi"));
+		name->setPlaceholderText(TR("Nome Twitch del regista"));
+		auto *add = new QPushButton(TR("+ Aggiungi"));
 		add->setObjectName("main");
 		row->addWidget(name, 1);
 		row->addWidget(add);
@@ -100,10 +101,10 @@ public:
 		status = new QLabel();
 		status->setObjectName("hint");
 		lay->addWidget(status);
-		auto *close = new QPushButton(QString::fromUtf8("Chiudi"));
-		auto *saveBtn = new QPushButton(QString::fromUtf8("Salva"));
+		auto *close = new QPushButton(TR("Chiudi"));
+		auto *saveBtn = new QPushButton(TR("Salva"));
 		saveBtn->setObjectName("main");
-		saveBtn->setToolTip(QString::fromUtf8("Le modifiche si salvano già da sole a ogni casella"));
+		saveBtn->setToolTip(TR("Le modifiche si salvano già da sole a ogni casella"));
 		auto *foot = new QHBoxLayout();
 		foot->addStretch(1);
 		foot->addWidget(close);
@@ -133,7 +134,7 @@ private:
 
 	void reload()
 	{
-		status->setText(QString::fromUtf8("Carico…"));
+		status->setText(TR("Carico…"));
 		QPointer<Dialog> self(this);
 		std::thread([self]() {
 			QString err;
@@ -164,8 +165,8 @@ private:
 				it->widget()->deleteLater();
 			delete it;
 		}
-		status->setText(!ok ? QString::fromUtf8("Non riesco a leggere i registi (accesso scaduto o rete).")
-				    : rows.isEmpty() ? QString::fromUtf8("Nessun regista per ora.")
+		status->setText(!ok ? TR("Non riesco a leggere i registi (accesso scaduto o rete).")
+				    : rows.isEmpty() ? TR("Nessun regista per ora.")
 						     : QString());
 		for (const QJsonValue &v : rows) {
 			QString login = v.toObject().value("member_login").toString();
@@ -175,7 +176,7 @@ private:
 			auto *cl = new QVBoxLayout(card);
 			auto *top = new QHBoxLayout();
 			auto *n = new QLabel("<b>" + login.toHtmlEscaped() + "</b>");
-			auto *rm = new QPushButton(QString::fromUtf8("Rimuovi"));
+			auto *rm = new QPushButton(TR("Rimuovi"));
 			rm->setObjectName("remove");
 			top->addWidget(n, 1);
 			top->addWidget(rm);
@@ -204,7 +205,7 @@ private:
 			cl->addLayout(checks);
 			connect(rm, &QPushButton::clicked, this, [this, login]() {
 				if (QMessageBox::question(this, QString::fromUtf8("Rimuovi regista"),
-							  QString::fromUtf8("Togliere %1 dai registi?").arg(login)) ==
+							  TR("Togliere %1 dai registi?").arg(login)) ==
 				    QMessageBox::Yes)
 					remove(login);
 			});
@@ -236,7 +237,7 @@ private:
 			QMetaObject::invokeMethod(qApp, [self, ok, refresh]() {
 				if (!self)
 					return;
-				self->status->setText(ok ? QString::fromUtf8("Salvato.") : QString::fromUtf8("Salvataggio non riuscito."));
+				self->status->setText(ok ? QString::fromUtf8("Salvato.") : TR("Salvataggio non riuscito."));
 				if (ok && refresh)
 					self->reload();
 			});
@@ -262,7 +263,7 @@ private:
 				if (self && ok)
 					self->reload();
 				else if (self)
-					self->status->setText(QString::fromUtf8("Non riesco a rimuoverlo."));
+					self->status->setText(TR("Non riesco a rimuoverlo."));
 			});
 		}).detach();
 	}

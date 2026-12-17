@@ -1,3 +1,4 @@
+#include "i18n.hpp"
 #include "assistant.hpp"
 #include <QDialog>
 #include "twitch.hpp"
@@ -848,14 +849,14 @@ public:
 		list = new QVBoxLayout();
 		list->setSpacing(6);
 		lay->addLayout(list);
-		auto *legend = new QLabel(QString::fromUtf8(
+		auto *legend = new QLabel(TR(
 			"<span style='color:#ff5a5f'>●</span> da sistemare &nbsp; <span style='color:#FFC83D'>●</span> da "
 			"guardare, la live funziona &nbsp; <span style='color:#3ddc84'>●</span> a posto"), this);
 		legend->setStyleSheet("color:#7c7f92;font-size:11px");
 		lay->addWidget(legend);
 		auto *row = new QHBoxLayout();
 		row->addStretch();
-		auto *close = new QPushButton(QString::fromUtf8("Chiudi"), this);
+		auto *close = new QPushButton(TR("Chiudi"), this);
 		close->setObjectName("pbClose");
 		close->setCursor(Qt::PointingHandCursor);
 		connect(close, &QPushButton::clicked, this, &QDialog::close);
@@ -911,11 +912,11 @@ public:
 			list->addWidget(w);
 		}
 		if (bad)
-			summary->setText(QString::fromUtf8("%1 cose da sistemare prima di andare in live.").arg(bad));
+			summary->setText(TR("%1 cose da sistemare prima di andare in live.").arg(bad));
 		else if (warn)
-			summary->setText(QString::fromUtf8("Puoi andare in live: c'è solo qualcosa da guardare."));
+			summary->setText(TR("Puoi andare in live: c'è solo qualcosa da guardare."));
 		else
-			summary->setText(QString::fromUtf8("Tutto a posto: puoi andare in live."));
+			summary->setText(TR("Tutto a posto: puoi andare in live."));
 		adjustSize();
 	}
 
@@ -1007,7 +1008,7 @@ void Assistant::showCheck()
 				QList<CheckLine> l = lines;
 				l << CheckLine{CheckLevel::Info, L("Check.Category").arg(ch.gameName)};
 				l << CheckLine{ch.title.trimmed().isEmpty() ? CheckLevel::Warn : CheckLevel::Info,
-					       ch.title.trimmed().isEmpty() ? QString::fromUtf8("Titolo della live vuoto")
+					       ch.title.trimmed().isEmpty() ? TR("Titolo della live vuoto")
 									    : L("Check.StreamTitle").arg(ch.title)};
 				g_checkDialog->setLines(l);
 			});

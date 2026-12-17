@@ -1,3 +1,4 @@
+#include "i18n.hpp"
 #include "scene_drive.hpp"
 #include "http.hpp"
 #include "plugin-support.h"
@@ -157,7 +158,7 @@ Access fresh(const QString &pbToken)
 	QJsonObject o = parse(r);
 	if (!r.ok() || o.value("access_token").toString().isEmpty()) {
 		a.error = r.status == 404 ? QString::fromUtf8("nessun Drive collegato")
-					  : QString::fromUtf8("accesso al Drive non riuscito (%1)").arg(why(r));
+					  : TR("accesso al Drive non riuscito (%1)").arg(why(r));
 		return a;
 	}
 	a.service = o.value("service").toString();
@@ -194,7 +195,7 @@ QString upload(const Access &a, const QString &path, const QString &key, const Q
 	quotaFull = false;
 	QFile f(path);
 	if (!f.open(QIODevice::ReadOnly)) {
-		error = QString::fromUtf8("non riesco ad aprire il file");
+		error = TR("non riesco ad aprire il file");
 		return {};
 	}
 	const qint64 total = f.size();
@@ -208,7 +209,7 @@ QString upload(const Access &a, const QString &path, const QString &key, const Q
 		}
 		QString folder = googleFolder(a.auth, "Scene");
 		if (folder.isEmpty()) {
-			error = QString::fromUtf8("non riesco a creare la cartella sul Drive");
+			error = TR("non riesco a creare la cartella sul Drive");
 			return {};
 		}
 		QJsonObject meta{{"name", name}, {"parents", QJsonArray{folder}}, {"appProperties", QJsonObject{{"pbkey", key}}}};
@@ -252,7 +253,7 @@ QString upload(const Access &a, const QString &path, const QString &key, const Q
 				id = parse(r).value("id").toString();
 		}
 		if (id.isEmpty())
-			error = QString::fromUtf8("il Drive non ha confermato il file");
+			error = TR("il Drive non ha confermato il file");
 		return id;
 	}
 

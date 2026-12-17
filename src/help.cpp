@@ -1,3 +1,4 @@
+#include "i18n.hpp"
 #include "help.hpp"
 #include "scroll_hint.hpp"
 
@@ -15,7 +16,7 @@ namespace pbhelp {
 void open(QWidget *parent)
 {
 	QDialog dlg(parent);
-	dlg.setWindowTitle(QString::fromUtf8("Come funziona · Prime Broadcaster"));
+	dlg.setWindowTitle(TR("Come funziona · Prime Broadcaster"));
 	dlg.setStyleSheet("QDialog { background: #1E2028; color: #E6E7EE; }"
 			  "QPushButton { background: #272A34; border: 1px solid #3A3D4A; border-radius: 6px; padding: 6px 14px; color: #E6E7EE; }"
 			  "QPushButton#main { background: #FFC83D; border: 0; color: #14110A; font-weight: 600; }");
@@ -30,9 +31,9 @@ void open(QWidget *parent)
 	text->setContentsMargins(6, 6, 6, 6);
 	const char *sec = "<p style='margin-top:14px'><b style='color:#FFC83D'>%1</b><br>%2</p>";
 	auto s = [&](const char *t, const char *b) {
-		return QString::fromUtf8(sec).arg(QString::fromUtf8(t), QString::fromUtf8(b));
+		return QString::fromUtf8(sec).arg(TR(t), TR(b));
 	};
-	QString html = QString::fromUtf8("<p style='font-size:15px'><b>Prime Broadcaster</b> rende la diretta più semplice: "
+	QString html = TR("<p style='font-size:15px'><b>Prime Broadcaster</b> rende la diretta più semplice: "
 					 "ti avvisa quando qualcosa non va, ti dà chat e attività dentro OBS e collega il "
 					 "telefono al PC.</p>");
 	html += s("Dove si trova tutto",
@@ -120,13 +121,13 @@ void open(QWidget *parent)
 	lay->addWidget(sa, 1);
 	scrollhint::attach(sa);
 	auto *foot = new QHBoxLayout();
-	auto *app = new QPushButton(QString::fromUtf8("Scarica l'app per Android"));
+	auto *app = new QPushButton(TR("Scarica l'app per Android"));
 	app->setObjectName("main");
 	QObject::connect(app, &QPushButton::clicked, &dlg, []() {
 		QDesktopServices::openUrl(
 			QUrl("https://github.com/KappaGPrime/primecast/releases/download/ultima/PrimeBroadcaster-Android.apk"));
 	});
-	auto *close = new QPushButton(QString::fromUtf8("Chiudi"));
+	auto *close = new QPushButton(TR("Chiudi"));
 	QObject::connect(close, &QPushButton::clicked, &dlg, &QDialog::accept);
 	foot->addWidget(app);
 	foot->addStretch(1);

@@ -5,6 +5,7 @@
 // finale e l'audio della fonte, con i tempi che usa la diretta) e misura di quanto l'audio arriva
 // prima o dopo il video. Così conta tutto: fotocamera, microfono, rete, decodifica e OBS.
 // Alla fine imposta da solo il «Ritardo di sincronizzazione» della fonte (Proprietà audio avanzate).
+#include "i18n.hpp"
 #include "phone_sync.hpp"
 
 #include <obs-module.h>
@@ -86,7 +87,7 @@ public:
 	{
 		source = obs_source_get_ref(src);
 		setAttribute(Qt::WA_DeleteOnClose);
-		setWindowTitle(QString::fromUtf8("Sincronizza audio e video — ") +
+		setWindowTitle(TR("Sincronizza audio e video — ") +
 			       QString::fromUtf8(obs_source_get_name(src)));
 		setStyleSheet("QDialog{background:#000} QLabel{color:#eee;font-size:15px}"
 			      "QPushButton{background:#ffcc33;color:#111;border:0;border-radius:8px;padding:10px 22px;"
@@ -95,7 +96,7 @@ public:
 		info = new QLabel(this);
 		info->setWordWrap(true);
 		info->setAlignment(Qt::AlignCenter);
-		info->setText(QString::fromUtf8(
+		info->setText(TR(
 			"1. Metti la fonte «Telefono» nella scena in onda, abbastanza grande.\n"
 			"2. Alza il volume delle casse del PC (non le cuffie).\n"
 			"3. Punta la fotocamera del telefono su questo riquadro nero, da vicino, così che lo riempia.\n"
@@ -104,7 +105,7 @@ public:
 		pad->setMinimumSize(640, 400);
 		pad->setAutoFillBackground(true);
 		setFlash(false);
-		start = new QPushButton(QString::fromUtf8("Inizia"), this);
+		start = new QPushButton(TR("Inizia"), this);
 		auto *row = new QHBoxLayout();
 		row->addStretch();
 		row->addWidget(start);
@@ -139,16 +140,16 @@ private:
 	void begin()
 	{
 		if (!obs_source_active(source)) {
-			info->setText(QString::fromUtf8("La fonte «Telefono» non è in onda: mettila nella scena attiva e riprova."));
+			info->setText(TR("La fonte «Telefono» non è in onda: mettila nella scena attiva e riprova."));
 			return;
 		}
 #ifdef _WIN32
 		if (!openAudio()) {
-			info->setText(QString::fromUtf8("Non riesco a suonare il bip dalle casse del PC."));
+			info->setText(TR("Non riesco a suonare il bip dalle casse del PC."));
 			return;
 		}
 #else
-		info->setText(QString::fromUtf8("Disponibile solo su Windows."));
+		info->setText(TR("Disponibile solo su Windows."));
 		return;
 #endif
 		{
@@ -169,7 +170,7 @@ private:
 		obs_source_add_audio_capture_callback(source, onAudio, this);
 		capturing = true;
 		start->setEnabled(false);
-		info->setText(QString::fromUtf8("Misuro… tieni il telefono fermo verso il riquadro."));
+		info->setText(TR("Misuro… tieni il telefono fermo verso il riquadro."));
 #ifdef _WIN32
 		waveOutWrite(wo, &hdr, sizeof(hdr));
 #endif
@@ -234,21 +235,21 @@ private:
 				diffs.push_back(best);
 		}
 		start->setEnabled(true);
-		start->setText(QString::fromUtf8("Rifai la misura"));
+		start->setText(TR("Rifai la misura"));
 		if (flashes.size() < 4) {
-			info->setText(QString::fromUtf8("Non vedo i lampi nel video del telefono: avvicinalo al riquadro "
+			info->setText(TR("Non vedo i lampi nel video del telefono: avvicinalo al riquadro "
 							 "(deve riempire quasi tutta l'inquadratura) e controlla che la fonte "
 							 "sia grande nella scena in onda. Poi riprova."));
 			return;
 		}
 		if (beeps.size() < 4) {
-			info->setText(QString::fromUtf8("Non sento i bip nell'audio del telefono: alza il volume delle casse "
+			info->setText(TR("Non sento i bip nell'audio del telefono: alza il volume delle casse "
 							 "del PC (non le cuffie) e controlla che il microfono del telefono non "
 							 "sia muto. Poi riprova."));
 			return;
 		}
 		if (diffs.size() < 4) {
-			info->setText(QString::fromUtf8("Misura non riuscita: lampi e bip non coincidono. Riprova tenendo "
+			info->setText(TR("Misura non riuscita: lampi e bip non coincidono. Riprova tenendo "
 							 "il telefono fermo."));
 			return;
 		}
@@ -274,16 +275,16 @@ private:
 		QString before;
 		int n = (int)std::lround(std::fabs(now));
 		if (n < 25)
-			before = QString::fromUtf8("Audio e video erano già allineati");
+			before = TR("Audio e video erano già allineati");
 		else if (now > 0)
-			before = QString::fromUtf8("L'audio arrivava %1 ms dopo il video").arg(n);
+			before = TR("L'audio arrivava %1 ms dopo il video").arg(n);
 		else
-			before = QString::fromUtf8("L'audio arrivava %1 ms prima del video").arg(n);
+			before = TR("L'audio arrivava %1 ms prima del video").arg(n);
 		double spread = percentile(diffs, 0.8) - percentile(diffs, 0.2);
-		QString warn = spread > 60 ? QString::fromUtf8("\nLa misura era un po' ballerina: se senti ancora lo "
+		QString warn = spread > 60 ? TR("\nLa misura era un po' ballerina: se senti ancora lo "
 								  "sfasamento, rifalla col telefono più fermo.")
 					   : QString();
-		info->setText(before + QString::fromUtf8(": ora è corretto (ritardo di sincronizzazione della fonte: %1 ms).")
+		info->setText(before + TR(": ora è corretto (ritardo di sincronizzazione della fonte: %1 ms).")
 					       .arg((int)std::llround(target)) +
 			      warn);
 	}

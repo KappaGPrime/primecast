@@ -1,3 +1,4 @@
+#include "i18n.hpp"
 #include "regia.hpp"
 #include "twitch.hpp"
 #include "marathon.hpp"
@@ -942,7 +943,7 @@ void Regia::runCommand(const QString &json)
 	if (t == "ic") {
 		intercom::play(QByteArray::fromBase64(m.value("pcm").toString().toLatin1()));
 		if (!m.value("pcm").toString().isEmpty())
-			Assistant::instance().toast(QString::fromUtf8("🎧 %1 ti parla").arg(m.value("from").toString()));
+			Assistant::instance().toast(TR("🎧 %1 ti parla").arg(m.value("from").toString()));
 		return;
 	}
 	if (t == "ic_devices")
@@ -1106,7 +1107,7 @@ void Regia::runCommand(const QString &json)
 			Twitch &tw = Twitch::instance();
 			if (!tw.linked()) {
 				r["ok"] = false;
-				r["error"] = QString::fromUtf8("OBS non è collegato a Twitch");
+				r["error"] = TR("OBS non è collegato a Twitch");
 			} else if (cmd == "channel_get") {
 				Twitch::Channel c = tw.channel();
 				r["ok"] = c.ok;
@@ -1121,12 +1122,12 @@ void Regia::runCommand(const QString &json)
 					Twitch::Category cat = tw.search(game);
 					ok = !cat.id.isEmpty() && tw.setCategory(cat.id);
 					if (!ok)
-						r["error"] = QString::fromUtf8("categoria non trovata");
+						r["error"] = TR("categoria non trovata");
 				}
 				r["ok"] = ok;
 				r["channelSaved"] = ok;
 				if (!ok && !r.contains("error"))
-					r["error"] = QString::fromUtf8("Twitch non ha accettato la modifica");
+					r["error"] = TR("Twitch non ha accettato la modifica");
 			} else if (cmd == "chat_mod") {
 				// Tasti da moderatore della chat nella regia: sospendi, banna, togli ban
 				QString me = tw.broadcasterId();
@@ -1141,14 +1142,14 @@ void Regia::runCommand(const QString &json)
 				QString uid = user.value("id").toString(), name = user.value("display_name").toString(login);
 				if (!ok || uid.isEmpty()) {
 					r["ok"] = false;
-					r["error"] = QString::fromUtf8("utente non trovato: ") + login;
+					r["error"] = TR("utente non trovato: ") + login;
 				} else {
 					QString q = "moderation/bans?broadcaster_id=" + me + "&moderator_id=" + me;
 					QJsonObject out;
 					QString done;
 					if (action == "unban") {
 						ok = tw.helix("DELETE", q + "&user_id=" + uid, {}, &out);
-						done = name + QString::fromUtf8(" non è più sospeso o bannato");
+						done = name + TR(" non è più sospeso o bannato");
 					} else if (action == "ban") {
 						ok = tw.helix("POST", q, QJsonObject{{"data", QJsonObject{{"user_id", uid}}}}, &out);
 						done = name + QString::fromUtf8(" bannato");
@@ -1156,14 +1157,14 @@ void Regia::runCommand(const QString &json)
 						int secs = std::clamp(m.value("seconds").toInt(600), 1, 1209600);
 						ok = tw.helix("POST", q,
 							      QJsonObject{{"data", QJsonObject{{"user_id", uid}, {"duration", secs}}}}, &out);
-						done = name + QString::fromUtf8(" sospeso per ") +
+						done = name + TR(" sospeso per ") +
 						       (secs % 60 == 0 ? QString::number(secs / 60) + " min" : QString::number(secs) + " s");
 					}
 					r["ok"] = ok;
 					if (ok)
 						r["chatMod"] = done;
 					else
-						r["error"] = out.value("message").toString(QString::fromUtf8("Twitch ha rifiutato il comando"));
+						r["error"] = out.value("message").toString(TR("Twitch ha rifiutato il comando"));
 				}
 			} else {
 				QString bid = tw.broadcasterId();
@@ -1175,13 +1176,13 @@ void Regia::runCommand(const QString &json)
 				QJsonObject sent = out.value("data").toArray().first().toObject();
 				if (ok && sent.contains("is_sent") && !sent.value("is_sent").toBool()) {
 					ok = false;
-					r["error"] = QString::fromUtf8("Twitch l'ha bloccato: ") +
+					r["error"] = TR("Twitch l'ha bloccato: ") +
 						     sent.value("drop_reason").toObject().value("message").toString();
 				}
 				r["ok"] = ok;
 				r["chatSent"] = ok;
 				if (!ok && !r.contains("error"))
-					r["error"] = out.value("message").toString(QString::fromUtf8("messaggio non inviato"));
+					r["error"] = out.value("message").toString(TR("messaggio non inviato"));
 			}
 			std::lock_guard<std::mutex> lock(d->mutex);
 			if (d->ws)

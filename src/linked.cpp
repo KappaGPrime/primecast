@@ -1,3 +1,4 @@
+#include "i18n.hpp"
 #include "linked.hpp"
 
 #include "auth.hpp"
@@ -183,7 +184,7 @@ void link(const QString &p, std::function<void(bool, QString)> done)
 	if (!srv->listen(QHostAddress::LocalHost, PORT)) {
 		srv->deleteLater();
 		if (done)
-			done(false, QString::fromUtf8("porta del PC occupata: chiudi e riapri OBS"));
+			done(false, TR("porta del PC occupata: chiudi e riapri OBS"));
 		return;
 	}
 	QString verifier;
@@ -250,7 +251,7 @@ void link(const QString &p, std::function<void(bool, QString)> done)
 						store[p] = acc;
 						saveLocked();
 					}
-					QString err = ok ? QString() : QString::fromUtf8("collegamento non riuscito");
+					QString err = ok ? QString() : TR("collegamento non riuscito");
 					QMetaObject::invokeMethod(qApp, [finish, ok, err]() { finish(ok, err); });
 				}).detach();
 			});

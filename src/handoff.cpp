@@ -1,3 +1,4 @@
+#include "i18n.hpp"
 #include "handoff.hpp"
 #include <QMessageBox>
 #include "regia.hpp"
@@ -143,7 +144,7 @@ void settings(QWidget *parent)
 {
 	Cfg c = load();
 	QDialog dlg(parent);
-	dlg.setWindowTitle(QString::fromUtf8("Passaggio della diretta · Prime Broadcaster"));
+	dlg.setWindowTitle(TR("Passaggio della diretta · Prime Broadcaster"));
 	dlg.setStyleSheet(
 		"QDialog { background: #1E2028; color: #E6E7EE; }"
 		"QLabel#hint { color: #8A8D9A; font-size: 12px; }"
@@ -154,29 +155,29 @@ void settings(QWidget *parent)
 		"QPushButton { background: #272A34; border: 1px solid #3A3D4A; border-radius: 6px; padding: 6px 14px; color: #E6E7EE; }");
 	auto *lay = new QVBoxLayout(&dlg);
 	lay->setSpacing(8);
-	auto *info = new QLabel(QString::fromUtf8("Cosa vede il pubblico mentre la diretta passa da un dispositivo all'altro."));
+	auto *info = new QLabel(TR("Cosa vede il pubblico mentre la diretta passa da un dispositivo all'altro."));
 	info->setObjectName("hint");
 	info->setWordWrap(true);
 	lay->addWidget(info);
-	auto *s1 = new QLabel(QString::fromUtf8("Immagine o video della maschera"));
+	auto *s1 = new QLabel(TR("Immagine o video della maschera"));
 	s1->setObjectName("sec");
 	lay->addWidget(s1);
 	auto *row = new QHBoxLayout();
 	auto *edit = new QLineEdit(c.file);
-	edit->setPlaceholderText(QString::fromUtf8("Nessuna immagine o video scelti"));
-	auto *pick = new QPushButton(QString::fromUtf8("Scegli immagine o video…"));
+	edit->setPlaceholderText(TR("Nessuna immagine o video scelti"));
+	auto *pick = new QPushButton(TR("Scegli immagine o video…"));
 	row->addWidget(edit, 1);
 	row->addWidget(pick);
 	lay->addLayout(row);
 	QObject::connect(pick, &QPushButton::clicked, &dlg, [&]() {
 		QString f = QFileDialog::getOpenFileName(
-			&dlg, QString::fromUtf8("Immagine o video della maschera"), edit->text(),
-			QString::fromUtf8("Immagini e video (*.png *.jpg *.jpeg *.webp *.gif *.mp4 *.mov *.mkv *.webm)"));
+			&dlg, TR("Immagine o video della maschera"), edit->text(),
+			TR("Immagini e video (*.png *.jpg *.jpeg *.webp *.gif *.mp4 *.mov *.mkv *.webm)"));
 		if (!f.isEmpty())
 			edit->setText(f);
 	});
 	auto *secRow = new QHBoxLayout();
-	secRow->addWidget(new QLabel(QString::fromUtf8("Resta a schermo")));
+	secRow->addWidget(new QLabel(TR("Resta a schermo")));
 	auto *sec = new QSpinBox();
 	sec->setRange(1, 60);
 	sec->setSuffix(QString::fromUtf8(" s"));
@@ -184,7 +185,7 @@ void settings(QWidget *parent)
 	secRow->addWidget(sec);
 	secRow->addStretch(1);
 	lay->addLayout(secRow);
-	auto *s2 = new QLabel(QString::fromUtf8("Passa la diretta a"));
+	auto *s2 = new QLabel(TR("Passa la diretta a"));
 	s2->setObjectName("sec");
 	lay->addWidget(s2);
 	auto card = [&](const char *title, const char *sub, bool on) {
@@ -207,8 +208,8 @@ void settings(QWidget *parent)
 		f->setObjectName("card");
 		auto *v = new QVBoxLayout(f);
 		v->setContentsMargins(12, 9, 12, 9);
-		v->addWidget(new QLabel(QString::fromUtf8("<b>Un altro PC</b>")));
-		auto *hint = new QLabel(QString::fromUtf8("I PC con OBS aperto e lo stesso account di Prime Broadcaster."));
+		v->addWidget(new QLabel(TR("<b>Un altro PC</b>")));
+		auto *hint = new QLabel(TR("I PC con OBS aperto e lo stesso account di Prime Broadcaster."));
 		hint->setObjectName("hint");
 		hint->setWordWrap(true);
 		v->addWidget(hint);
@@ -225,21 +226,21 @@ void settings(QWidget *parent)
 			}
 			const QStringList pcs = Regia::instance().otherPcs();
 			if (!Regia::instance().connected())
-				status->setText(QString::fromUtf8("Regia non collegata: entra con il tuo account."));
+				status->setText(TR("Regia non collegata: entra con il tuo account."));
 			else if (pcs.isEmpty())
-				status->setText(QString::fromUtf8("Nessun altro PC collegato in questo momento."));
+				status->setText(TR("Nessun altro PC collegato in questo momento."));
 			else
 				status->clear();
 			for (const QString &pc : pcs) {
-				auto *b = new QPushButton(QString::fromUtf8("Passa la diretta a «%1»").arg(pc));
+				auto *b = new QPushButton(TR("Passa la diretta a «%1»").arg(pc));
 				b->setStyleSheet("QPushButton { background: #FFC83D; border: 0; color: #14110A; font-weight: 600; }");
 				QObject::connect(b, &QPushButton::clicked, &dlg, [pc, status, &dlg]() {
 					if (QMessageBox::question(&dlg, QString::fromUtf8("Passaggio"),
-								  QString::fromUtf8("Passare la diretta a «%1»? Questo PC si stacca e "
+								  TR("Passare la diretta a «%1»? Questo PC si stacca e "
 										    "l'altro parte sulla maschera.").arg(pc)) !=
 					    QMessageBox::Yes)
 						return;
-					status->setText(QString::fromUtf8("Passo la diretta…"));
+					status->setText(TR("Passo la diretta…"));
 					Regia::instance().passToPc(pc);
 				});
 				listBox->addWidget(b);
@@ -248,16 +249,16 @@ void settings(QWidget *parent)
 		refresh();
 		QObject::connect(&Regia::instance(), &Regia::pcsChanged, &dlg, refresh);
 		QObject::connect(&Regia::instance(), &Regia::passResult, &dlg, [status](bool ok, const QString &err) {
-			status->setText(ok ? QString::fromUtf8("Fatto: la diretta è passata all'altro PC.")
-					   : QString::fromUtf8("Non riuscito: %1").arg(err));
+			status->setText(ok ? TR("Fatto: la diretta è passata all'altro PC.")
+					   : TR("Non riuscito: %1").arg(err));
 		});
 		Regia::instance().sendRaw(QJsonObject{{"t", "pcs"}});
 		lay->addWidget(f);
 	}
 	lay->addStretch(1);
 	auto *box = new QDialogButtonBox(QDialogButtonBox::Save | QDialogButtonBox::Cancel);
-	box->button(QDialogButtonBox::Save)->setText(QString::fromUtf8("Salva"));
-	box->button(QDialogButtonBox::Cancel)->setText(QString::fromUtf8("Annulla"));
+	box->button(QDialogButtonBox::Save)->setText(TR("Salva"));
+	box->button(QDialogButtonBox::Cancel)->setText(TR("Annulla"));
 	lay->addWidget(box);
 	QObject::connect(box, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
 	QObject::connect(box, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
@@ -274,7 +275,7 @@ void settings(QWidget *parent)
 bool toPc(QString *error)
 {
 	if (obs_frontend_streaming_active()) {
-		*error = QString::fromUtf8("OBS è già in diretta");
+		*error = TR("OBS è già in diretta");
 		return false;
 	}
 	obs_source_t *cur = obs_frontend_get_current_scene();
@@ -324,7 +325,7 @@ bool toPc(QString *error)
 bool toPhone(QString *error)
 {
 	if (!obs_frontend_streaming_active()) {
-		*error = QString::fromUtf8("OBS non è in diretta");
+		*error = TR("OBS non è in diretta");
 		return false;
 	}
 	obs_source_t *cur = obs_frontend_get_current_scene();

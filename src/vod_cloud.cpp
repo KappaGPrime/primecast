@@ -1,3 +1,4 @@
+#include "i18n.hpp"
 #include "vod_cloud.hpp"
 
 #include "auth.hpp"
@@ -47,7 +48,7 @@ QString why(const HttpResponse &r)
 	if (m.isEmpty())
 		m = QString::fromStdString(r.body.substr(0, 200));
 	if (m.contains("insufficient authentication scopes"))
-		return QString::fromUtf8("manca il permesso per caricare: premi il servizio, Scollega, poi ricollegalo e nella pagina di Google spunta la casella del permesso");
+		return TR("manca il permesso per caricare: premi il servizio, Scollega, poi ricollegalo e nella pagina di Google spunta la casella del permesso");
 	return QString::number(r.status) + " – " + m;
 }
 
@@ -109,7 +110,7 @@ QString accessToken(const QString &service, QString &err)
 	QJsonObject all = loadAll();
 	QJsonObject a = all.value(service).toObject();
 	if (a.isEmpty()) {
-		err = QString::fromUtf8("account non collegato");
+		err = TR("account non collegato");
 		return {};
 	}
 	if (a.value("expires").toDouble() - 120 > QDateTime::currentSecsSinceEpoch())
@@ -132,7 +133,7 @@ QString accessToken(const QString &service, QString &err)
 	}
 	QJsonObject j = QJsonDocument::fromJson(QByteArray::fromStdString(r.body)).object();
 	if (!r.ok() || j.value("access_token").toString().isEmpty()) {
-		err = QString::fromUtf8("rinnovo dell'accesso non riuscito (%1)").arg(r.status);
+		err = TR("rinnovo dell'accesso non riuscito (%1)").arg(r.status);
 		return {};
 	}
 	a["access"] = j.value("access_token").toString();
@@ -265,7 +266,7 @@ void link(const QString &service, std::function<void(bool, QString)> done)
 		server->deleteLater();
 	server = new QTcpServer(qApp);
 	if (!server->listen(QHostAddress::LocalHost, PORT)) {
-		done(false, QString::fromUtf8("la porta %1 è occupata").arg(PORT));
+		done(false, TR("la porta %1 è occupata").arg(PORT));
 		return;
 	}
 	// PKCE: il codice segreto lo inventa il plugin ogni volta
@@ -385,7 +386,7 @@ void link(const QString &service, std::function<void(bool, QString)> done)
 								scenedrive::pushLink(pb, service, a["refresh"].toString());
 						}
 					}
-					QString msg = ok ? QString() : noScope ? QString::fromUtf8("nella pagina di Google non è stata spuntata la casella del permesso per caricare i file. Ricollega e spunta la casella.") : QString::fromUtf8("scambio del codice non riuscito (%1) %2")
+					QString msg = ok ? QString() : noScope ? TR("nella pagina di Google non è stata spuntata la casella del permesso per caricare i file. Ricollega e spunta la casella.") : TR("scambio del codice non riuscito (%1) %2")
 										    .arg(r.status)
 										    .arg(err.isEmpty() ? QString::fromStdString(r.body.substr(0, 120)) : err);
 					QMetaObject::invokeMethod(qApp, [done, ok, msg]() { done(ok, msg); });
@@ -412,7 +413,7 @@ QString upload(const QString &service, const QString &path, const std::function<
 	};
 	QFile f(path);
 	if (!f.open(QIODevice::ReadOnly))
-		return QString::fromUtf8("non riesco ad aprire il file");
+		return TR("non riesco ad aprire il file");
 	const qint64 total = f.size();
 	// nel cloud col titolo della live e la data, se c'è (l'estensione resta quella del file)
 	const QString suffix = QFileInfo(path).suffix();
@@ -429,7 +430,7 @@ QString upload(const QString &service, const QString &path, const std::function<
 		std::string startUrl;
 		if (service == "youtube") {
 			meta = QJsonObject{{"snippet", QJsonObject{{"title", (title.isEmpty() ? QFileInfo(path).completeBaseName() : title).left(100)},
-								   {"description", QString::fromUtf8("VOD caricato da Prime Broadcaster")}}},
+								   {"description", TR("VOD caricato da Prime Broadcaster")}}},
 					   {"status", QJsonObject{{"privacyStatus", "private"}}}};
 			startUrl = "https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status";
 		} else {
@@ -468,7 +469,7 @@ QString upload(const QString &service, const QString &path, const std::function<
 						       {"X-Upload-Content-Length", std::to_string(total)}},
 						      QJsonDocument(meta).toJson(QJsonDocument::Compact).toStdString());
 			if (!s.ok() || s.location.empty())
-				return QString::fromUtf8("avvio del caricamento non riuscito (%1)").arg(why(s));
+				return TR("avvio del caricamento non riuscito (%1)").arg(why(s));
 			session = s.location;
 			resumeSet(path, QJsonObject{{"service", service}, {"url", QString::fromStdString(session)}, {"size", (double)total}});
 		}
@@ -514,7 +515,7 @@ QString upload(const QString &service, const QString &path, const std::function<
 					       std::string());
 		session = QJsonDocument::fromJson(QByteArray::fromStdString(st.body)).object().value("session_id").toString();
 		if (!st.ok() || session.isEmpty())
-			return QString::fromUtf8("avvio del caricamento non riuscito (%1)").arg(why(st));
+			return TR("avvio del caricamento non riuscito (%1)").arg(why(st));
 		off = 0;
 	}
 	auto remember = [&]() {
@@ -556,7 +557,7 @@ QString upload(const QString &service, const QString &path, const std::function<
 		progress(off, total);
 	}
 	QJsonObject fin{{"cursor", QJsonObject{{"session_id", session}, {"offset", (double)off}}},
-			{"commit", QJsonObject{{"path", QString::fromUtf8("/Prime Broadcaster/VOD/") + name}, {"mode", "add"}, {"autorename", true}}}};
+			{"commit", QJsonObject{{"path", TR("/Prime Broadcaster/VOD/") + name}, {"mode", "add"}, {"autorename", true}}}};
 	HttpResponse r = http_request("POST", "https://content.dropboxapi.com/2/files/upload_session/finish",
 				      {{"Authorization", auth()},
 				       {"Content-Type", "application/octet-stream"},
@@ -567,7 +568,7 @@ QString upload(const QString &service, const QString &path, const std::function<
 		if (fileId)
 			*fileId = idOf(r);
 	}
-	return r.ok() ? QString() : QString::fromUtf8("chiusura del caricamento non riuscita (%1)").arg(why(r));
+	return r.ok() ? QString() : TR("chiusura del caricamento non riuscita (%1)").arg(why(r));
 }
 
 } // namespace vodcloud
@@ -598,7 +599,7 @@ int existsImpl(const QString &service, const QString &fileId, const QString &nam
 							QUrl::toPercentEncoding(q).toStdString(),
 					 {{"Authorization", auth}});
 			if (detail)
-				*detail = QString::fromUtf8("ricerca per nome: ") + why(r) + " " + QString::fromStdString(r.body.substr(0, 150));
+				*detail = TR("ricerca per nome: ") + why(r) + " " + QString::fromStdString(r.body.substr(0, 150));
 			if (!r.ok())
 				return -1;
 			return QJsonDocument::fromJson(QByteArray::fromStdString(r.body)).object().value("files").toArray().isEmpty() ? 0 : 1;

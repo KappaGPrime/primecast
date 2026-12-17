@@ -1,3 +1,4 @@
+#include "i18n.hpp"
 #include <QMap>
 #include <QRegularExpression>
 #include "feed.hpp"
@@ -770,7 +771,7 @@ static FeedEvent fromStreamElements(const QJsonObject &a)
 			QString to = e.name;
 			e.name = d.value("sender").toString();
 			e.login = e.name.toLower();
-			e.what = QString::fromUtf8("ha regalato un abbonamento a ") + to;
+			e.what = TR("ha regalato un abbonamento a ") + to;
 			e.tier = d.value("tier").toString();
 			e.avatarUrl.clear(); // l'immagine nei dati è di chi la riceve, non di chi la regala
 			if (e.msg.contains(" gifted a ", Qt::CaseInsensitive))
@@ -814,8 +815,8 @@ static FeedEvent fromStreamElements(const QJsonObject &a)
 				break;
 		}
 		e.value = amount;
-		e.what = reward.isEmpty() ? QString::fromUtf8("ha riscattato un premio")
-					  : QString::fromUtf8("ha riscattato «%1»").arg(reward);
+		e.what = reward.isEmpty() ? TR("ha riscattato un premio")
+					  : TR("ha riscattato «%1»").arg(reward);
 	} else if (!type.isEmpty() && !type.contains("gift", Qt::CaseInsensitive)) {
 		// Tutto il resto (sponsorizzazioni, giveaway, merch, acquisti, beneficenza...) va in «Altro»
 		static const QMap<QString, QString> names = {
@@ -919,7 +920,7 @@ static void streamElementsLoop()
 								for (const FeedEvent &e : past)
 									f.add(e);
 								if (past.empty())
-									f.setStatus(QString::fromUtf8(
+									f.setStatus(TR(
 										"Storico di StreamElements: nessuna attività negli ultimi 30 giorni (risposta %1).")
 											    .arg(code));
 							});
@@ -1017,7 +1018,7 @@ void Feed::replay(const FeedEvent &e)
 void Feed::seControl(const char *event, bool on)
 {
 	if (cfg.seToken.isEmpty()) {
-		setStatus(QString::fromUtf8("Per pausa e muto serve StreamElements collegato."));
+		setStatus(TR("Per pausa e muto serve StreamElements collegato."));
 		return;
 	}
 	QString token = cfg.seToken;
@@ -1139,7 +1140,7 @@ static void seHistory(const QString &token)
 		for (const FeedEvent &e : past)
 			f.add(e);
 		if (past.empty())
-			f.setStatus(QString::fromUtf8("Storico di StreamElements vuoto (account StreamElements: %1, risposta %2).")
+			f.setStatus(TR("Storico di StreamElements vuoto (account StreamElements: %1, risposta %2).")
 					    .arg(seName, QString::number(code)));
 	});
 }

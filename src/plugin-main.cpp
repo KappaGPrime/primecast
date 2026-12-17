@@ -16,6 +16,7 @@ You should have received a copy of the GNU General Public License along
 with this program. If not, see <https://www.gnu.org/licenses/>
 */
 
+#include "i18n.hpp"
 #include <obs-frontend-api.h>
 #include <obs-module.h>
 #include <QDateTime>
@@ -177,7 +178,7 @@ static void groupDocksMenu()
 		}
 		docksMenu->insertMenu(before, sub); // nullptr = in fondo (se non ci sono pannelli personalizzati)
 		sub->clear();
-		QAction *all = sub->addAction(QString::fromUtf8("Apri tutto"));
+		QAction *all = sub->addAction(TR("Apri tutto"));
 		QObject::connect(all, &QAction::triggered, [ours]() {
 			for (QDockWidget *d : ours) {
 				d->setVisible(true);
@@ -339,37 +340,37 @@ bool obs_module_load(void)
 	{
 		auto *action = static_cast<QAction *>(obs_frontend_add_tools_menu_qaction("Prime Broadcaster"));
 		auto *menu = new QMenu(main);
-		QObject::connect(menu->addAction(QString::fromUtf8("Apri Prime Broadcaster")), &QAction::triggered, []() {
+		QObject::connect(menu->addAction(TR("Apri Prime Broadcaster")), &QAction::triggered, []() {
 			if (dock)
 				dock->showDock();
 		});
-		QObject::connect(menu->addAction(QString::fromUtf8("Passaggio telefono / PC")), &QAction::triggered,
+		QObject::connect(menu->addAction(TR("Passaggio telefono / PC")), &QAction::triggered,
 				 [main]() { handoff::settings(main); });
 		// ordine: comunicazione (Discord, Interfono, Assistente), poi strumenti per la live
 #ifdef _WIN32
-		QObject::connect(menu->addAction(QString::fromUtf8("Discord (amici in chiamata)")), &QAction::triggered,
+		QObject::connect(menu->addAction(TR("Discord (amici in chiamata)")), &QAction::triggered,
 				 [main]() { discord::openPanel(main); });
 #endif
-		QObject::connect(menu->addAction(QString::fromUtf8("Interfono (voce del regista)")), &QAction::triggered,
+		QObject::connect(menu->addAction(TR("Interfono (voce del regista)")), &QAction::triggered,
 				 [main]() { intercom::settings(main); });
-		QObject::connect(menu->addAction(QString::fromUtf8("Assistente (aiuto con OBS)")), &QAction::triggered,
+		QObject::connect(menu->addAction(TR("Assistente (aiuto con OBS)")), &QAction::triggered,
 				 [main]() {
 					 QWidget *d = ClaudeDock::window(main);
 					 d->show();
 					 d->raise();
 				 });
-		QObject::connect(menu->addAction(QString::fromUtf8("Timer maratona")), &QAction::triggered,
+		QObject::connect(menu->addAction(TR("Timer maratona")), &QAction::triggered,
 				 [main]() { Marathon::instance().openWindow(main); });
-		QObject::connect(menu->addAction(QString::fromUtf8("Sincronizza webcam e microfono")), &QAction::triggered,
+		QObject::connect(menu->addAction(TR("Sincronizza webcam e microfono")), &QAction::triggered,
 				 [main]() { pcSyncOpen(main); });
-		QObject::connect(menu->addAction(QString::fromUtf8("Controlla se sono pronto per la live")),
+		QObject::connect(menu->addAction(TR("Controlla se sono pronto per la live")),
 				 &QAction::triggered, [main]() { precheck::showWindow(main); });
-		QObject::connect(menu->addAction(QString::fromUtf8("Impostazioni consigliate")), &QAction::triggered,
+		QObject::connect(menu->addAction(TR("Impostazioni consigliate")), &QAction::triggered,
 				 [main]() { setupwizard::run(main); });
 		menu->addSeparator();
-		QObject::connect(menu->addAction(QString::fromUtf8("Segnala un problema")), &QAction::triggered,
+		QObject::connect(menu->addAction(TR("Segnala un problema")), &QAction::triggered,
 				 [main]() { reports::openDialog(main); });
-		QObject::connect(menu->addAction(QString::fromUtf8("Come funziona")), &QAction::triggered,
+		QObject::connect(menu->addAction(TR("Come funziona")), &QAction::triggered,
 				 [main]() { pbhelp::open(main); });
 		action->setMenu(menu);
 		action->setIcon(pbLogoIcon());

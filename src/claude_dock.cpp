@@ -1,3 +1,4 @@
+#include "i18n.hpp"
 #include "claude_dock.hpp"
 #include "switches.hpp"
 #include "assistant.hpp"
@@ -345,24 +346,24 @@ ClaudeDock::ClaudeDock(QWidget *parent) : QWidget(parent)
 	auto *row = new QHBoxLayout();
 	row->setSpacing(4);
 	input = new QLineEdit(this);
-	input->setPlaceholderText(QString::fromUtf8("Scrivi il problema… (es. «la webcam è nera», «la live scatta»)"));
-	sendBtn = new QPushButton(QString::fromUtf8("Invia"), this);
+	input->setPlaceholderText(TR("Scrivi il problema… (es. «la webcam è nera», «la live scatta»)"));
+	sendBtn = new QPushButton(TR("Invia"), this);
 	micBtn = new QPushButton(QString::fromUtf8("🎤"), this);
-	micBtn->setToolTip(QString::fromUtf8("Premi, parla, ripremi: il messaggio parte da solo"));
+	micBtn->setToolTip(TR("Premi, parla, ripremi: il messaggio parte da solo"));
 	micBtn->setCheckable(true);
 	micBtn->setStyleSheet("QPushButton:checked { background: #E5243B; color: white; }");
 	// (il simbolo ⚙ non si vede con tutti i caratteri di Windows: scritta chiara)
-	auto *gear = new QPushButton(QString::fromUtf8("Chiave"), this);
-	gear->setToolTip(QString::fromUtf8("Chiave API di Claude"));
+	auto *gear = new QPushButton(TR("Chiave"), this);
+	gear->setToolTip(TR("Chiave API di Claude"));
 	micBtn->setFixedWidth(34);
 	row->addWidget(input, 1);
 	row->addWidget(sendBtn);
 	micBtn->hide(); // i comandi vocali con Claude sono stati tolti: resta la chat
-	expertBtn = new QPushButton(QString::fromUtf8("Non ha risolto? Più bravo"), this);
-	expertBtn->setToolTip(QString::fromUtf8("Passa dal modello veloce (Haiku) a quello più bravo (Sonnet) per questa conversazione"));
+	expertBtn = new QPushButton(TR("Non ha risolto? Più bravo"), this);
+	expertBtn->setToolTip(TR("Passa dal modello veloce (Haiku) a quello più bravo (Sonnet) per questa conversazione"));
 	connect(expertBtn, &QPushButton::clicked, this, [this]() {
 		expert = !expert;
-		expertBtn->setText(expert ? QString::fromUtf8("Modello: più bravo") : QString::fromUtf8("Non ha risolto? Più bravo"));
+		expertBtn->setText(expert ? TR("Modello: più bravo") : TR("Non ha risolto? Più bravo"));
 	});
 	lay->addWidget(expertBtn);
 	row->addWidget(gear);
@@ -401,7 +402,7 @@ void ClaudeDock::updateBanner()
 void ClaudeDock::openSettings()
 {
 	QDialog dlg(this);
-	dlg.setWindowTitle(QString::fromUtf8("Claude: chiave API di Anthropic"));
+	dlg.setWindowTitle(TR("Claude: chiave API di Anthropic"));
 	auto *lay = new QVBoxLayout(&dlg);
 	auto *warn = new QLabel(QString::fromUtf8(WARNING) +
 				QString::fromUtf8("\n\nLa chiave la crei su <a href=\"https://console.anthropic.com/settings/keys\">"
@@ -417,8 +418,8 @@ void ClaudeDock::openSettings()
 	edit->setText(key());
 	lay->addWidget(edit);
 	auto *box = new QDialogButtonBox(QDialogButtonBox::Save | QDialogButtonBox::Cancel, &dlg);
-	box->button(QDialogButtonBox::Save)->setText(QString::fromUtf8("Salva"));
-	box->button(QDialogButtonBox::Cancel)->setText(QString::fromUtf8("Annulla"));
+	box->button(QDialogButtonBox::Save)->setText(TR("Salva"));
+	box->button(QDialogButtonBox::Cancel)->setText(TR("Annulla"));
 	lay->addWidget(box);
 	connect(box, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
 	connect(box, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
@@ -446,12 +447,12 @@ void ClaudeDock::send(const QString &raw)
 	if (text.isEmpty() || busy)
 		return;
 	if (!switches::assistant) {
-		addLine("Assistente:", QString::fromUtf8("momentaneamente disattivato per manutenzione: riprova più tardi."), "#ffd58a");
+		addLine("Assistente:", TR("momentaneamente disattivato per manutenzione: riprova più tardi."), "#ffd58a");
 		return;
 	}
 	if (key().isEmpty()) {
 		updateBanner();
-		addLine("Assistente:", QString::fromUtf8("manca la chiave API (tasto «Chiave»)."), "#ffd58a");
+		addLine("Assistente:", TR("manca la chiave API (tasto «Chiave»)."), "#ffd58a");
 		return;
 	}
 	input->clear();
@@ -477,7 +478,7 @@ void ClaudeDock::run()
 		}, Qt::QueuedConnection);
 	};
 
-	const QString system = QString::fromUtf8(
+	const QString system = TR(
 		"Sei l'assistente di Prime Broadcaster dentro OBS Studio: aiuti uno streamer italiano a risolvere i problemi "
 		"di OBS (fonti nere, audio che non si sente o gracchia, fuori sincrono, fotogrammi persi, live che scatta, "
 		"cattura gioco nera, browser vuoti, encoder sovraccarico...) e a gestire la diretta. "
@@ -505,11 +506,11 @@ void ClaudeDock::run()
 		if (!r.ok()) {
 			QString msg = res.value("error").toObject().value("message").toString();
 			if (r.status == 401)
-				msg = QString::fromUtf8("la chiave API non è valida (tasto «Chiave»).");
+				msg = TR("la chiave API non è valida (tasto «Chiave»).");
 			else if (msg.contains("credit", Qt::CaseInsensitive))
-				msg = QString::fromUtf8("sul tuo account Anthropic non c'è credito: va caricato su console.anthropic.com.");
+				msg = TR("sul tuo account Anthropic non c'è credito: va caricato su console.anthropic.com.");
 			else if (msg.isEmpty())
-				msg = QString::fromUtf8("non riesco a raggiungere Anthropic (%1).").arg(r.status ? QString::number(r.status) : QString::fromStdString(r.error));
+				msg = TR("non riesco a raggiungere Anthropic (%1).").arg(r.status ? QString::number(r.status) : QString::fromStdString(r.error));
 			obs_log(LOG_WARNING, "claude: errore %d %s", r.status, r.body.substr(0, 300).c_str());
 			say(msg, "#ff7a85");
 			history.removeLast(); // il messaggio non è andato: si può riscrivere
@@ -551,7 +552,7 @@ void ClaudeDock::run()
 				ui([&]() {
 					auto byName = [](const QString &n) { return obs_get_source_by_name(n.toUtf8().constData()); };
 					auto ask = [this](const QString &q) {
-						return QMessageBox::question(this, QString::fromUtf8("L'assistente chiede conferma"), q,
+						return QMessageBox::question(this, TR("L'assistente chiede conferma"), q,
 									     QMessageBox::Yes | QMessageBox::No, QMessageBox::No) == QMessageBox::Yes;
 					};
 					if (name == "obs_state") {
@@ -681,7 +682,7 @@ void ClaudeDock::run()
 						obs_source_t *src = byName(n);
 						if (!src) {
 							out = "Non trovata.", isError = true;
-						} else if (ask(QString::fromUtf8("Eliminare «%1»? Non si può annullare.").arg(n))) {
+						} else if (ask(TR("Eliminare «%1»? Non si può annullare.").arg(n))) {
 							obs_source_remove(src);
 							out = "Eliminata.";
 						} else
@@ -786,7 +787,7 @@ void ClaudeDock::run()
 							QString sec = in.value("section").toString(), key = in.value("key").toString(),
 								val = in.value("value").toString();
 							QString old = QString::fromUtf8(config_get_string(prof, sec.toUtf8().constData(), key.toUtf8().constData()));
-							if (ask(QString::fromUtf8("Cambiare l'impostazione %1/%2 da «%3» a «%4»?").arg(sec, key, old, val))) {
+							if (ask(TR("Cambiare l'impostazione %1/%2 da «%3» a «%4»?").arg(sec, key, old, val))) {
 								config_set_string(prof, sec.toUtf8().constData(), key.toUtf8().constData(), val.toUtf8().constData());
 								config_save_safe(prof, "tmp", nullptr);
 								out = "Fatto (prima era " + old + ").";
@@ -893,8 +894,8 @@ void ClaudeDock::run()
 						bool isStream = name == "stream";
 						QString what = isStream ? (on ? "Avviare la diretta?" : "Terminare la diretta?")
 									: (on ? "Avviare la registrazione?" : "Fermare la registrazione?");
-						auto ans = QMessageBox::question(this, QString::fromUtf8("L'assistente chiede conferma"),
-										 QString::fromUtf8("L'assistente vuole fare questo: ") + what,
+						auto ans = QMessageBox::question(this, TR("L'assistente chiede conferma"),
+										 TR("L'assistente vuole fare questo: ") + what,
 										 QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
 						if (ans != QMessageBox::Yes) {
 							out = "Lo streamer ha detto di no.";
@@ -922,7 +923,7 @@ void ClaudeDock::run()
 		busy = false;
 		sendBtn->setEnabled(true);
 		if (expertBtn)
-			expertBtn->setText(expert ? QString::fromUtf8("Modello: più bravo") : QString::fromUtf8("Non ha risolto? Più bravo"));
+			expertBtn->setText(expert ? TR("Modello: più bravo") : TR("Non ha risolto? Più bravo"));
 		Regia::instance().sendRaw(QJsonObject{{"t", "result"}, {"id", 0}, {"ok", true}, {"assistantDone", true}});
 	}, Qt::QueuedConnection);
 }
@@ -957,7 +958,7 @@ void ClaudeDock::toggleMic()
 			obs_enum_sources(firstMic, &found);
 			if (!found) {
 				micBtn->setChecked(false);
-				addLine("Claude:", QString::fromUtf8("non trovo un microfono in OBS."), "#ff7a85");
+				addLine("Claude:", TR("non trovo un microfono in OBS."), "#ff7a85");
 				return;
 			}
 			micSrc = obs_source_get_ref(found);
@@ -980,14 +981,14 @@ void ClaudeDock::toggleMic()
 	}
 	micBtn->setText(QString::fromUtf8("🎤"));
 	micBtn->setEnabled(false);
-	input->setPlaceholderText(QString::fromUtf8("Trascrivo…"));
+	input->setPlaceholderText(TR("Trascrivo…"));
 	std::thread([this, audio]() {
 		QString text = voice_transcribe(audio);
 		QMetaObject::invokeMethod(this, [this, text]() {
 			micBtn->setEnabled(true);
-			input->setPlaceholderText(QString::fromUtf8("Chiedi a Claude…"));
+			input->setPlaceholderText(TR("Chiedi a Claude…"));
 			if (text.isEmpty())
-				addLine("Claude:", QString::fromUtf8("non ho capito (serve Whisper dei comandi vocali, che si scarica da solo la prima volta)."), "#ffd58a");
+				addLine("Claude:", TR("non ho capito (serve Whisper dei comandi vocali, che si scarica da solo la prima volta)."), "#ffd58a");
 			else
 				send(text);
 		}, Qt::QueuedConnection);
