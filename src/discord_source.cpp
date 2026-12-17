@@ -1156,10 +1156,11 @@ void ds_render(void *data, gs_effect_t *)
 				// webcam spenta: l'avatar intero, mai tagliato, sullo sfondo del suo colore che riempie il
 				// posto (dal riquadro si prende solo il quadrato al centro, tutto sfondo pieno attorno al tondo)
 				drawSub(s->bgTex, 0.0f, 0.0f, (float)c.cx, (float)c.cy, 0, 0, 1, 1);
-				float iw = rw - 2 * in, ih = rh - 2 * in;
-				float side = std::min(iw, ih) * 0.88f;
-				drawFit(gs_texrender_get_texture(slot->tr), rx + in + (iw - side) / 2.0f,
-					ry + in + (ih - side) / 2.0f, side, side, c.cx, c.cy, false);
+				// tutto il riquadro intero (mai tagliato), tolti solo ai lati gli angoli arrotondati
+				float scale = slot->w / (float)std::max(slot->map->clientW, 1);
+				float cr = std::min(12.0f * scale, rw * 0.1f);
+				float iw = rw - 2 * in - 2 * cr, ih = rh - 2 * in;
+				drawFit(gs_texrender_get_texture(slot->tr), rx + in + cr, ry + in, iw, ih, c.cx, c.cy, false);
 			} else {
 				drawFit(gs_texrender_get_texture(slot->tr), rx + in, ry + in, rw - 2 * in, rh - 2 * in,
 					c.cx, c.cy, c.cover);
