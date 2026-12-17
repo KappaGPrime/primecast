@@ -17,6 +17,7 @@
 #include <windows.h>
 #include <dxgi.h>
 #include <pdh.h>
+#include <pdhmsg.h>
 #endif
 
 namespace {
