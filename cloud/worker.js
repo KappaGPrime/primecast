@@ -355,8 +355,37 @@ export default {
 			return json(out);
 		}
 
+		// Il «portinaio» della VPS IRL chiede se una chiave esiste (con la sua chiave segreta IRL_SECRET)
+		//   POST /v1/irl/check  { key }  intestazione x-irl: <IRL_SECRET>  ->  { ok }
+		if (parts[1] === 'irl' && parts[2] === 'check' && request.method === 'POST') {
+			if (!env.IRL_SECRET || request.headers.get('x-irl') !== env.IRL_SECRET) return error(403, 'vietato');
+			const b = await request.json().catch(() => null);
+			const key = b && typeof b.key === 'string' ? b.key : '';
+			if (!/^[a-z0-9]{16,40}$/.test(key)) return json({ ok: false });
+			const o = await env.FILES.get(`_irl/${key}`);
+			return json({ ok: !!o });
+		}
+
 		const uid = await userId(request, env);
 		if (!uid) return error(401, 'accesso non valido');
+
+		// Live IRL tramite la nostra VPS: chiave segreta dell'account (la stessa per telefono e plugin)
+		//   GET /v1/irl  ->  { ready, host, srtla_port, srt_port, key, pass, latency }
+		if (parts[1] === 'irl' && !parts[2] && request.method === 'GET') {
+			const sk = `_secret/${uid}/irl`;
+			let key = '';
+			const o = await env.FILES.get(sk);
+			if (o) key = (await o.text()).trim();
+			if (!/^[a-z0-9]{16,40}$/.test(key)) {
+				const bytes = crypto.getRandomValues(new Uint8Array(24));
+				key = Array.from(bytes, (x) => 'abcdefghijklmnopqrstuvwxyz0123456789'[x % 36]).join('');
+				await env.FILES.put(sk, key);
+				await env.FILES.put(`_irl/${key}`, uid);
+			}
+			const ready = !!(env.IRL_HOST && env.IRL_PASS);
+			return json({ ready, host: env.IRL_HOST || '', srtla_port: 9000, srt_port: 9001, key,
+				pass: ready ? env.IRL_PASS : '', latency: 1500 });
+		}
 
 		// Rinnovo dei token di Kick (il segreto di Kick resta qui sul server)
 		if (parts[1] === 'oauth' && parts[2] === 'kick' && parts[3] === 'token' && request.method === 'POST')

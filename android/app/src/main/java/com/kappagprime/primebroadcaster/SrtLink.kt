@@ -8,6 +8,7 @@ import android.util.Log
 import com.pedro.common.ConnectChecker
 import com.pedro.srt.srt.SrtClient
 import org.json.JSONArray
+import org.json.JSONObject
 import java.net.URLEncoder
 import java.nio.ByteBuffer
 
@@ -17,10 +18,14 @@ import java.nio.ByteBuffer
 // Dove mandare: il PC (plugin, fonte «Telefono») si mette in ascolto e scrive nel cloud dove trovarlo
 // (riga in «phones» con mode "obs-srt:<id del telefono>"). Il telefono legge quella riga e si collega.
 // Il collegamento parte sempre dal telefono: il router di casa non si tocca.
+//
+// Con la VPS IRL pronta (cloud: /v1/irl) si va invece sulla VPS, con il bonding (Wi-Fi + dati mobili
+// insieme, SrtlaBond): da lì la prende il plugin. È la strada per quando si è in giro.
 class SrtLink(
     private val context: Context,
     private val onState: (connected: Boolean, where: String?) -> Unit,
     private val onKeyFrameNeeded: () -> Unit,
+    private val onVia: (vps: Boolean) -> Unit = {},
 ) {
     companion object {
         private const val TAG = "PB-Srt"
@@ -38,6 +43,12 @@ class SrtLink(
     private var finder: Thread? = null
     private val lock = Object()
     private var where: String? = null
+    private var bond: SrtlaBond? = null
+    private var irl: JSONObject? = null
+    private var irlAt = 0L
+    @Volatile var viaVps = false
+        private set
+    private var lastLinks = ""
 
     private val client = SrtClient(object : ConnectChecker {
         override fun onConnectionStarted(url: String) {}
@@ -95,6 +106,8 @@ class SrtLink(
     fun stop() {
         running = false
         publishing = false
+        bond?.stop()
+        bond = null
         synchronized(lock) { lock.notifyAll() }
         try {
             client.disconnect()
@@ -137,7 +150,7 @@ class SrtLink(
 
     // ------------------------------------------------------------------ ricerca del PC
 
-    private class Target(val url: String, val label: String)
+    private class Target(val url: String, val label: String, val vps: Boolean = false)
 
     private fun findLoop() {
         while (running) {
@@ -150,6 +163,10 @@ class SrtLink(
                 }
                 if (t != null) {
                     where = t.label
+                    if (t.vps != viaVps || t.vps) {
+                        viaVps = t.vps
+                        onVia(t.vps)
+                    }
                     connecting = true
                     Log.i(TAG, "mi collego a ${t.label}")
                     main.post {
@@ -173,8 +190,42 @@ class SrtLink(
                     continue
                 }
             }
+            // sulla VPS: la scritta dice su quali reti sta andando (cambiano mentre si gira)
+            val b = bond
+            if (publishing && viaVps && b != null) {
+                val links = b.linksText()
+                if (links != lastLinks) {
+                    lastLinks = links
+                    onState(true, if (links.isEmpty()) "VPS IRL" else "VPS IRL · $links")
+                }
+            }
             waitMs(2_000)
         }
+    }
+
+    // VPS IRL dell'account (chiave e indirizzo dal cloud; si richiede ogni 5 minuti)
+    private fun vpsTarget(token: String): Target? {
+        val now = System.currentTimeMillis()
+        if (irl == null || now - irlAt > 300_000) {
+            val res = Http.request("GET", "${Config.FILES_URL}/v1/irl", mapOf("Authorization" to "Bearer $token"), null)
+            if (res.ok) {
+                irl = JSONObject(res.body)
+                irlAt = now
+            }
+        }
+        val o = irl ?: return null
+        if (!o.optBoolean("ready")) return null
+        val host = o.optString("host")
+        val key = o.optString("key")
+        val pass = o.optString("pass")
+        if (host.isEmpty() || key.isEmpty() || pass.length !in 10..79) return null
+        val b = bond ?: SrtlaBond(context, host, o.optInt("srtla_port", 9000)).also {
+            it.start()
+            bond = it
+        }
+        val url = "srt://127.0.0.1:${b.localPort}?streamid=publish:irl/$key&passphrase=$pass" +
+            "&latency=${o.optInt("latency", 1500)}"
+        return Target(url, "VPS IRL", vps = true)
     }
 
     private fun waitMs(ms: Long) {
@@ -186,6 +237,7 @@ class SrtLink(
     // Il PC in ascolto per questo telefono (o per qualsiasi telefono), sulla stessa rete se possibile.
     private fun findTarget(): Target? {
         val token = Auth.accessToken() ?: return null
+        vpsTarget(token)?.let { return it }
         val res = Http.request("POST", "${Config.SUPABASE_URL}/rest/v1/rpc/my_phones", Http.supabaseHeaders(token), "{}")
         if (!res.ok) return null
         val arr = JSONArray(res.body)

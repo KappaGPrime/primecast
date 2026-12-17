@@ -506,7 +506,8 @@ void workerLoop(PhoneSource *s)
 			obs_log(LOG_INFO, "collegato al telefono %s", phone.name.c_str());
 		};
 		std::string phoneId = phone.id;
-		bool micOnly = phone.mode == "mic" || phone.mode == "mic:srt"; // microfono di emergenza: solo voce, niente a schermo
+		bool micOnly = phone.mode == "mic" || phone.mode == "mic:srt" ||
+			       phone.mode == "mic:vps"; // microfono di emergenza: solo voce, niente a schermo
 		if (micOnly)
 			showEmpty(s);
 		cb.video = [s, phoneId, micOnly](struct obs_source_frame *frame) {
@@ -533,11 +534,13 @@ void workerLoop(PhoneSource *s)
 		std::string runError;
 		bool connected = false;
 		bool srtMode = phone.mode.size() > 4 && phone.mode.compare(phone.mode.size() - 4, 4, ":srt") == 0;
+		// IRL tramite la nostra VPS (il telefono manda lì col bonding, OBS la prende da lì)
+		bool vpsMode = phone.mode.size() > 4 && phone.mode.compare(phone.mode.size() - 4, 4, ":vps") == 0;
 		bool srtWaited = false;
 		// Sincronia audio-video: ogni rete ha la sua (in IRL il video arriva più tardi). Quella misurata
 		// con «lampo e bip» si rimette da sola quando il telefono passa da Casa a IRL e viceversa.
 		// (ogni telefono ha fotocamera e microfono con tempi diversi: si ricorda per telefono e per rete)
-		std::string netKey = srtMode ? "sync_irl_ms" : "sync_home_ms";
+		std::string netKey = (srtMode || vpsMode) ? "sync_irl_ms" : "sync_home_ms";
 		std::string key = netKey + ":" + phone.id;
 		{
 			std::lock_guard<std::mutex> lock(s->mutex);
@@ -579,16 +582,39 @@ void workerLoop(PhoneSource *s)
 		} else {
 			s->beacon.stop();
 		}
+		if (vpsMode) {
+			QString terr;
+			QString token = Auth::instance().accessToken(terr);
+			HttpResponse res;
+			if (!token.isEmpty())
+				res = http_request("GET", std::string(PRIMECAST_FILES_URL) + "/v1/irl",
+						   {{"Authorization", "Bearer " + token.toStdString()}}, "");
+			QJsonObject o = QJsonDocument::fromJson(QByteArray::fromStdString(res.body)).object();
+			std::string host = o.value("host").toString().toStdString();
+			std::string key = o.value("key").toString().toStdString();
+			std::string pass = o.value("pass").toString().toStdString();
+			if (res.ok() && o.value("ready").toBool() && !host.empty() && !key.empty() && pass.size() >= 10) {
+				setStatus(s, std::string(T("Phone.Status.Connecting")) + " " + phone.name + " (IRL)…");
+				int latencyUs = o.value("latency").toInt(1500) * 1000;
+				std::string url = "srt://" + host + ":" + std::to_string(o.value("srt_port").toInt(9001)) +
+						  "?streamid=read:irl/" + key + "&passphrase=" + pass +
+						  "&pbkeylen=16&latency=" + std::to_string(latencyUs) +
+						  "&connect_timeout=5000";
+				connected = s->receiver.runSrt(url, cb, runError);
+			} else {
+				runError = "VPS IRL non raggiungibile";
+			}
+		}
 		// Sulla stessa rete: collegamento diretto (il più veloce). Altrimenti, o se non risponde,
 		// attraverso il ponte via internet (telefono col 5G / 4G o su un'altra rete).
-		if (!srtMode && sameNet && phone.port > 0)
+		if (!srtMode && !vpsMode && sameNet && phone.port > 0)
 			connected = s->receiver.run(ips, phone.port, phone.pass, cb, runError);
 		bool stopping;
 		{
 			std::lock_guard<std::mutex> lock(s->mutex);
 			stopping = s->stop;
 		}
-		if (!srtMode && !connected && !stopping && switches::relay) {
+		if (!srtMode && !vpsMode && !connected && !stopping && switches::relay) {
 			QString terr;
 			QString token = Auth::instance().accessToken(terr);
 			if (!token.isEmpty()) {

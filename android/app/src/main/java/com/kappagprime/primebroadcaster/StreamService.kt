@@ -179,7 +179,14 @@ class StreamService : Service() {
                     if (connected) setStatus("Collegato a OBS in SRT", where ?: "PC")
                     else setStatus("In attesa di OBS sul PC (SRT)…", null)
                 },
-                onKeyFrameNeeded = { video?.requestKeyFrame() })
+                onKeyFrameNeeded = { video?.requestKeyFrame() },
+                onVia = { vps ->
+                    // il plugin capisce dal «:vps» che deve prendere la live dalla VPS IRL
+                    presence?.let {
+                        it.mode = if (vps) "$mode:vps" else "$mode:srt"
+                        it.refreshNow()
+                    }
+                })
         } else {
             val srv = StreamServer(passphrase,
                 onClient = { connected, address ->
@@ -217,7 +224,7 @@ class StreamService : Service() {
             port = server?.port ?: 0
             this.passphrase = passphrase
             // il plugin capisce dal «:srt» che deve aspettare il telefono in SRT
-            this.mode = if (irl) "$mode:srt" else mode
+            this.mode = if (irl) (if (srt?.viaVps == true) "$mode:vps" else "$mode:srt") else mode
             start()
         }
         watchNetwork()
