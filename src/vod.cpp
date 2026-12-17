@@ -1,5 +1,6 @@
 #include "vod.hpp"
 #include "vod_cloud.hpp"
+#include "twitch.hpp"
 #include <thread>
 #include <QApplication>
 
@@ -29,6 +30,7 @@
 #include <QVBoxLayout>
 
 namespace vod {
+QString recordingTitle(const QString &fileName);
 namespace {
 
 QString stateFile()
@@ -124,6 +126,7 @@ void startUpload(const QString &path, QPointer<QPushButton> btn)
 	}
 	std::thread([path, dest, btn]() {
 		auto fileId = std::make_shared<QString>();
+		QString title = recordingTitle(QFileInfo(path).fileName());
 		QString err = vodcloud::upload(dest, path, [path, btn](qint64 done, qint64 total) {
 			int per = total ? (int)(done * 1000 / total) : 0;
 			QMetaObject::invokeMethod(qApp, [path, btn, per, done, total]() {
@@ -137,7 +140,7 @@ void startUpload(const QString &path, QPointer<QPushButton> btn)
 					bar->setToolTip(QString::fromUtf8("%1 / %2 MB").arg(done >> 20).arg(total >> 20));
 				}
 			});
-		}, fileId.get());
+		}, fileId.get(), title);
 		QMetaObject::invokeMethod(qApp, [path, dest, err, btn, fileId]() {
 			active().remove(path);
 			if (btn)
@@ -302,8 +305,13 @@ QWidget *section(QWidget *parent)
 			when = QString::fromUtf8(" · <span style='color:#3cdc8c'>nel cloud, si cancella dal PC il %1</span>").arg(del.toString("dd/MM HH:mm"));
 		} else if (gone)
 			when = QString::fromUtf8(" · <span style='color:#FFC83D'>il file è stato cancellato dal cloud</span>");
+		// col titolo della live (se c'è) è più facile riconoscerla; sotto, piccolo, il nome del file
+		QString recTitle = recordingTitle(fi.fileName());
+		QString shown = recTitle.isEmpty() ? fi.fileName().toHtmlEscaped()
+						   : "<b>" + recTitle.toHtmlEscaped() + "</b><br><span style='color:#6f7285;font-size:11px'>" +
+							     fi.fileName().toHtmlEscaped() + "</span>";
 		auto *name = new QLabel(QString("%1  <span style='color:#8a8d9a'>%2 · %3 GB</span>%4")
-						.arg(fi.fileName().toHtmlEscaped(),
+						.arg(shown,
 						     fi.lastModified().toString("dd/MM HH:mm"),
 						     QString::number(fi.size() / 1e9, 'f', 1), when));
 		name->setWordWrap(true);
@@ -382,8 +390,37 @@ QWidget *section(QWidget *parent)
 	return box;
 }
 
+// Nome della registrazione: titolo della live al momento dell'avvio + data (es. «Just Chatting con voi - 17-12-2026»)
+QString recordingTitle(const QString &fileName)
+{
+	return load().value("titles").toObject().value(fileName).toString();
+}
+
 void onRecordingStarted()
 {
+	QString date = QDateTime::currentDateTime().toString("dd-MM-yyyy");
+	{
+		QJsonObject st = load();
+		st["recTitle"] = QString::fromUtf8("Registrazione - ") + date;
+		save(st);
+	}
+	if (Twitch::instance().linked())
+		std::thread([date]() {
+			Twitch::Channel ch = Twitch::instance().channel();
+			QString t = ch.ok ? ch.title.trimmed() : QString();
+			// niente caratteri che i Drive e Windows non accettano nei nomi
+			static const QString bad = QString::fromUtf8("<>:\"/\\|?*\n\r\t");
+			for (QChar c : bad)
+				t.replace(c, ' ');
+			t = t.simplified().left(150);
+			if (t.isEmpty())
+				return;
+			QMetaObject::invokeMethod(qApp, [t, date]() {
+				QJsonObject st = load();
+				st["recTitle"] = t + " - " + date;
+				save(st);
+			});
+		}).detach();
 	QJsonObject st = load();
 	if (!st.value("ask").toBool(true))
 		return;
@@ -397,11 +434,19 @@ void onRecordingStarted()
 void onRecordingStopped()
 {
 	QJsonObject st = load();
-	if (!st.value("pending").toBool())
-		return;
 	char *last = obs_frontend_get_last_recording();
 	QString file = QString::fromUtf8(last ? last : "");
 	bfree(last);
+	// il nome con titolo e data resta legato a questo file (anche se il VOD non va nel cloud)
+	if (!file.isEmpty() && !st.value("recTitle").toString().isEmpty()) {
+		QJsonObject titles = st.value("titles").toObject();
+		titles[QFileInfo(file).fileName()] = st.value("recTitle").toString();
+		st["titles"] = titles;
+		st.remove("recTitle");
+		save(st);
+	}
+	if (!st.value("pending").toBool())
+		return;
 	QJsonObject queue = st.value("queue").toObject();
 	if (!file.isEmpty())
 		queue[QFileInfo(file).fileName()] = file; // in coda: si carica appena c'è un servizio collegato

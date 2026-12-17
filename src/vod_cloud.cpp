@@ -405,7 +405,7 @@ void link(const QString &service, std::function<void(bool, QString)> done)
 }
 
 QString upload(const QString &service, const QString &path, const std::function<void(qint64, qint64)> &progress,
-	       QString *fileId)
+	       QString *fileId, const QString &title)
 {
 	auto idOf = [](const HttpResponse &r) {
 		return QJsonDocument::fromJson(QByteArray::fromStdString(r.body)).object().value("id").toString();
@@ -414,7 +414,9 @@ QString upload(const QString &service, const QString &path, const std::function<
 	if (!f.open(QIODevice::ReadOnly))
 		return QString::fromUtf8("non riesco ad aprire il file");
 	const qint64 total = f.size();
-	const QString name = QFileInfo(path).fileName();
+	// nel cloud col titolo della live e la data, se c'è (l'estensione resta quella del file)
+	const QString suffix = QFileInfo(path).suffix();
+	const QString name = title.isEmpty() ? QFileInfo(path).fileName() : title + (suffix.isEmpty() ? QString() : "." + suffix);
 	QString err;
 	QString token = accessToken(service, err);
 	if (token.isEmpty())
@@ -426,7 +428,7 @@ QString upload(const QString &service, const QString &path, const std::function<
 		QJsonObject meta;
 		std::string startUrl;
 		if (service == "youtube") {
-			meta = QJsonObject{{"snippet", QJsonObject{{"title", QFileInfo(path).completeBaseName()},
+			meta = QJsonObject{{"snippet", QJsonObject{{"title", (title.isEmpty() ? QFileInfo(path).completeBaseName() : title).left(100)},
 								   {"description", QString::fromUtf8("VOD caricato da Prime Broadcaster")}}},
 					   {"status", QJsonObject{{"privacyStatus", "private"}}}};
 			startUrl = "https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status";

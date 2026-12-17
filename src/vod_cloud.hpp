@@ -14,8 +14,9 @@ QString refreshToken(const QString &service);
 // Pagina web dove si vedono i VOD caricati
 QString webUrl(const QString &service);
 // Carica un file (da un thread di lavoro). progress(byte inviati, totale). Ritorna "" se tutto ok, altrimenti l'errore.
+// title: nome da dare nel cloud (titolo della live + data); vuoto = nome del file
 QString upload(const QString &service, const QString &path, const std::function<void(qint64, qint64)> &progress,
-	       QString *fileId = nullptr);
+	       QString *fileId = nullptr, const QString &title = QString());
 // Il file c'è ancora nel cloud? 1 sì, 0 no (cancellato), -1 non si sa (rete, account scollegato). Da un thread di lavoro.
 int exists(const QString &service, const QString &fileId, const QString &name, QString *detail = nullptr);
 }
