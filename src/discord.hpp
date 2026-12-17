@@ -58,4 +58,9 @@ struct ShownShare {
 	bool big = false;
 };
 std::vector<ShownShare> shownShares(const Snapshot &s); // prima le grandi, poi le piccole
+// Annulla (fino a 10 passi) per quello che si fa dal pannello
+void undoPush(const QString &what); // da chiamare PRIMA della modifica
+bool undoPop();
+QString undoLabel(); // vuoto = niente da annullare
+void undoClear();
 } // namespace discord

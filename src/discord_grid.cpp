@@ -580,3 +580,171 @@ bool isAutoGridSource(obs_source_t *src)
 }
 
 } // namespace discord
+
+// ---------------------------------------------------------------------------------------------
+// Annulla: istantanea di tutti i posti Discord (impostazioni, posizioni nelle scene, griglie automatiche)
+
+namespace discord {
+namespace {
+
+struct SavedItem {
+	std::string scene, source;
+	obs_transform_info info{};
+	obs_sceneitem_crop crop{};
+	bool visible = true;
+};
+
+struct Snap {
+	QString what;
+	std::vector<std::pair<std::string, std::string>> sources; // nome, impostazioni in json
+	std::vector<SavedItem> items;
+	std::vector<std::string> gridScenes;
+};
+
+std::vector<Snap> g_undo;
+
+std::vector<obs_source_t *> allDiscordSources()
+{
+	std::vector<obs_source_t *> v;
+	obs_enum_sources(
+		[](void *p, obs_source_t *s) {
+			if (std::strcmp(obs_source_get_id(s), SOURCE_ID) == 0)
+				if (obs_source_t *r = obs_source_get_ref(s))
+					static_cast<std::vector<obs_source_t *> *>(p)->push_back(r);
+			return true;
+		},
+		&v);
+	return v;
+}
+
+Snap takeSnap(const QString &what)
+{
+	Snap sn;
+	sn.what = what;
+	std::vector<obs_source_t *> srcs = allDiscordSources();
+	for (obs_source_t *s : srcs) {
+		obs_data_t *st = obs_source_get_settings(s);
+		sn.sources.push_back({obs_source_get_name(s), obs_data_get_json(st)});
+		obs_data_release(st);
+		obs_source_release(s);
+	}
+	struct obs_frontend_source_list scenes = {};
+	obs_frontend_get_scenes(&scenes);
+	for (size_t i = 0; i < scenes.sources.num; i++) {
+		obs_source_t *sc = scenes.sources.array[i];
+		if (isGridScene(sc))
+			sn.gridScenes.push_back(obs_source_get_name(sc));
+		std::pair<Snap *, std::string> ctx(&sn, obs_source_get_name(sc));
+		obs_scene_enum_items(
+			obs_scene_from_source(sc),
+			[](obs_scene_t *, obs_sceneitem_t *item, void *p) {
+				auto *c = static_cast<std::pair<Snap *, std::string> *>(p);
+				obs_source_t *s = obs_sceneitem_get_source(item);
+				if (!s || std::strcmp(obs_source_get_id(s), SOURCE_ID) != 0)
+					return true;
+				SavedItem it;
+				it.scene = c->second;
+				it.source = obs_source_get_name(s);
+				obs_sceneitem_get_info2(item, &it.info);
+				obs_sceneitem_get_crop(item, &it.crop);
+				it.visible = obs_sceneitem_visible(item);
+				c->first->items.push_back(it);
+				return true;
+			},
+			&ctx);
+	}
+	obs_frontend_source_list_free(&scenes);
+	return sn;
+}
+
+} // namespace
+
+void undoPush(const QString &what)
+{
+	g_undo.push_back(takeSnap(what));
+	if (g_undo.size() > 10)
+		g_undo.erase(g_undo.begin());
+}
+
+QString undoLabel()
+{
+	return g_undo.empty() ? QString() : g_undo.back().what;
+}
+
+void undoClear()
+{
+	g_undo.clear();
+}
+
+bool undoPop()
+{
+	if (g_undo.empty())
+		return false;
+	Snap sn = g_undo.back();
+	g_undo.pop_back();
+	g_anims.clear();
+
+	auto inSnap = [&](const std::string &name) {
+		for (const auto &p : sn.sources)
+			if (p.first == name)
+				return true;
+		return false;
+	};
+	// via i posti e le griglie automatiche nati dopo
+	std::vector<obs_source_t *> now = allDiscordSources();
+	for (obs_source_t *s : now) {
+		if (!inSnap(obs_source_get_name(s)))
+			obs_source_remove(s);
+		obs_source_release(s);
+	}
+	{
+		struct obs_frontend_source_list scenes = {};
+		obs_frontend_get_scenes(&scenes);
+		for (size_t i = 0; i < scenes.sources.num; i++) {
+			obs_source_t *sc = scenes.sources.array[i];
+			std::string n = obs_source_get_name(sc);
+			if (isGridScene(sc) &&
+			    std::find(sn.gridScenes.begin(), sn.gridScenes.end(), n) == sn.gridScenes.end())
+				obs_source_remove(sc);
+		}
+		obs_frontend_source_list_free(&scenes);
+	}
+	// impostazioni come prima (e i posti tolti si ricreano)
+	for (const auto &p : sn.sources) {
+		obs_data_t *st = obs_data_create_from_json(p.second.c_str());
+		obs_source_t *s = obs_get_source_by_name(p.first.c_str());
+		if (s) {
+			obs_source_reset_settings(s, st);
+		} else {
+			s = obs_source_create(SOURCE_ID, p.first.c_str(), st, nullptr);
+		}
+		obs_data_release(st);
+		// posizioni nelle scene
+		for (const SavedItem &it : sn.items) {
+			if (it.source != p.first || !s)
+				continue;
+			obs_source_t *sc = obs_get_source_by_name(it.scene.c_str());
+			obs_scene_t *scene = sc ? obs_scene_from_source(sc) : nullptr;
+			if (scene) {
+				obs_sceneitem_t *item = obs_scene_find_source(scene, it.source.c_str());
+				if (!item)
+					item = obs_scene_add(scene, s);
+				if (item) {
+					obs_sceneitem_defer_update_begin(item);
+					obs_sceneitem_set_info2(item, &it.info);
+					obs_sceneitem_set_crop(item, &it.crop);
+					obs_sceneitem_defer_update_end(item);
+					obs_sceneitem_set_visible(item, it.visible);
+				}
+			}
+			if (sc)
+				obs_source_release(sc);
+		}
+		if (s)
+			obs_source_release(s);
+	}
+	g_lastSig.clear();
+	return true;
+}
+
+} // namespace discord

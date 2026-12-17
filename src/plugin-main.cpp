@@ -244,6 +244,9 @@ static void on_frontend_event(enum obs_frontend_event event, void *)
 		});
 		[[fallthrough]];
 	case OBS_FRONTEND_EVENT_SCENE_COLLECTION_CHANGED:
+#ifdef _WIN32
+		discord::undoClear(); // l'annulla vale solo per la raccolta di scene in cui è stato fatto
+#endif
 		if (dock) {
 			dock->refreshLocal();
 			// dopo il caricamento, così la finestra dei file mancanti di OBS è già aperta
