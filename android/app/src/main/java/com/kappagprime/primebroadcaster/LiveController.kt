@@ -1430,7 +1430,7 @@ class LiveController(
     private var navHidden = false
     private fun applyImmersive() {
         val bars = fullOn && visible
-        val nav = bars && isLive()
+        val nav = bars && (isLive() || keysHidden)
         if (bars == immersive && nav == navHidden) return
         immersive = bars
         navHidden = nav
@@ -1521,6 +1521,11 @@ class LiveController(
     override fun fsNewScene() = newScene()
     override fun fsScenes(): List<PhoneScene> = PhoneScenes.load(prefs)
     override fun fsCurrentScene(): String? = PhoneScenes.current(prefs)?.id
+    private var keysHidden = false
+    override fun fsKeysShown(shown: Boolean) {
+        keysHidden = !shown
+        applyImmersive()
+    }
 
     // Titolo e categoria al volo (dal tutto schermo): in diretta si salvano subito
     private fun quickChannel() {

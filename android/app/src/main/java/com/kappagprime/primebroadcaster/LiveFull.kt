@@ -105,6 +105,7 @@ class LiveFull(private val activity: AppCompatActivity, container: ViewGroup, pr
         fun fsNewScene()
         fun fsScenes(): List<PhoneScene>
         fun fsCurrentScene(): String?
+        fun fsKeysShown(shown: Boolean) // con i tasti sparisce anche la barra dell'app
     }
 
     val root: FullLayer = LayoutInflater.from(activity).inflate(R.layout.layout_live_full, container, false) as FullLayer
@@ -272,6 +273,7 @@ class LiveFull(private val activity: AppCompatActivity, container: ViewGroup, pr
         attached = true
         scenesKey = ""
         showKeys(true)
+        host.fsKeysShown(true)
         main.removeCallbacks(meterTick)
         main.post(meterTick)
         main.removeCallbacks(slowTick)
@@ -298,6 +300,7 @@ class LiveFull(private val activity: AppCompatActivity, container: ViewGroup, pr
         main.removeCallbacks(hideKeys)
         if (on != keysShown) {
             keysShown = on
+            host.fsKeysShown(on)
             for (k in keys) {
                 k.animate().cancel()
                 if (on) {
@@ -414,7 +417,6 @@ class LiveFull(private val activity: AppCompatActivity, container: ViewGroup, pr
         renderChat()
         renderScenes()
         turnKeys()
-        if (!on && !keysShown) showKeys(true)
         if (on && keysShown && !writing && !main.hasCallbacks(hideKeys)) main.postDelayed(hideKeys, 5_000)
     }
 
