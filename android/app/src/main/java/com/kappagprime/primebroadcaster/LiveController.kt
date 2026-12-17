@@ -6,6 +6,7 @@ import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.graphics.Canvas
 import android.graphics.Color
+import android.widget.ScrollView
 import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.RectF
@@ -1019,187 +1020,234 @@ class LiveController(
 
     // ---------------------------------------------------------------- impostazioni
 
+    // ---------------------------------------------------------------- Impostazioni diretta (riordinate, come la bozza)
+    // Restano solo le cose che non ci sono da nessun'altra parte: titolo e categoria si cambiano toccando il titolo,
+    // il verso girando il telefono, chat/avvisi/sfondo nello stile della scena, le fonti dal tasto Fonti.
     private fun openSettings() {
-        val v = LayoutInflater.from(activity).inflate(R.layout.layout_live_settings, null)
-        // A tutto schermo, sopra all'anteprima, con Annulla e Salva
-        val dialog = androidx.appcompat.app.AppCompatDialog(activity, R.style.PB_FullDialog)
-        dialog.setContentView(v)
-        dialog.window?.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT)
-        dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
-        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(v) { view, insets ->
-            val bars = insets.getInsets(
-                androidx.core.view.WindowInsetsCompat.Type.systemBars() or androidx.core.view.WindowInsetsCompat.Type.displayCutout() or
-                    androidx.core.view.WindowInsetsCompat.Type.ime()
-            )
-            view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
-            insets
+        val d = activity.resources.displayMetrics.density
+        fun px(v: Float) = (v * d).toInt()
+        val inter = androidx.core.content.res.ResourcesCompat.getFont(activity, R.font.inter_regular)
+        val interMed = androidx.core.content.res.ResourcesCompat.getFont(activity, R.font.inter_semibold)
+        val interBold = androidx.core.content.res.ResourcesCompat.getFont(activity, R.font.inter_bold)
+        val grotesk = androidx.core.content.res.ResourcesCompat.getFont(activity, R.font.space_grotesk_semibold)
+        fun round(color: Int, r: Float, stroke: Int = 0) = android.graphics.drawable.GradientDrawable().apply {
+            cornerRadius = r * d
+            setColor(color)
+            if (stroke != 0) setStroke(px(1f), stroke)
+        }
+        fun tv(t: String, sp: Float, color: Int, face: android.graphics.Typeface? = inter) = TextView(activity).apply {
+            text = t
+            textSize = sp
+            setTextColor(color)
+            typeface = face
+            includeFontPadding = false
         }
         val live = isLive()
-
-        // Scelte in sospeso: valgono solo premendo «Salva»
-        var pendingGameId = gameId
-        var pendingGameName = gameName
-        val scene = PhoneScenes.current(prefs)
-        var pendingWeb = scene?.sources.orEmpty()
-        v.findViewById<TextView>(R.id.liveWebTitle).text = L.t("Fonti della scena «${scene?.name ?: "—"}»")
-
-        val titleEdit = v.findViewById<EditText>(R.id.liveTitle)
-        titleEdit.setText(title ?: currentTitle)
-        val category = v.findViewById<MaterialButton>(R.id.liveCategory)
-        category.text = L.t("Categoria: ") + (gameName ?: currentGame.ifEmpty { "—" })
-        category.setOnClickListener {
-            pickCategory { c ->
-                pendingGameId = c.id
-                pendingGameName = c.name
-                category.text = L.t("Categoria: ${c.name}")
-            }
-        }
-        // YouTube: anche chi può vedere la diretta
-        if (Auth.platform == Platform.YOUTUBE && category.parent is android.view.ViewGroup) {
-            val parent = category.parent as android.view.ViewGroup
-            val labels = mapOf("public" to L.t("Pubblica"), "unlisted" to L.t("Non in elenco"), "private" to L.t("Privata"))
-            val vis = MaterialButton(activity, null, com.google.android.material.R.attr.materialButtonOutlinedStyle)
-            fun showVis() { vis.text = L.t("Visibilità: ") + (labels[YouTubeApi.privacy] ?: L.t("Pubblica")) }
-            showVis()
-            vis.isAllCaps = false
-            vis.setOnClickListener {
-                val keys = labels.keys.toList()
-                AlertDialog.Builder(activity)
-                    .setTitle(L.t("Chi può vedere la diretta"))
-                    .setSingleChoiceItems(keys.map { labels[it] }.toTypedArray(), keys.indexOf(YouTubeApi.privacy)) { d, i ->
-                        YouTubeApi.privacy = keys[i]
-                        showVis()
-                        d.dismiss()
-                    }
-                    .show()
-            }
-            parent.addView(vis, parent.indexOfChild(category) + 1, category.layoutParams)
-        }
-        if (!PlatformApi.hasTokens) {
-            v.findViewById<TextView>(R.id.liveChannelHint).text =
-                L.t("Per titolo, categoria, alert e diretta serve il permesso di ${Auth.platformLabel}: esci e rientra con ${Auth.platformLabel} toccando il tuo nome.")
-        }
-
-        val orient = v.findViewById<MaterialButtonToggleGroup>(R.id.liveOrient)
-        orient.check(if (wantLandscape()) R.id.liveLandscape else R.id.livePortrait)
-        val quality = v.findViewById<MaterialButtonToggleGroup>(R.id.liveQuality)
-        quality.check(
-            when (prefs.getString("quality", "medium")) {
-                "high" -> R.id.liveQHigh
-                "low" -> R.id.liveQLow
-                else -> R.id.liveQMedium
-            }
-        )
-        for (g in listOf(orient, quality)) for (i in 0 until g.childCount) g.getChildAt(i).isEnabled = !live
-        if (!live && autoRotate()) {
-            for (i in 0 until orient.childCount) orient.getChildAt(i).isEnabled = false
-            (orient.parent as? ViewGroup)?.let { p ->
-                p.addView(TextView(activity).apply {
-                    text = L.t("Con la rotazione automatica attiva basta girare il telefono: la diretta si mette in verticale o in orizzontale da sola.")
-                    setTextColor(ContextCompat.getColor(activity, R.color.pb_text_dim))
-                    textSize = 12f
-                    setPadding(0, dp(6), 0, 0)
-                }, p.indexOfChild(orient) + 1)
-            }
-        }
-        val natural = v.findViewById<MaterialSwitch>(R.id.liveNatural)
-        natural.isChecked = !prefs.getBoolean("natural", true) // interruttore = Noise canceling (il contrario di «naturale»)
-        natural.isEnabled = !live
-
-        // Overlay del PC
-        val webList = v.findViewById<TextView>(R.id.liveWebList)
-        val webSound = v.findViewById<MaterialSwitch>(R.id.liveWebSound)
-        webSound.isChecked = prefs.getBoolean("web_sound", true)
-        fun showWeb() {
-            webList.text = if (pendingWeb.isEmpty()) L.t("Nessun overlay scelto.") else pendingWeb.joinToString("\n") { "• " + it.label }
-        }
-        showWeb()
-
         val ov = Live.overlay
-        val showAlerts = v.findViewById<MaterialSwitch>(R.id.liveShowAlerts)
-        val chime = v.findViewById<MaterialSwitch>(R.id.liveChime)
-        val showChat = v.findViewById<MaterialSwitch>(R.id.liveShowChat)
-        val chatBg = v.findViewById<MaterialSwitch>(R.id.liveChatBg)
-        val chatFade = v.findViewById<MaterialSwitch>(R.id.liveChatFade)
-        showAlerts.isChecked = ov?.showAlerts ?: true
-        chime.isChecked = prefs.getBoolean("chime", true)
-        showChat.isChecked = ov?.showChat ?: true
-        chatBg.isChecked = ov?.chatBackground ?: true
-        chatFade.isChecked = ov?.chatFade ?: false
 
-        v.findViewById<MaterialButton>(R.id.liveMaskPick).apply {
-            if (java.io.File(activity.filesDir, "handoff_mask.img").isFile) text = L.t("Immagine del passaggio telefono ↔ PC: scelta (cambia)")
-            setOnClickListener { maskLauncher.launch("image/*") }
+        val dialog = androidx.appcompat.app.AppCompatDialog(activity, R.style.PB_FullDialog)
+        val page = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(0xFF0A0A0F.toInt())
         }
-        v.findViewById<View>(R.id.liveWebPick).setOnClickListener {
-            pickWebSources(pendingWeb) { chosen ->
-                // Con gli alert di StreamElements quelli dell'app si spengono (niente doppioni)
-                if (pendingWeb.isEmpty() && chosen.isNotEmpty()) showAlerts.isChecked = false
-                pendingWeb = pendingWeb.filter { it.collection == "telefono" } + chosen
-                showWeb()
+        // testata
+        val head = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            setPadding(px(18f), px(18f), px(18f), px(6f))
+        }
+        head.addView(tv("‹", 22f, 0xFFF4F4F7.toInt()).apply {
+            gravity = android.view.Gravity.CENTER
+            background = round(0x0DFFFFFF, 14f, 0x14FFFFFF)
+            setOnClickListener { dialog.dismiss() }
+            contentDescription = L.t("Indietro")
+        }, LinearLayout.LayoutParams(px(40f), px(40f)))
+        head.addView(tv(L.t("Impostazioni diretta"), 22f, 0xFFF4F4F7.toInt(), grotesk),
+            LinearLayout.LayoutParams(-2, -2).apply { marginStart = px(10f) })
+        page.addView(head)
+
+        val scroll = ScrollView(activity).apply { isVerticalScrollBarEnabled = false }
+        val body = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; setPadding(0, 0, 0, px(8f)) }
+        scroll.addView(body)
+        page.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+
+        fun section(t: String) = body.addView(tv(t.uppercase(), 12f, 0xFFA6A6B5.toInt(), interMed).apply {
+            letterSpacing = 0.06f
+            setPadding(px(18f), px(14f), px(18f), px(6f))
+        })
+        fun card(vararg rows: View) {
+            val c = LinearLayout(activity).apply {
+                orientation = LinearLayout.VERTICAL
+                background = round(0x0AFFFFFF, 20f, 0x14FFFFFF)
+            }
+            for ((i, r) in rows.withIndex()) {
+                if (i > 0) c.addView(View(activity).apply { setBackgroundColor(0x0FFFFFFF) },
+                    LinearLayout.LayoutParams(-1, px(1f)).apply { marginStart = px(16f); marginEnd = px(16f) })
+                c.addView(r)
+            }
+            body.addView(c, LinearLayout.LayoutParams(-1, -2).apply { marginStart = px(14f); marginEnd = px(14f) })
+        }
+        fun texts(title: String, sub: String?) = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(tv(title, 14f, 0xFFF4F4F7.toInt(), interMed))
+            if (sub != null) addView(tv(sub, 12f, 0xFF9C9CAC.toInt()).apply { setLineSpacing(0f, 1.35f) },
+                LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(2f) })
+        }
+        // interruttore giallo come nella bozza
+        class Toggle(on: Boolean) {
+            var on = on
+            val view = android.widget.FrameLayout(activity)
+            private val knob = View(activity)
+            init {
+                view.addView(knob, android.widget.FrameLayout.LayoutParams(px(20f), px(20f)))
+                paint()
+            }
+            fun paint() {
+                view.background = round(if (on) 0xFFFFC83D.toInt() else 0x2EFFFFFF, 999f)
+                knob.background = round(if (on) 0xFF14110A.toInt() else Color.WHITE, 999f)
+                (knob.layoutParams as android.widget.FrameLayout.LayoutParams).apply {
+                    gravity = (if (on) android.view.Gravity.END else android.view.Gravity.START) or android.view.Gravity.CENTER_VERTICAL
+                    leftMargin = px(3f); rightMargin = px(3f)
+                }
+                knob.requestLayout()
             }
         }
-        v.findViewById<View>(R.id.liveWebReload).setOnClickListener {
-            Live.overlay?.reloadWeb()
-            toast(L.t("Overlay ricaricati."))
+        fun switchRow(title: String, sub: String, t: Toggle, enabled: Boolean = true) = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            setPadding(px(16f), px(11f), px(16f), px(11f))
+            addView(texts(title, sub), LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = px(12f) })
+            addView(t.view, LinearLayout.LayoutParams(px(44f), px(26f)))
+            alpha = if (enabled) 1f else 0.45f
+            setOnClickListener { if (enabled) { t.on = !t.on; t.paint() } }
         }
-
-        val size = v.findViewById<MaterialButtonToggleGroup>(R.id.liveTextSize)
-        val scale = ov?.textScale ?: 1f
-        size.check(if (scale < 0.9f) R.id.liveTextS else if (scale > 1.15f) R.id.liveTextL else R.id.liveTextM)
-        v.findViewById<View>(R.id.liveTestAlert).setOnClickListener { Live.testAlert() }
-        v.findViewById<View>(R.id.liveResetPos).setOnClickListener { Live.overlay?.resetPositions(); edit.invalidate() }
-        v.findViewById<TextView>(R.id.liveEventsHint).text = when {
-            !PlatformApi.hasTokens -> L.t("Alert dell'app: arrivano dalla chat (sub, bit, raid). Per i follow serve rifare l'accesso con Twitch.")
-            Auth.platform == Platform.KICK && Live.eventsConnected -> L.t("Alert dell'app collegati a Kick: follow, sub, sub regalate e KICKs.")
-            Auth.platform == Platform.YOUTUBE && Live.eventsConnected -> L.t("Alert dell'app collegati a YouTube: Super Chat, Super Sticker, nuovi membri e abbonamenti regalati.")
-            Live.eventsConnected -> L.t("Alert dell'app collegati a Twitch: follow, sub, sub regalate, bit e raid.")
-            else -> L.t("Alert dell'app: collegamento a ${Auth.platformLabel} in corso…")
+        fun chevronRow(title: String, sub: String?, value: String?, click: () -> Unit) = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            setPadding(px(16f), px(12f), px(16f), px(12f))
+            addView(texts(title, sub), LinearLayout.LayoutParams(0, -2, 1f))
+            if (value != null) addView(tv(value, 13f, 0xFF9C9CAC.toInt()), LinearLayout.LayoutParams(-2, -2).apply { marginStart = px(8f) })
+            addView(tv("›", 16f, 0xFF6E6E80.toInt()), LinearLayout.LayoutParams(-2, -2).apply { marginStart = px(8f) })
+            setOnClickListener { click() }
         }
-
-        v.findViewById<View>(R.id.liveCancel).setOnClickListener { dialog.dismiss() }
-        v.findViewById<View>(R.id.liveBack).setOnClickListener { dialog.dismiss() }
-        v.findViewById<View>(R.id.liveSave).setOnClickListener {
-            val t = titleEdit.text.toString().trim()
-            if (t.isNotEmpty() && t != currentTitle) title = t
-            gameId = pendingGameId
-            gameName = pendingGameName
-            Live.overlay?.let { o ->
-                o.showAlerts = showAlerts.isChecked
-                o.showChat = showChat.isChecked
-                o.chatBackground = chatBg.isChecked
-                o.chatFade = chatFade.isChecked
-                o.textScale = when (size.checkedButtonId) {
-                    R.id.liveTextS -> 0.8f
-                    R.id.liveTextL -> 1.3f
-                    else -> 1f
+        fun seg(opts: List<String>, sel: Int, note: String, enabled: Boolean, pick: (Int) -> Unit): View {
+            val wrap = LinearLayout(activity).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(px(12f), px(10f), px(12f), px(12f))
+            }
+            val row = LinearLayout(activity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                background = round(0x0DFFFFFF, 15f)
+                setPadding(px(4f), px(4f), px(4f), px(4f))
+                alpha = if (enabled) 1f else 0.45f
+            }
+            val views = ArrayList<TextView>()
+            fun paint(s: Int) {
+                for ((i, v) in views.withIndex()) {
+                    v.background = if (i == s) round(0xFFFFC83D.toInt(), 11f) else null
+                    v.setTextColor(if (i == s) 0xFF14110A.toInt() else 0xFFB4B4C2.toInt())
+                    v.typeface = if (i == s) interBold else inter
                 }
             }
-            Live.chimeOn = chime.isChecked
-            val wantL = orient.checkedButtonId == R.id.liveLandscape
-            val q = when (quality.checkedButtonId) {
-                R.id.liveQHigh -> "high"
-                R.id.liveQLow -> "low"
-                else -> "medium"
+            for ((i, o) in opts.withIndex()) {
+                val v = tv(o, 13f, 0xFFB4B4C2.toInt()).apply {
+                    gravity = android.view.Gravity.CENTER
+                    setOnClickListener { if (enabled) { paint(i); pick(i) } }
+                }
+                views += v
+                row.addView(v, LinearLayout.LayoutParams(0, px(36f), 1f).apply { if (i > 0) marginStart = px(4f) })
             }
-            val changed = wantL != wantLandscape() || q != prefs.getString("quality", "medium") ||
-                !natural.isChecked != prefs.getBoolean("natural", true)
-            prefs.edit().putBoolean("landscape", wantL).putString("quality", q).putBoolean("natural", !natural.isChecked)
-                .putBoolean("chime", chime.isChecked).putBoolean("web_sound", webSound.isChecked)
-                .apply()
-            if (scene != null) {
-                val all = PhoneScenes.load(prefs)
-                all.firstOrNull { it.id == scene.id }?.sources = pendingWeb
-                PhoneScenes.save(prefs, all)
-                applyScene()
+            paint(sel)
+            wrap.addView(row)
+            wrap.addView(tv(note, 12f, 0xFF9C9CAC.toInt()).apply { setLineSpacing(0f, 1.35f) },
+                LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(8f) })
+            return wrap
+        }
+
+        // Qualità della diretta
+        val qKeys = listOf("high", "medium", "low")
+        var q = qKeys.indexOf(prefs.getString("quality", "medium")).coerceAtLeast(0)
+        section(L.t("Qualità della diretta"))
+        card(seg(listOf("1080p", "720p", "480p"), q,
+            L.t("1080p con un buon Wi-Fi o il 5G, 720p va bene quasi ovunque, 480p quando la rete è debole. Se la rete peggiora, la qualità scende da sola.") + "\n" +
+                L.t("Si sceglie prima di andare in diretta: durante la live non si può cambiare."), !live) { q = it })
+
+        // Audio
+        val noise = Toggle(!prefs.getBoolean("natural", true))
+        val webSound = Toggle(prefs.getBoolean("web_sound", true))
+        val chime = Toggle(prefs.getBoolean("chime", true))
+        section(L.t("Audio"))
+        card(
+            switchRow(L.t("Riduzione del rumore"), L.t("Toglie il rumore di fondo dal microfono (vento, traffico)."), noise, !live),
+            switchRow(L.t("Suoni degli overlay in diretta"), L.t("Fa sentire in live i suoni degli avvisi del tuo bot (es. StreamElements)."), webSound),
+            switchRow(L.t("Bip sul telefono per gli avvisi"), L.t("Solo per te: suona quando arriva un follow, un abbonamento…"), chime),
+        )
+
+        // Chat e avvisi a schermo
+        val scale = ov?.textScale ?: 1f
+        var size = if (scale < 0.9f) 0 else if (scale > 1.15f) 2 else 1
+        val fade = Toggle(ov?.chatFade ?: false)
+        section(L.t("Chat e avvisi a schermo"))
+        card(
+            seg(listOf(L.t("Piccolo"), L.t("Medio"), L.t("Grande")), size, L.t("Grandezza del testo di chat e avvisi."), true) { size = it },
+            switchRow(L.t("I messaggi spariscono dopo 30 secondi"), L.t("Se è spento, restano gli ultimi messaggi."), fade),
+            chevronRow(L.t("Prova un avviso"), L.t("Per vedere come appare in diretta."), null) { Live.testAlert() },
+            chevronRow(L.t("Rimetti chat e avvisi al posto iniziale"), null, null) {
+                Live.overlay?.resetPositions()
+                edit.invalidate()
+                toast(L.t("Chat e avvisi rimessi al posto iniziale."))
+            },
+        )
+
+        // Passaggio telefono ↔ PC
+        val hasMask = java.io.File(activity.filesDir, "handoff_mask.img").isFile
+        section(L.t("Passaggio telefono ↔ PC"))
+        card(chevronRow(L.t("Immagine del passaggio"), L.t("La vedono gli spettatori mentre la diretta passa dal telefono al PC."),
+            if (hasMask) L.t("Scelta") else L.t("Nessuna")) { maskLauncher.launch("image/*") })
+
+        // Overlay da OBS
+        section(L.t("Overlay da OBS"))
+        card(chevronRow(L.t("Ricarica gli overlay"), L.t("Se un overlay di OBS non si aggiorna."), null) {
+            Live.overlay?.reloadWeb()
+            toast(L.t("Overlay ricaricati."))
+        })
+
+        // Annulla / Salva
+        val bottom = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(px(14f), px(10f), px(14f), px(18f))
+        }
+        bottom.addView(tv(L.t("Annulla"), 14f, 0xFFF4F4F7.toInt()).apply {
+            gravity = android.view.Gravity.CENTER
+            background = round(0x0AFFFFFF, 18f, 0x14FFFFFF)
+            setOnClickListener { dialog.dismiss() }
+        }, LinearLayout.LayoutParams(0, px(50f), 1f))
+        bottom.addView(tv(L.t("Salva"), 14f, 0xFF14110A.toInt(), interBold).apply {
+            gravity = android.view.Gravity.CENTER
+            background = round(0xFFFFC83D.toInt(), 18f)
+            setOnClickListener {
+                Live.overlay?.let { o ->
+                    o.chatFade = fade.on
+                    o.textScale = when (size) { 0 -> 0.8f; 2 -> 1.3f; else -> 1f }
+                }
+                Live.chimeOn = chime.on
+                val qs = qKeys[q]
+                val changed = qs != prefs.getString("quality", "medium") || !noise.on != prefs.getBoolean("natural", true)
+                prefs.edit().putString("quality", qs).putBoolean("natural", !noise.on)
+                    .putBoolean("chime", chime.on).putBoolean("web_sound", webSound.on).apply()
+                dialog.dismiss()
+                if (changed && !isLive()) restartPreview()
+                render()
             }
-            edit.invalidate()
-            scenesKey = ""
-            renderScenes()
-            dialog.dismiss()
-            if (changed && !isLive()) restartPreview()
-            // Titolo e categoria si salvano subito su Twitch anche durante la diretta
-            if (live && (title != null || gameId != null)) saveChannel()
+        }, LinearLayout.LayoutParams(0, px(50f), 1f).apply { marginStart = px(8f) })
+        page.addView(bottom)
+
+        dialog.setContentView(page)
+        dialog.window?.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT)
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(page) { view, insets ->
+            val bars = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars() or androidx.core.view.WindowInsetsCompat.Type.displayCutout())
+            view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            insets
         }
         dialog.show()
     }
@@ -1594,6 +1642,26 @@ class LiveController(
             }
         }
         box.addView(cat, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
+        // YouTube: anche chi può vedere la diretta (prima stava nelle impostazioni)
+        if (Auth.platform == Platform.YOUTUBE) {
+            val labels = mapOf("public" to L.t("Pubblica"), "unlisted" to L.t("Non in elenco"), "private" to L.t("Privata"))
+            val vis = MaterialButton(activity, null, com.google.android.material.R.attr.materialButtonOutlinedStyle)
+            fun showVis() { vis.text = L.t("Visibilità: ") + (labels[YouTubeApi.privacy] ?: L.t("Pubblica")) }
+            showVis()
+            vis.isAllCaps = false
+            vis.setOnClickListener {
+                val keys = labels.keys.toList()
+                AlertDialog.Builder(activity)
+                    .setTitle(L.t("Chi può vedere la diretta"))
+                    .setSingleChoiceItems(keys.map { labels[it] }.toTypedArray(), keys.indexOf(YouTubeApi.privacy)) { d, i ->
+                        YouTubeApi.privacy = keys[i]
+                        showVis()
+                        d.dismiss()
+                    }
+                    .show()
+            }
+            box.addView(vis, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) })
+        }
         AlertDialog.Builder(activity)
             .setTitle(L.t("Titolo e categoria"))
             .setView(box)
