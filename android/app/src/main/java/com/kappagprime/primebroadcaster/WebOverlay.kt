@@ -381,8 +381,23 @@ function add(parent,it){
   case 'text':el=document.createElement('div');el.textContent=it.text;
    if(it.timer){const fmt=s=>{const n=s<0;let t=Math.floor(Math.abs(s));const d=Math.floor(t/86400),h=Math.floor(t%86400/3600),m=Math.floor(t%3600/60),x=t%60,p=v=>String(v).padStart(2,'0');return (n?'−':'')+(d?d+'g ':'')+p(h)+':'+p(m)+':'+p(x)};
     const up=()=>{try{const T=JSON.parse(PB.timer());if(!T.active){el.textContent=it.text||'--:--:--';return}let r=T.remaining;if(!T.paused)r-=(Date.now()-T.at)/1000;el.textContent=fmt(r);el.style.color=r<0?'#FF4D5E':it.color}catch(e){}};up();setInterval(up,250)}
+   if(it.dyn){const p=v=>String(v).padStart(2,'0');const hms=s=>{s=Math.max(0,Math.floor(s));return p(Math.floor(s/3600))+':'+p(Math.floor(s%3600/60))+':'+p(s%60)};
+    const up=()=>{let I={};try{I=JSON.parse(PB.info())}catch(e){}let t='';
+     switch(it.dyn){case 'live':t=I.live?hms((Date.now()-I.live)/1000):'00:00:00';break;
+      case 'clock':{const d=new Date();t=p(d.getHours())+':'+p(d.getMinutes())}break;
+      case 'countdown':{const r=(it.end-Date.now())/1000;t=r>0?hms(r):'00:00:00';el.style.color=r>0?it.color:'#FF4D5E'}break;
+      case 'lastfs':t=(it.lf||'')+': '+(I.follow||'—')+'\n'+(it.ls||'')+': '+(I.sub||'—');break;
+      case 'speed':t=(I.speed>=0?Math.round(I.speed):'--')+' km/h';break}
+     if(el.textContent!==t){el.textContent=t;requestAnimationFrame(()=>done(el.offsetWidth,el.offsetHeight))}};
+    setTimeout(()=>{up();setInterval(up,500)},0)}
    el.style.cssText='white-space:pre;line-height:1.2;font-family:"'+(it.face||'Arial')+'",sans-serif;font-size:'+it.size+'px;color:'+it.color+';font-weight:'+(it.bold?700:400)+';font-style:'+(it.italic?'italic':'normal')+(it.outline?';-webkit-text-stroke:'+it.ow+'px '+it.oc:'')+(it.shadow?';text-shadow:3px 3px 2px #000':'');
    clip.appendChild(el);requestAnimationFrame(()=>done(el.offsetWidth,el.offsetHeight));break;
+  case 'goal':{el=document.createElement('div');const W=it.w||900,H=it.h||130;
+   el.style.cssText='width:'+W+'px;height:'+H+'px;font-family:sans-serif;color:#fff';
+   el.innerHTML='<div style="display:flex;justify-content:space-between;font-weight:700;font-size:'+(H*0.3)+'px;line-height:1;text-shadow:0 2px 4px #000"><span class="gt"></span><span class="gn"></span></div><div style="margin-top:'+(H*0.12)+'px;height:'+(H*0.4)+'px;border-radius:'+(H*0.2)+'px;background:rgba(10,10,15,.65);border:'+Math.max(2,H*0.03)+'px solid rgba(255,255,255,.25);overflow:hidden;box-sizing:border-box"><div class="gb" style="height:100%;width:0;background:linear-gradient(90deg,#FFC83D,#FFE08A);transition:width .6s"></div></div>';
+   clip.appendChild(el);const up=()=>{let I={};try{I=JSON.parse(PB.info())}catch(e){}const n=(it.start||0)+Math.max(0,(I.subs||0)-(it.base||0));
+    el.querySelector('.gt').textContent=it.title||'';el.querySelector('.gn').textContent=n+' / '+it.target;
+    el.querySelector('.gb').style.width=Math.min(100,n*100/Math.max(1,it.target))+'%'};up();setInterval(up,1000);setTimeout(()=>done(W,H),0);break}
   case 'group':el=document.createElement('div');clip.appendChild(el);for(const ch of it.items||[])add(el,ch);setTimeout(()=>done(it.w,it.h),0);break;
  }}
 for(const it of SPEC.items||[])add(root,it);
@@ -529,6 +544,10 @@ class WebLayer(private val context: Context, val source: PcSource) {
                 // stato del timer maratona (arriva dal PC con la Regia)
                 @android.webkit.JavascriptInterface
                 fun timer(): String = timerJson
+
+                // dati dei widget (tempo di live, ultimo follower/abbonato, abbonati, velocità)
+                @android.webkit.JavascriptInterface
+                fun info(): String = WidgetInfo.json()
 
                 @android.webkit.JavascriptInterface
                 fun bounds(l: Float, t: Float, r: Float, b: Float) {

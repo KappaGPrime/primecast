@@ -450,6 +450,7 @@ class LiveController(
     }
 
     init {
+        WidgetInfo.init(activity)
         preview.holder.addCallback(object : SurfaceHolder.Callback {
             override fun surfaceCreated(holder: SurfaceHolder) {}
             override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
@@ -1614,6 +1615,14 @@ class LiveController(
             L.t("Accendi o spegni le fonti della scena"),
             L.t("Ordine e nomi delle fonti"),
             L.t("Editor (sposta, ridimensiona, trasparenza)"),
+            L.t("Tempo di live"),
+            L.t("Conto alla rovescia"),
+            L.t("Ora"),
+            L.t("Obiettivo abbonati"),
+            L.t("Ultimo follower e abbonato"),
+            L.t("Velocità (IRL)"),
+            L.t("Pagina web (link)"),
+            L.t("Stile della chat e degli avvisi"),
         )
         AlertDialog.Builder(activity)
             .setTitle(L.t("Aggiungi alla scena «${PhoneScenes.current(prefs)?.name ?: ""}»"))
@@ -1640,6 +1649,17 @@ class LiveController(
                     7 -> toggleOverlays()
                     8 -> sourcesOrder()
                     9 -> setEditing(true)
+                    10 -> addToScene(Widgets.liveTime())
+                    11 -> askNumber(L.t("Conto alla rovescia"), L.t("Minuti"), 10) { addToScene(Widgets.countdown(it)) }
+                    12 -> addToScene(Widgets.clock())
+                    13 -> askGoal()
+                    14 -> addToScene(Widgets.lastFollowSub())
+                    15 -> {
+                        askLocationPermission()
+                        addToScene(Widgets.speed())
+                    }
+                    16 -> askWebLink()
+                    17 -> lookMenu()
                 }
             }
             .show()
@@ -1740,11 +1760,67 @@ class LiveController(
                 activity.contentResolver.openInputStream(uri)!!.use { input -> f.outputStream().use { input.copyTo(it) } }
                 val item = org.json.JSONObject().put("t", "image").put("src", "file://" + f.absolutePath)
                     .put("x", Live.outW / 2.0).put("y", Live.outH / 2.0).put("al", 0)
-                main.post { addToScene(PcSource(L.t("Immagine"), "image", phoneSpec(item), "telefono", url = f.name)) }
+                val src = PcSource(L.t("Immagine"), "image", phoneSpec(item), "telefono", url = f.name)
+                main.post {
+                    val cb = pendingImage
+                    pendingImage = null
+                    if (cb != null) cb(src) else addToScene(src)
+                }
             } catch (e: Exception) {
                 main.post { toast(L.t("Immagine non caricata: ${e.message}")) }
             }
         }.start()
+    }
+
+    private fun askNumber(title: String, hint: String, value: Int, done: (Int) -> Unit) {
+        val input = EditText(activity).apply {
+            this.hint = hint
+            setText(value.toString())
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+        }
+        AlertDialog.Builder(activity).setTitle(title)
+            .setView(LinearLayout(activity).apply { setPadding(dp(20), dp(8), dp(20), 0); addView(input) })
+            .setPositiveButton("OK") { _, _ -> done(input.text.toString().toIntOrNull()?.coerceIn(1, 24 * 60) ?: value) }
+            .setNegativeButton(L.t("Annulla"), null).show()
+    }
+
+    private fun askGoal() {
+        fun field(h: String, v: String, num: Boolean) = EditText(activity).apply {
+            hint = h
+            setText(v)
+            if (num) inputType = android.text.InputType.TYPE_CLASS_NUMBER
+        }
+        val t = field(L.t("Titolo"), L.t("Obiettivo abbonati"), false)
+        val s = field(L.t("Abbonati che hai adesso"), "0", true)
+        val g = field(L.t("Obiettivo"), "50", true)
+        AlertDialog.Builder(activity).setTitle(L.t("Obiettivo abbonati"))
+            .setView(LinearLayout(activity).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(20), dp(8), dp(20), 0)
+                addView(t); addView(s); addView(g)
+            })
+            .setPositiveButton("OK") { _, _ ->
+                addToScene(Widgets.subGoal(t.text.toString().trim().ifEmpty { L.t("Obiettivo abbonati") },
+                    s.text.toString().toIntOrNull() ?: 0, g.text.toString().toIntOrNull()?.coerceAtLeast(1) ?: 50))
+            }
+            .setNegativeButton(L.t("Annulla"), null).show()
+    }
+
+    private fun askWebLink() {
+        val n = EditText(activity).apply { hint = L.t("Nome (es. Sub goal di StreamElements)") }
+        val u = EditText(activity).apply { hint = "https://…"; inputType = android.text.InputType.TYPE_TEXT_VARIATION_URI }
+        AlertDialog.Builder(activity).setTitle(L.t("Pagina web (link)"))
+            .setView(LinearLayout(activity).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(20), dp(8), dp(20), 0)
+                addView(n); addView(u)
+            })
+            .setPositiveButton("OK") { _, _ ->
+                val url = u.text.toString().trim()
+                if (url.startsWith("http")) addToScene(Widgets.web(n.text.toString().trim().ifEmpty { L.t("Pagina web") }, url))
+                else toast(L.t("Il link deve iniziare con https://"))
+            }
+            .setNegativeButton(L.t("Annulla"), null).show()
     }
 
     private fun phoneSpec(item: org.json.JSONObject) =
@@ -1800,6 +1876,7 @@ class LiveController(
 
     private fun applyScene() {
         Live.overlay?.setWebSources(PhoneScenes.currentSources(prefs))
+        WidgetInfo.trackSpeed(activity, Widgets.hasSpeed(PhoneScenes.current(prefs)?.sources.orEmpty()))
         PhoneScenes.current(prefs)?.let { sc ->
             Live.applySceneCamera(sc.id, sc.camera)
             if (sc.sources.any { it.kind == "screen" } && !Live.hasProjection) askScreen()
@@ -1878,14 +1955,71 @@ class LiveController(
         applyScene()
     }
 
-    private fun newScene() {
-        AlertDialog.Builder(activity)
-            .setTitle(L.t("Nuova scena"))
-            .setItems(arrayOf(L.t("Vuota (poi scegli le fonti)"), L.t("Copia una scena di OBS"))) { _, i ->
-                if (i == 0) askName("Scena ${PhoneScenes.load(prefs).size + 1}") { addScene(it, emptyList()) }
-                else copyObsScene()
+    // ---------------------------------------------------------------- Nuova scena e Scene pronte
+    private val readyScene by lazy {
+        ReadyScene(activity, object : ReadyScene.Host {
+            override fun createReadyScene(name: String, camera: String, look: org.json.JSONObject, sources: List<PcSource>) {
+                val all = PhoneScenes.load(prefs)
+                val sc = PhoneScene(PhoneScenes.newId(), name, sources, camera)
+                all += sc
+                PhoneScenes.save(prefs, all)
+                prefs.edit().putString("look_${sc.id}", look.toString()).putString("scene_current", sc.id).apply()
+                applyScene()
+                toast(L.t("Scena «$name» pronta: sistemala quando vuoi con l'Editor."))
             }
-            .show()
+
+            override fun copyFromObs() = copyObsScene()
+            override fun emptyScene() = askName("Scena ${PhoneScenes.load(prefs).size}") { addScene(it, emptyList()) }
+            override fun pickImage(done: (PcSource) -> Unit) {
+                pendingImage = done
+                imagePicker.launch("image/*")
+            }
+
+            override fun askLocation() = askLocationPermission()
+        })
+    }
+
+    private fun newScene() = readyScene.showNewScene()
+
+    private var pendingImage: ((PcSource) -> Unit)? = null
+
+    private val locationLauncher = activity.registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (!ok) toast(L.t("Senza il permesso della posizione la velocità non si può misurare."))
+        else WidgetInfo.trackSpeed(activity, Widgets.hasSpeed(PhoneScenes.current(prefs)?.sources.orEmpty()))
+    }
+
+    private fun askLocationPermission() {
+        if (!WidgetInfo.hasLocationPermission(activity)) locationLauncher.launch(Manifest.permission.ACCESS_FINE_LOCATION)
+    }
+
+    // Stile della chat e degli avvisi della scena attuale (come nelle Scene pronte)
+    private fun lookMenu() {
+        val sc = PhoneScenes.current(prefs) ?: return
+        val look = try { org.json.JSONObject(prefs.getString("look_${sc.id}", null) ?: "{}") } catch (_: Exception) { org.json.JSONObject() }
+        val chatNames = arrayOf(L.t("Classica"), L.t("Bolle"), L.t("Neon"), L.t("Pulita"))
+        val alertNames = arrayOf(L.t("Pop"), L.t("Banner"), L.t("Neon"))
+        val kindKeys = arrayOf("follow", "subs", "bits", "raid", "superchat")
+        val kindNames = arrayOf(L.t("Follow"), L.t("Abbonamenti"), L.t("Bit"), L.t("Raid"), L.t("Super Chat (YouTube)"))
+        var cs = look.optInt("cs", 0)
+        var al = look.optInt("as", 0)
+        val have = look.optJSONArray("kinds")?.let { a -> (0 until a.length()).map { a.optString(it) }.toSet() } ?: kindKeys.toSet()
+        val checked = BooleanArray(kindKeys.size) { kindKeys[it] in have }
+        fun save() {
+            look.put("cs", cs).put("as", al).put("kinds", org.json.JSONArray(kindKeys.filterIndexed { i, _ -> checked[i] }))
+            prefs.edit().putString("look_${sc.id}", look.toString()).apply()
+            Live.overlay?.setCameraScene("", Live.overlay?.cameraVisible ?: true)
+            applyScene()
+        }
+        AlertDialog.Builder(activity).setTitle(L.t("Stile della chat"))
+            .setSingleChoiceItems(chatNames, cs) { d, i -> cs = i; d.dismiss()
+                AlertDialog.Builder(activity).setTitle(L.t("Stile degli avvisi"))
+                    .setSingleChoiceItems(alertNames, al) { d2, j -> al = j; d2.dismiss()
+                        AlertDialog.Builder(activity).setTitle(L.t("Quali avvisi"))
+                            .setMultiChoiceItems(kindNames, checked) { _, k, on -> checked[k] = on }
+                            .setPositiveButton(L.t("Salva")) { _, _ -> save() }
+                            .setNegativeButton(L.t("Annulla"), null).show()
+                    }.show()
+            }.show()
     }
 
     private fun copyObsScene() {

@@ -303,7 +303,40 @@ class LiveOverlay(private val context: android.content.Context) : GlOverlay {
     @Volatile private var camRect = RectF(0f, 0f, 1f, 1f)
     private var camScene = ""
 
+    // ---------------------------------------------------------------- aspetto della scena (Scene pronte)
+    // Stile della chat: 0 Classica, 1 Bolle, 2 Neon, 3 Pulita. Stile degli avvisi: 0 Pop, 1 Banner, 2 Neon.
+    @Volatile var chatStyle = 0
+        private set
+    @Volatile var alertStyle = 0
+        private set
+    // gruppi di avvisi da mostrare (null = tutti): follow, subs, bits, raid, superchat
+    @Volatile private var alertKinds: Set<String>? = null
+
+    private fun applyLook(sceneId: String) {
+        val raw = prefs.getString("look_$sceneId", null)
+        val o = try { raw?.let { org.json.JSONObject(it) } } catch (_: Exception) { null }
+        chatStyle = o?.optInt("cs", 0) ?: 0
+        alertStyle = o?.optInt("as", 0) ?: 0
+        alertKinds = o?.optJSONArray("kinds")?.let { a -> (0 until a.length()).map { a.optString(it) }.toSet() }
+        if (o != null) {
+            if (o.has("chat")) showChat = o.optBoolean("chat", true)
+            if (o.has("alerts")) showAlerts = o.optBoolean("alerts", true)
+        }
+        redrawChat()
+        redrawAlert()
+    }
+
+    private fun alertGroup(kind: String) = when (kind) {
+        "follow" -> "follow"
+        "sub", "resub", "subgift", "giftsub", "member", "membership" -> "subs"
+        "bits" -> "bits"
+        "raid" -> "raid"
+        "superchat", "supersticker" -> "superchat"
+        else -> kind
+    }
+
     fun setCameraScene(sceneId: String, visible: Boolean) {
+        if (sceneId != camScene) applyLook(sceneId)
         camScene = sceneId
         cameraVisible = visible
         val p = saved("cam_${sceneId}" + if (landscape) "_l" else "_p")?.split(',')?.mapNotNull { it.toFloatOrNull() }
@@ -443,19 +476,39 @@ class LiveOverlay(private val context: android.content.Context) : GlOverlay {
             layouts += l
             used += l.height + size * 0.3f
         }
-        if (chatBackground) {
+        val style = chatStyle
+        if (style == 0 && chatBackground) {
             val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x66000000 }
             val top = (h - used - pad * 0.4f).coerceAtLeast(0f)
             canvas.drawRoundRect(RectF(0f, top, w.toFloat(), h.toFloat()), size * 0.6f, size * 0.6f, bg)
         }
+        if (style == 2) {
+            // Neon: scritte che brillano
+            for (l in layouts) l.paint.setShadowLayer(size * 0.35f, 0f, 0f, 0xFF00E5FF.toInt())
+        }
+        val bubble = Paint(Paint.ANTI_ALIAS_FLAG)
         var y = h - pad
-        for (l in layouts) {
+        for ((idx, l) in layouts.withIndex()) {
             y -= l.height
+            if (style == 1) {
+                // Bolle: ogni messaggio nella sua nuvoletta, del colore di chi scrive
+                var lw = 0f
+                for (i in 0 until l.lineCount) lw = maxOf(lw, l.getLineWidth(i))
+                val e = entries.asReversed().getOrNull(idx)
+                val hsv = FloatArray(3)
+                Color.colorToHSV(nameColor(e?.line?.color), hsv)
+                hsv[2] = hsv[2] * 0.55f
+                bubble.color = (Color.HSVToColor(hsv) and 0x00FFFFFF) or 0xE0000000.toInt()
+                val r = RectF(pad * 0.4f, y - pad * 0.35f, pad + lw + pad * 0.6f, y + l.height + pad * 0.35f)
+                val rad = size * 0.7f
+                canvas.drawRoundRect(r, rad, rad, bubble)
+                canvas.drawRect(r.left, r.bottom - rad, r.left + rad, r.bottom, bubble.apply { }) // angolo in basso a sinistra a punta
+            }
             canvas.save() // il messaggio più vecchio, se non ci sta tutto, esce tagliato dall'alto
             canvas.translate(pad, y)
             l.draw(canvas)
             canvas.restore()
-            y -= size * 0.3f
+            y -= if (style == 1) size * 0.8f else size * 0.3f
         }
         return bmp
     }
@@ -516,6 +569,12 @@ class LiveOverlay(private val context: android.content.Context) : GlOverlay {
     @Volatile private var forceAlert = false
 
     fun pushAlert(a: LiveAlert, force: Boolean = false) {
+        if (!force) {
+            WidgetInfo.onAlert(a)
+            val g = alertGroup(a.kind)
+            val kinds = alertKinds
+            if (kinds != null && g in setOf("follow", "subs", "bits", "raid", "superchat") && g !in kinds) return
+        }
         main.post {
             if (force) forceAlert = true
             alerts.addLast(a)
@@ -570,19 +629,40 @@ class LiveOverlay(private val context: android.content.Context) : GlOverlay {
     private fun drawAlert(a: LiveAlert, w: Int, h: Int): Bitmap {
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
-        val radius = h * 0.22f
+        val st = alertStyle
+        val radius = if (st == 1) h * 0.10f else h * 0.22f
         val (c1, c2) = alertColors(a.kind)
-        val card = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = LinearGradient(0f, 0f, w.toFloat(), h.toFloat(), c1, c2, Shader.TileMode.CLAMP)
+        val inset = if (st == 2) h * 0.08f else h * 0.04f
+        val box = RectF(inset, inset, w - inset, h - inset)
+        when (st) {
+            2 -> {
+                // Neon: fondo scuro e cornice luminosa del colore dell'avviso
+                canvas.drawRoundRect(box, radius, radius, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xE60A0A12.toInt() })
+                canvas.drawRoundRect(box, radius, radius, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.STROKE
+                    strokeWidth = h * 0.035f
+                    color = c2
+                    setShadowLayer(h * 0.08f, 0f, 0f, c2)
+                })
+            }
+            else -> {
+                val card = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    shader = if (st == 1) LinearGradient(0f, 0f, w.toFloat(), 0f, c1, c2, Shader.TileMode.CLAMP)
+                    else LinearGradient(0f, 0f, w.toFloat(), h.toFloat(), c1, c2, Shader.TileMode.CLAMP)
+                }
+                canvas.drawRoundRect(box, radius, radius, card)
+                canvas.drawRoundRect(box, radius, radius, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.STROKE
+                    strokeWidth = h * 0.03f
+                    color = 0x55FFFFFF
+                })
+                if (st == 1) {
+                    // Banner: striscia bianca a sinistra
+                    canvas.drawRoundRect(RectF(inset, inset, inset + h * 0.06f, h - inset), h * 0.03f, h * 0.03f,
+                        Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE })
+                }
+            }
         }
-        val inset = h * 0.04f
-        canvas.drawRoundRect(RectF(inset, inset, w - inset, h - inset), radius, radius, card)
-        val border = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeWidth = h * 0.03f
-            color = 0x55FFFFFF
-        }
-        canvas.drawRoundRect(RectF(inset, inset, w - inset, h - inset), radius, radius, border)
 
         val hasMsg = a.message.isNotEmpty()
         val titleSize = h * (if (hasMsg) 0.20f else 0.24f)
@@ -612,7 +692,16 @@ class LiveOverlay(private val context: android.content.Context) : GlOverlay {
             while (p.measureText(s) > maxW && p.textSize > 8f) p.textSize *= 0.92f
             return TextUtils.ellipsize(s, p, maxW, TextUtils.TruncateAt.END).toString()
         }
-        val cx = w / 2f
+        val cx = if (st == 1) h * 0.25f else w / 2f
+        if (st == 1) {
+            title.textAlign = Paint.Align.LEFT
+            name.textAlign = Paint.Align.LEFT
+            msg.textAlign = Paint.Align.LEFT
+        }
+        if (st == 2) {
+            title.color = c2
+            name.setShadowLayer(name.textSize * 0.3f, 0f, 0f, c2)
+        }
         val t = fit(title, a.title.uppercase())
         val n = fit(name, a.name)
         val block = title.textSize + name.textSize * 1.1f + (if (hasMsg) msg.textSize * 1.3f else 0f)
