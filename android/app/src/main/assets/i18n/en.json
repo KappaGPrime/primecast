@@ -570,5 +570,11 @@
  "Non partire": "Don't start",
  "Non te lo chiedo più: puoi riattivare i suoni degli overlay dalle Impostazioni della diretta.": "I won't ask again: you can turn overlay sounds back on in the stream Settings.",
  "Scrivi in chat…": "Write in chat…",
- "Scrivi in chat": "Write in chat"
+ "Scrivi in chat": "Write in chat",
+ "COSA VEDONO\nIN LIVE": "WHAT VIEWERS\nSEE LIVE",
+ "COSA VEDI TU": "WHAT YOU SEE",
+ "TRASPARENZA": "TRANSPARENCY",
+ "cosa vedi tu: trasparenza {}%": "what you see: transparency {}%",
+ "Editor (sposta, ridimensiona, trasparenza)": "Editor (move, resize, transparency)",
+ "Editor": "Editor"
 }

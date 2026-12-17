@@ -73,8 +73,9 @@ class LiveOverlay(private val context: android.content.Context) : GlOverlay {
             precision mediump float;
             varying vec2 vTex;
             uniform samplerExternalOES sTexture;
+            uniform float uAlpha;
             void main() {
-                gl_FragColor = texture2D(sTexture, vTex);
+                gl_FragColor = texture2D(sTexture, vTex) * uAlpha;
             }
         """
         private const val VERTEX_OES = """
@@ -234,6 +235,33 @@ class LiveOverlay(private val context: android.content.Context) : GlOverlay {
     }
 
     // Lucchetto: un riquadro bloccato non si sposta e non si ridimensiona per sbaglio.
+    // ---------------------------------------------------------------- trasparenza dei widget (Editor)
+    // 0 = pieno, 100 = invisibile. «In live» vale per la diretta (e quindi anche per te),
+    // «cosa vedi tu» si aggiunge solo sullo schermo del telefono.
+    private val transCache = java.util.concurrent.ConcurrentHashMap<String, IntArray>()
+
+    private fun trans(key: String): IntArray = transCache.getOrPut(key) {
+        intArrayOf(prefs.getInt("tlive_$key", 0), prefs.getInt("tme_$key", 0))
+    }
+
+    fun transLive(key: String) = trans(key)[0]
+    fun transMe(key: String) = trans(key)[1]
+
+    fun setTrans(key: String, live: Int? = null, me: Int? = null) {
+        val t = trans(key).copyOf()
+        if (live != null) t[0] = live.coerceIn(0, 100)
+        if (me != null) t[1] = me.coerceIn(0, 100)
+        transCache[key] = t
+        prefs.edit().putInt("tlive_$key", t[0]).putInt("tme_$key", t[1]).apply()
+    }
+
+    private fun alphaOf(key: String, preview: Boolean): Float {
+        val t = trans(key)
+        var a = 1f - t[0] / 100f
+        if (preview) a *= 1f - t[1] / 100f
+        return a
+    }
+
     fun isLocked(key: String) = prefs.getBoolean("lock_$key", false)
     fun setLocked(key: String, v: Boolean) = prefs.edit().putBoolean("lock_$key", v).apply()
 
@@ -608,7 +636,7 @@ class LiveOverlay(private val context: android.content.Context) : GlOverlay {
     private var programOes = 0
     private val uvCrop: FloatBuffer = floatBuffer(0f, 0f, 1f, 0f, 0f, 1f, 1f, 1f)
 
-    private fun drawWeb(x: Int, y: Int, w: Int, h: Int) {
+    private fun drawWeb(x: Int, y: Int, w: Int, h: Int, preview: Boolean) {
         while (true) retired.poll()?.glRelease() ?: break
         val list = webLayers
         if (list.isEmpty()) return
@@ -617,6 +645,9 @@ class LiveOverlay(private val context: android.content.Context) : GlOverlay {
         for (l in list) {
             l.glUpdate()
             if (!l.hasFrame || !l.visible) continue
+            val alpha = alphaOf(l.source.key, preview)
+            if (alpha <= 0.001f) continue
+            GLES20.glUniform1f(GLES20.glGetUniformLocation(programOes, "uAlpha"), alpha)
             val r = l.rect
             GLES20.glViewport(
                 (x + r.left * w).toInt(), (y + h - r.bottom * h).toInt(),
@@ -654,11 +685,11 @@ class LiveOverlay(private val context: android.content.Context) : GlOverlay {
         maskOn = bmp != null
     }
 
-    override fun glDraw(x: Int, y: Int, w: Int, h: Int) {
+    override fun glDraw(x: Int, y: Int, w: Int, h: Int, preview: Boolean) {
         if (program == 0) program = buildProgram(VERTEX, FRAGMENT)
         GLES20.glEnable(GLES20.GL_BLEND)
         GLES20.glBlendFunc(GLES20.GL_ONE, GLES20.GL_ONE_MINUS_SRC_ALPHA) // bitmap già premoltiplicate
-        drawWeb(x, y, w, h) // le pagine stanno sotto alla chat e agli alert dell'app
+        drawWeb(x, y, w, h, preview) // le pagine stanno sotto alla chat e agli alert dell'app
         GLES20.glUseProgram(program)
         val now = System.nanoTime()
         for ((i, layer) in layers.withIndex()) {
@@ -681,7 +712,12 @@ class LiveOverlay(private val context: android.content.Context) : GlOverlay {
                 bmp.recycle()
             }
             if (!(layer.visible || (i == ALERT && forceAlert)) || !layer.hasImage) continue
-            var alpha = 1f
+            var alpha = when (i) {
+                CHAT -> alphaOf("chat", preview)
+                ALERT -> alphaOf("alert", preview)
+                else -> 1f
+            }
+            if (alpha <= 0.001f) continue
             var scale = 1f
             var slide = 0f
             if (i == ALERT) {
@@ -692,12 +728,12 @@ class LiveOverlay(private val context: android.content.Context) : GlOverlay {
                     ms < FADE_IN_MS -> {
                         val p = ms / FADE_IN_MS.toFloat()
                         val e = 1f - (1f - p) * (1f - p) * (1f - p)
-                        alpha = p
+                        alpha *= p
                         scale = 0.7f + 0.3f * e + kotlin.math.sin(p * Math.PI).toFloat() * 0.06f
                     }
                     ms > ALERT_MS - FADE_OUT_MS -> {
                         val p = ((ALERT_MS - ms) / FADE_OUT_MS.toFloat()).coerceIn(0f, 1f)
-                        alpha = p
+                        alpha *= p
                         slide = (1f - p) * 0.25f
                     }
                 }

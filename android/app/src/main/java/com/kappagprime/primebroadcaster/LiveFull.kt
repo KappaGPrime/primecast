@@ -658,3 +658,59 @@ class LiveFull(private val activity: AppCompatActivity, container: ViewGroup, pr
         showKeys(true)
     }
 }
+
+// Barra da 0 a 100 come nella bozza dell'Editor: binario sottile, parte piena colorata, pallino bianco.
+class FsSlider(context: Context, private val color: Int) : View(context) {
+    var value = 0
+        set(v) {
+            field = v.coerceIn(0, 100)
+            invalidate()
+        }
+    var onChange: ((Int) -> Unit)? = null
+    private val d = resources.displayMetrics.density
+    private val track = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x24FFFFFF }
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = this@FsSlider.color }
+    private val thumb = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        this.color = Color.WHITE
+        setShadowLayer(2 * d, 0f, 1 * d, 0x80000000.toInt())
+    }
+    private val r = RectF()
+
+    init {
+        setLayerType(LAYER_TYPE_SOFTWARE, null) // per l'ombra del pallino
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), (28 * d).toInt())
+    }
+
+    override fun onDraw(c: Canvas) {
+        val pad = 10 * d
+        val cy = height / 2f
+        val w = width - 2 * pad
+        r.set(pad, cy - 3 * d, pad + w, cy + 3 * d)
+        c.drawRoundRect(r, 3 * d, 3 * d, track)
+        val x = pad + w * value / 100f
+        if (value > 0) {
+            r.set(pad, cy - 3 * d, x, cy + 3 * d)
+            c.drawRoundRect(r, 3 * d, 3 * d, fill)
+        }
+        c.drawCircle(x, cy, 10 * d, thumb)
+    }
+
+    override fun onTouchEvent(e: MotionEvent): Boolean {
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
+                parent?.requestDisallowInterceptTouchEvent(true)
+                val pad = 10 * d
+                val v = ((e.x - pad) / (width - 2 * pad) * 100f).toInt().coerceIn(0, 100)
+                if (v != value) {
+                    value = v
+                    onChange?.invoke(v)
+                }
+                return true
+            }
+        }
+        return true
+    }
+}

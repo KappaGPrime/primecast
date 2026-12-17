@@ -35,7 +35,8 @@ import kotlin.math.abs
 // Disegno sopra l'immagine della fotocamera (alert e chat della diretta), nello stesso OpenGL.
 interface GlOverlay {
     // x, y, w, h: il riquadro dell'immagine nella superficie attuale (viewport di OpenGL).
-    fun glDraw(x: Int, y: Int, w: Int, h: Int)
+    // preview = true quando si disegna lo schermo del telefono (lì vale anche «cosa vedi tu»).
+    fun glDraw(x: Int, y: Int, w: Int, h: Int, preview: Boolean)
     fun glRelease()
     // Dove va la fotocamera (frazioni dell'immagine); null = nascosta in questa scena
     fun cameraRect(): android.graphics.RectF? = android.graphics.RectF(0f, 0f, 1f, 1f)
@@ -475,7 +476,7 @@ class CameraCapture(
             EGL14.eglMakeCurrent(eglDisplay, encoderSurface, encoderSurface, eglContext)
             // Verso OBS la frontale non è specchiata (le scritte si leggono dritte).
             drawCamera(0, 0, encoderW, encoderH, rotMatrix(rotation, unmirror = front), ov)
-            ov?.glDraw(0, 0, encoderW, encoderH)
+            ov?.glDraw(0, 0, encoderW, encoderH, false)
             EGLExt.eglPresentationTimeANDROID(eglDisplay, encoderSurface, now)
             EGL14.eglSwapBuffers(eglDisplay, encoderSurface)
         }
@@ -491,7 +492,7 @@ class CameraCapture(
             val w = (outW * scale).toInt()
             val h = (outH * scale).toInt()
             drawCamera((previewW - w) / 2, (previewH - h) / 2, w, h, rotMatrix(rotation, unmirror = false), ov)
-            ov?.glDraw((previewW - w) / 2, (previewH - h) / 2, w, h)
+            ov?.glDraw((previewW - w) / 2, (previewH - h) / 2, w, h, true)
             EGL14.eglSwapBuffers(eglDisplay, previewSurface)
         }
     }

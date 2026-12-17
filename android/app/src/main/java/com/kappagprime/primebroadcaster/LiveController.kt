@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.RectF
@@ -89,6 +90,61 @@ class LayoutEditView(context: Context, attrs: AttributeSet?) : View(context, att
 
     // Cestino in alto a sinistra di ogni riquadro (chiede conferma il controller)
     var onDelete: ((LiveOverlay.Box) -> Unit)? = null
+
+    // Editor: tieni premuto un widget per selezionarlo (trema, cornice illuminata) e regolarne la trasparenza
+    var selectedKey: String? = null
+        set(v) {
+            field = v
+            invalidate()
+        }
+    var onSelect: ((LiveOverlay.Box?) -> Unit)? = null
+    private var pressBox: LiveOverlay.Box? = null
+    private var downX = 0f
+    private var downY = 0f
+    private val longPress = Runnable {
+        val b = pressBox ?: return@Runnable
+        selectedKey = b.key
+        drag = null
+        performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+        onSelect?.invoke(b)
+    }
+    private val glow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 8f * density
+        color = 0x40FFC83D
+    }
+    private val solid = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 2f * density
+        color = 0xFFFFC83D.toInt()
+    }
+    private val tagText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textSize = 10 * resources.displayMetrics.scaledDensity
+        color = 0xFFFFC83D.toInt()
+        typeface = androidx.core.content.res.ResourcesCompat.getFont(context, R.font.inter_semibold)
+    }
+    private val tagBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x990A0A0F.toInt() }
+    private val tagLine = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 1f * density
+        color = 0x66FFC83D
+    }
+    private val eye = androidx.core.content.ContextCompat.getDrawable(context, R.drawable.fs_ic_eye)?.mutate()?.apply { setTint(0xFFFFC83D.toInt()) }
+
+    // Sotto la cornice: «cosa vedi tu: trasparenza N%» se per te il widget non è pieno
+    private fun drawMeTag(canvas: Canvas, px: RectF, pct: Int) {
+        val text = L.t("cosa vedi tu: trasparenza $pct%")
+        val ic = 11 * density
+        val padH = 8 * density
+        val h = 20 * density
+        val w = padH * 2 + ic + 4 * density + tagText.measureText(text)
+        val r = RectF(px.left, px.bottom + 6 * density, px.left + w, px.bottom + 6 * density + h)
+        canvas.drawRoundRect(r, h / 2, h / 2, tagBg)
+        canvas.drawRoundRect(r, h / 2, h / 2, tagLine)
+        eye?.setBounds((r.left + padH).toInt(), (r.centerY() - ic / 2).toInt(), (r.left + padH + ic).toInt(), (r.centerY() + ic / 2).toInt())
+        eye?.draw(canvas)
+        canvas.drawText(text, r.left + padH + ic + 4 * density, r.centerY() + tagText.textSize * 0.36f, tagText)
+    }
     private var drag: LiveOverlay.Box? = null
     private var mode = 0 // 0 sposta, 1 ridimensiona, 2 ritaglia
     private var side = 0 // lato del ritaglio: 1 sinistra, 2 sopra, 3 destra, 4 sotto
@@ -108,6 +164,20 @@ class LayoutEditView(context: Context, attrs: AttributeSet?) : View(context, att
         for (box in ov.boxes()) {
             val r = ov.rectOf(box.key) ?: continue
             val px = RectF(r.left * width, r.top * height, r.right * width, r.bottom * height)
+            if (box.key != "camera") {
+                val me = ov.transMe(box.key)
+                if (me > 0) drawMeTag(canvas, px, me)
+            }
+            if (box.key == selectedKey) {
+                // trema e la cornice resta illuminata
+                val t = (System.currentTimeMillis() % 250L) / 250f
+                canvas.save()
+                canvas.rotate(0.6f * kotlin.math.sin(t * 2 * Math.PI).toFloat(), px.centerX(), px.centerY())
+                canvas.drawRoundRect(px, 10 * density, 10 * density, glow)
+                canvas.drawRoundRect(px, 10 * density, 10 * density, solid)
+                canvas.restore()
+                postInvalidateOnAnimation()
+            }
             val color = colorFor(box.key)
             stroke.color = color
             fill.color = (color and 0x00FFFFFF) or 0x22000000
@@ -154,6 +224,18 @@ class LayoutEditView(context: Context, attrs: AttributeSet?) : View(context, att
             MotionEvent.ACTION_DOWN -> {
                 drag = null
                 pinchRect = null
+                downX = e.x
+                downY = e.y
+                removeCallbacks(longPress)
+                // tieni premuto un widget (non la fotocamera) per selezionarlo; un tocco fuori lo deseleziona
+                pressBox = ov.boxes().asReversed().firstOrNull { b ->
+                    b.key != "camera" && ov.rectOf(b.key)?.contains(e.x / width, e.y / height) == true
+                }
+                if (pressBox != null) postDelayed(longPress, 450)
+                else if (selectedKey != null) {
+                    selectedKey = null
+                    onSelect?.invoke(null)
+                }
                 val boxes = ov.boxes().asReversed()
                 for (box in boxes) {
                     val r = ov.rectOf(box.key) ?: continue
@@ -214,6 +296,7 @@ class LayoutEditView(context: Context, attrs: AttributeSet?) : View(context, att
                 return true // anche fuori dai riquadri: serve per il pinch con due dita
             }
             MotionEvent.ACTION_POINTER_DOWN -> {
+                removeCallbacks(longPress)
                 // due dita: pizzica per ingrandire o rimpicciolire il riquadro toccato (o quello tra le dita)
                 if (drag == null && e.pointerCount >= 2) {
                     val mx = (e.getX(0) + e.getX(1)) / 2 / width
@@ -228,6 +311,7 @@ class LayoutEditView(context: Context, attrs: AttributeSet?) : View(context, att
                 return true
             }
             MotionEvent.ACTION_MOVE -> {
+                if (kotlin.math.hypot(e.x - downX, e.y - downY) > 10 * density) removeCallbacks(longPress)
                 val box = drag ?: return false
                 val start = pinchRect
                 if (start != null && e.pointerCount >= 2) {
@@ -284,6 +368,7 @@ class LayoutEditView(context: Context, attrs: AttributeSet?) : View(context, att
                 return true
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                removeCallbacks(longPress)
                 drag?.let { b ->
                     ov.rectOf(b.key)?.let { ov.setRectOf(b.key, it, persist = true) }
                     if (mode == 2) ov.web(b.key)?.let { ov.setCrop(b.key, it.crop, persist = true) }
@@ -398,6 +483,7 @@ class LiveController(
         layoutButton.setOnClickListener { setEditing(!editing) }
         root.findViewById<View>(R.id.liveSources).setOnClickListener { addSourceMenu() }
         edit.onDelete = { box -> deleteBox(box) }
+        edit.onSelect = { b -> showWidgetPanel(b) }
         root.findViewById<View>(R.id.liveSettings).setOnClickListener { openSettings() }
         go.setOnClickListener { onGo() }
         root.findViewById<View>(R.id.liveChatSend).setOnClickListener { sendChat() }
@@ -542,9 +628,148 @@ class LiveController(
         }
     }
 
+    // ---------------------------------------------------------------- Editor: trasparenza del widget scelto
+    private var panelKey: String? = null
+    private lateinit var liveSlider: FsSlider
+    private lateinit var meSlider: FsSlider
+    private lateinit var livePct: TextView
+    private lateinit var mePct: TextView
+
+    private val widgetPanel: LinearLayout by lazy {
+        val d = activity.resources.displayMetrics.density
+        fun px(v: Float) = (v * d).toInt()
+        val bold = androidx.core.content.res.ResourcesCompat.getFont(activity, R.font.inter_bold)
+        val semi = androidx.core.content.res.ResourcesCompat.getFont(activity, R.font.inter_semibold)
+        fun chip(bg: Int, fg: Int, text: String, icon: View, iconLeft: Float, iconSize: Float): View {
+            val f = android.widget.FrameLayout(activity).apply {
+                background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = 12 * d; setColor(bg) }
+                minimumHeight = px(37f)
+            }
+            f.addView(TextView(activity).apply {
+                this.text = text
+                setTextColor(fg)
+                typeface = bold
+                textSize = 10f
+                letterSpacing = 0.04f
+                gravity = android.view.Gravity.CENTER
+                includeFontPadding = false
+                setLineSpacing(0f, 1.25f)
+                setPadding(px(26f), px(6f), px(8f), px(6f))
+            }, android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, android.view.Gravity.CENTER))
+            f.addView(icon, android.widget.FrameLayout.LayoutParams(px(iconSize), px(iconSize), android.view.Gravity.START or android.view.Gravity.CENTER_VERTICAL).apply { leftMargin = px(iconLeft) })
+            return f
+        }
+        fun pct() = TextView(activity).apply {
+            setTextColor(0xFFF4F4F7.toInt())
+            typeface = semi
+            textSize = 12f
+            gravity = android.view.Gravity.END or android.view.Gravity.CENTER_VERTICAL
+        }
+        fun row(chip: View, slider: FsSlider, pct: TextView) = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            addView(chip, LinearLayout.LayoutParams(px(138f), ViewGroup.LayoutParams.WRAP_CONTENT))
+            addView(slider, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = px(10f) })
+            addView(pct, LinearLayout.LayoutParams(px(38f), ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = px(10f) })
+        }
+        val rec = View(activity).apply {
+            background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = 2.5f * d; setColor(Color.WHITE) }
+        }
+        val eye = android.widget.ImageView(activity).apply {
+            setImageResource(R.drawable.fs_ic_eye)
+            setColorFilter(0xFF14110A.toInt())
+        }
+        liveSlider = FsSlider(activity, 0xFFFF3B5C.toInt())
+        meSlider = FsSlider(activity, 0xFFFFC83D.toInt())
+        livePct = pct()
+        mePct = pct()
+        liveSlider.onChange = { v ->
+            panelKey?.let { Live.overlay?.setTrans(it, live = v) }
+            livePct.text = "$v%"
+        }
+        meSlider.onChange = { v ->
+            panelKey?.let { Live.overlay?.setTrans(it, me = v) }
+            mePct.text = "$v%"
+            edit.invalidate()
+        }
+        val p = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = 18 * d
+                setColor(0xD10A0A0F.toInt())
+                setStroke(px(1f), 0x29FFFFFF)
+            }
+            setPadding(px(14f), px(14f), px(14f), px(14f))
+            isClickable = true
+            visibility = View.GONE
+        }
+        p.addView(row(chip(0xFFFF3B5C.toInt(), Color.WHITE, L.t("COSA VEDONO\nIN LIVE"), rec, 14f, 9f), liveSlider, livePct))
+        // «Trasparenza» al centro tra le due barre
+        p.addView(LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            addView(View(activity), LinearLayout.LayoutParams(px(148f), 1))
+            addView(TextView(activity).apply {
+                text = L.t("TRASPARENZA")
+                setTextColor(0xFFA6A6B5.toInt())
+                typeface = semi
+                textSize = 11f
+                letterSpacing = 0.08f
+                gravity = android.view.Gravity.CENTER
+                includeFontPadding = false
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            addView(View(activity), LinearLayout.LayoutParams(px(48f), 1))
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, px(14f)).apply { topMargin = px(6f); bottomMargin = px(6f) })
+        p.addView(row(chip(0xFFFFC83D.toInt(), 0xFF14110A.toInt(), L.t("COSA VEDI TU"), eye, 12f, 13f), meSlider, mePct))
+        box.addView(p, android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, android.view.Gravity.TOP).apply {
+            leftMargin = px(12f)
+            rightMargin = px(12f)
+        })
+        p
+    }
+
+    private fun showWidgetPanel(b: LiveOverlay.Box?) {
+        val ov = Live.overlay
+        if (b == null || ov == null) {
+            panelKey = null
+            if (editing || widgetPanel.visibility == View.VISIBLE) widgetPanel.visibility = View.GONE
+            return
+        }
+        panelKey = b.key
+        liveSlider.value = ov.transLive(b.key)
+        meSlider.value = ov.transMe(b.key)
+        livePct.text = "${liveSlider.value}%"
+        mePct.text = "${meSlider.value}%"
+        widgetPanel.visibility = View.VISIBLE
+        widgetPanel.bringToFront()
+        // sotto il widget (lasciando posto alla scritta gialla); se non c'è spazio, sopra
+        val d = activity.resources.displayMetrics.density
+        val r = ov.rectOf(b.key) ?: return
+        val e = IntArray(2)
+        val bx = IntArray(2)
+        edit.getLocationInWindow(e)
+        box.getLocationInWindow(bx)
+        val offY = e[1] - bx[1]
+        widgetPanel.measure(
+            View.MeasureSpec.makeMeasureSpec(box.width - (24 * d).toInt(), View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+        )
+        val ph = widgetPanel.measuredHeight
+        var top = (offY + r.bottom * edit.height + 34 * d).toInt()
+        if (top + ph > box.height - 12 * d) top = (offY + r.top * edit.height - ph - 34 * d).toInt()
+        top = top.coerceIn((70 * d).toInt(), maxOf((70 * d).toInt(), box.height - ph - (12 * d).toInt()))
+        (widgetPanel.layoutParams as android.widget.FrameLayout.LayoutParams).let {
+            it.topMargin = top
+            widgetPanel.layoutParams = it
+        }
+    }
+
     private fun setEditing(v: Boolean) {
         editing = v
         backFromEditing.isEnabled = v
+        if (!v) {
+            edit.selectedKey = null
+            showWidgetPanel(null)
+        }
         if (fullOn) {
             full?.root?.visibility = if (v) View.GONE else View.VISIBLE
             fullDone.visibility = if (v) View.VISIBLE else View.GONE
@@ -1388,7 +1613,7 @@ class LiveController(
             L.t("Fonti da OBS"),
             L.t("Accendi o spegni le fonti della scena"),
             L.t("Ordine e nomi delle fonti"),
-            L.t("Sposta e ridimensiona le fonti"),
+            L.t("Editor (sposta, ridimensiona, trasparenza)"),
         )
         AlertDialog.Builder(activity)
             .setTitle(L.t("Aggiungi alla scena «${PhoneScenes.current(prefs)?.name ?: ""}»"))

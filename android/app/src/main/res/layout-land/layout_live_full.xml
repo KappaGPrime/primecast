@@ -48,7 +48,7 @@
   <TextView android:id="@+id/fsAlertsBadge" android:layout_width="wrap_content" android:layout_height="18dp" android:minWidth="18dp" android:layout_gravity="top|end" android:background="@drawable/fs_badge" android:gravity="center" android:paddingLeft="4dp" android:paddingRight="4dp" android:textColor="#14110A" android:textSize="10sp" android:fontFamily="@font/inter_bold" android:includeFontPadding="false" android:visibility="gone"/>
 </FrameLayout>
     <Space android:layout_width="1dp" android:layout_height="0dp" android:layout_weight="1"/>
-    <ImageView android:id="@+id/fsPositions" android:layout_width="44dp" android:layout_height="44dp" android:background="@drawable/fs_circle" android:src="@drawable/fs_ic_move" android:padding="13dp" android:scaleType="fitCenter" android:clickable="true" android:focusable="true" android:contentDescription="Posizioni" />
+    <ImageView android:id="@+id/fsPositions" android:layout_width="44dp" android:layout_height="44dp" android:background="@drawable/fs_circle" android:src="@drawable/fs_ic_move" android:padding="13dp" android:scaleType="fitCenter" android:clickable="true" android:focusable="true" android:contentDescription="Editor" />
     <Space android:layout_width="1dp" android:layout_height="0dp" android:layout_weight="1"/>
     <ImageView android:id="@+id/fsChatBtn" android:layout_width="44dp" android:layout_height="44dp" android:background="@drawable/fs_circle" android:src="@drawable/fs_ic_chat" android:padding="13dp" android:scaleType="fitCenter" android:clickable="true" android:focusable="true" android:contentDescription="Scrivi in chat" />
     <Space android:layout_width="1dp" android:layout_height="0dp" android:layout_weight="1"/>
