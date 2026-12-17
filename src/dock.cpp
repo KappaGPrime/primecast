@@ -500,7 +500,9 @@ void PrimeCastDock::showResult(const QString &message, const QStringList &warnin
 		setStatus(message);
 		return;
 	}
-	setStatus(message + "\n" + T("Warn.Header") + "\n• " + warnings.join("\n• "), true);
+	// sono avvisi, non errori: in giallo (il rosso resta solo per quando qualcosa non è riuscito)
+	setStatus(message + "\n" + T("Warn.Header") + "\n• " + warnings.join("\n• "));
+	status->setStyleSheet("color: #FFC83D;");
 }
 
 QString PrimeCastDock::selectedName() const
@@ -1226,7 +1228,12 @@ void PrimeCastDock::refreshState()
 				     : QString::fromUtf8("non collegato"));
 	dot(stateAccountDot, logged ? "#3cdc8c" : "#5c5f6b");
 	if (stateLogin)
-		stateLogin->setText(logged ? QString::fromUtf8("Ricollegati") : QString::fromUtf8("Accedi"));
+	{
+		// «Aggiorna accesso»: rinnova il collegamento (prima diceva «Ricollegati» e sembrava che fossi scollegato)
+		stateLogin->setText(logged ? QString::fromUtf8("↻ Aggiorna accesso") : QString::fromUtf8("Accedi"));
+		stateLogin->setToolTip(logged ? QString::fromUtf8("Sei collegato. Se qualcosa non va con l'account, rinnova l'accesso da qui.")
+					      : QString());
+	}
 	bool on = Regia::instance().enabled(), conn = Regia::instance().connected();
 	stateRegia->setText(!on ? QString::fromUtf8("spenta") : conn ? QString::fromUtf8("OBS pronto per i telefoni") : QString::fromUtf8("mi collego…"));
 	dot(stateRegiaDot, !on ? "#5c5f6b" : conn ? "#3cdc8c" : "#ffc94a");

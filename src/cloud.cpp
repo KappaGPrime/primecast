@@ -564,9 +564,11 @@ bool upload(const QString &name, const QByteArray &collectionJson, const Progres
 							source = out;
 							storedName = fi.completeBaseName() + ".mp4";
 							compressed = true;
-							warnings << QString(obs_module_text("Warn.Compressed"))
-									    .arg(fi.fileName(), humanSize(fi.size()),
-										 humanSize(QFileInfo(out).size()));
+							// si dice solo se ha risparmiato davvero (almeno un decimo)
+							if (QFileInfo(out).size() < fi.size() * 9 / 10)
+								warnings << QString(obs_module_text("Warn.Compressed"))
+										    .arg(fi.fileName(), humanSize(fi.size()),
+											 humanSize(QFileInfo(out).size()));
 						}
 					}
 				}
