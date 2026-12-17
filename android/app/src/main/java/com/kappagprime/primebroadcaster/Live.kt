@@ -249,7 +249,18 @@ object Live {
         val cam = camera ?: return
         cam.switchCamera {
             main.post {
-                app.getSharedPreferences("live", Context.MODE_PRIVATE).edit().putBoolean("front", cam.front).apply()
+                val prefs = app.getSharedPreferences("live", Context.MODE_PRIVATE)
+                prefs.edit().putBoolean("front", cam.front).apply()
+                // la scena si ricorda la fotocamera scelta: girando il telefono (o riaprendo) resta quella
+                val cur = PhoneScenes.current(prefs)
+                if (cur != null && cur.camera != "none") {
+                    val side = if (cam.front) "front" else "back"
+                    if (cur.camera != side) {
+                        val all = PhoneScenes.load(prefs)
+                        all.firstOrNull { it.id == cur.id }?.camera = side
+                        PhoneScenes.save(prefs, all)
+                    }
+                }
                 video?.requestKeyFrame()
                 notifyChanged()
             }

@@ -83,6 +83,7 @@ class LiveFull(private val activity: AppCompatActivity, container: ViewGroup, pr
         fun fsTitleText(): String
         fun fsPickScene(sc: PhoneScene)
         fun fsSceneMenu(sc: PhoneScene)
+        fun fsNewScene()
         fun fsScenes(): List<PhoneScene>
         fun fsCurrentScene(): String?
     }
@@ -460,6 +461,21 @@ class LiveFull(private val activity: AppCompatActivity, container: ViewGroup, pr
                 if (i > 0) marginStart = (6 * d).toInt()
             })
         }
+        // «+» per aggiungere una scena, come nella vista normale
+        val plus = TextView(activity).apply {
+            text = "+"
+            gravity = android.view.Gravity.CENTER
+            setBackgroundResource(R.drawable.fs_scene)
+            setTextColor(0xFFF4F4F7.toInt())
+            typeface = regular
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+            includeFontPadding = false
+            contentDescription = L.t("Nuova scena")
+            setOnClickListener { host.fsNewScene() }
+        }
+        scenes.addView(plus, LinearLayout.LayoutParams((36 * d).toInt(), (36 * d).toInt()).apply {
+            if (list.isNotEmpty()) marginStart = (6 * d).toInt()
+        })
     }
 
     // ---------------------------------------------------------------- pausa e fine diretta (sempre con conferma)

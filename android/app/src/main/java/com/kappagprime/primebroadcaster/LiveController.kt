@@ -526,8 +526,29 @@ class LiveController(
         main.postDelayed({ startPreviewIfReady() }, 400)
     }
 
+    // Tutto schermo: mentre sistemi le posizioni restano solo l'immagine e il tasto «Fatto»
+    private val fullDone: MaterialButton by lazy {
+        MaterialButton(activity).apply {
+            text = L.t("Fatto")
+            isAllCaps = false
+            setTextColor(0xFF14110A.toInt())
+            backgroundTintList = android.content.res.ColorStateList.valueOf(0xFFFFC83D.toInt())
+            setOnClickListener { setEditing(false) }
+            box.addView(this, android.widget.FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                android.view.Gravity.TOP or android.view.Gravity.CENTER_HORIZONTAL,
+            ).apply { topMargin = dp(16) })
+            visibility = View.GONE
+        }
+    }
+
     private fun setEditing(v: Boolean) {
         editing = v
+        if (fullOn) {
+            full?.root?.visibility = if (v) View.GONE else View.VISIBLE
+            fullDone.visibility = if (v) View.VISIBLE else View.GONE
+            if (v) fullDone.bringToFront()
+        } else if (v || fullDone.visibility == View.VISIBLE) fullDone.visibility = View.GONE
         edit.visibility = if (v) View.VISIBLE else View.GONE
         Live.overlay?.placeholder = v && !isLive()
         edit.invalidate()
@@ -1121,6 +1142,7 @@ class LiveController(
             f.update()
         } else {
             full?.detach()
+            fullDone.visibility = View.GONE
             for ((v, st) in saved) {
                 v.visibility = st.vis
                 v.setPadding(st.pad[0], st.pad[1], st.pad[2], st.pad[3])
@@ -1157,7 +1179,7 @@ class LiveController(
 
     // Resta solo l'anteprima, a tutto schermo: si nasconde tutto il resto della pagina Diretta
     private fun hideForFull() {
-        val keep = setOf<View?>(frame, statusText, full?.root)
+        val keep = setOf<View?>(frame, statusText, full?.root, if (editing) fullDone else null)
         for (i in 0 until box.childCount) {
             val c = box.getChildAt(i)
             if (c !in keep && c.visibility != View.GONE) {
@@ -1220,6 +1242,7 @@ class LiveController(
         applyScene()
     }
     override fun fsSceneMenu(sc: PhoneScene) = sceneMenu(sc)
+    override fun fsNewScene() = newScene()
     override fun fsScenes(): List<PhoneScene> = PhoneScenes.load(prefs)
     override fun fsCurrentScene(): String? = PhoneScenes.current(prefs)?.id
 
@@ -1344,6 +1367,7 @@ class LiveController(
             L.t("Fonti da OBS"),
             L.t("Accendi o spegni le fonti della scena"),
             L.t("Ordine e nomi delle fonti"),
+            L.t("Sposta e ridimensiona le fonti"),
         )
         AlertDialog.Builder(activity)
             .setTitle(L.t("Aggiungi alla scena «${PhoneScenes.current(prefs)?.name ?: ""}»"))
@@ -1369,6 +1393,7 @@ class LiveController(
                     }
                     7 -> toggleOverlays()
                     8 -> sourcesOrder()
+                    9 -> setEditing(true)
                 }
             }
             .show()
