@@ -128,7 +128,7 @@ target_sources(
     src/feed.hpp
     src/feed_dock.cpp
     src/feed_dock.hpp
-    src/chat_dock.cpp
+    src/linked.cpp src/multistream.cpp src/chat_dock.cpp
     src/chat_dock.hpp
     src/setup_wizard.cpp
     src/setup_wizard.hpp

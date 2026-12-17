@@ -57,6 +57,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include "pc_sync.hpp"
 #ifdef _WIN32
 #include "discord.hpp"
+#include "multistream.hpp"
 #endif
 
 OBS_DECLARE_MODULE()
@@ -115,7 +116,7 @@ static void freeObsDocks()
 }
 
 static const char *PB_DOCKS[] = {"prime-broadcaster", "prime-broadcaster-feed", "prime-broadcaster-chat",
-				 "prime-broadcaster-assistant"};
+				 "prime-broadcaster-chat-all", "prime-broadcaster-assistant"};
 
 // Logo giallo di Prime Broadcaster (accanto alle voci nei menu di OBS)
 static QIcon pbLogoIcon()
@@ -196,6 +197,7 @@ static void on_frontend_event(enum obs_frontend_event event, void *)
 	replay::onEvent(event);
 	switch (event) {
 	case OBS_FRONTEND_EVENT_STREAMING_STOPPING:
+		multistream::onStreamingStopping();
 		Assistant::userStoppedStream = true; // fermata da te: non è una live saltata
 		if (dock)
 			dock->updateStreamButton(1);
@@ -205,12 +207,14 @@ static void on_frontend_event(enum obs_frontend_event event, void *)
 			dock->updateStreamButton(1);
 		break;
 	case OBS_FRONTEND_EVENT_STREAMING_STARTED:
+		multistream::onStreamingStarted();
 		Assistant::userStoppedStream = false;
 		Assistant::streamDroppedAt = 0;
 		if (dock)
 			dock->updateStreamButton(2);
 		break;
 	case OBS_FRONTEND_EVENT_STREAMING_STOPPED:
+		multistream::onStreamingStopping(); // anche se la diretta si è chiusa da sola
 		if (!Assistant::userStoppedStream)
 			Assistant::streamDroppedAt = QDateTime::currentSecsSinceEpoch(); // si è chiusa da sola
 		Assistant::userStoppedStream = false;
@@ -325,6 +329,8 @@ bool obs_module_load(void)
 	// Pannelli in più (Pannelli → Feed / Chat Prime Broadcaster)
 	obs_frontend_add_dock_by_id("prime-broadcaster-feed", "Attivit\xC3\xA0 \xC2\xB7 Prime Broadcaster", new FeedDock(main));
 	obs_frontend_add_dock_by_id("prime-broadcaster-chat", "Chat \xC2\xB7 Prime Broadcaster", new ChatDock(main));
+	obs_frontend_add_dock_by_id("prime-broadcaster-chat-all", "Chat unificata \xC2\xB7 Prime Broadcaster",
+				    new UnifiedChatDock(main));
 	// L'assistente non è più un pannello: si apre da Strumenti → Prime Broadcaster → Assistente
 	ClaudeDock::window(main);
 	// Strumenti → Prime Broadcaster ▸ (una voce sola con il sottomenu)

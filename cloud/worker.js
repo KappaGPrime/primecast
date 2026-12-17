@@ -4,6 +4,7 @@ import { loginRoute, kickRefresh, cleanLogins } from './login.js';
 import { kickRoute, ensureKickSubscriptions, KickRoom } from './kick.js';
 import { KICK_CHAT_HTML, YT_CHAT_HTML } from './kick_chat.js';
 import { youtubeRoute, YtRoom } from './youtube.js';
+import { UNIFIED_CHAT_HTML } from './unified_chat.js';
 import { regiaWeb } from './regia_web.js';
 // App Dropbox di Prime Broadcaster (chiave pubblica: con PKCE non serve il segreto)
 const DROPBOX_KEY = 'e9g5yi03yyhduj3';
@@ -250,7 +251,8 @@ export default {
 		// Pagina della chat con tutte le emote (pannello «Chat Prime Broadcaster»)
 		if (parts[1] === 'chat')
 			return new Response(url.searchParams.get('platform') === 'kick' ? KICK_CHAT_HTML
-				: url.searchParams.get('platform') === 'youtube' ? YT_CHAT_HTML : CHAT_HTML, {
+				: url.searchParams.get('platform') === 'youtube' ? YT_CHAT_HTML
+				: url.searchParams.get('platform') === 'all' ? UNIFIED_CHAT_HTML : CHAT_HTML, {
 				headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' },
 			});
 		// Impostazioni lette da app e plugin all'avvio, con gli «interruttori» (funzioni spegnibili da noi

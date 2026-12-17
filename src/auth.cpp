@@ -553,7 +553,9 @@ void Auth::startLogin(const QString &platformName, std::function<void(bool, QStr
 				 // comandi della chat (/mod, /vip, /ban, /timeout, /raid, /shoutout, ...)
 				 "channel:manage:moderators channel:manage:vips moderator:manage:banned_users moderator:manage:chat_messages moderator:manage:announcements channel:manage:raids moderator:manage:shoutouts channel:edit:commercial user:manage:chat_color user:manage:whispers channel:read:goals "
 				 // /user, /mods, /vips, /warn, /block
-				 "moderation:read channel:read:vips moderator:manage:warnings user:manage:blocked_users");
+				 "moderation:read channel:read:vips moderator:manage:warnings user:manage:blocked_users "
+				 // multistream: la chiave della diretta di Twitch
+				 "channel:read:stream_key");
 	// Twitch mostra sempre la pagina di conferma con «Non sei tu?»: così si può cambiare account.
 	q.addQueryItem("force_verify", "true");
 	url.setQuery(q);

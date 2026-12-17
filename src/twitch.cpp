@@ -29,7 +29,7 @@
 namespace {
 
 // Permessi chiesti a Twitch: leggere e cambiare titolo, categoria e tag del canale.
-const char *SCOPES = "channel:manage:broadcast moderator:read:followers channel:read:subscriptions bits:read";
+const char *SCOPES = "channel:manage:broadcast moderator:read:followers channel:read:subscriptions bits:read channel:read:stream_key user:write:chat";
 const char *EDIT_SCOPE = "channel:manage:broadcast";
 
 QString configFile()

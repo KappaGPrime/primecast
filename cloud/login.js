@@ -228,6 +228,7 @@ export async function loginRoute(request, env, url, parts, deps) {
 		await env.FILES.delete(key);
 		if (Date.now() - saved.t > LOGIN_TTL) return error(410, 'accesso scaduto: riprova');
 		if ((await sha256b64(String(b.verifier || ''))) !== saved.challenge) return error(403, 'accesso non valido');
+		if (!saved.session) return json({ link: true, platform: saved.platform, platform_tokens: saved.tokens, platform_profile: saved.profile });
 		return json({ ...saved.session, platform: saved.platform, platform_tokens: saved.tokens, platform_profile: saved.profile });
 	}
 
@@ -243,7 +244,10 @@ export async function loginRoute(request, env, url, parts, deps) {
 		const redirect = url.searchParams.get('redirect') || '';
 		if (!/^[A-Za-z0-9_-]{43}$/.test(challenge) || !allowedRedirect(redirect)) return page('Richiesta non valida', 'Riapri l\'accesso dall\'app.');
 		const verifier = randomString(48);
-		const state = await seal(env, { platform, challenge, redirect, verifier, t: Date.now() });
+		// link=1: solo collegare la piattaforma a un account che c'è già (multistream, chat unificata):
+		// niente utente Prime Broadcaster nuovo, tornano solo i token della piattaforma
+		const link = url.searchParams.get('link') === '1';
+		const state = await seal(env, { platform, challenge, redirect, verifier, link, t: Date.now() });
 		const auth = new URL(p.authorize);
 		const params = {
 			response_type: 'code',
@@ -280,7 +284,7 @@ export async function loginRoute(request, env, url, parts, deps) {
 			const tj = await tr.json().catch(() => ({}));
 			if (!tr.ok || !tj.access_token) throw new Error(`token ${p.name}: ${tr.status} ${JSON.stringify(tj).slice(0, 200)}`);
 			const profile = platform === 'kick' ? await kickProfile(tj.access_token) : await youtubeProfile(tj.access_token);
-			const session = await supabaseSession(env, platform, profile);
+			const session = st.link ? null : await supabaseSession(env, platform, profile);
 			// Kick: iscrizione subito a chat ed eventi del canale (se non va, si riprova quando si apre la chat)
 			if (platform === 'kick')
 				await ensureKickSubscriptions(env, profile.channelId).catch(() => {});

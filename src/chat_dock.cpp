@@ -150,3 +150,101 @@ void ChatDock::load()
 	QTimer::singleShot(2500, this, [this]() { sendAuth(); });
 	QTimer::singleShot(6000, this, [this]() { sendAuth(); });
 }
+
+// ---------------------------------------------------------------------------------------------
+// Chat unificata
+
+#include "linked.hpp"
+
+UnifiedChatDock::UnifiedChatDock(QWidget *parent) : QWidget(parent)
+{
+	auto *layout = new QVBoxLayout(this);
+	layout->setContentsMargins(0, 0, 0, 0);
+	hint = new QLabel(QString::fromUtf8("Collega le piattaforme da Prime Broadcaster → Impostazioni → Account collegati: "
+					    "qui compaiono le loro chat insieme."),
+			  this);
+	hint->setWordWrap(true);
+	hint->setAlignment(Qt::AlignCenter);
+	hint->setStyleSheet("color: #a9abb8; padding: 16px;");
+	layout->addWidget(hint);
+	// gli account si collegano dalle Impostazioni: la pagina si rifà quando cambiano, e i permessi si rinnovano
+	auto *timer = new QTimer(this);
+	connect(timer, &QTimer::timeout, this, [this]() {
+		load();
+		sendAuth();
+	});
+	timer->start(20000);
+	connect(&Auth::instance(), &Auth::changed, this, [this]() { load(); });
+	connect(&Twitch::instance(), &Twitch::changed, this, [this]() { load(); });
+}
+
+QString UnifiedChatDock::pageUrl() const
+{
+	QString tw = linked::has("twitch") ? linked::login("twitch") : QString();
+	QString kick = linked::has("kick") ? linked::channelId("kick") : QString();
+	QString yt = linked::has("youtube") ? linked::channelId("youtube") : QString();
+	if (tw.isEmpty() && kick.isEmpty() && yt.isEmpty())
+		return QString();
+	return QString(PRIMECAST_FILES_URL) + "/v1/chat?platform=all&tw=" + QUrl::toPercentEncoding(tw.toLower()) +
+	       "&kick=" + QUrl::toPercentEncoding(kick) + "&yt=" + QUrl::toPercentEncoding(yt);
+}
+
+void UnifiedChatDock::showEvent(QShowEvent *event)
+{
+	QWidget::showEvent(event);
+	load();
+}
+
+void UnifiedChatDock::load()
+{
+	if (!isVisible())
+		return;
+	QString url = pageUrl();
+	hint->setVisible(url.isEmpty());
+	if (url.isEmpty() || url == loaded)
+		return;
+	QString full = url + "&v=" + QString::number(QDateTime::currentSecsSinceEpoch());
+	if (!browser) {
+		browser = twitchweb::createBrowser(this, full);
+		if (!browser) {
+			hint->setText(QString::fromUtf8(obs_module_text("Chat.NoBrowser")));
+			hint->show();
+			return;
+		}
+		layout()->addWidget(browser);
+	} else {
+		twitchweb::setUrl(browser, full);
+	}
+	loaded = url;
+	QTimer::singleShot(2500, this, [this]() { sendAuth(); });
+	QTimer::singleShot(6000, this, [this]() { sendAuth(); });
+}
+
+void UnifiedChatDock::sendAuth()
+{
+	if (!browser)
+		return;
+	QPointer<UnifiedChatDock> self(this);
+	std::thread([self]() {
+		QJsonObject a;
+		if (linked::has("twitch")) {
+			QJsonObject t;
+			t["token"] = Twitch::instance().wsToken();
+			t["clientId"] = Twitch::instance().publicClientId();
+			t["userId"] = Twitch::instance().broadcasterId();
+			a["twitch"] = t;
+		}
+		for (const char *p : {"kick", "youtube"})
+			if (linked::has(p)) {
+				QJsonObject t;
+				t["token"] = linked::token(p);
+				a[p] = t;
+			}
+		QString js = "window.pbAuthData=" + QString::fromUtf8(QJsonDocument(a).toJson(QJsonDocument::Compact)) +
+			     ";if(window.pbAuth)window.pbAuth(window.pbAuthData);";
+		QMetaObject::invokeMethod(qApp, [self, js]() {
+			if (self && self->browser)
+				twitchweb::runScript(self->browser, js);
+		});
+	}).detach();
+}

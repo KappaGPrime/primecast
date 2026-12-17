@@ -23,3 +23,23 @@ private:
 	class QLabel *hint = nullptr;
 	QString loaded;
 };
+
+// Pannello «Chat unificata»: Twitch, Kick e YouTube collegati, insieme (solo per lo streamer).
+class UnifiedChatDock : public QWidget {
+	Q_OBJECT
+
+public:
+	explicit UnifiedChatDock(QWidget *parent = nullptr);
+
+protected:
+	void showEvent(class QShowEvent *event) override;
+
+private:
+	void load();
+	void sendAuth();
+	QString pageUrl() const;
+
+	QWidget *browser = nullptr;
+	class QLabel *hint = nullptr;
+	QString loaded;
+};

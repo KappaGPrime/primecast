@@ -1,4 +1,5 @@
 #include "dock.hpp"
+#include "multistream.hpp"
 #include "pc_sync.hpp"
 #include "auth.hpp"
 #include "collections.hpp"
@@ -216,7 +217,9 @@ PrimeCastDock::PrimeCastDock(QWidget *parent) : QWidget(parent)
 	QWidget *vodBox = vod::section(content);
 	root->addWidget(vodBox);
 	cloudDialog = makeDialog(QString::fromUtf8("Cloud"), {localBox, cloudBox, vodBox});
-	settingsDialog = makeDialog(QString::fromUtf8("Impostazioni"), {accountBox, regiaBox, helpBox});
+	QWidget *linkedBox = multistream::section(content);
+	root->addWidget(linkedBox);
+	settingsDialog = makeDialog(QString::fromUtf8("Impostazioni"), {accountBox, linkedBox, regiaBox, helpBox});
 	closeButton->hide();
 
 	{
