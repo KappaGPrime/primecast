@@ -266,7 +266,7 @@ public:
 			new QGroupBox(QString::fromUtf8("Posti (fonti Discord in questa raccolta di scene)"));
 		auto *pl = new QVBoxLayout(placeGroup);
 		placesGrid = new QGridLayout();
-		placesGrid->setColumnStretch(1, 1);
+		placesGrid->setColumnStretch(5, 1); // le colonne restano strette, lo spazio in più va in fondo
 		pl->addLayout(placesGrid);
 		auto *pb = new QHBoxLayout();
 		auto *addEmpty = new QPushButton(QString::fromUtf8("Nuovo posto vuoto"));
@@ -421,7 +421,9 @@ private:
 				QString label = tileLabel(t);
 				if (t.stream)
 					label += QString::fromUtf8(" · condivide lo schermo");
-				row->addWidget(new QLabel(label), 1);
+				// il tasto subito dopo il nome (si sposta solo se il nome è lungo) e mai schiacciato
+				row->addWidget(new QLabel(label), 0);
+				row->addSpacing(12);
 				bool already = std::find(placed.begin(), placed.end(), t.key()) != placed.end();
 				auto *add = new QPushButton(already ? QString::fromUtf8("Già in un posto")
 								    : QString::fromUtf8("Aggiungi alla scena"));
@@ -439,7 +441,9 @@ private:
 							QString::fromUtf8("Scegli prima una scena in OBS."));
 					refresh(true);
 				});
+				add->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
 				row->addWidget(add);
+				row->addStretch(1);
 				callLay->addLayout(row);
 			}
 		}
@@ -465,7 +469,7 @@ private:
 				row.user = new QComboBox();
 				row.user->setEditable(true);
 				row.user->setInsertPolicy(QComboBox::NoInsert);
-				row.user->setMinimumWidth(200);
+				row.user->setMinimumWidth(150);
 				row.user->lineEdit()->setPlaceholderText(QString::fromUtf8("username Discord"));
 				row.kind = new QComboBox();
 				row.kind->addItem(QString::fromUtf8("Webcam"));
