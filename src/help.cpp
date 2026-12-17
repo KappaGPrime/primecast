@@ -37,25 +37,40 @@ void open(QWidget *parent)
 					 "telefono al PC.</p>");
 	html += s("Dove si trova tutto",
 		  "<b>Pannelli → Prime Broadcaster</b> (in fondo ai pannelli di OBS): Stato, Attività, Chat e Assistente (con «Apri tutto»).<br>"
-		  "<b>Strumenti → Prime Broadcaster</b>: Assistente, Timer maratona, Passaggio telefono / PC, Impostazioni "
-		  "consigliate, Segnala un problema e questa guida.");
+		  "<b>Strumenti → Prime Broadcaster</b>: Passaggio telefono / PC, Discord, Interfono, Assistente, Timer maratona, "
+		  "Sincronizza webcam e microfono, Controlla se sono pronto per la live, Impostazioni consigliate, Segnala un "
+		  "problema e questa guida.");
 	html += s("Pannello Stato",
-		  "Avvisi in rosso quando c'è un problema (microfono muto mentre parli, audio del gioco spento, immagine "
-		  "ferma, live saltata…), lo stato di account, regia e cloud, e i tasti per Registi, Passaggio, Cloud e Impostazioni.");
+		  "Avvisi quando c'è un problema (microfono muto mentre parli, audio del gioco spento, immagine ferma, live "
+		  "saltata…): in rosso gli errori, in giallo le cose da sapere. Sotto: lo stato di account, regia e cloud, e i "
+		  "tasti Registi, Passaggio, Cloud, Impostazioni, Controlla le fonti, Come funziona e Sincronizza webcam e microfono.");
+	html += s("Pausa",
+		  "Accanto ad «Avvia la trasmissione» c'è il tasto Pausa: mette la scena «Torno subito» e spegne l'audio, la "
+		  "diretta resta collegata. «Riprendi» rimette tutto com'era.");
+	html += s("Controlla le fonti",
+		  "Prima della live controlla microfono, audio del gioco, camere, scena, titolo e categoria. Si apre una "
+		  "finestra: in rosso le cose da sistemare, in giallo quelle da guardare (la live funziona lo stesso), in verde "
+		  "quelle a posto.");
+	html += s("Sincronizza webcam e microfono",
+		  "Se in diretta le labbra non vanno a tempo con la voce: inquadri col telefono il codice nella finestra, tieni "
+		  "il telefono davanti alla webcam e lui fa lampi e bip. OBS misura di quanto il microfono è avanti o indietro "
+		  "e, se premi «Applica», imposta da solo il ritardo del microfono.");
 	html += s("Attività",
 		  "Follow, sub, gift, bit, raid, donazioni, punti canale e il resto, degli ultimi 30 giorni. Filtri a colori, "
 		  "pausa e muto degli avvisi di StreamElements, e il tasto ⟳ per ripetere un avviso in diretta.");
 	html += s("Chat",
 		  "La chat del canale dentro OBS, con le emote (anche 7TV, BTTV, FFZ), la lista degli utenti e i comandi "
 		  "come /mod, /ban, /annuncio che si eseguono senza finire in chat.");
-	html += s("Cloud",
-		  "Salva le tue scene nel cloud e le ritrovi su un altro PC. Se OBS non trova un file (immagine, video), "
-		  "il plugin lo riprende dal cloud da solo.");
+	html += s("Cloud: scene sul tuo Drive",
+		  "Le scene si salvano sul <b>tuo</b> Google Drive o Dropbox (collegalo in Cloud → «VOD nel cloud»), nella "
+		  "cartella «Prime Broadcaster» → «Scene»: le ritrovi su ogni PC e sul telefono. Se OBS non trova un file "
+		  "(immagine, video), il plugin lo riprende dal cloud da solo. «Elimina dal cloud» mette nel cestino del Drive "
+		  "solo i file creati dal plugin che nessun salvataggio usa più.");
 	html += s("VOD nel cloud",
-		  "Nella finestra Cloud colleghi Google Drive, YouTube o Dropbox. Quando avvii una registrazione ti chiede se "
-		  "salvarla nel cloud: finita, si carica da sola (con la barra di avanzamento) nella cartella «Prime Broadcaster VOD». "
-		  "Dopo 3 giorni si cancella dal PC, a meno che spunti «Non cancellare dal PC». Se la cancelli dal cloud compare un "
-		  "cerchio giallo.");
+		  "Quando avvii una registrazione ti chiede se salvarla nel cloud: finita, si carica da sola nella cartella "
+		  "«Prime Broadcaster» → «VOD» (o su YouTube), col titolo della live e la data. Dal PC non si cancella niente da "
+		  "solo: solo se spunti «Cancella dal PC dopo 3 giorni». Se la cancelli dal cloud compare un cerchio giallo; "
+		  "ricaricandola torna verde.");
 	html += s("Timer maratona",
 		  "Timer per le subathon (Strumenti → Timer maratona): sub, sub regalate, bit, donazioni, follow, raid e punti "
 		  "canale aggiungono o tolgono i secondi che scegli tu (anche col segno meno, e può andare in negativo). Tetto "
@@ -65,13 +80,22 @@ void open(QWidget *parent)
 	html += s("Assistente",
 		  "Gli scrivi il problema (es. «la webcam è nera») e lui controlla il tuo OBS e ti dice come risolvere, o lo "
 		  "sistema da solo. Usa Claude con una chiave API (si collega dal tasto «Chiave»).");
-	html += s("Regia dal telefono",
-		  "Dall'app cambi scena, alzi o abbassi l'audio, accendi e spegni fonti, avvii e fermi diretta e "
-		  "registrazione, cambi titolo e categoria, scrivi in chat, comandi il timer maratona e usi l'assistente. "
-		  "Puoi dare la regia anche ad altre persone (Registi), ognuna con i suoi permessi.");
+	html += s("Discord",
+		  "Ogni amico in chiamata su Discord compare in OBS sempre nel suo riquadro fisso (anche con la webcam spenta, "
+		  "con cornice e immagine del profilo). Gli amici non devono installare niente.");
+	html += s("Regia dal telefono e dal browser",
+		  "Dall'app o dal browser (anche iPhone, iPad, Mac) cambi scena, alzi o abbassi l'audio, accendi e spegni "
+		  "fonti, avvii e fermi diretta e registrazione, cambi titolo e categoria, leggi e scrivi in chat (con i tasti "
+		  "per sospendere e bannare), comandi il timer maratona e usi l'assistente. Puoi dare la regia anche ad altre "
+		  "persone (Registi), ognuna con i suoi permessi: entrano col loro account.");
+	html += s("Interfono",
+		  "Il regista ti parla in privato tenendo premuto un tasto: lo senti solo tu (nelle cuffie che scegli), non va "
+		  "in diretta.");
 	html += s("Telefono come fonte",
-		  "La fonte «Telefono (Prime Broadcaster)» mostra in OBS la fotocamera o lo schermo del telefono "
-		  "(anche un gioco), senza indirizzi IP da scrivere: si trovano da soli con il tuo account.");
+		  "La fonte «Telefono (Prime Broadcaster)» mostra in OBS la fotocamera o lo schermo del telefono (anche un "
+		  "gioco), senza indirizzi IP da scrivere: si trovano da soli con il tuo account. Nell'app scegli la rete: "
+		  "«Casa» (stesso Wi-Fi, la più veloce) o «IRL» (quando sei in giro). Nelle proprietà della fonte c'è anche "
+		  "«Sincronizza audio e video (lampo e bip)» per il telefono.");
 	html += s("Passaggio telefono ↔ PC",
 		  "Passi la diretta dal telefono al PC e al contrario. Mentre uno si stacca e l'altro parte, il pubblico vede "
 		  "l'immagine o il video che scegli tu, così non sembra una disconnessione.");
@@ -81,7 +105,7 @@ void open(QWidget *parent)
 		  "Se qualcosa non va, Strumenti → Segnala un problema: scrivi cosa stavi facendo e ci arriva insieme al log "
 		  "di OBS. Se OBS crasha, la segnalazione parte da sola al riavvio.");
 	html += s("Consiglio",
-		  "Scarica l'app <b>Prime Broadcaster</b> sul telefono: con lo stesso account Twitch hai regia, diretta "
+		  "Scarica l'app <b>Prime Broadcaster</b> sul telefono: con lo stesso account hai regia, diretta "
 		  "dal telefono e invio al PC.");
 	text->setText(html);
 	sa->setWidget(text);

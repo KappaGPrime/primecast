@@ -31,6 +31,7 @@
 
 namespace vod {
 QString recordingTitle(const QString &fileName);
+void refreshList(bool force);
 namespace {
 
 QString stateFile()
@@ -160,6 +161,7 @@ void startUpload(const QString &path, QPointer<QPushButton> btn)
 					btn->setText(QString::fromUtf8("✓ Caricato"));
 					btn->setStyleSheet("color: #3cdc8c;");
 				}
+				refreshList(true); // diventa subito verde (anche se prima era «cancellato dal cloud»)
 			} else if (btn) {
 				btn->setEnabled(true);
 				btn->setText(QString::fromUtf8("Riprova"));
@@ -174,6 +176,168 @@ void startUpload(const QString &path, QPointer<QPushButton> btn)
 } // namespace
 
 void verifyCloud();
+
+// Elenco delle registrazioni (si rifà quando cambia qualcosa: caricamento finito, controllo del cloud)
+QPointer<QWidget> g_listHost;
+QString g_listSig;
+
+QString listSignature()
+{
+	QDir dir(recordFolder());
+	QStringList names;
+	for (const QFileInfo &fi : dir.entryInfoList({"*.mkv", "*.mp4", "*.mov", "*.flv", "*.ts"}, QDir::Files, QDir::Time))
+		names << fi.fileName() + QString::number(fi.size());
+	QJsonObject st = load();
+	QJsonObject up = st.value("uploaded").toObject();
+	for (auto it = up.begin(); it != up.end(); ++it) {
+		QJsonObject u = it.value().toObject();
+		u.remove("check"); // l'ora dell'ultimo controllo non conta
+		u.remove("verified");
+		it.value() = u;
+	}
+	return names.join("|") + QJsonDocument(up).toJson(QJsonDocument::Compact) +
+	       QJsonDocument(st.value("titles").toObject()).toJson(QJsonDocument::Compact);
+}
+
+void fillList(QWidget *host, QVBoxLayout *lay)
+{
+	QJsonObject st = load();
+	// Elenco delle registrazioni: spunta verde se è nel cloud, X rossa se no
+	auto *listTitle = new QLabel(QString::fromUtf8("<b>Registrazioni</b>"));
+	lay->addWidget(listTitle);
+	QDir dir(recordFolder());
+	QFileInfoList files = dir.entryInfoList({"*.mkv", "*.mp4", "*.mov", "*.flv", "*.ts"}, QDir::Files, QDir::Time);
+	QJsonObject uploaded = st.value("uploaded").toObject();
+	int shown = 0;
+	for (const QFileInfo &fi : files) {
+		if (++shown > 15)
+			break;
+		QJsonObject info = uploaded.value(fi.fileName()).toObject();
+		bool gone = info.value("gone").toBool(); // caricato, ma poi cancellato dal cloud
+		bool ok = uploaded.contains(fi.fileName()) && !gone;
+		auto *row = new QHBoxLayout();
+		auto *mark = new QLabel(QString::fromUtf8(ok ? "✓" : gone ? "●" : "✕"));
+		mark->setStyleSheet(ok     ? "color: #3cdc8c; font-weight: bold; font-size: 15px;"
+				    : gone ? "color: #FFC83D; font-weight: bold; font-size: 15px;"
+					   : "color: #ff5a6e; font-weight: bold; font-size: 15px;");
+		if (gone)
+			mark->setToolTip(QString::fromUtf8("Il file è stato cancellato dal cloud"));
+		else if (info.contains("check"))
+			mark->setToolTip(QString::fromUtf8("Ultimo controllo: ") + info.value("check").toString());
+		mark->setFixedWidth(18);
+		QString when;
+		if (ok && !info.value("remove").toBool())
+			when = QString::fromUtf8(" · <span style='color:#3cdc8c'>nel cloud, resta anche sul PC</span>");
+		else if (ok) {
+			// il giorno in cui verrà tolto dal PC (3 giorni dopo il caricamento)
+			QDateTime del = QDateTime::fromSecsSinceEpoch((qint64)info.value("at").toDouble() + 3 * 24 * 3600);
+			when = QString::fromUtf8(" · <span style='color:#3cdc8c'>nel cloud, si cancella dal PC il %1</span>").arg(del.toString("dd/MM HH:mm"));
+		} else if (gone)
+			when = QString::fromUtf8(" · <span style='color:#FFC83D'>il file è stato cancellato dal cloud</span>");
+		// col titolo della live (se c'è) è più facile riconoscerla; sotto, piccolo, il nome del file
+		QString recTitle = recordingTitle(fi.fileName());
+		QString shown = recTitle.isEmpty() ? fi.fileName().toHtmlEscaped()
+						   : "<b>" + recTitle.toHtmlEscaped() + "</b><br><span style='color:#6f7285;font-size:11px'>" +
+							     fi.fileName().toHtmlEscaped() + "</span>";
+		auto *name = new QLabel(QString("%1  <span style='color:#8a8d9a'>%2 · %3 GB</span>%4")
+						.arg(shown,
+						     fi.lastModified().toString("dd/MM HH:mm"),
+						     QString::number(fi.size() / 1e9, 'f', 1), when));
+		name->setWordWrap(true);
+		row->addWidget(mark);
+		// nome con sotto la barra del caricamento (compare solo mentre carica)
+		auto *col = new QVBoxLayout();
+		col->setSpacing(3);
+		col->addWidget(name);
+		auto *bar = new QProgressBar();
+		bar->setRange(0, 1000);
+		bar->setTextVisible(false);
+		bar->setFixedHeight(6);
+		bar->setStyleSheet("QProgressBar { background: #2a2c36; border: none; border-radius: 3px; }"
+				   "QProgressBar::chunk { background: #FFC83D; border-radius: 3px; }");
+		bar->hide();
+		col->addWidget(bar);
+		row->addLayout(col, 1);
+		if (ok) {
+			// Sicurezza: di base dal PC non si cancella niente; la spunta va messa apposta
+			auto *keep = new QCheckBox(QString::fromUtf8("Cancella dal PC dopo 3 giorni"));
+			keep->setToolTip(QString::fromUtf8("Toglie la registrazione dal PC 3 giorni dopo il caricamento, "
+							   "solo se nel cloud c'è davvero"));
+			keep->setChecked(info.value("remove").toBool());
+			QString fname = fi.fileName();
+			QPointer<QLabel> nameGuard(name);
+			QObject::connect(keep, &QCheckBox::toggled, host, [fname](bool on) {
+				QJsonObject st = load();
+				QJsonObject up = st.value("uploaded").toObject();
+				QJsonObject u = up.value(fname).toObject();
+				u["remove"] = on;
+				u.remove("keep");
+				up[fname] = u;
+				st["uploaded"] = up;
+				save(st);
+			});
+			row->addWidget(keep);
+		}
+		if (!ok) {
+			auto *up = new QPushButton(QString::fromUtf8(gone ? "Ricarica VOD" : "Carica VOD"));
+			QString path = fi.absoluteFilePath();
+			up->setProperty("bar", QVariant::fromValue<QObject *>(bar));
+			QPointer<QPushButton> ub(up);
+			// se sta già caricando (es. partito da solo a fine registrazione) si vede l'avanzamento
+			auto *tick = new QTimer(up);
+			QPointer<QProgressBar> pb(bar);
+			QObject::connect(tick, &QTimer::timeout, up, [path, ub, pb, tick]() {
+				if (!ub || !pb)
+					return;
+				if (!active().contains(path)) {
+					if (pb->isVisible() && ub->isEnabled() == false && load().value("uploaded").toObject().contains(QFileInfo(path).fileName())) {
+						pb->hide();
+						ub->setText(QString::fromUtf8("✓ Caricato"));
+						ub->setStyleSheet("color: #3cdc8c;");
+					}
+					return;
+				}
+				auto p = active().value(path);
+				int per = p.second ? (int)(p.first * 1000 / p.second) : 0;
+				pb->show();
+				pb->setValue(per);
+				pb->setToolTip(QString::fromUtf8("%1 / %2 MB").arg(p.first >> 20).arg(p.second >> 20));
+				ub->setEnabled(false);
+				ub->setText(QString::fromUtf8("Carico… %1%").arg(per / 10));
+			});
+			tick->start(500);
+			QObject::connect(up, &QPushButton::clicked, host, [path, ub]() { startUpload(path, ub); });
+			row->addWidget(up);
+		}
+		lay->addLayout(row);
+	}
+	if (files.isEmpty()) {
+		auto *none = new QLabel(QString::fromUtf8("Nessuna registrazione nella cartella di OBS."));
+		none->setStyleSheet("color: #8a8d9a;");
+		lay->addWidget(none);
+	}
+}
+
+void refreshList(bool force)
+{
+	if (!g_listHost)
+		return;
+	QString sig = listSignature();
+	if (!force && sig == g_listSig)
+		return;
+	g_listSig = sig;
+	QLayout *l = g_listHost->layout();
+	while (QLayoutItem *it = l->takeAt(0)) {
+		if (QWidget *w = it->widget())
+			w->deleteLater();
+		delete it;
+	}
+	auto *content = new QWidget(g_listHost);
+	auto *cl = new QVBoxLayout(content);
+	cl->setContentsMargins(0, 0, 0, 0);
+	fillList(content, cl);
+	l->addWidget(content);
+}
 
 QWidget *section(QWidget *parent)
 {
@@ -273,120 +437,16 @@ QWidget *section(QWidget *parent)
 	});
 	lay->addWidget(ask);
 
-	// Elenco delle registrazioni: spunta verde se è nel cloud, X rossa se no
-	auto *listTitle = new QLabel(QString::fromUtf8("<b>Registrazioni</b>"));
-	lay->addWidget(listTitle);
-	QDir dir(recordFolder());
-	QFileInfoList files = dir.entryInfoList({"*.mkv", "*.mp4", "*.mov", "*.flv", "*.ts"}, QDir::Files, QDir::Time);
-	QJsonObject uploaded = st.value("uploaded").toObject();
-	int shown = 0;
-	for (const QFileInfo &fi : files) {
-		if (++shown > 15)
-			break;
-		QJsonObject info = uploaded.value(fi.fileName()).toObject();
-		bool gone = info.value("gone").toBool(); // caricato, ma poi cancellato dal cloud
-		bool ok = uploaded.contains(fi.fileName()) && !gone;
-		auto *row = new QHBoxLayout();
-		auto *mark = new QLabel(QString::fromUtf8(ok ? "✓" : gone ? "●" : "✕"));
-		mark->setStyleSheet(ok     ? "color: #3cdc8c; font-weight: bold; font-size: 15px;"
-				    : gone ? "color: #FFC83D; font-weight: bold; font-size: 15px;"
-					   : "color: #ff5a6e; font-weight: bold; font-size: 15px;");
-		if (gone)
-			mark->setToolTip(QString::fromUtf8("Il file è stato cancellato dal cloud"));
-		else if (info.contains("check"))
-			mark->setToolTip(QString::fromUtf8("Ultimo controllo: ") + info.value("check").toString());
-		mark->setFixedWidth(18);
-		QString when;
-		if (ok && !info.value("remove").toBool())
-			when = QString::fromUtf8(" · <span style='color:#3cdc8c'>nel cloud, resta anche sul PC</span>");
-		else if (ok) {
-			// il giorno in cui verrà tolto dal PC (3 giorni dopo il caricamento)
-			QDateTime del = QDateTime::fromSecsSinceEpoch((qint64)info.value("at").toDouble() + 3 * 24 * 3600);
-			when = QString::fromUtf8(" · <span style='color:#3cdc8c'>nel cloud, si cancella dal PC il %1</span>").arg(del.toString("dd/MM HH:mm"));
-		} else if (gone)
-			when = QString::fromUtf8(" · <span style='color:#FFC83D'>il file è stato cancellato dal cloud</span>");
-		// col titolo della live (se c'è) è più facile riconoscerla; sotto, piccolo, il nome del file
-		QString recTitle = recordingTitle(fi.fileName());
-		QString shown = recTitle.isEmpty() ? fi.fileName().toHtmlEscaped()
-						   : "<b>" + recTitle.toHtmlEscaped() + "</b><br><span style='color:#6f7285;font-size:11px'>" +
-							     fi.fileName().toHtmlEscaped() + "</span>";
-		auto *name = new QLabel(QString("%1  <span style='color:#8a8d9a'>%2 · %3 GB</span>%4")
-						.arg(shown,
-						     fi.lastModified().toString("dd/MM HH:mm"),
-						     QString::number(fi.size() / 1e9, 'f', 1), when));
-		name->setWordWrap(true);
-		row->addWidget(mark);
-		// nome con sotto la barra del caricamento (compare solo mentre carica)
-		auto *col = new QVBoxLayout();
-		col->setSpacing(3);
-		col->addWidget(name);
-		auto *bar = new QProgressBar();
-		bar->setRange(0, 1000);
-		bar->setTextVisible(false);
-		bar->setFixedHeight(6);
-		bar->setStyleSheet("QProgressBar { background: #2a2c36; border: none; border-radius: 3px; }"
-				   "QProgressBar::chunk { background: #FFC83D; border-radius: 3px; }");
-		bar->hide();
-		col->addWidget(bar);
-		row->addLayout(col, 1);
-		if (ok) {
-			// Sicurezza: di base dal PC non si cancella niente; la spunta va messa apposta
-			auto *keep = new QCheckBox(QString::fromUtf8("Cancella dal PC dopo 3 giorni"));
-			keep->setToolTip(QString::fromUtf8("Toglie la registrazione dal PC 3 giorni dopo il caricamento, "
-							   "solo se nel cloud c'è davvero"));
-			keep->setChecked(info.value("remove").toBool());
-			QString fname = fi.fileName();
-			QPointer<QLabel> nameGuard(name);
-			QObject::connect(keep, &QCheckBox::toggled, box, [fname](bool on) {
-				QJsonObject st = load();
-				QJsonObject up = st.value("uploaded").toObject();
-				QJsonObject u = up.value(fname).toObject();
-				u["remove"] = on;
-				u.remove("keep");
-				up[fname] = u;
-				st["uploaded"] = up;
-				save(st);
-			});
-			row->addWidget(keep);
-		}
-		if (!ok) {
-			auto *up = new QPushButton(QString::fromUtf8(gone ? "Ricarica VOD" : "Carica VOD"));
-			QString path = fi.absoluteFilePath();
-			up->setProperty("bar", QVariant::fromValue<QObject *>(bar));
-			QPointer<QPushButton> ub(up);
-			// se sta già caricando (es. partito da solo a fine registrazione) si vede l'avanzamento
-			auto *tick = new QTimer(up);
-			QPointer<QProgressBar> pb(bar);
-			QObject::connect(tick, &QTimer::timeout, up, [path, ub, pb, tick]() {
-				if (!ub || !pb)
-					return;
-				if (!active().contains(path)) {
-					if (pb->isVisible() && ub->isEnabled() == false && load().value("uploaded").toObject().contains(QFileInfo(path).fileName())) {
-						pb->hide();
-						ub->setText(QString::fromUtf8("✓ Caricato"));
-						ub->setStyleSheet("color: #3cdc8c;");
-					}
-					return;
-				}
-				auto p = active().value(path);
-				int per = p.second ? (int)(p.first * 1000 / p.second) : 0;
-				pb->show();
-				pb->setValue(per);
-				pb->setToolTip(QString::fromUtf8("%1 / %2 MB").arg(p.first >> 20).arg(p.second >> 20));
-				ub->setEnabled(false);
-				ub->setText(QString::fromUtf8("Carico… %1%").arg(per / 10));
-			});
-			tick->start(500);
-			QObject::connect(up, &QPushButton::clicked, box, [path, ub]() { startUpload(path, ub); });
-			row->addWidget(up);
-		}
-		lay->addLayout(row);
-	}
-	if (files.isEmpty()) {
-		auto *none = new QLabel(QString::fromUtf8("Nessuna registrazione nella cartella di OBS."));
-		none->setStyleSheet("color: #8a8d9a;");
-		lay->addWidget(none);
-	}
+	auto *listHost = new QWidget(box);
+	auto *hostLay = new QVBoxLayout(listHost);
+	hostLay->setContentsMargins(0, 0, 0, 0);
+	lay->addWidget(listHost);
+	g_listHost = listHost;
+	refreshList(true);
+	// ogni 20 secondi si guarda se è cambiato qualcosa (es. caricamento finito, controllo del cloud)
+	auto *refresher = new QTimer(listHost);
+	QObject::connect(refresher, &QTimer::timeout, listHost, []() { refreshList(false); });
+	refresher->start(20000);
 	return box;
 }
 
@@ -503,6 +563,7 @@ void verifyCloud()
 			st["uploaded"] = up;
 			save(st);
 			cleanup();
+			refreshList(false); // se qualcosa è cambiato, l'elenco si aggiorna da solo
 		});
 	}).detach();
 }

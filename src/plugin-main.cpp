@@ -330,24 +330,25 @@ bool obs_module_load(void)
 		});
 		QObject::connect(menu->addAction(QString::fromUtf8("Passaggio telefono / PC")), &QAction::triggered,
 				 [main]() { handoff::settings(main); });
+		// ordine: comunicazione (Discord, Interfono, Assistente), poi strumenti per la live
+#ifdef _WIN32
+		QObject::connect(menu->addAction(QString::fromUtf8("Discord (amici in chiamata)")), &QAction::triggered,
+				 [main]() { discord::openPanel(main); });
+#endif
+		QObject::connect(menu->addAction(QString::fromUtf8("Interfono (voce del regista)")), &QAction::triggered,
+				 [main]() { intercom::settings(main); });
 		QObject::connect(menu->addAction(QString::fromUtf8("Assistente (aiuto con OBS)")), &QAction::triggered,
 				 [main]() {
 					 QWidget *d = ClaudeDock::window(main);
 					 d->show();
 					 d->raise();
 				 });
-		QObject::connect(menu->addAction(QString::fromUtf8("Interfono (voce del regista)")), &QAction::triggered,
-				 [main]() { intercom::settings(main); });
-#ifdef _WIN32
-		QObject::connect(menu->addAction(QString::fromUtf8("Discord (amici in chiamata)")), &QAction::triggered,
-				 [main]() { discord::openPanel(main); });
-#endif
-		QObject::connect(menu->addAction(QString::fromUtf8("Controlla se sono pronto per la live")),
-				 &QAction::triggered, [main]() { precheck::showWindow(main); });
-		QObject::connect(menu->addAction(QString::fromUtf8("Sincronizza webcam e microfono")), &QAction::triggered,
-				 [main]() { pcSyncOpen(main); });
 		QObject::connect(menu->addAction(QString::fromUtf8("Timer maratona")), &QAction::triggered,
 				 [main]() { Marathon::instance().openWindow(main); });
+		QObject::connect(menu->addAction(QString::fromUtf8("Sincronizza webcam e microfono")), &QAction::triggered,
+				 [main]() { pcSyncOpen(main); });
+		QObject::connect(menu->addAction(QString::fromUtf8("Controlla se sono pronto per la live")),
+				 &QAction::triggered, [main]() { precheck::showWindow(main); });
 		QObject::connect(menu->addAction(QString::fromUtf8("Impostazioni consigliate")), &QAction::triggered,
 				 [main]() { setupwizard::run(main); });
 		menu->addSeparator();
