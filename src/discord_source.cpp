@@ -449,11 +449,14 @@ void Hub::analyze(const uint8_t *data, uint32_t linesize, uint64_t f, const std:
 		// webcam spenta: bordo interno del riquadro a tinta unita (Discord mette l'avatar su uno sfondo pieno)
 		if (!t.stream) {
 			std::vector<Rgb> band;
+			// punti lontani dagli angoli (arrotondati) e dalle icone del microfono: nei riquadri piccoli
+			// (striscia sotto la condivisione a fuoco) gli angoli prendevano lo sfondo della chiamata
+			float ex = std::max(rw * 0.06f, 2.5f), ey = std::max(rh * 0.06f, 2.5f);
 			for (int i = 0; i < 32; i++) {
-				float u = (i % 8 + 0.5f) / 8.0f;
+				float u = 0.25f + 0.5f * (i % 8 + 0.5f) / 8.0f;
 				int side = i / 8;
-				float px = side < 2 ? x + rw * u : (side == 2 ? x + rw * 0.06f : x + rw * 0.94f);
-				float py = side >= 2 ? y + rh * u : (side == 0 ? y + rh * 0.06f : y + rh * 0.94f);
+				float px = side < 2 ? x + rw * u : (side == 2 ? x + ex : x + rw - ex);
+				float py = side >= 2 ? y + rh * u : (side == 0 ? y + ey : y + rh - ey);
 				Rgb c;
 				if (img.at(px, py, c))
 					band.push_back(c);
