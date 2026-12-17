@@ -1,3 +1,4 @@
+import { i18nScript } from './i18n.js';
 // Regia dal browser (iPhone, iPad, Android, PC, Mac): un client in più della stessa stanza della regia.
 // Stessi messaggi dell'app, stessi permessi controllati dal server. Si entra sempre col proprio account
 // e bisogna essere nella lista dei registi del canale: il link da solo non basta.
@@ -30,7 +31,8 @@ export function regiaWeb(url, env) {
 		const bin = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
 		return new Response(bin, { headers: { 'content-type': 'image/png', 'cache-control': 'public, max-age=604800' } });
 	}
-	const html = PAGE.replace('__SUPABASE_URL__', env.SUPABASE_URL).replace('__SUPABASE_KEY__', env.SUPABASE_KEY);
+	const html = PAGE.replace('__SUPABASE_URL__', env.SUPABASE_URL).replace('__SUPABASE_KEY__', env.SUPABASE_KEY)
+		.replace(/<\/body>(?![\s\S]*<\/body>)/, () => i18nScript() + '</body>'); // nella lingua del browser
 	return new Response(html, {
 		headers: {
 			'content-type': 'text/html; charset=utf-8',

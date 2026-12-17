@@ -1,3 +1,4 @@
+import { i18nScript } from './i18n.js';
 import { ensureKickSubscriptions } from './kick.js';
 // Accesso con Kick e YouTube (Twitch passa direttamente da Supabase).
 //
@@ -102,7 +103,7 @@ function page(title, text) {
 	const html = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${title}</title><body style="background:#0A0A0F;color:#F2F2F5;font-family:system-ui,sans-serif;display:grid;place-items:center;min-height:90vh;text-align:center;padding:24px">
 <div><h2 style="color:#FFC83D">${title}</h2><p style="color:#A6A6B5;max-width:420px">${text}</p></div>`;
-	return new Response(html, { status: 400, headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+	return new Response(html + i18nScript(), { status: 400, headers: { 'Content-Type': 'text/html; charset=utf-8' } });
 }
 
 function callbackUrl(url, platform) {

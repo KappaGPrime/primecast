@@ -5,6 +5,9 @@ import { kickRoute, ensureKickSubscriptions, KickRoom } from './kick.js';
 import { KICK_CHAT_HTML, YT_CHAT_HTML } from './kick_chat.js';
 import { youtubeRoute, YtRoom } from './youtube.js';
 import { UNIFIED_CHAT_HTML } from './unified_chat.js';
+import { i18nScript } from './i18n.js';
+// Pagine nella lingua del browser (traduttore in fondo alla pagina; vedi i18n.js)
+const withI18n = (html, skip = '') => html.replace(/<\/body>(?![\s\S]*<\/body>)/, () => i18nScript(skip) + '</body>');
 import { regiaWeb } from './regia_web.js';
 // App Dropbox di Prime Broadcaster (chiave pubblica: con PKCE non serve il segreto)
 const DROPBOX_KEY = 'e9g5yi03yyhduj3';
@@ -234,7 +237,7 @@ export default {
 		// Regia dal browser (pagina, icone e manifest per installarla)
 		if (parts[0] === 'regia' && request.method === 'GET') return regiaWeb(url, env);
 		// Lampo e bip sul telefono, da tenere davanti alla webcam (sincronia audio-video di OBS)
-		if (parts[0] === 'sync' && request.method === 'GET') return new Response(SYNC_HTML, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } });
+		if (parts[0] === 'sync' && request.method === 'GET') return new Response(withI18n(SYNC_HTML), { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } });
 		if (parts[0] !== 'v1') return error(404, 'non trovato');
 		if (parts[1] === 'regia' && parts[2] === 'cmd') return regiaCmd(request, env, url);
 		if (parts[1] === 'regia' && parts[2] === 'status') return regiaStatus(request, env, url);
@@ -250,9 +253,9 @@ export default {
 		// Impostazioni pubbliche per il plugin e l'app (cambiano senza aggiornarli)
 		// Pagina della chat con tutte le emote (pannello «Chat Prime Broadcaster»)
 		if (parts[1] === 'chat')
-			return new Response(url.searchParams.get('platform') === 'kick' ? KICK_CHAT_HTML
+			return new Response(withI18n(url.searchParams.get('platform') === 'kick' ? KICK_CHAT_HTML
 				: url.searchParams.get('platform') === 'youtube' ? YT_CHAT_HTML
-				: url.searchParams.get('platform') === 'all' ? UNIFIED_CHAT_HTML : CHAT_HTML, {
+				: url.searchParams.get('platform') === 'all' ? UNIFIED_CHAT_HTML : CHAT_HTML, '.m:not(.sys):not(.ev)'), {
 				headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' },
 			});
 		// Impostazioni lette da app e plugin all'avvio, con gli «interruttori» (funzioni spegnibili da noi
@@ -328,7 +331,7 @@ export default {
 		}
 		// Informativa sulla privacy (pagina pubblica, serve al Play Store)
 		if (parts[1] === 'privacy')
-			return new Response(PRIVACY_HTML, { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+			return new Response(withI18n(PRIVACY_HTML), { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
 		// Segnalazioni dei crash: anche senza accesso (l'app può chiudersi prima del login)
 		if (parts[1] === 'report' && request.method === 'POST') {
 			const uid = (await userId(request, env)) || 'anonimo';
