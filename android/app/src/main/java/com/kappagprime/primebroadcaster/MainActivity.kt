@@ -66,6 +66,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var live: LiveController
     private lateinit var home: HomeController
     private var onAir = false
+    private var fullScreen = false
     private var navInset = 0
 
     private val permissionLauncher =
@@ -150,7 +151,9 @@ class MainActivity : AppCompatActivity() {
         ViewCompat.setOnApplyWindowInsetsListener(pages) { v, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
             navInset = bars.bottom
-            v.setPadding(bars.left, bars.top, bars.right, if (onAir) navInset else 0)
+            // diretta a tutto schermo: l'immagine arriva fino ai bordi (anche sotto il foro della fotocamera)
+            if (fullScreen) v.setPadding(0, 0, 0, 0)
+            else v.setPadding(bars.left, bars.top, bars.right, if (onAir) navInset else 0)
             insets
         }
 
@@ -164,8 +167,23 @@ class MainActivity : AppCompatActivity() {
         // In diretta la barra in basso sparisce (niente cambi di pagina per sbaglio)
         live = LiveController(this, pageLive) { air ->
             onAir = air
-            nav.visibility = if (air) View.GONE else View.VISIBLE
-            pages.setPadding(pages.paddingLeft, pages.paddingTop, pages.paddingRight, if (air) navInset else 0)
+            nav.visibility = if (air || fullScreen) View.GONE else View.VISIBLE
+            if (!fullScreen) pages.setPadding(pages.paddingLeft, pages.paddingTop, pages.paddingRight, if (air) navInset else 0)
+        }
+        // Diretta a tutto schermo: via la barra in basso e le barre di Android (si riaprono scorrendo dal bordo)
+        live.onFullChanged = { on ->
+            fullScreen = on
+            nav.visibility = if (on || onAir) View.GONE else View.VISIBLE
+            val ctl = androidx.core.view.WindowCompat.getInsetsController(window, window.decorView)
+            if (on) {
+                ctl.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                ctl.hide(WindowInsetsCompat.Type.systemBars())
+            } else ctl.show(WindowInsetsCompat.Type.systemBars())
+            if (Build.VERSION.SDK_INT >= 28) window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode = if (on) android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                else android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT
+            }
+            ViewCompat.requestApplyInsets(pages)
         }
         home = HomeController(this, pageHome, { page ->
             nav.selectedItemId = when (page) {

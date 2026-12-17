@@ -54,6 +54,44 @@ object Live {
     var paused = false
         private set
 
+    // ---------------------------------------------------------------- per la diretta a tutto schermo
+    // Livello del microfono (0..1), dati mandati, ultimi avvisi e ultimi messaggi della chat.
+    @Volatile var micLevel = 0f
+        private set
+    @Volatile var bytesSent = 0L
+        private set
+    class AlertEntry(val alert: LiveAlert, val timeMs: Long = System.currentTimeMillis())
+    val alertLog = ArrayList<AlertEntry>()
+    var alertsUnseen = 0
+    val chatLog = ArrayList<ChatLine>()
+
+    private fun meter(pcm: ByteArray) {
+        var peak = 0
+        var i = 0
+        while (i + 1 < pcm.size) {
+            val v = (pcm[i].toInt() and 0xFF) or (pcm[i + 1].toInt() shl 8)
+            val a = if (v < 0) -v else v
+            if (a > peak) peak = a
+            i += 8
+        }
+        val db = if (peak <= 0) -60.0 else 20 * kotlin.math.log10(peak / 32768.0)
+        val lvl = ((db + 60) / 60).toFloat().coerceIn(0f, 1f)
+        micLevel = if (lvl > micLevel) lvl else micLevel * 0.85f + lvl * 0.15f
+    }
+
+    // Rete in uso adesso: «Wi-Fi», «Dati mobili», «Cavo»
+    fun networkName(): String {
+        if (!::app.isInitialized) return ""
+        val cm = app.getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return L.t("Nessuna rete")
+        return when {
+            caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) -> L.t("Wi-Fi")
+            caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR) -> L.t("Dati mobili")
+            caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET) -> L.t("Cavo")
+            else -> L.t("Rete")
+        }
+    }
+
     fun setPaused(on: Boolean) {
         if (on == paused) return
         val ov = overlay
@@ -146,7 +184,18 @@ object Live {
 
         val ov = LiveOverlay(app).also { it.configure(w, h) }
         ov.setWebSources(PhoneScenes.currentSources(app.getSharedPreferences("live", Context.MODE_PRIVATE)))
-        ov.onAlertShown = { if (chimeOn) chime.play() }
+        ov.onAlertShown = {
+            if (chimeOn) chime.play()
+            alertLog.add(0, AlertEntry(it))
+            while (alertLog.size > 30) alertLog.removeAt(alertLog.size - 1)
+            alertsUnseen++
+            notifyChanged()
+        }
+        ov.onChat = {
+            chatLog.add(it)
+            while (chatLog.size > 30) chatLog.removeAt(0)
+            notifyChanged()
+        }
         overlay = ov
         val scene = PhoneScenes.current(app.getSharedPreferences("live", Context.MODE_PRIVATE))
         val cam = CameraCapture(app, if (scene != null && scene.camera != "none") scene.camera == "front" else front, fps) { msg -> main.post { fail(msg) } }
@@ -264,6 +313,7 @@ object Live {
         phase = Phase.STARTING
         error = null
         userStopped = false
+        bytesSent = 0L
         status = L.t("Chiedo la chiave della diretta a ${Auth.platformLabel}…")
         notifyChanged()
         Thread {
@@ -322,6 +372,7 @@ object Live {
             client.setAudioInfo(rec.sampleRate, rec.channelCount == 2)
             val cap = AudioCapture(rec) { pcm, ptsNs, channels ->
                 if (micMuted || paused) pcm.fill(0)
+                meter(pcm)
                 if (!paused) {
                     overlayAudio?.mixInto(pcm, channels)
                     chime.mix(pcm, channels)
@@ -397,6 +448,7 @@ object Live {
             set(0, data.size, ts, if (key) MediaCodec.BUFFER_FLAG_KEY_FRAME else 0)
         }
         client.sendVideo(ByteBuffer.wrap(data), info)
+        bytesSent += data.size
     }
 
     private fun onAudio(data: ByteArray, ptsUs: Long) {
@@ -407,6 +459,7 @@ object Live {
         if (ts < 0) return
         val info = MediaCodec.BufferInfo().apply { set(0, data.size, ts, 0) }
         client.sendAudio(ByteBuffer.wrap(data), info)
+        bytesSent += data.size
     }
 
     private val checker = object : ConnectChecker {
@@ -699,6 +752,7 @@ object Live {
         quality = Quality.GOOD
         if (paused) setPaused(false)
         publishing = false
+        micLevel = 0f
         val client = rtmp
         val v = video
         val a = aac

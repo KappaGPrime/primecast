@@ -18,6 +18,7 @@
         android:orientation="vertical">
 
         <FrameLayout
+        android:id="@+id/liveBox"
             android:layout_width="match_parent"
             android:layout_height="0dp"
             android:layout_weight="1"
@@ -80,6 +81,17 @@
             android:contentDescription="Gira la fotocamera"
             app:backgroundTint="@color/pb_card"
             app:icon="@drawable/ic_flip"
+            app:iconTint="@color/pb_text" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/liveFullBtn"
+            style="@style/Widget.Material3.Button.IconButton.Filled.Tonal"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:layout_marginStart="6dp"
+            android:contentDescription="Tutto schermo"
+            app:backgroundTint="@color/pb_card"
+            app:icon="@drawable/fs_ic_full"
             app:iconTint="@color/pb_text" />
 
         <com.google.android.material.button.MaterialButton

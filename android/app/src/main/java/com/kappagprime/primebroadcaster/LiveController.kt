@@ -17,6 +17,7 @@ import android.view.MotionEvent
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
@@ -42,12 +43,26 @@ class AspectFrame(context: Context, attrs: AttributeSet?) : FrameLayout(context,
             }
         }
 
+    // Tutto schermo: l'immagine riempie lo schermo (i bordi che escono si tagliano solo nell'anteprima)
+    var cover = false
+        set(v) {
+            if (field != v) {
+                field = v
+                requestLayout()
+            }
+        }
+
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val w = MeasureSpec.getSize(widthMeasureSpec)
         val h = MeasureSpec.getSize(heightMeasureSpec)
         var fw = w
         var fh = (w / aspect).toInt()
-        if (fh > h) {
+        if (cover) {
+            if (fh < h) {
+                fh = h
+                fw = (h * aspect).toInt()
+            }
+        } else if (fh > h) {
             fh = h
             fw = (h * aspect).toInt()
         }
@@ -288,7 +303,9 @@ class LiveController(
     private val activity: AppCompatActivity,
     private val root: View,
     private val onLiveChanged: (Boolean) -> Unit,
-) {
+) : LiveFull.Host {
+    // Diretta a tutto schermo: MainActivity nasconde la barra in basso e quelle di Android
+    var onFullChanged: ((Boolean) -> Unit)? = null
     private val main = Handler(Looper.getMainLooper())
     private val prefs = activity.getSharedPreferences("live", Context.MODE_PRIVATE)
     private val frame: AspectFrame = root.findViewById(R.id.liveFrame)
@@ -306,6 +323,15 @@ class LiveController(
     private val scenesScroll: View = root.findViewById(R.id.liveScenesScroll)
     private val scenesRow: LinearLayout = root.findViewById(R.id.liveScenes)
     private var scenesKey = ""
+    private val box: android.widget.FrameLayout = root.findViewById(R.id.liveBox)
+    private var full: LiveFull? = null
+    private var fullOn = false
+    private class Saved(val vis: Int, val pad: IntArray, val margins: IntArray?)
+    private val saved = HashMap<View, Saved>()
+    private var savedBoxBg: android.graphics.drawable.Drawable? = null
+    private val backToNormal = object : androidx.activity.OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() = setFull(false)
+    }
 
     private var visible = false
     private var started = false
@@ -352,7 +378,9 @@ class LiveController(
         })
         root.findViewById<View>(R.id.liveFlip).setOnClickListener { Live.switchCamera() }
         micButton.setOnClickListener { Live.micMuted = !Live.micMuted }
-        pauseButton.setOnClickListener { Live.setPaused(!Live.paused) }
+        pauseButton.setOnClickListener { askPause() }
+        root.findViewById<View>(R.id.liveFullBtn).setOnClickListener { setFull(true) }
+        activity.onBackPressedDispatcher.addCallback(activity, backToNormal)
         // interfono: scritta «Mario ti parla» mentre arriva la voce del regista (si sente solo in cuffia)
         Intercom.Listener.onVoice = {
             render()
@@ -405,7 +433,9 @@ class LiveController(
             lockOrientation()
             startPreviewIfReady()
             loadChannel()
+            if (prefs.getBoolean("fullscreen", false)) applyFull(true)
         } else {
+            applyFull(false)
             setEditing(false)
             if (!isLive()) {
                 window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -481,7 +511,7 @@ class LiveController(
         edit.invalidate()
         layoutButton.text = if (v) L.t("Fatto") else L.t("Posizioni")
         // Mentre sistemi le posizioni i tasti spariscono: tutta l'immagine resta libera da toccare
-        for (id in listOf(R.id.liveFlip, R.id.liveMic, R.id.liveGo, R.id.liveSettings, R.id.liveSources, R.id.liveChatToggle))
+        for (id in listOf(R.id.liveFlip, R.id.liveFullBtn, R.id.liveMic, R.id.liveGo, R.id.liveSettings, R.id.liveSources, R.id.liveChatToggle))
             root.findViewById<View>(id).visibility = if (v) View.GONE else View.VISIBLE
         if (v) {
             scenesScroll.visibility = View.GONE
@@ -509,8 +539,8 @@ class LiveController(
                 .setItems(arrayOf(L.t("Termina la diretta"), L.t("Passa la diretta al PC (OBS)"))) { _, which ->
                     if (which == 0) {
                         AlertDialog.Builder(activity)
-                            .setMessage(L.t("Vuoi terminare la diretta?"))
-                            .setPositiveButton(L.t("Termina")) { _, _ -> Live.stopLive() }
+                            .setMessage(L.t("Sei sicuro di voler chiudere la live?"))
+                            .setPositiveButton(L.t("Chiudi la live")) { _, _ -> Live.stopLive() }
                             .setNegativeButton(L.t("Annulla"), null)
                             .show()
                     } else {
@@ -1017,6 +1047,183 @@ class LiveController(
             return
         }
         renderScenes()
+        if (fullOn) {
+            hideForFull()
+            full?.update()
+        }
+    }
+
+    // ---------------------------------------------------------------- tutto schermo (stile IRL Pro)
+
+    private fun setFull(on: Boolean) {
+        prefs.edit().putBoolean("fullscreen", on).apply()
+        applyFull(on)
+    }
+
+    private fun applyFull(on: Boolean) {
+        if (on == fullOn) return
+        fullOn = on
+        backToNormal.isEnabled = on
+        if (on) {
+            setEditing(false)
+            saved.clear()
+            savedBoxBg = box.background
+            hideForFull()
+            box.background = null
+            box.clipToOutline = false
+            frame.cover = true
+            val f = full ?: LiveFull(activity, box, this).also { full = it }
+            f.attach(box)
+            // gli avvisi (errori, interfono) a metà schermo, sopra ai tasti
+            (statusText.layoutParams as? android.widget.FrameLayout.LayoutParams)?.let {
+                it.gravity = android.view.Gravity.CENTER
+                statusText.layoutParams = it
+            }
+            statusText.bringToFront()
+            f.update()
+        } else {
+            full?.detach()
+            for ((v, st) in saved) {
+                v.visibility = st.vis
+                v.setPadding(st.pad[0], st.pad[1], st.pad[2], st.pad[3])
+                val m = st.margins
+                val lp = v.layoutParams
+                if (m != null && lp is ViewGroup.MarginLayoutParams) {
+                    lp.setMargins(m[0], m[1], m[2], m[3])
+                    v.layoutParams = lp
+                }
+            }
+            saved.clear()
+            box.background = savedBoxBg
+            box.clipToOutline = true
+            frame.cover = false
+            (statusText.layoutParams as? android.widget.FrameLayout.LayoutParams)?.let {
+                it.gravity = android.view.Gravity.BOTTOM
+                statusText.layoutParams = it
+            }
+            scenesKey = ""
+        }
+        onFullChanged?.invoke(on)
+        render()
+    }
+
+    private fun remember(v: View) {
+        if (saved.containsKey(v)) return
+        val lp = v.layoutParams as? ViewGroup.MarginLayoutParams
+        saved[v] = Saved(
+            v.visibility,
+            intArrayOf(v.paddingLeft, v.paddingTop, v.paddingRight, v.paddingBottom),
+            lp?.let { intArrayOf(it.leftMargin, it.topMargin, it.rightMargin, it.bottomMargin) },
+        )
+    }
+
+    // Resta solo l'anteprima, a tutto schermo: si nasconde tutto il resto della pagina Diretta
+    private fun hideForFull() {
+        val keep = setOf<View?>(frame, statusText, full?.root)
+        for (i in 0 until box.childCount) {
+            val c = box.getChildAt(i)
+            if (c !in keep && c.visibility != View.GONE) {
+                remember(c)
+                c.visibility = View.GONE
+            }
+        }
+        var child: View = box
+        var parent = box.parent as? ViewGroup ?: return
+        while (true) {
+            for (i in 0 until parent.childCount) {
+                val c = parent.getChildAt(i)
+                if (c !== child && c.visibility != View.GONE) {
+                    remember(c)
+                    c.visibility = View.GONE
+                }
+            }
+            if (parent.paddingLeft or parent.paddingTop or parent.paddingRight or parent.paddingBottom != 0) {
+                remember(parent)
+                parent.setPadding(0, 0, 0, 0)
+            }
+            val lp = child.layoutParams as? ViewGroup.MarginLayoutParams
+            if (lp != null && (lp.leftMargin or lp.topMargin or lp.rightMargin or lp.bottomMargin) != 0) {
+                remember(child)
+                lp.setMargins(0, 0, 0, 0)
+                child.layoutParams = lp
+            }
+            if (parent === root) break
+            child = parent
+            parent = parent.parent as? ViewGroup ?: break
+        }
+    }
+
+    private fun askPause() {
+        if (!isLive()) return
+        if (Live.paused) {
+            Live.setPaused(false)
+            return
+        }
+        AlertDialog.Builder(activity)
+            .setMessage(L.t("Sei sicuro di voler mettere in pausa la live?"))
+            .setPositiveButton(L.t("Metti in pausa")) { _, _ -> Live.setPaused(true) }
+            .setNegativeButton(L.t("Annulla"), null)
+            .show()
+    }
+
+    // LiveFull.Host
+    override fun fsExit() = setFull(false)
+    override fun fsSettings() = openSettings()
+    override fun fsSources() = addSourceMenu()
+    override fun fsGo() = onGo()
+    override fun fsTitle() = quickChannel()
+    override fun fsTitleText(): String {
+        val t = (title ?: currentTitle).ifEmpty { L.t("Titolo della diretta") }
+        val g = (gameName ?: currentGame).ifEmpty { L.t("Categoria") }
+        return "$t · $g"
+    }
+    override fun fsPickScene(sc: PhoneScene) {
+        prefs.edit().putString("scene_current", sc.id).apply()
+        applyScene()
+    }
+    override fun fsSceneMenu(sc: PhoneScene) = sceneMenu(sc)
+    override fun fsScenes(): List<PhoneScene> = PhoneScenes.load(prefs)
+    override fun fsCurrentScene(): String? = PhoneScenes.current(prefs)?.id
+
+    // Titolo e categoria al volo (dal tutto schermo): in diretta si salvano subito
+    private fun quickChannel() {
+        var pendingId = gameId
+        var pendingName = gameName
+        val box = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), 0)
+        }
+        val input = EditText(activity).apply {
+            hint = L.t("Titolo della diretta")
+            setText(title ?: currentTitle)
+            setSingleLine()
+        }
+        box.addView(input)
+        val cat = MaterialButton(activity, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+            isAllCaps = false
+            text = L.t("Categoria: ") + (gameName ?: currentGame.ifEmpty { "—" })
+            setOnClickListener {
+                pickCategory { c ->
+                    pendingId = c.id
+                    pendingName = c.name
+                    text = L.t("Categoria: ${c.name}")
+                }
+            }
+        }
+        box.addView(cat, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
+        AlertDialog.Builder(activity)
+            .setTitle(L.t("Titolo e categoria"))
+            .setView(box)
+            .setPositiveButton(L.t("Salva")) { _, _ ->
+                val t = input.text.toString().trim()
+                if (t.isNotEmpty() && t != currentTitle) title = t
+                gameId = pendingId
+                gameName = pendingName
+                if (isLive() && (title != null || gameId != null)) saveChannel()
+                render()
+            }
+            .setNegativeButton(L.t("Annulla"), null)
+            .show()
     }
 
     // Riga delle scene del telefono: tocchi una scena e compaiono le sue fonti.

@@ -338,8 +338,11 @@ class LiveOverlay(private val context: android.content.Context) : GlOverlay {
 
     // ---------------------------------------------------------------- chat
 
+    var onChat: ((ChatLine) -> Unit)? = null
+
     fun addChat(line: ChatLine) {
         main.post {
+            onChat?.invoke(line)
             chat += LiveChatEntry(line)
             while (chat.size > 60) chat.removeAt(0)
             redrawChat()

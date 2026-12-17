@@ -1,0 +1,103 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Diretta a tutto schermo, orizzontale: copia della bozza «App · Diretta a tutto schermo (orizzontale)» (844×390) -->
+<com.kappagprime.primebroadcaster.FullLayer xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto" android:id="@+id/fsRoot" android:layout_width="match_parent" android:layout_height="match_parent">
+
+  <!-- in alto: diretta, spettatori, titolo -->
+  <LinearLayout android:id="@+id/fsTopLeft" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginStart="14dp" android:layout_marginTop="12dp" android:layout_marginEnd="290dp" android:gravity="center_vertical" android:orientation="horizontal">
+    <LinearLayout android:id="@+id/fsLive" android:layout_width="wrap_content" android:layout_height="wrap_content" android:background="@drawable/fs_live" android:gravity="center_vertical" android:orientation="horizontal" android:paddingLeft="10dp" android:paddingRight="10dp" android:paddingTop="6dp" android:paddingBottom="6dp">
+  <View android:id="@+id/fsLiveDot" android:layout_width="6dp" android:layout_height="6dp" android:background="@drawable/fs_dot"/>
+  <TextView android:id="@+id/fsLiveText" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="6dp" android:text="LIVE" android:textColor="#FFFFFF" android:textSize="11sp" android:fontFamily="@font/inter_bold" android:letterSpacing="0.04" android:includeFontPadding="false"/>
+</LinearLayout>
+<LinearLayout android:id="@+id/fsViewersBox" android:layout_width="wrap_content" android:layout_height="wrap_content" android:background="@drawable/fs_pill" android:gravity="center_vertical" android:orientation="horizontal" android:paddingLeft="10dp" android:paddingRight="10dp" android:paddingTop="5dp" android:paddingBottom="5dp" android:layout_marginStart="8dp">
+  <ImageView android:layout_width="13dp" android:layout_height="13dp" android:src="@drawable/fs_ic_people"/>
+  <TextView android:id="@+id/fsViewers" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="5dp" android:text="0" android:textColor="#F4F4F7" android:textSize="12sp" android:fontFamily="@font/inter_semibold" android:includeFontPadding="false"/>
+</LinearLayout>
+    <FrameLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="8dp" android:layout_weight="1">
+      <LinearLayout android:id="@+id/fsTitle" android:layout_width="wrap_content" android:layout_height="wrap_content" android:background="@drawable/fs_pill" android:clickable="true" android:focusable="true" android:gravity="center_vertical" android:orientation="horizontal" android:paddingLeft="11dp" android:paddingRight="11dp" android:paddingTop="5dp" android:paddingBottom="5dp" >
+  <TextView android:id="@+id/fsTitleText" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_weight="1" android:textColor="#F4F4F7" android:textSize="11.5sp" android:fontFamily="@font/inter_regular" android:lineSpacingMultiplier="1.0" android:includeFontPadding="false" android:maxLines="1" android:ellipsize="end"/>
+  <ImageView android:layout_width="12dp" android:layout_height="12dp" android:layout_marginStart="6dp"  android:src="@drawable/fs_ic_edit"/>
+</LinearLayout>
+    </FrameLayout>
+  </LinearLayout>
+
+  <!-- in alto a destra: rete, telefono -->
+  <LinearLayout android:id="@+id/fsInfo" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="top|end" android:layout_marginTop="12dp" android:layout_marginEnd="74dp" android:orientation="horizontal">
+    <LinearLayout android:id="@+id/fsNetBox" android:layout_width="wrap_content" android:layout_height="wrap_content" android:background="@drawable/fs_box" android:orientation="vertical" android:paddingLeft="9dp" android:paddingRight="9dp" android:paddingTop="5dp" android:paddingBottom="5dp">
+      <TextView android:id="@+id/fsNetLabel" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Rete" android:textColor="#A6A6B5" android:textSize="10.5sp" android:fontFamily="@font/inter_regular" android:lineSpacingMultiplier="1.0" android:includeFontPadding="false" android:paddingTop="1dp" android:paddingBottom="1dp" android:maxLines="1"/>
+      <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="horizontal">
+        <TextView android:id="@+id/fsMbps" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="" android:textColor="#9FE7C0" android:textSize="10.5sp" android:fontFamily="@font/inter_bold" android:lineSpacingMultiplier="1.0" android:includeFontPadding="false" android:paddingTop="1dp" android:paddingBottom="1dp" android:maxLines="1"/>
+        <TextView android:id="@+id/fsGb" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="" android:textColor="#F4F4F7" android:textSize="10.5sp" android:fontFamily="@font/inter_regular" android:lineSpacingMultiplier="1.0" android:includeFontPadding="false" android:paddingTop="1dp" android:paddingBottom="1dp" android:maxLines="1"/>
+      </LinearLayout>
+      <TextView android:id="@+id/fsNets" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="" android:textColor="#D6D6DE" android:textSize="10.5sp" android:fontFamily="@font/inter_regular" android:lineSpacingMultiplier="1.0" android:includeFontPadding="false" android:paddingTop="1dp" android:paddingBottom="1dp" android:maxLines="1"/>
+    </LinearLayout>
+    <LinearLayout android:id="@+id/fsPhoneBox" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="6dp" android:background="@drawable/fs_box" android:orientation="vertical" android:paddingLeft="9dp" android:paddingRight="9dp" android:paddingTop="5dp" android:paddingBottom="5dp">
+      <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal" android:paddingTop="1dp" android:paddingBottom="1dp">
+  <com.kappagprime.primebroadcaster.BatteryIcon android:id="@+id/fsBattery" android:layout_width="23dp" android:layout_height="12dp"/>
+  <TextView android:id="@+id/fsBatt" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="5dp" android:textColor="#F4F4F7" android:textSize="10.5sp" android:fontFamily="@font/inter_bold" android:includeFontPadding="false"/>
+</LinearLayout>
+      <TextView android:id="@+id/fsTemp" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="" android:textColor="#D6D6DE" android:textSize="10.5sp" android:fontFamily="@font/inter_regular" android:lineSpacingMultiplier="1.0" android:includeFontPadding="false" android:paddingTop="1dp" android:paddingBottom="1dp" android:maxLines="1"/>
+    </LinearLayout>
+  </LinearLayout>
+
+  <!-- colonna di destra: tasti -->
+  <LinearLayout android:id="@+id/fsRightBtns" android:layout_width="52dp" android:layout_height="match_parent" android:layout_gravity="end" android:layout_marginTop="12dp" android:layout_marginBottom="12dp" android:layout_marginEnd="12dp" android:gravity="center_horizontal" android:orientation="vertical">
+    <ImageView android:id="@+id/fsSettings" android:layout_width="44dp" android:layout_height="44dp" android:background="@drawable/fs_circle" android:src="@drawable/fs_ic_gear" android:padding="12.5dp" android:scaleType="fitCenter" android:clickable="true" android:focusable="true" android:contentDescription="Impostazioni" />
+    <Space android:layout_width="1dp" android:layout_height="0dp" android:layout_weight="1"/>
+    <FrameLayout android:layout_width="48dp" android:layout_height="48dp" android:layout_marginStart="4dp">
+  <ImageView android:id="@+id/fsAlerts" android:layout_width="44dp" android:layout_height="44dp" android:background="@drawable/fs_circle" android:src="@drawable/fs_ic_bell" android:padding="12.5dp" android:scaleType="fitCenter" android:clickable="true" android:focusable="true" android:contentDescription="Ultimi avvisi" android:layout_gravity="bottom|start"/>
+  <TextView android:id="@+id/fsAlertsBadge" android:layout_width="wrap_content" android:layout_height="18dp" android:minWidth="18dp" android:layout_gravity="top|end" android:background="@drawable/fs_badge" android:gravity="center" android:paddingLeft="4dp" android:paddingRight="4dp" android:textColor="#14110A" android:textSize="10sp" android:fontFamily="@font/inter_bold" android:includeFontPadding="false" android:visibility="gone"/>
+</FrameLayout>
+    <Space android:layout_width="1dp" android:layout_height="0dp" android:layout_weight="1"/>
+    <ImageView android:id="@+id/fsExit" android:layout_width="44dp" android:layout_height="44dp" android:background="@drawable/fs_circle" android:src="@drawable/fs_ic_full" android:padding="13dp" android:scaleType="fitCenter" android:clickable="true" android:focusable="true" android:contentDescription="Esci dal tutto schermo" />
+    <Space android:layout_width="1dp" android:layout_height="0dp" android:layout_weight="1"/>
+    <ImageView android:id="@+id/fsFlip" android:layout_width="44dp" android:layout_height="44dp" android:background="@drawable/fs_circle" android:src="@drawable/fs_ic_flip" android:padding="13dp" android:scaleType="fitCenter" android:clickable="true" android:focusable="true" android:contentDescription="Gira la fotocamera" />
+    <Space android:layout_width="1dp" android:layout_height="0dp" android:layout_weight="1"/>
+    <ImageView android:id="@+id/fsMic" android:layout_width="52dp" android:layout_height="52dp" android:background="@drawable/fs_mic_circle" android:src="@drawable/fs_ic_mic" android:padding="14dp" android:scaleType="fitCenter" android:clickable="true" android:focusable="true" android:contentDescription="Microfono acceso: tocca per mutare" />
+  </LinearLayout>
+
+  <!-- seconda colonna: fotocamera -->
+  <LinearLayout android:id="@+id/fsCamBtns" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="top|end" android:layout_marginTop="92dp" android:layout_marginEnd="74dp" android:gravity="center_horizontal" android:orientation="vertical">
+    <LinearLayout android:id="@+id/fsLenses" android:layout_width="wrap_content" android:layout_height="wrap_content" android:background="@drawable/fs_lens_group" android:orientation="vertical" android:padding="3dp" android:layout_gravity="center_horizontal">
+  <TextView android:id="@+id/fsLens05" android:layout_width="34dp" android:layout_height="34dp"  android:gravity="center" android:text="0,5×" android:textColor="#F4F4F7" android:textSize="11sp" android:fontFamily="@font/inter_semibold" android:clickable="true" android:focusable="true" android:includeFontPadding="false"/>
+<TextView android:id="@+id/fsLens1" android:layout_width="34dp" android:layout_height="34dp" android:layout_marginTop="3dp" android:gravity="center" android:text="1×" android:textColor="#F4F4F7" android:textSize="11sp" android:fontFamily="@font/inter_semibold" android:clickable="true" android:focusable="true" android:includeFontPadding="false"/>
+<TextView android:id="@+id/fsLens5" android:layout_width="34dp" android:layout_height="34dp" android:layout_marginTop="3dp" android:gravity="center" android:text="5×" android:textColor="#F4F4F7" android:textSize="11sp" android:fontFamily="@font/inter_semibold" android:clickable="true" android:focusable="true" android:includeFontPadding="false"/>
+</LinearLayout>
+    <ImageView android:id="@+id/fsTorch" android:layout_width="40dp" android:layout_height="40dp" android:background="@drawable/fs_circle" android:src="@drawable/fs_ic_torch" android:padding="11.5dp" android:scaleType="fitCenter" android:clickable="true" android:focusable="true" android:contentDescription="Torcia" android:layout_marginTop="8dp"/>
+    <ImageView android:id="@+id/fsExposure" android:layout_width="40dp" android:layout_height="40dp" android:background="@drawable/fs_circle" android:src="@drawable/fs_ic_sun" android:padding="11.5dp" android:scaleType="fitCenter" android:clickable="true" android:focusable="true" android:contentDescription="Luminosità e messa a fuoco" android:layout_marginTop="8dp"/>
+  </LinearLayout>
+
+  <!-- livello del microfono e chat solo per te -->
+  <FrameLayout android:id="@+id/fsMeter" android:layout_width="8dp" android:layout_height="170dp" android:background="@drawable/fs_meter_bg" android:layout_marginStart="14dp" android:layout_marginTop="140dp">
+  <View android:id="@+id/fsMeterFill" android:layout_width="match_parent" android:layout_height="0dp" android:layout_gravity="bottom" android:background="@drawable/fs_meter_fill"/>
+</FrameLayout>
+  <FrameLayout android:id="@+id/fsChatArea" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="30dp" android:layout_marginTop="140dp">
+    <LinearLayout android:id="@+id/fsChat" android:layout_width="300dp" android:layout_height="wrap_content" android:orientation="vertical">
+  <TextView android:id="@+id/fsChatTag" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginBottom="7dp" android:background="@drawable/fs_chip" android:paddingLeft="8dp" android:paddingRight="8dp" android:paddingTop="3dp" android:paddingBottom="3dp" android:text="Chat · solo per te" android:textColor="#D6D6DE" android:textSize="10sp" android:fontFamily="@font/inter_semibold" android:includeFontPadding="false"/>
+  <LinearLayout android:id="@+id/fsChatLines" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical"/>
+</LinearLayout>
+  </FrameLayout>
+
+  <!-- in basso: fonti e scene -->
+  <LinearLayout android:id="@+id/fsScenesRow" android:layout_width="match_parent" android:layout_height="36dp" android:layout_gravity="bottom" android:layout_marginStart="14dp" android:layout_marginBottom="14dp" android:layout_marginEnd="386dp" android:orientation="horizontal">
+    <ImageView android:id="@+id/fsSources" android:layout_width="40dp" android:background="@drawable/fs_scene" android:src="@drawable/fs_ic_screen" android:padding="9dp" android:scaleType="fitCenter" android:clickable="true" android:focusable="true" android:contentDescription="Fonti" android:layout_height="36dp"/>
+    <HorizontalScrollView android:id="@+id/fsScenesScroll" android:layout_width="0dp" android:layout_height="36dp" android:layout_weight="1" android:layout_marginStart="6dp" android:scrollbars="none" android:saveEnabled="false">
+      <LinearLayout android:id="@+id/fsScenes" android:layout_width="wrap_content" android:layout_height="36dp" android:orientation="horizontal"/>
+    </HorizontalScrollView>
+  </LinearLayout>
+
+  <!-- tempo, pausa e fine diretta -->
+  <LinearLayout android:id="@+id/fsCenter" android:layout_width="wrap_content" android:layout_height="44dp" android:layout_gravity="bottom|end" android:layout_marginBottom="12dp" android:layout_marginEnd="134dp" android:gravity="center_vertical" android:orientation="horizontal">
+    <TextView android:id="@+id/fsTimer" android:layout_width="wrap_content" android:layout_height="wrap_content" android:background="@drawable/fs_timer" android:paddingLeft="12dp" android:paddingRight="12dp" android:paddingTop="3dp" android:paddingBottom="3dp" android:text="00:00:00" android:textColor="#F4F4F7" android:textSize="13sp" android:fontFamily="@font/space_grotesk_semibold" />
+    <Space android:layout_width="10dp" android:layout_height="1dp"/>
+    <FrameLayout android:id="@+id/fsPause" android:layout_width="66dp" android:layout_height="44dp" android:background="@drawable/fs_ring" android:clickable="true" android:focusable="true" android:contentDescription="Metti in pausa la diretta">
+  <LinearLayout android:id="@+id/fsPauseBars" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="center" android:orientation="horizontal">
+    <View android:layout_width="6dp" android:layout_height="20dp" android:background="@drawable/fs_bar_yellow"/>
+    <View android:layout_width="6dp" android:layout_height="20dp" android:layout_marginStart="5dp" android:background="@drawable/fs_bar_yellow"/>
+  </LinearLayout>
+  <ImageView android:id="@+id/fsPlay" android:layout_width="20dp" android:layout_height="20dp" android:layout_gravity="center" android:src="@drawable/fs_play" android:visibility="gone"/>
+</FrameLayout>
+<FrameLayout android:id="@+id/fsStop" android:layout_width="66dp" android:layout_height="44dp" android:layout_marginStart="10dp" android:background="@drawable/fs_ring" android:clickable="true" android:focusable="true" android:contentDescription="Termina diretta">
+  <View android:id="@+id/fsStopMark" android:layout_width="20dp" android:layout_height="20dp" android:layout_gravity="center" android:background="@drawable/fs_stop"/>
+</FrameLayout>
+  </LinearLayout>
+</com.kappagprime.primebroadcaster.FullLayer>

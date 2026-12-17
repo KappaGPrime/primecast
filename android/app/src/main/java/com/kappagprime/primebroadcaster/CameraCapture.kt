@@ -19,6 +19,7 @@ import android.opengl.EGLSurface
 import android.opengl.GLES11Ext
 import android.opengl.GLES20
 import android.opengl.Matrix
+import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.util.Log
@@ -140,6 +141,86 @@ class CameraCapture(
 
     private var camera: CameraDevice? = null
     private var session: CameraCaptureSession? = null
+    private var fpsRange: Range<Int>? = null
+
+    // ---------------------------------------------------------------- comandi della fotocamera
+    // (diretta a tutto schermo: lenti, torcia, luminosità, messa a fuoco)
+    var zoomMin = 1f
+        private set
+    var zoomMax = 1f
+        private set
+    var hasFlash = false
+        private set
+    var exposureMin = 0
+        private set
+    var exposureMax = 0
+        private set
+    var minFocus = 0f // 0 = fuoco fisso
+        private set
+    @Volatile var zoom = 1f
+        private set
+    @Volatile var torch = false
+        private set
+    @Volatile var exposure = 0
+        private set
+    @Volatile var focusAuto = true
+        private set
+    @Volatile var focus = 0f // diottrie: 0 = lontano, minFocus = vicinissimo
+        private set
+    var onControlsChanged: (() -> Unit)? = null
+
+    fun setZoom(v: Float) { zoom = v.coerceIn(zoomMin, zoomMax); applyControls() }
+    fun setTorch(on: Boolean) { torch = on && hasFlash && !front; applyControls() }
+    fun setExposure(v: Int) { exposure = v.coerceIn(exposureMin, exposureMax); applyControls() }
+    fun setFocus(auto: Boolean, value: Float) { focusAuto = auto || minFocus <= 0f; focus = value.coerceIn(0f, minFocus); applyControls() }
+
+    private fun applyControls() {
+        handler.post {
+            val d = camera ?: return@post
+            val s = session ?: return@post
+            val r = fpsRange ?: return@post
+            try {
+                s.setRepeatingRequest(buildRequest(d, r), null, handler)
+            } catch (e: Exception) {
+                Log.w(TAG, "comandi fotocamera: ${e.message}")
+            }
+        }
+    }
+
+    private fun buildRequest(device: CameraDevice, range: Range<Int>): CaptureRequest {
+        val surface = cameraSurface ?: throw IllegalStateException("superficie mancante")
+        return device.createCaptureRequest(CameraDevice.TEMPLATE_RECORD).apply {
+            addTarget(surface)
+            set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, range)
+            set(CaptureRequest.CONTROL_MODE, CaptureRequest.CONTROL_MODE_AUTO)
+            if (focusAuto || minFocus <= 0f) {
+                set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO)
+            } else {
+                set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_OFF)
+                set(CaptureRequest.LENS_FOCUS_DISTANCE, focus)
+            }
+            if (Build.VERSION.SDK_INT >= 30 && zoomMax > zoomMin) set(CaptureRequest.CONTROL_ZOOM_RATIO, zoom)
+            if (exposureMax > exposureMin) set(CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION, exposure)
+            set(CaptureRequest.FLASH_MODE, if (torch && hasFlash && !front) CaptureRequest.FLASH_MODE_TORCH else CaptureRequest.FLASH_MODE_OFF)
+        }.build()
+    }
+
+    private fun readControls(chars: CameraCharacteristics) {
+        val zr = if (Build.VERSION.SDK_INT >= 30) chars.get(CameraCharacteristics.CONTROL_ZOOM_RATIO_RANGE) else null
+        zoomMin = zr?.lower ?: 1f
+        zoomMax = zr?.upper ?: 1f
+        hasFlash = chars.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+        val ae = chars.get(CameraCharacteristics.CONTROL_AE_COMPENSATION_RANGE)
+        exposureMin = ae?.lower ?: 0
+        exposureMax = ae?.upper ?: 0
+        minFocus = chars.get(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE) ?: 0f
+        // a ogni cambio di fotocamera si riparte da 1×, torcia spenta, luminosità e fuoco automatici
+        zoom = 1f.coerceIn(zoomMin, zoomMax)
+        torch = false
+        exposure = 0
+        focusAuto = true
+        focus = 0f
+    }
     var sensorOrientation = 90
         private set
     var captureSize = Size(1920, 1080)
@@ -193,6 +274,7 @@ class CameraCapture(
             return
         }
         val chars = manager.getCameraCharacteristics(id)
+        readControls(chars)
         sensorOrientation = chars.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 90
         val map = chars.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
         val sizes = map?.getOutputSizes(SurfaceTexture::class.java)?.toList().orEmpty()
@@ -245,14 +327,10 @@ class CameraCapture(
         val callback = object : CameraCaptureSession.StateCallback() {
             override fun onConfigured(s: CameraCaptureSession) {
                 session = s
+                fpsRange = range
                 try {
-                    val request = device.createCaptureRequest(CameraDevice.TEMPLATE_RECORD).apply {
-                        addTarget(surface)
-                        set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, range)
-                        set(CaptureRequest.CONTROL_MODE, CaptureRequest.CONTROL_MODE_AUTO)
-                        set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO)
-                    }
-                    s.setRepeatingRequest(request.build(), null, handler)
+                    s.setRepeatingRequest(buildRequest(device, range), null, handler)
+                    onControlsChanged?.invoke()
                 } catch (e: Exception) {
                     onError(L.t("La fotocamera non parte: ${e.message}"))
                 }

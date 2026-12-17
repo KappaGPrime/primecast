@@ -1,0 +1,576 @@
+package com.kappagprime.primebroadcaster
+
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.RectF
+import android.os.BatteryManager
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
+import android.text.style.TypefaceSpan
+import android.util.AttributeSet
+import android.util.TypedValue
+import android.view.LayoutInflater
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.SeekBar
+import android.widget.TextView
+import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.res.ResourcesCompat
+import com.google.android.material.materialswitch.MaterialSwitch
+import java.util.Locale
+
+// Strato della diretta a tutto schermo: chi lo tocca mentre i tasti sono nascosti li fa solo ricomparire.
+class FullLayer(context: Context, attrs: AttributeSet?) : FrameLayout(context, attrs) {
+    var onUserTouch: (() -> Boolean)? = null // true = i tasti erano nascosti: il tocco serve solo a farli tornare
+    private var eating = false
+
+    override fun dispatchTouchEvent(e: MotionEvent): Boolean {
+        if (e.actionMasked == MotionEvent.ACTION_DOWN) eating = onUserTouch?.invoke() == true
+        if (eating) return true
+        return super.dispatchTouchEvent(e)
+    }
+}
+
+// Batteria disegnata come nella bozza: contorno chiaro e riempimento verde (rosso se scarica).
+class BatteryIcon(context: Context, attrs: AttributeSet?) : View(context, attrs) {
+    var level = 1f
+        set(v) { field = v; invalidate() }
+    var fillColor = 0xFF3CDC8C.toInt()
+        set(v) { field = v; invalidate() }
+    private val d = resources.displayMetrics.density
+    private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 1.5f * d
+        color = 0xFFD6D6DE.toInt()
+    }
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val r = RectF()
+
+    override fun onDraw(c: Canvas) {
+        val sw = 1.5f * d
+        r.set(sw / 2, sw / 2, width - sw / 2, height - sw / 2)
+        c.drawRoundRect(r, 3 * d, 3 * d, stroke)
+        val inner = width - 2 * sw - 2 * d
+        r.set(sw + d, sw + d, sw + d + inner * level.coerceIn(0f, 1f), height - sw - d)
+        fill.color = fillColor
+        c.drawRoundRect(r, d, d, fill)
+    }
+}
+
+// La diretta a tutto schermo (stile IRL Pro), uguale alla bozza «App · Diretta a tutto schermo»
+// in verticale e in orizzontale. I dati vengono da Live; le scelte (impostazioni, fonti, scene…)
+// le fa LiveController attraverso Host.
+class LiveFull(private val activity: AppCompatActivity, container: ViewGroup, private val host: Host) {
+    interface Host {
+        fun fsExit()
+        fun fsSettings()
+        fun fsSources()
+        fun fsGo()
+        fun fsTitle()
+        fun fsTitleText(): String
+        fun fsPickScene(sc: PhoneScene)
+        fun fsSceneMenu(sc: PhoneScene)
+        fun fsScenes(): List<PhoneScene>
+        fun fsCurrentScene(): String?
+    }
+
+    val root: FullLayer = LayoutInflater.from(activity).inflate(R.layout.layout_live_full, container, false) as FullLayer
+    private val main = Handler(Looper.getMainLooper())
+    private val landscape = activity.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+    private fun <T : View> v(id: Int): T = root.findViewById(id)
+
+    private val live: LinearLayout = v(R.id.fsLive)
+    private val liveDot: View = v(R.id.fsLiveDot)
+    private val liveText: TextView = v(R.id.fsLiveText)
+    private val viewers: TextView = v(R.id.fsViewers)
+    private val titleText: TextView = v(R.id.fsTitleText)
+    private val mbps: TextView = v(R.id.fsMbps)
+    private val gb: TextView = v(R.id.fsGb)
+    private val nets: TextView = v(R.id.fsNets)
+    private val battery: BatteryIcon = v(R.id.fsBattery)
+    private val batt: TextView = v(R.id.fsBatt)
+    private val temp: TextView = v(R.id.fsTemp)
+    private val badge: TextView = v(R.id.fsAlertsBadge)
+    private val lensGroup: View = v(R.id.fsLenses)
+    private val lens05: TextView = v(R.id.fsLens05)
+    private val lens1: TextView = v(R.id.fsLens1)
+    private val lens5: TextView = v(R.id.fsLens5)
+    private val torch: ImageView = v(R.id.fsTorch)
+    private val meterBox: View = v(R.id.fsMeter)
+    private val meterFill: View = v(R.id.fsMeterFill)
+    private val chat: View = v(R.id.fsChat)
+    private val chatLines: LinearLayout = v(R.id.fsChatLines)
+    private val scenes: LinearLayout = v(R.id.fsScenes)
+    private val timer: TextView = v(R.id.fsTimer)
+    private val pause: View = v(R.id.fsPause)
+    private val pauseBars: View = v(R.id.fsPauseBars)
+    private val play: View = v(R.id.fsPlay)
+    private val stop: View = v(R.id.fsStop)
+    private val stopMark: View = v(R.id.fsStopMark)
+    private val mic: ImageView = v(R.id.fsMic)
+
+    // I tasti che si nascondono dopo 5 secondi (le informazioni restano)
+    private val keys: List<View> = listOfNotNull(
+        root.findViewById(R.id.fsRightBtns), root.findViewById(R.id.fsCamBtns),
+        root.findViewById(R.id.fsScenesScroll), root.findViewById(R.id.fsSources),
+        pause, stop, mic,
+    )
+    private var keysShown = true
+    private val hideKeys = Runnable { showKeys(false) }
+
+    private val bold = ResourcesCompat.getFont(activity, R.font.inter_bold)
+    private val regular = ResourcesCompat.getFont(activity, R.font.inter_regular)
+    private val semibold = ResourcesCompat.getFont(activity, R.font.inter_semibold)
+
+    var attached = false
+        private set
+
+    init {
+        root.onUserTouch = {
+            val wasHidden = !keysShown
+            showKeys(true)
+            wasHidden
+        }
+        v<View>(R.id.fsExit).setOnClickListener { host.fsExit() }
+        v<View>(R.id.fsSettings).setOnClickListener { host.fsSettings() }
+        v<View>(R.id.fsSources).setOnClickListener { host.fsSources() }
+        v<View>(R.id.fsTitle).setOnClickListener { host.fsTitle() }
+        v<View>(R.id.fsFlip).setOnClickListener { Live.switchCamera() }
+        v<View>(R.id.fsAlerts).setOnClickListener { showAlerts() }
+        v<View>(R.id.fsExposure).setOnClickListener { exposureDialog() }
+        torch.setOnClickListener { Live.camera?.let { it.setTorch(!it.torch) } }
+        mic.setOnClickListener { Live.micMuted = !Live.micMuted }
+        pause.setOnClickListener { onPause() }
+        stop.setOnClickListener { onStop() }
+        lens05.setOnClickListener { setZoom(lensValue(0)) }
+        lens1.setOnClickListener { setZoom(1f) }
+        lens5.setOnClickListener { setZoom(lensValue(2)) }
+        // Senza barre di Android: i tasti restano fuori dal foro della fotocamera
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
+            val c = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.displayCutout())
+            view.setPadding(c.left, c.top, c.right, c.bottom)
+            insets
+        }
+    }
+
+    fun attach(container: ViewGroup) {
+        if (root.parent == null) container.addView(root, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        root.visibility = View.VISIBLE
+        attached = true
+        scenesKey = ""
+        showKeys(true)
+        main.removeCallbacks(meterTick)
+        main.post(meterTick)
+        main.removeCallbacks(slowTick)
+        main.post(slowTick)
+        androidx.core.view.ViewCompat.requestApplyInsets(root)
+    }
+
+    fun detach() {
+        attached = false
+        root.visibility = View.GONE
+        main.removeCallbacks(meterTick)
+        main.removeCallbacks(slowTick)
+        main.removeCallbacks(hideKeys)
+    }
+
+    // ---------------------------------------------------------------- tasti che si nascondono
+
+    private fun isLive() = Live.phase == Live.Phase.LIVE || Live.phase == Live.Phase.RECONNECTING || Live.phase == Live.Phase.STARTING
+
+    private fun showKeys(on: Boolean) {
+        main.removeCallbacks(hideKeys)
+        if (on != keysShown) {
+            keysShown = on
+            for (k in keys) {
+                k.animate().cancel()
+                if (on) {
+                    k.visibility = View.VISIBLE
+                    k.animate().alpha(1f).setDuration(180).start()
+                } else {
+                    k.animate().alpha(0f).setDuration(220).withEndAction { if (!keysShown) k.visibility = View.INVISIBLE }.start()
+                }
+            }
+        }
+        // Dopo 5 secondi senza toccare i tasti si nascondono (solo in diretta: prima si prepara tutto)
+        if (on && attached && isLive()) main.postDelayed(hideKeys, 5_000)
+    }
+
+    // ---------------------------------------------------------------- aggiornamento
+
+    private val meterTick = object : Runnable {
+        override fun run() {
+            if (!attached) return
+            val h = meterBox.height
+            val lp = meterFill.layoutParams
+            val want = (h * (if (Live.micMuted || Live.paused) 0f else Live.micLevel)).toInt()
+            if (lp.height != want) {
+                lp.height = want
+                meterFill.layoutParams = lp
+            }
+            main.postDelayed(this, 80)
+        }
+    }
+
+    private val slowTick = object : Runnable {
+        override fun run() {
+            if (!attached) return
+            phoneInfo()
+            update()
+            main.postDelayed(this, 1_000)
+        }
+    }
+
+    fun update() {
+        if (!attached) return
+        val phase = Live.phase
+        val on = isLive()
+        // LIVE / ANTEPRIMA
+        live.setBackgroundResource(if (phase == Live.Phase.LIVE || phase == Live.Phase.RECONNECTING) R.drawable.fs_live else R.drawable.fs_live_off)
+        liveText.text = when (phase) {
+            Live.Phase.LIVE -> "LIVE"
+            Live.Phase.RECONNECTING -> L.t("RICONNESSIONE…")
+            Live.Phase.STARTING -> L.t("AVVIO…")
+            else -> L.t("ANTEPRIMA")
+        }
+        liveDot.visibility = if (phase == Live.Phase.LIVE) View.VISIBLE else View.GONE
+        viewers.text = Live.viewers?.let { "%,d".format(Locale.ITALY, it) } ?: "—"
+        titleText.text = host.fsTitleText()
+
+        // Rete
+        mbps.text = if (on && Live.kbps > 0) String.format(Locale.ITALY, "%.1f Mbps", Live.kbps / 1000.0) else "— Mbps"
+        val b = Live.bytesSent
+        val used = if (b >= 100_000_000L || !on) String.format(Locale.ITALY, "%.1f GB", b / 1_000_000_000.0)
+        else String.format(Locale.ITALY, "%d MB", b / 1_000_000L)
+        gb.text = if (landscape) " · $used" else L.t("$used usati")
+        nets.text = Live.networkName()
+
+        // Avvisi
+        val n = Live.alertsUnseen
+        badge.visibility = if (n > 0) View.VISIBLE else View.GONE
+        badge.text = if (n > 9) "9+" else n.toString()
+
+        // Fotocamera
+        val cam = Live.camera
+        cam?.onControlsChanged = { main.post { update() } }
+        torch.visibility = if (cam != null && cam.hasFlash && !cam.front) View.VISIBLE else View.GONE
+        val torchOn = cam?.torch == true
+        torch.background.mutate().setTint(if (torchOn) 0xFFFFC83D.toInt() else 0x6B0A0A0F)
+        torch.setColorFilter(if (torchOn) 0xFF14110A.toInt() else Color.WHITE)
+        val zMin = cam?.zoomMin ?: 1f
+        val zMax = cam?.zoomMax ?: 1f
+        lens05.visibility = if (zMin < 0.95f) View.VISIBLE else View.GONE
+        lens5.visibility = if (zMax >= 2f) View.VISIBLE else View.GONE
+        lens05.text = lensLabel(lensValue(0))
+        lens5.text = lensLabel(lensValue(2))
+        lensGroup.visibility = if (lens05.visibility == View.VISIBLE || lens5.visibility == View.VISIBLE) View.VISIBLE else View.GONE
+        val z = cam?.zoom ?: 1f
+        val active = listOf(lens05 to lensValue(0), lens1 to 1f, lens5 to lensValue(2))
+            .filter { it.first.visibility == View.VISIBLE }
+            .minByOrNull { kotlin.math.abs(it.second - z) }?.first
+        for (t in listOf(lens05, lens1, lens5)) {
+            val a = t === active
+            t.setBackgroundResource(if (a) R.drawable.fs_lens_on else 0)
+            t.setTextColor(if (a) 0xFF14110A.toInt() else 0xFFF4F4F7.toInt())
+            t.typeface = if (a) bold else semibold
+        }
+
+        // Microfono
+        mic.setImageResource(if (Live.micMuted) R.drawable.fs_ic_mic_off else R.drawable.fs_ic_mic)
+        mic.setColorFilter(if (Live.micMuted) 0xFFFF8098.toInt() else Color.WHITE)
+        mic.contentDescription = if (Live.micMuted) L.t("Microfono spento: tocca per riaccenderlo") else L.t("Microfono acceso: tocca per mutare")
+
+        // Tempo, pausa e fine diretta
+        if (phase == Live.Phase.LIVE || phase == Live.Phase.RECONNECTING) {
+            val secs = ((System.currentTimeMillis() - Live.liveSinceMs) / 1000).coerceAtLeast(0)
+            timer.text = "%02d:%02d:%02d".format(secs / 3600, secs % 3600 / 60, secs % 60)
+            timer.visibility = View.VISIBLE
+        } else timer.visibility = View.INVISIBLE
+        pause.visibility = if (on) (if (keysShown) View.VISIBLE else View.INVISIBLE) else View.GONE
+        pauseBars.visibility = if (Live.paused) View.GONE else View.VISIBLE
+        play.visibility = if (Live.paused) View.VISIBLE else View.GONE
+        pause.contentDescription = if (Live.paused) L.t("Riprendi la diretta") else L.t("Metti in pausa la diretta")
+        stopMark.setBackgroundResource(if (on) R.drawable.fs_stop else R.drawable.fs_rec)
+        stop.contentDescription = if (on) L.t("Termina diretta") else L.t("Vai in diretta")
+        stop.isEnabled = phase != Live.Phase.STARTING
+        stop.alpha = if (phase == Live.Phase.STARTING) 0.5f else 1f
+
+        renderChat()
+        renderScenes()
+        if (on && keysShown && !main.hasCallbacks(hideKeys)) main.postDelayed(hideKeys, 5_000)
+    }
+
+    // Batteria e temperatura (la temperatura è quella della batteria, come nelle app di diretta)
+    private fun phoneInfo() {
+        val bat = activity.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)) ?: return
+        val level = bat.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) * 100 / maxOf(1, bat.getIntExtra(BatteryManager.EXTRA_SCALE, 100))
+        val plugged = bat.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0
+        val tempC = bat.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) / 10
+        battery.level = level / 100f
+        battery.fillColor = if (level <= 20 && !plugged) 0xFFFF3B5C.toInt() else 0xFF3CDC8C.toInt()
+        batt.text = if (plugged) "$level% ⚡" else "$level%"
+        val thermal = (activity.getSystemService(Context.POWER_SERVICE) as PowerManager).currentThermalStatus
+        val (word, color) = when {
+            thermal >= PowerManager.THERMAL_STATUS_SEVERE || tempC >= 45 -> L.t("troppo caldo") to 0xFFFF3B5C.toInt()
+            thermal >= PowerManager.THERMAL_STATUS_MODERATE || tempC >= 41 -> L.t("caldo") to 0xFFFFC83D.toInt()
+            else -> L.t("ok") to 0xFFD6D6DE.toInt()
+        }
+        temp.text = "$tempC °C · $word"
+        temp.setTextColor(color)
+    }
+
+    // ---------------------------------------------------------------- chat solo per te
+
+    private val palette = intArrayOf(0xFF7FD3FF.toInt(), 0xFFFFB86B.toInt(), 0xFFC9A8FF.toInt(), 0xFF9FE7C0.toInt(), 0xFFFF8FA8.toInt())
+    private var chatKey = ""
+
+    // Una sola chat a schermo: se la chat è già nella diretta, quella «solo per te» si spegne da sola
+    private fun chatInStream(): Boolean {
+        val ov = Live.overlay ?: return false
+        if (ov.showChat) return true
+        return ov.webLayers.any { it.visible && it.source.label.contains("chat", ignoreCase = true) }
+    }
+
+    private fun nameColor(l: ChatLine): Int {
+        val c = try { l.color?.let { Color.parseColor(it) } } catch (_: Exception) { null }
+        // colori troppo scuri non si leggono sopra la fotocamera
+        if (c != null) {
+            val lum = (Color.red(c) * 299 + Color.green(c) * 587 + Color.blue(c) * 114) / 1000
+            if (lum >= 110) return c
+        }
+        return palette[(l.name.hashCode() and 0x7FFFFFFF) % palette.size]
+    }
+
+    private fun renderChat() {
+        if (chatInStream()) {
+            chat.visibility = View.GONE
+            return
+        }
+        chat.visibility = View.VISIBLE
+        val max = if (landscape) 4 else 5
+        val lines = Live.chatLog.takeLast(max)
+        val key = lines.joinToString("\u0001") { it.name + it.text }
+        if (key == chatKey) return
+        chatKey = key
+        chatLines.removeAllViews()
+        val d = activity.resources.displayMetrics.density
+        for ((i, l) in lines.withIndex()) {
+            val t = TextView(activity)
+            val sb = SpannableStringBuilder()
+            sb.append(l.name)
+            sb.setSpan(ForegroundColorSpan(nameColor(l)), 0, l.name.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            if (bold != null) sb.setSpan(TypefaceSpan(bold), 0, l.name.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            val body = if (l.event != null && !l.system.isNullOrEmpty()) l.system else l.text
+            sb.append(" ").append(body)
+            t.text = sb
+            t.typeface = regular
+            t.setTextColor(0xFFF4F4F7.toInt())
+            t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            t.setLineSpacing(0f, 1.35f)
+            t.includeFontPadding = false
+            t.setShadowLayer(2 * d, 0f, 1 * d, 0xE6000000.toInt())
+            t.maxLines = 3
+            t.ellipsize = android.text.TextUtils.TruncateAt.END
+            chatLines.addView(t, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                if (i > 0) topMargin = (3 * d).toInt()
+            })
+        }
+    }
+
+    // ---------------------------------------------------------------- scene
+
+    private var scenesKey = ""
+
+    private fun renderScenes() {
+        val list = host.fsScenes()
+        val cur = host.fsCurrentScene()
+        val key = list.joinToString("|") { it.id + it.name } + cur
+        if (key == scenesKey) return
+        scenesKey = key
+        scenes.removeAllViews()
+        val d = activity.resources.displayMetrics.density
+        for ((i, sc) in list.withIndex()) {
+            val on = sc.id == cur
+            val t = TextView(activity)
+            t.text = sc.name
+            t.gravity = android.view.Gravity.CENTER
+            t.setPadding(((if (landscape) 13 else 14) * d).toInt(), 0, ((if (landscape) 13 else 14) * d).toInt(), 0)
+            t.setBackgroundResource(if (on) R.drawable.fs_scene_on else R.drawable.fs_scene)
+            t.setTextColor(if (on) 0xFF14110A.toInt() else 0xFFF4F4F7.toInt())
+            t.typeface = if (on) bold else regular
+            t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            t.maxLines = 1
+            t.includeFontPadding = false
+            t.setOnClickListener { host.fsPickScene(sc) }
+            t.setOnLongClickListener { host.fsSceneMenu(sc); true }
+            scenes.addView(t, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, (36 * d).toInt()).apply {
+                if (i > 0) marginStart = (6 * d).toInt()
+            })
+        }
+    }
+
+    // ---------------------------------------------------------------- pausa e fine diretta (sempre con conferma)
+
+    private fun onPause() {
+        if (!isLive()) return
+        if (Live.paused) {
+            Live.setPaused(false)
+            return
+        }
+        AlertDialog.Builder(activity)
+            .setMessage(L.t("Sei sicuro di voler mettere in pausa la live?"))
+            .setPositiveButton(L.t("Metti in pausa")) { _, _ -> Live.setPaused(true) }
+            .setNegativeButton(L.t("Annulla"), null)
+            .show()
+    }
+
+    private fun onStop() {
+        if (!isLive()) {
+            host.fsGo()
+            return
+        }
+        AlertDialog.Builder(activity)
+            .setMessage(L.t("Sei sicuro di voler chiudere la live?"))
+            .setPositiveButton(L.t("Chiudi la live")) { _, _ -> Live.stopLive() }
+            .setNegativeButton(L.t("Annulla"), null)
+            .show()
+    }
+
+    // ---------------------------------------------------------------- lenti
+
+    // 0 = grandangolo, 2 = zoom: si usa quello che il telefono ha davvero (fino a 0,5× e 5×)
+    private fun lensValue(i: Int): Float {
+        val cam = Live.camera ?: return 1f
+        return when (i) {
+            0 -> maxOf(cam.zoomMin, 0.5f)
+            2 -> if (cam.zoomMax >= 5f) 5f else 2f
+            else -> 1f
+        }
+    }
+
+    private fun lensLabel(z: Float): String {
+        val s = if (z == z.toInt().toFloat()) z.toInt().toString() else String.format(Locale.ITALY, "%.1f", z)
+        return "$s×"
+    }
+
+    private fun setZoom(z: Float) {
+        Live.camera?.setZoom(z)
+        update()
+    }
+
+    // ---------------------------------------------------------------- avvisi
+
+    private fun showAlerts() {
+        val list = Live.alertLog.toList()
+        Live.alertsUnseen = 0
+        update()
+        val fmt = java.text.SimpleDateFormat("HH:mm", Locale.ITALY)
+        val items = list.map { e ->
+            val a = e.alert
+            buildString {
+                append(fmt.format(java.util.Date(e.timeMs))).append("  ")
+                append(a.name).append(" · ").append(a.title)
+                if (a.message.isNotBlank()) append(" — «").append(a.message).append("»")
+            }
+        }
+        val b = AlertDialog.Builder(activity).setTitle(L.t("Ultimi avvisi"))
+        if (items.isEmpty()) b.setMessage(L.t("Nessun avviso per ora: qui trovi follow, abbonamenti, bit, raid e donazioni appena arrivano."))
+        else b.setItems(items.toTypedArray(), null)
+        b.setPositiveButton(L.t("Chiudi"), null).show()
+    }
+
+    // ---------------------------------------------------------------- luminosità e messa a fuoco
+
+    private fun exposureDialog() {
+        val cam = Live.camera ?: return
+        val d = activity.resources.displayMetrics.density
+        val box = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding((22 * d).toInt(), (8 * d).toInt(), (22 * d).toInt(), 0)
+        }
+        fun label(text: String) = TextView(activity).apply {
+            this.text = text
+            setTextColor(0xFFF4F4F7.toInt())
+            typeface = semibold
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setPadding(0, (12 * d).toInt(), 0, (4 * d).toInt())
+        }
+        fun ends(a: String, b: String) = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            addView(TextView(activity).apply { text = a; setTextColor(0xFFA6A6B5.toInt()); textSize = 12f }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            addView(TextView(activity).apply { text = b; setTextColor(0xFFA6A6B5.toInt()); textSize = 12f })
+        }
+        var light: SeekBar? = null
+        if (cam.exposureMax > cam.exposureMin) {
+            box.addView(label(L.t("Luminosità")))
+            light = SeekBar(activity).apply {
+                max = cam.exposureMax - cam.exposureMin
+                progress = cam.exposure - cam.exposureMin
+                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(s: SeekBar, p: Int, user: Boolean) { if (user) cam.setExposure(p + cam.exposureMin) }
+                    override fun onStartTrackingTouch(s: SeekBar) {}
+                    override fun onStopTrackingTouch(s: SeekBar) {}
+                })
+            }
+            box.addView(light)
+            box.addView(ends(L.t("Più scuro"), L.t("Più chiaro")))
+        }
+        var auto: MaterialSwitch? = null
+        var focus: SeekBar? = null
+        if (cam.minFocus > 0f) {
+            box.addView(label(L.t("Messa a fuoco")))
+            val sw = MaterialSwitch(activity).apply {
+                text = L.t("Automatica")
+                isChecked = cam.focusAuto
+                setTextColor(0xFFF4F4F7.toInt())
+            }
+            auto = sw
+            box.addView(sw)
+            val sb = SeekBar(activity).apply {
+                max = 100
+                progress = (cam.focus / cam.minFocus * 100).toInt()
+                isEnabled = !cam.focusAuto
+                alpha = if (cam.focusAuto) 0.4f else 1f
+                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(s: SeekBar, p: Int, user: Boolean) { if (user) cam.setFocus(false, cam.minFocus * p / 100f) }
+                    override fun onStartTrackingTouch(s: SeekBar) {}
+                    override fun onStopTrackingTouch(s: SeekBar) {}
+                })
+            }
+            focus = sb
+            sw.setOnCheckedChangeListener { _, on ->
+                sb.isEnabled = !on
+                sb.alpha = if (on) 0.4f else 1f
+                cam.setFocus(on, cam.minFocus * sb.progress / 100f)
+            }
+            box.addView(sb)
+            box.addView(ends(L.t("Lontano"), L.t("Vicino")))
+        }
+        if (light == null && auto == null) {
+            box.addView(label(L.t("Questa fotocamera non permette di cambiare luminosità e messa a fuoco.")))
+        }
+        AlertDialog.Builder(activity)
+            .setTitle(L.t("Luminosità e messa a fuoco"))
+            .setView(box)
+            .setNeutralButton(L.t("Tutto automatico")) { _, _ ->
+                cam.setExposure(0)
+                cam.setFocus(true, 0f)
+            }
+            .setPositiveButton(L.t("Chiudi"), null)
+            .show()
+        showKeys(true)
+    }
+}
