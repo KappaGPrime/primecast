@@ -416,7 +416,7 @@ class LiveController(
     private val onLiveChanged: (Boolean) -> Unit,
 ) : LiveFull.Host {
     // Diretta a tutto schermo: MainActivity nasconde la barra in basso e quelle di Android
-    var onFullChanged: ((Boolean) -> Unit)? = null
+    var onFullChanged: ((bars: Boolean, nav: Boolean) -> Unit)? = null
     private val main = Handler(Looper.getMainLooper())
     private val prefs = activity.getSharedPreferences("live", Context.MODE_PRIVATE)
     private val frame: AspectFrame = root.findViewById(R.id.liveFrame)
@@ -1427,11 +1427,14 @@ class LiveController(
 
     // Senza barre (né quella dell'app né quelle di Android) solo mentre sei in diretta
     private var immersive = false
+    private var navHidden = false
     private fun applyImmersive() {
-        val want = fullOn && visible && isLive()
-        if (want == immersive) return
-        immersive = want
-        onFullChanged?.invoke(want)
+        val bars = fullOn && visible
+        val nav = bars && isLive()
+        if (bars == immersive && nav == navHidden) return
+        immersive = bars
+        navHidden = nav
+        onFullChanged?.invoke(bars, nav)
     }
 
     private fun remember(v: View) {

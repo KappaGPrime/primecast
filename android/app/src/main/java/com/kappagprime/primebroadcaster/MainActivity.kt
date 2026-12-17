@@ -167,13 +167,15 @@ class MainActivity : AppCompatActivity() {
         // In diretta la barra in basso sparisce (niente cambi di pagina per sbaglio)
         live = LiveController(this, pageLive) { air ->
             onAir = air
-            nav.visibility = if (air || fullScreen) View.GONE else View.VISIBLE
+            nav.visibility = if (air) View.GONE else View.VISIBLE
             if (!fullScreen) pages.setPadding(pages.paddingLeft, pages.paddingTop, pages.paddingRight, if (air) navInset else 0)
         }
         // Diretta a tutto schermo: via la barra in basso e le barre di Android (si riaprono scorrendo dal bordo)
-        live.onFullChanged = { on ->
+        // Diretta: barre di Android sempre nascoste (tornano scorrendo dal bordo);
+        // la barra dell'app sparisce solo in diretta
+        live.onFullChanged = { on, hideNav ->
             fullScreen = on
-            nav.visibility = if (on || onAir) View.GONE else View.VISIBLE
+            nav.visibility = if (hideNav || onAir) View.GONE else View.VISIBLE
             val ctl = androidx.core.view.WindowCompat.getInsetsController(window, window.decorView)
             if (on) {
                 ctl.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
