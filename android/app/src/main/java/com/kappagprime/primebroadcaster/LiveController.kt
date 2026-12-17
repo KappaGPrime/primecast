@@ -550,12 +550,15 @@ class LiveController(
         val window = activity.window
         if (v) {
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            // la tastiera non deve schiacciare la Diretta: salgono solo la riga per scrivere e la chat
+            window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
             lockOrientation()
             followScreen()
             startPreviewIfReady()
             loadChannel()
             applyFull(true) // la Diretta è una schermata sola (stile IRL Pro)
         } else {
+            window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
             applyFull(false)
             setEditing(false)
             if (!isLive()) {
@@ -829,6 +832,12 @@ class LiveController(
             full?.root?.visibility = if (v) View.GONE else View.VISIBLE
             fullDone.visibility = if (v) View.VISIBLE else View.GONE
             if (v) {
+                val cut = androidx.core.view.ViewCompat.getRootWindowInsets(box)
+                    ?.getInsets(androidx.core.view.WindowInsetsCompat.Type.displayCutout() or androidx.core.view.WindowInsetsCompat.Type.statusBars())?.top ?: 0
+                (fullDone.layoutParams as? android.widget.FrameLayout.LayoutParams)?.let {
+                    it.topMargin = cut + dp(14)
+                    fullDone.layoutParams = it
+                }
                 fullDone.bringToFront()
                 donePulse.start()
             } else donePulse.cancel()
