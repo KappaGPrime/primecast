@@ -8,6 +8,7 @@ import json
 import os
 import threading
 import time
+import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -29,10 +30,23 @@ def key_ok(key):
             return k[0]
     ok = False
     try:
+        # nome del programma esplicito: Cloudflare può rifiutare quello predefinito di Python
         req = urllib.request.Request(CLOUD + "/v1/irl/check", data=json.dumps({"key": key}).encode(),
-                                     headers={"Content-Type": "application/json", "x-irl": SECRET}, method="POST")
+                                     headers={"Content-Type": "application/json", "x-irl": SECRET,
+                                              "User-Agent": "PrimeBroadcaster-Portinaio/1.1"}, method="POST")
         with urllib.request.urlopen(req, timeout=5) as r:
             ok = bool(json.load(r).get("ok"))
+    except urllib.error.HTTPError as e:
+        body = ""
+        try:
+            body = e.read(300).decode("utf-8", "replace")
+        except Exception:
+            pass
+        # «vietato» = IRL_SECRET su Cloudflare diverso da quello della VPS
+        print("controllo chiave non riuscito:", e.code, body, flush=True)
+        with lock:
+            k = keys.get(key)
+        return bool(k and k[0])
     except Exception as e:
         print("controllo chiave non riuscito:", e, flush=True)
         with lock:
