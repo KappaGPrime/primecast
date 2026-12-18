@@ -679,5 +679,19 @@
  "{} ore": "{} hours",
  "{} minuti": "{} minutes",
  "Musica": "Music",
- "Volume della sola musica sul PC: microfono e gioco non cambiano.": "Volume of the music only on the PC: microphone and game don't change."
+ "Volume della sola musica sul PC: microfono e gioco non cambiano.": "Volume of the music only on the PC: microphone and game don't change.",
+ "Altre funzioni": "More",
+ "Microfoni, scene, connessione e disco": "Microphones, scenes, connection and disk",
+ "Avvia, aggiungi o togli tempo": "Start, add or remove time",
+ "Pausa d'emergenza, webcam di riserva, statistiche": "Emergency pause, backup webcam, statistics",
+ "Problemi di OBS": "OBS problems",
+ "Ordine, colori e grandezza delle scene": "Order, colors and size of scenes",
+ "Senza titolo": "No title",
+ "Nessuna categoria": "No category",
+ "Ferma registrazione": "Stop recording",
+ "Scrivi": "Write",
+ "Parli a": "Talking to",
+ "Lo streamer sente da": "Streamer hears on",
+ "nessuna": "none",
+ " (spento)": " (off)"
 }

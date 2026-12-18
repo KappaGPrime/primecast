@@ -141,6 +141,10 @@ body.wide #chatbox .card{margin-top:0!important}
 .a-left{grid-area:left}
 .wgrid .card{margin-top:0!important}
 .a-audio{grid-area:audio;align-self:stretch;display:flex;flex-direction:column}.a-audio .card:first-child{flex:1}
+.tbar{width:100%;display:flex;align-items:center;gap:10px;text-align:left;margin-bottom:10px;padding:8px 14px;border-radius:14px;border:1px solid rgba(255,255,255,.10);background:rgba(255,255,255,.04)}.tbar .tt{flex:1;min-width:0;display:flex;flex-direction:column}.tbar b{font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.tbar .tt span{font-size:11px;color:#9C9CAC}
+.psq{flex:0 0 52px!important;width:52px;min-width:52px;padding:0;display:grid;place-items:center;border:1.5px solid #FF9F1A!important;background:rgba(255,159,26,.14)!important;color:#FF9F1A}.psq.on{background:#FF9F1A!important;color:#14110A}
+.psq.pop{animation:pbpop .42s cubic-bezier(.34,1.8,.64,1)}@keyframes pbpop{from{transform:scale(.3);opacity:0}to{transform:scale(1);opacity:1}}
+button{transition:transform .26s cubic-bezier(.34,1.8,.64,1),background-color .2s,border-color .2s}button:active:not(:disabled){transform:scale(.95);transition-duration:.08s}
 .music{border:1px solid rgba(255,255,255,.09)}.music select{width:auto;max-width:140px;padding:4px 8px;font-size:13px}
 .mrow{display:flex;align-items:center;gap:12px}.mcover{width:44px;height:44px;border-radius:10px;flex:none;overflow:hidden;background:linear-gradient(135deg,#FF7A59,#8A3FFC 60%,#1E1B2E);box-shadow:0 4px 14px rgba(0,0,0,.4)}.mcover img{width:100%;height:100%;object-fit:cover;display:block}
 .mtxt{flex:1;min-width:0;display:flex;flex-direction:column}.mtxt b{font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.mtxt span{font-size:12px;color:#9C9CAC;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -380,6 +384,7 @@ function onMessage(m) {
 		case 'props': showProps(m); return;
 		case 'result': {
 			const done = pending.get(m.id); if (done) { pending.delete(m.id); done(m); }
+			if (quietReq.delete(m.id)) { if (m.ok && m.title !== undefined) { chTitle = { title: m.title || '', game: m.game || '' }; render(); } return; }
 			if (chatReq.delete(m.id)) return; // risposte alla chat: le mostra la chat stessa
 			if (!m.ok) toast('Comando non riuscito: ' + (m.error || ''));
 			else if (m.precheck) showPrecheck(m.precheck);
@@ -399,6 +404,15 @@ function send(cmd, done) {
 	const id = 'w' + ++reqId;
 	if (done) pending.set(id, done);
 	ws.send(JSON.stringify({ t: 'cmd', id, ...cmd }));
+	return id;
+}
+// Titolo e categoria per la barra sopra l'anteprima: chiesti al PC in silenzio (niente errori a schermo)
+let chTitle = null, chAskAt = 0, quietReq = new Set();
+function askTitle() {
+	if (!can('stream') || !ws || ws.readyState !== 1 || Date.now() - chAskAt < 120000) return;
+	chAskAt = Date.now();
+	const id = send({ cmd: 'channel_get' });
+	if (id) quietReq.add(id);
 }
 // ---------------------------------------------------------------- interfono
 // Tieni premuto per parlare: la voce va solo al dispositivo scelto e solo se lì è in cuffia.
@@ -669,7 +683,11 @@ function showProps(m) {
 function openChannel() {
 	dialog('<h3 style="margin-top:0">Titolo e categoria</h3><div class="small">Titolo della live</div><input id="chtitle" class="inp"><div class="small" style="margin-top:8px">Categoria (es. Minecraft)</div><input id="chgame" class="inp">' +
 		'<button id="chsave" class="main" style="width:100%;margin-top:10px">Salva titolo e categoria</button>', (d) => {
-		$('#chsave', d).onclick = () => send({ cmd: 'channel_set', title: $('#chtitle', d).value.trim(), game: $('#chgame', d).value.trim() });
+		$('#chsave', d).onclick = () => {
+			const t = $('#chtitle', d).value.trim(), g = $('#chgame', d).value.trim();
+			send({ cmd: 'channel_set', title: t, game: g }, (r) => { if (r.ok) { chTitle = { title: t, game: g }; render(); } });
+			d.close();
+		};
 	});
 	send({ cmd: 'channel_get' });
 }
@@ -793,13 +811,9 @@ function controlsRow(oneRow) {
 	const live = st.streaming, rec = st.recording;
 	let h = '<div class="row" style="margin-top:10px">';
 	if (can('record')) h += '<button id="rec" class="' + (rec ? 'on-red' : '') + '">' + (rec ? '■ Ferma registrazione' : '● Registra') + '</button>';
-	if (can('stream')) h += '<button id="go" class="' + (live ? 'live' : 'main') + '">' + (live ? 'Ferma diretta' : 'Avvia diretta') + '</button>';
-	if (can('pause')) {
-		const mic = st.micMain || {};
-		if (!oneRow) h += '</div><div class="row" style="margin-top:8px">';
-		h += '<button id="pause" class="' + (st.emergency ? 'on-orange' : '') + '">' + (st.emergency ? '▶ Riprendi' : '❚❚ Pausa') + '</button>' +
-			'<button id="mute" class="' + (mic.muted ? 'on-red' : '') + '"' + (mic.name ? '' : ' disabled') + '>' + (mic.muted ? '🔇 Muto' : '🎤 Microfono') + '</button>';
-	}
+	if (can('stream')) h += '<button id="go" class="' + (live ? 'live' : 'main') + '">' + (live ? 'Termina diretta' : 'Avvia diretta') + '</button>';
+	// Pausa: quadratino a destra, solo in diretta (entra con un «pop» quando parte)
+	if (can('pause') && live) h += '<button id="pause" class="psq' + (st.emergency ? ' on' : '') + (pausePop ? ' pop' : '') + '" title="' + (st.emergency ? 'Riprendi' : 'Pausa') + '">' + (st.emergency ? '<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>' : '<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/></svg>') + '</button>';
 	h += '</div>';
 	// funzioni speciali insieme ai comandi della diretta
 	let x = '';
@@ -825,6 +839,7 @@ function render() {
 	}
 	const ready = connected && obsOnline && st;
 	const live = st && st.streaming, rec = st && st.recording;
+	pausePop = !!live && !wasLive; wasLive = !!live;
 	let h = '<header><img class="logo" src="/regia/icon-180.png" alt=""><div class="title"><b>' + esc(channel ? channel.name : '') + '</b><span>' +
 		(connected ? (obsOnline ? 'OBS collegato' : 'OBS non è aperto') : 'Collegamento…') + '</span></div>';
 	if (live) h += '<span class="badge live">LIVE</span>';
@@ -838,7 +853,9 @@ function render() {
 		bindHeader(); lastHtml = ''; chatCard(''); sideBox(''); return;
 	}
 	// --- i riquadri (si mettono insieme sotto, in colonna sul telefono o come in OBS sul PC)
-	let cOnda = '<div class="card"><h3 class="ondah"><span>In onda</span>' + (can('stream') ? '<button id="mch" class="chbtn">✎ Titolo e categoria</button>' : '<span></span>') + '<span class="ondar"><button id="pvq" title="Qualità dell\\'anteprima">⚙</button><button id="pvt">' + (previewOn ? 'Nascondi anteprima' : 'Mostra anteprima') + '</button><button id="fs">Schermo intero</button></span></h3>';
+	if (can('stream')) askTitle();
+	const tbar = can('stream') ? '<button id="mch" class="tbar"><span class="tt"><b>' + esc(chTitle ? (chTitle.title || 'Senza titolo') : 'Titolo della live…') + '</b><span>' + esc(chTitle ? (chTitle.game || 'Nessuna categoria') : '') + '</span></span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#FFC83D" stroke-width="2"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg></button>' : '';
+	let cOnda = '<div class="card">' + tbar + '<h3 class="ondah"><span>In onda</span>' + '<span></span>' + '<span class="ondar"><button id="pvq" title="Qualità dell\\'anteprima">⚙</button><button id="pvt">' + (previewOn ? 'Nascondi anteprima' : 'Mostra anteprima') + '</button><button id="fs">Schermo intero</button></span></h3>';
 	if (previewOn && isStudio())
 		cOnda += '<div class="studio2"><div><div class="small dim" style="margin-bottom:4px">Prossima · <b style="color:var(--green)">' + esc(st.previewScene) + '</b></div><div class="preview" id="pvslot"><span>Anteprima in arrivo…</span></div></div>' +
 			'<div class="trcol"><button id="trans" class="main">Transizione ➜</button></div>' +
@@ -968,7 +985,7 @@ function render() {
 	live2();
 }
 let lastHtml = '';
-let stAt = 0, musicArt = null, musicWant = null;
+let stAt = 0, musicArt = null, musicWant = null, pausePop = false, wasLive = false;
 function musicColor(app) {
 	const a = String(app || '').toLowerCase();
 	if (a === 'spotify') return '#1ED760';
@@ -1112,7 +1129,6 @@ function bind() {
 	on('go', () => { const live = st.streaming; if (confirm(live ? 'Fermare la diretta?' : 'Avviare la diretta?')) send({ cmd: 'stream', on: !live }); });
 	on('rec', () => send({ cmd: 'record', on: !st.recording }));
 	on('pause', () => send({ cmd: 'emergency', on: !st.emergency }));
-	on('mute', () => send({ cmd: 'mic_main', muted: !(st.micMain || {}).muted }));
 	on('arr', openArrange);
 	const ptt = $('#ptt');
 	if (ptt) {

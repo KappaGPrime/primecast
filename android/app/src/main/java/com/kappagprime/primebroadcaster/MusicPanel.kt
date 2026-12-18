@@ -120,6 +120,8 @@ class MusicPanel(private val activity: AppCompatActivity, private val send: (JSO
         addView(barPrev)
         addView(barPlay, LinearLayout.LayoutParams(px(42f), px(42f)).apply { marginStart = px(12f); marginEnd = px(12f) })
         addView(barNext)
+        Fx.press(this, 0.98f)
+        Fx.press(barPrev, 0.85f); Fx.press(barPlay, 0.85f); Fx.press(barNext, 0.85f)
         barPrev.setOnClickListener { send(cmd("prev")) }
         barPlay.setOnClickListener { toggle() }
         barNext.setOnClickListener { send(cmd("next")) }
@@ -230,6 +232,7 @@ class MusicPanel(private val activity: AppCompatActivity, private val send: (JSO
         keys.addView(prev)
         keys.addView(play, LinearLayout.LayoutParams(px(74f), px(74f)).apply { marginStart = px(26f); marginEnd = px(26f) })
         keys.addView(next)
+        Fx.press(prev, 0.88f); Fx.press(play, 0.88f); Fx.press(next, 0.88f); Fx.press(player, 0.95f)
         prev.setOnClickListener { send(cmd("prev")) }
         play.setOnClickListener { toggle() }
         next.setOnClickListener { send(cmd("next")) }
@@ -290,6 +293,10 @@ class MusicPanel(private val activity: AppCompatActivity, private val send: (JSO
         paint()
         dlg.show()
         main.post(tick)
+        // la copertina entra con uno zoom morbido
+        big.scaleX = 0.82f; big.scaleY = 0.82f; big.alpha = 0f
+        big.animate().scaleX(1f).scaleY(1f).alpha(1f).setStartDelay(120).setDuration(420)
+            .setInterpolator(android.view.animation.OvershootInterpolator(1.4f)).start()
     }
 
     private fun choosePlayer(anchor: View) {
@@ -404,7 +411,9 @@ class MusicPanel(private val activity: AppCompatActivity, private val send: (JSO
 
     fun setArt(key: String, b64: String) {
         if (key == artKey) return
+        val changed = artKey.isNotEmpty()
         artKey = key
+        if (changed) Fx.popIn(barCover)
         art = try {
             val bytes = Base64.decode(b64, Base64.DEFAULT)
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size)

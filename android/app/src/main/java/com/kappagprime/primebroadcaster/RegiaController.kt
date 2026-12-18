@@ -94,9 +94,79 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
     private var feedKey = ""
     private val liveRow: View = root.findViewById(R.id.regiaLiveRow)
     // PAUSA e MUTO: gli stessi due tasti della Diretta e di OBS (permesso «Pausa e muto»)
-    private val pauseRow = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
-    private val regiaPause = keyButton(L.t("Pausa"), R.drawable.ic_pause)
-    private val regiaMute = keyButton(L.t("Muto"), R.drawable.ic_mic)
+
+    // --- Regia riordinata come la bozza ------------------------------------------------------------
+    private val inter by lazy { androidx.core.content.res.ResourcesCompat.getFont(activity, R.font.inter_regular) }
+    private val interSemi by lazy { androidx.core.content.res.ResourcesCompat.getFont(activity, R.font.inter_semibold) }
+    private fun roundBg(color: Int, radius: Int, stroke: Int = 0) = android.graphics.drawable.GradientDrawable().apply {
+        setColor(color); cornerRadius = dp(radius).toFloat(); if (stroke != 0) setStroke(dp(1), stroke)
+    }
+    // Barra con titolo e categoria sopra l'anteprima (come nella Diretta): toccandola si cambiano
+    private val titleMain = TextView(activity).apply { textSize = 13f; setTextColor(0xFFF4F4F7.toInt()); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
+    private val titleGame = TextView(activity).apply { textSize = 11f; setTextColor(0xFF9C9CAC.toInt()); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
+    private val titleBar = LinearLayout(activity).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        background = roundBg(0x0AFFFFFF, 14, 0x1AFFFFFF)
+        setPadding(dp(14), 0, dp(14), 0)
+        isClickable = true
+        visibility = View.GONE
+    }
+    private var titleAskAt = 0L
+    private val quietIds = HashSet<Int>()
+    private var savedTitle: Pair<String, String>? = null
+    // Quadratino della Pausa: c'è solo in diretta, a destra di «Termina diretta»
+    private val pauseSquare = MaterialButton(activity).apply {
+        insetTop = 0; insetBottom = 0; minWidth = 0; minHeight = 0
+        iconPadding = 0
+        iconGravity = MaterialButton.ICON_GRAVITY_TEXT_START
+        setIconResource(R.drawable.ic_music_playpause)
+        iconSize = dp(20)
+        cornerRadius = dp(16)
+        strokeWidth = dp(1) + dp(1) / 2
+        setPadding(0, 0, 0, 0)
+        visibility = View.GONE
+        contentDescription = L.t("Pausa")
+    }
+    // Chat: tasto «Scrivi» che si allunga nella barra per scrivere
+    private val chatFrame = android.widget.FrameLayout(activity)
+    private val composer = ChatComposer(activity) { text -> send(JSONObject().put("cmd", "chat_send").put("text", text)) }
+    // In fondo: Interfono e «Altre funzioni»
+    private fun sectionLabel(t: String) = TextView(activity).apply {
+        text = t.uppercase()
+        textSize = 12f
+        letterSpacing = 0.06f
+        setTextColor(0xFF9C9CAC.toInt())
+        setPadding(dp(4), dp(18), 0, dp(8))
+    }
+    private val icLabel = sectionLabel(L.t("Interfono"))
+    private val moreLabel = sectionLabel(L.t("Altre funzioni"))
+    private val moreCard = LinearLayout(activity).apply {
+        orientation = LinearLayout.VERTICAL
+        background = roundBg(0x0AFFFFFF, 22, 0x14FFFFFF)
+        clipToOutline = true
+    }
+    private fun moreRow(icon: Int, title: String, sub: String, click: () -> Unit) = LinearLayout(activity).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(dp(14), dp(12), dp(14), dp(12))
+        isClickable = true
+        foreground = android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x14FFFFFF), null, null)
+        setOnClickListener { click() }
+        val ib = android.widget.FrameLayout(activity).apply { background = roundBg(0x1FFFC83D, 10) }
+        ib.addView(android.widget.ImageView(activity).apply {
+            setImageResource(icon)
+            imageTintList = android.content.res.ColorStateList.valueOf(0xFFFFC83D.toInt())
+        }, android.widget.FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER))
+        addView(ib, LinearLayout.LayoutParams(dp(34), dp(34)))
+        val col = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+        col.addView(TextView(activity).apply { text = title; textSize = 14f; setTextColor(0xFFF4F4F7.toInt()); typeface = interSemi })
+        col.addView(TextView(activity).apply { text = sub; textSize = 12f; setTextColor(0xFF9C9CAC.toInt()); typeface = inter; setPadding(0, dp(2), 0, 0) })
+        addView(col, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(12); marginEnd = dp(8) })
+        addView(TextView(activity).apply { text = "›"; textSize = 18f; setTextColor(0xFF6E6E80.toInt()) })
+    }
+    private var moreBuilt = false
+    private val moreRows = HashMap<String, View>()
 
     private fun keyButton(text: String, icon: Int) = MaterialButton(activity).apply {
         this.text = text
@@ -162,6 +232,10 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         chatLoaded = login
         if (Demo.on) { chatScroll.loadDataWithBaseURL(null, Demo.chatHtml(), "text/html", "utf-8", null); return }
         chatScroll.loadUrl("${Config.CHAT_URL}?ro=1&channel=${enc(login)}")
+        // spazio in fondo alla chat per il tasto «Scrivi» (gli ultimi messaggi non finiscono sotto)
+        for (t in listOf(1_500L, 4_000L)) main.postDelayed({
+            if (chatLoaded == login) chatScroll.evaluateJavascript("document.body.style.paddingBottom='66px';window.scrollTo(0,document.body.scrollHeight)", null)
+        }, t)
     }
 
     private fun chatStop() {
@@ -195,7 +269,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
 
     // Dichiarate PRIMA di init: init disegna già la regia, e in Kotlin una proprietà dichiarata dopo
     // vale ancora «null» in quel momento (era la causa dell'app che si chiudeva all'avvio).
-    private var precheckButton: MaterialButton? = null
+    private var precheckButton: View? = null
     private var lastPrecheck: JSONArray? = null
     private var icDevices = JSONArray()
     private var icMe = ""
@@ -207,7 +281,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
     private var icOutButton: MaterialButton? = null
     private val icClear = Runnable { renderIntercom() }
     private var layouts = JSONObject()
-    private var arrangeButton: MaterialButton? = null
+    private var arrangeButton: View? = null
     private val SCENE_COLORS = listOf(
         "" to L.t("Normale"), "#FF4D6A" to L.t("Rosso"), "#FF9F1A" to L.t("Arancione"), "#FFC83D" to L.t("Giallo"),
         "#3CDC8C" to L.t("Verde"), "#4DA3FF" to L.t("Azzurro"), "#B07CFF" to L.t("Viola")
@@ -242,6 +316,12 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
                 }
             ).apply()
             render()
+            if (checked) when (id) {
+                R.id.viewChat -> Fx.fadeUp(chatFrame)
+                R.id.viewFeed -> Fx.fadeUp(feedScroll)
+                R.id.viewPos -> Fx.fadeUp(posPanel)
+                else -> Fx.fadeUp(controlsScroll)
+            }
             // la pagina scorre fino alla scheda aperta
             if (checked) pageScroll?.post { pageScroll.smoothScrollTo(0, (viewGroup.top - dp(8)).coerceAtLeast(0)) }
         }
@@ -257,16 +337,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         posOverlay.onDrag = { dx, dy -> posPendX += dx; posPendY += dy; flushMove(false) }
         (controlsScroll.parent as? LinearLayout)?.let { it.addView(posPanel, it.indexOfChild(controlsScroll) + 1) }
         buildPosPanel()
-        pauseRow.addView(regiaPause, LinearLayout.LayoutParams(0, dp(52), 1f).apply { marginEnd = dp(8) })
-        pauseRow.addView(regiaMute, LinearLayout.LayoutParams(0, dp(52), 1f))
-        (liveRow.parent as? android.view.ViewGroup)?.let { it.addView(pauseRow, it.indexOfChild(liveRow) + 1) }
-        regiaPause.setOnClickListener {
-            send(JSONObject().put("cmd", "emergency").put("on", state?.optBoolean("emergency") != true))
-        }
-        regiaMute.setOnClickListener {
-            val muted = state?.optJSONObject("micMain")?.optBoolean("muted") == true
-            send(JSONObject().put("cmd", "mic_main").put("muted", !muted))
-        }
+        buildLayoutExtras()
         streamButton.setOnClickListener {
             val on = !(state?.optBoolean("streaming") ?: false)
             confirm(if (on) L.t("Avviare la diretta su OBS?") else L.t("Fermare la diretta?"), if (on) L.t("Avvia") else L.t("Ferma")) {
@@ -280,6 +351,82 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
             }
         }
         render()
+    }
+
+    private fun buildLayoutExtras() {
+        val page = liveRow.parent as LinearLayout
+        // barra titolo e categoria sopra l'anteprima
+        val col = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+        titleMain.typeface = interSemi
+        titleGame.typeface = inter
+        col.addView(titleMain)
+        col.addView(titleGame, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(2) })
+        titleBar.addView(col, LinearLayout.LayoutParams(0, -2, 1f))
+        titleBar.addView(android.widget.ImageView(activity).apply {
+            setImageResource(R.drawable.ic_rg_pencil)
+            imageTintList = android.content.res.ColorStateList.valueOf(0xFFFFC83D.toInt())
+        }, LinearLayout.LayoutParams(dp(14), dp(14)).apply { marginStart = dp(10) })
+        titleBar.setOnClickListener { openChannel() }
+        Fx.press(titleBar, 0.97f)
+        page.addView(titleBar, page.indexOfChild(programBox), LinearLayout.LayoutParams(-1, dp(44)).apply { bottomMargin = dp(8) })
+
+        // quadratino della Pausa nella riga della diretta
+        liveRow.addView(pauseSquare, LinearLayout.LayoutParams(dp(52), dp(52)).apply { marginStart = dp(8) })
+        pauseSquare.setOnClickListener {
+            send(JSONObject().put("cmd", "emergency").put("on", state?.optBoolean("emergency") != true))
+        }
+        Fx.press(pauseSquare, 0.88f)
+        Fx.press(streamButton)
+        Fx.press(recordButton)
+
+        // chat con il tasto «Scrivi» sopra
+        val idx = page.indexOfChild(chatScroll)
+        val lp = chatScroll.layoutParams
+        page.removeView(chatScroll)
+        chatFrame.addView(chatScroll, android.widget.FrameLayout.LayoutParams(-1, -1))
+        chatFrame.addView(composer, android.widget.FrameLayout.LayoutParams(composer.closedWidth, dp(46), Gravity.BOTTOM or Gravity.END).apply { setMargins(dp(10), dp(10), dp(10), dp(10)) })
+        chatFrame.background = roundBg(0xFF1F2129.toInt(), 22, 0x14FFFFFF)
+        chatFrame.clipToOutline = true
+        page.addView(chatFrame, idx, lp)
+
+        // in fondo: Interfono e «Altre funzioni»
+        page.addView(icLabel)
+        page.addView(moreLabel)
+        page.addView(moreCard, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(16) })
+    }
+
+    // Le voci di «Altre funzioni», nell'ordine della bozza
+    private fun ensureMore() {
+        if (moreBuilt) return
+        moreBuilt = true
+        val pre = moreRow(R.drawable.ic_rg_check, L.t("Controlla se sono pronto per la live"), L.t("Microfoni, scene, connessione e disco")) {
+            toast(L.t("Controllo in corso sul PC…"))
+            send(JSONObject().put("cmd", "precheck"))
+        }
+        val tim = moreRow(R.drawable.ic_rg_timer, L.t("Timer maratona"), L.t("Avvia, aggiungi o togli tempo")) { openTimer() }
+        val ext = moreRow(R.drawable.ic_rg_star, L.t("Funzioni speciali e stato del PC"), L.t("Pausa d'emergenza, webcam di riserva, statistiche")) { openExtras() }
+        val ass = moreRow(R.drawable.ic_rg_help, L.t("Assistente"), L.t("Problemi di OBS")) { openAssistant() }
+        val arr = moreRow(R.drawable.ic_rg_grid, L.t("Sistema i tasti della regia"), L.t("Ordine, colori e grandezza delle scene")) { openArrange() }
+        for (r in listOf(pre, tim, ext, ass, arr)) {
+            moreCard.addView(r, LinearLayout.LayoutParams(-1, -2))
+            Fx.press(r, 0.97f)
+        }
+        moreRows["precheck"] = pre; moreRows["timer"] = tim; moreRows["extras"] = ext; moreRows["assistant"] = ass; moreRows["arrange"] = arr
+    }
+
+    // Titolo e categoria per la barra in alto: si chiedono al PC senza disturbare se non si può
+    private fun askTitle(force: Boolean = false) {
+        val now = System.currentTimeMillis()
+        if (!force && now - titleAskAt < 120_000) return
+        if (!connected || !obsOnline || !can("stream") || Demo.on) return
+        titleAskAt = now
+        quietIds += nextId
+        send(JSONObject().put("cmd", "channel_get"))
+    }
+
+    private fun showTitle(title: String, game: String) {
+        titleMain.text = title.ifEmpty { L.t("Senza titolo") }
+        titleGame.text = game.ifEmpty { L.t("Nessuna categoria") }
     }
 
     // --- ciclo di vita -------------------------------------------------------------------------
@@ -568,6 +715,11 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
                 m.optJSONObject("timer")?.let { WebLayer.timerJson = JSONObject(it.toString()).put("at", stateAt).toString() }
             }
             "result" -> {
+                if (quietIds.remove(m.optInt("id", -1))) {
+                    if (m.optBoolean("ok", true) && m.has("title")) fillChannel(m)
+                    return
+                }
+                if (m.optBoolean("channelSaved")) savedTitle?.let { showTitle(it.first, it.second) }
                 if (!m.optBoolean("ok", true)) {
                     // lo stesso errore una volta sola (spostando col dito arrivano tanti comandi)
                     val err = m.optString("error")
@@ -612,18 +764,8 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
     // --- titolo, categoria e messaggi in chat (li cambia OBS col suo collegamento a Twitch) ----
     private var channelTitle: EditText? = null
     private var channelGame: EditText? = null
-    private var infoButton: MaterialButton? = null
 
-    private fun ensureChannelButton() {
-        if (infoButton != null) return
-        val parent = liveRow.parent as? LinearLayout ?: return
-        val b = MaterialButton(activity, null, com.google.android.material.R.attr.materialButtonOutlinedStyle)
-        b.text = L.t("Titolo, categoria e chat")
-        b.setOnClickListener { openChannel() }
-        parent.addView(b, minOf(parent.indexOfChild(liveRow) + 1, parent.childCount),
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-        infoButton = b
-    }
+    private fun ensureChannelButton() {}
 
     private fun field(hint: String, lines: Int = 1): EditText = EditText(activity).apply {
         this.hint = hint
@@ -640,51 +782,34 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         val box = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; setPadding(48, 16, 48, 0) }
         val title = field(L.t("Titolo della live"), 2)
         val game = field(L.t("Categoria (es. Minecraft)"))
-        val chat = field(L.t("Scrivi un messaggio in chat"), 2)
         box.addView(label("Titolo")); box.addView(title)
         box.addView(label(L.t("Categoria"))); box.addView(game)
         val save = MaterialButton(activity).apply { text = L.t("Salva titolo e categoria") }
         box.addView(save)
-        box.addView(label(L.t("Messaggio in chat"))); box.addView(chat)
-        val sendChat = MaterialButton(activity).apply { text = L.t("Invia in chat") }
-        box.addView(sendChat)
         channelTitle = title
         channelGame = game
         val dlg = AlertDialog.Builder(activity)
-            .setTitle(L.t("Canale"))
+            .setTitle(L.t("Titolo e categoria"))
             .setView(ScrollView(activity).apply { addView(box) })
             .setNegativeButton(L.t("Chiudi"), null)
             .create()
         dlg.setOnDismissListener { channelTitle = null; channelGame = null }
         save.setOnClickListener {
+            savedTitle = title.text.toString().trim() to game.text.toString().trim()
             send(JSONObject().put("cmd", "channel_set").put("title", title.text.toString().trim())
                 .put("game", game.text.toString().trim()))
-        }
-        sendChat.setOnClickListener {
-            val text = chat.text.toString().trim()
-            if (text.isEmpty()) return@setOnClickListener
-            send(JSONObject().put("cmd", "chat_send").put("text", text))
-            chat.setText("")
+            dlg.dismiss()
         }
         dlg.show()
         send(JSONObject().put("cmd", "channel_get"))
     }
 
     // --- timer maratona (lo stesso del plugin) -----------------------------------------------
-    private var timerButton: MaterialButton? = null
+    private var timerButton: View? = null
     private var timerText: TextView? = null
     private var timerPause: MaterialButton? = null
 
-    private fun ensureTimerButton() {
-        if (timerButton != null) return
-        val parent = liveRow.parent as? LinearLayout ?: return
-        val b = MaterialButton(activity, null, com.google.android.material.R.attr.materialButtonOutlinedStyle)
-        b.text = L.t("Timer maratona")
-        b.setOnClickListener { openTimer() }
-        parent.addView(b, minOf(parent.indexOfChild(liveRow) + 2, parent.childCount),
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-        timerButton = b
-    }
+    private fun ensureTimerButton() = ensureMore()
 
     private fun fmtTimer(sec: Double): String {
         val neg = sec < 0
@@ -791,7 +916,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
     }
 
     // --- assistente (Claude sul PC): stessa chat del plugin --------------------------------------
-    private var assistantButton: MaterialButton? = null
+    private var assistantButton: View? = null
     private var assistantLog: TextView? = null
     private var assistantScroll: ScrollView? = null
     private var assistantSend: MaterialButton? = null
@@ -933,26 +1058,14 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
     }
 
     // --- funzioni speciali: pausa d'emergenza, webcam di riserva, chiudere la diretta, stato del PC
-    private var extrasButton: MaterialButton? = null
+    private var extrasButton: View? = null
     private var extrasText: TextView? = null
     private var extrasPause: MaterialSwitch? = null
     private var extrasCam: MaterialSwitch? = null
 
     // «Controlla se sono pronto per andare in live»: i controlli li fa il plugin sul PC (gratis)
 
-    private fun ensurePrecheckButton() {
-        if (precheckButton != null) return
-        val parent = liveRow.parent as? LinearLayout ?: return
-        val b = MaterialButton(activity, null, com.google.android.material.R.attr.materialButtonOutlinedStyle)
-        b.text = L.t("Controlla se sono pronto per la live")
-        b.setOnClickListener {
-            toast(L.t("Controllo in corso sul PC…"))
-            send(JSONObject().put("cmd", "precheck"))
-        }
-        parent.addView(b, minOf(parent.indexOfChild(pauseRow) + 1, parent.childCount),
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-        precheckButton = b
-    }
+    private fun ensurePrecheckButton() = ensureMore()
 
     // --- Interfono: tieni premuto per parlare allo streamer (o agli altri registi) ---------------------
 
@@ -1004,7 +1117,24 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         box.addView(out, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         box.addView(ptt, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(60)))
         box.addView(listen)
-        parent.addView(box, minOf(parent.indexOfChild(pauseRow) + 1, parent.childCount),
+        box.background = roundBg(0x0AFFFFFF, 22, 0x14FFFFFF)
+        box.setPadding(dp(12), dp(12), dp(12), dp(12))
+        for (b in listOf(tgt, out)) {
+            b.insetTop = 0; b.insetBottom = 0
+            b.cornerRadius = dp(14)
+            b.gravity = Gravity.CENTER_VERTICAL or Gravity.START
+            b.setTextColor(0xFFF4F4F7.toInt())
+            b.textSize = 13f
+            b.backgroundTintList = android.content.res.ColorStateList.valueOf(0x0AFFFFFF)
+            b.strokeColor = android.content.res.ColorStateList.valueOf(0x1AFFFFFF)
+            b.layoutParams = LinearLayout.LayoutParams(-1, dp(42)).apply { bottomMargin = dp(8) }
+            Fx.press(b, 0.97f)
+        }
+        ptt.layoutParams = LinearLayout.LayoutParams(-1, dp(64)).apply { topMargin = dp(2) }
+        ptt.cornerRadius = dp(20)
+        ptt.textSize = 16f
+        listen.layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) }
+        parent.addView(box, parent.indexOfChild(icLabel) + 1,
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         icBox = box; icTargetButton = tgt; icPtt = ptt; icListen = listen; icOutButton = out
         renderIntercom()
@@ -1057,7 +1187,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         if (icTarget != "all" && others.none { it.optString("id") == icTarget }) icTarget = "all"
         val name = if (icTarget == "all") L.t("Tutti quelli che ascoltano (${others.count { it.optBoolean("canHear") }})")
         else others.first { it.optString("id") == icTarget }.optString("label")
-        icTargetButton?.text = L.t("Interfono → $name")
+        icTargetButton?.text = dimLabel(L.t("Parli a"), name)
         val ic = st?.optJSONObject("intercom")
         icOutButton?.visibility = if (ic?.optJSONArray("outputs") != null) View.VISIBLE else View.GONE
         if (ic != null) {
@@ -1065,7 +1195,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
             val outs = ic.optJSONArray("outputs")
             val outName = (0 until (outs?.length() ?: 0)).mapNotNull { outs?.optJSONObject(it) }
                 .firstOrNull { it.optString("id") == chosen }?.optString("name")
-            icOutButton?.text = L.t("Uscita sul PC: ") + (outName ?: "nessuna") + if (!ic.optBoolean("canHear")) " (spento)" else ""
+            icOutButton?.text = dimLabel(L.t("Lo streamer sente da"), (outName ?: L.t("nessuna")) + if (!ic.optBoolean("canHear")) L.t(" (spento)") else "")
         }
         val talking = Intercom.isTalking
         val hearing = System.currentTimeMillis() - Intercom.lastAt < 1_500
@@ -1074,8 +1204,24 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
             hearing -> "🎧 ${Intercom.lastFrom} parla"
             else -> L.t("Tieni premuto per parlare")
         }
-        icPtt?.let { paintKey(it, talking, 0xFFFF4D6A.toInt()) }
+        icPtt?.let {
+            // giallo come la bozza; rosso e pulsante mentre parli
+            val c = if (talking) 0xFFFF3B5C.toInt() else 0xFFFFC83D.toInt()
+            it.backgroundTintList = android.content.res.ColorStateList.valueOf(c)
+            it.strokeColor = android.content.res.ColorStateList.valueOf(c)
+            val tc = if (talking) Color.WHITE else 0xFF14110A.toInt()
+            it.setTextColor(tc)
+            it.iconTint = android.content.res.ColorStateList.valueOf(tc)
+            if (talking) Fx.pulse(it) else Fx.stopPulse(it)
+        }
+        icLabel.visibility = box.visibility
         if (st == null) return
+    }
+
+    private fun dimLabel(label: String, value: String): CharSequence = android.text.SpannableStringBuilder().apply {
+        append(label)
+        setSpan(android.text.style.ForegroundColorSpan(0xFF9C9CAC.toInt()), 0, length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        append("  ").append(value)
     }
 
     private fun showPrecheck(items: JSONArray) {
@@ -1120,16 +1266,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         b.show()
     }
 
-    private fun ensureExtrasButton() {
-        if (extrasButton != null) return
-        val parent = liveRow.parent as? LinearLayout ?: return
-        val b = MaterialButton(activity, null, com.google.android.material.R.attr.materialButtonOutlinedStyle)
-        b.text = L.t("Funzioni speciali e stato del PC")
-        b.setOnClickListener { openExtras() }
-        parent.addView(b, minOf(parent.indexOfChild(liveRow) + 4, parent.childCount),
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-        extrasButton = b
-    }
+    private fun ensureExtrasButton() = ensureMore()
 
     private fun pcStatusText(): String {
         val st = state ?: return L.t("OBS non è collegato.")
@@ -1239,17 +1376,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         dlg.show()
     }
 
-    private fun ensureAssistantButton() {
-        assistantButton?.visibility = if (AppConfig.assistant) View.VISIBLE else View.GONE
-        if (assistantButton != null || !AppConfig.assistant) return
-        val parent = liveRow.parent as? LinearLayout ?: return
-        val b = MaterialButton(activity, null, com.google.android.material.R.attr.materialButtonOutlinedStyle)
-        b.text = L.t("Assistente (problemi di OBS)")
-        b.setOnClickListener { openAssistant() }
-        parent.addView(b, minOf(parent.indexOfChild(liveRow) + 3, parent.childCount),
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-        assistantButton = b
-    }
+    private fun ensureAssistantButton() = ensureMore()
 
     private fun assistantSay(text: String) {
         assistantAppend(L.t("Assistente"), text)
@@ -1291,6 +1418,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
     }
 
     private fun fillChannel(m: JSONObject) {
+        showTitle(m.optString("title"), m.optString("game"))
         channelTitle?.let { if (it.text.isEmpty()) it.setText(m.optString("title")) }
         channelGame?.let { if (it.text.isEmpty()) it.setText(m.optString("game")) }
     }
@@ -1322,6 +1450,9 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         feedScroll.visibility = if (showFeed) View.VISIBLE else View.GONE
         controlsScroll.visibility = if (showControls) View.VISIBLE else View.GONE
         chatScroll.visibility = if (showChat) View.VISIBLE else View.GONE
+        chatFrame.visibility = chatScroll.visibility
+        composer.visibility = if (showChat && (c?.own == true || can("chat"))) View.VISIBLE else View.GONE
+        if (!showChat && composer.isOpen) composer.reset()
         viewGroup.visibility = View.VISIBLE
         root.findViewById<View>(R.id.viewChat).visibility = if (chatAllowed) View.VISIBLE else View.GONE
         if (showChat && started && visible && c != null) chatStart(c.login) else chatStop()
@@ -1453,36 +1584,42 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         ensureArrangeButton()
         ensureIntercom()
         renderIntercom()
-        arrangeButton?.visibility = if (ready && can("scenes")) View.VISIBLE else View.GONE
-        precheckButton?.visibility = if (ready && can("stream")) View.VISIBLE else View.GONE
+        moreRows["arrange"]?.visibility = if (ready && can("scenes")) View.VISIBLE else View.GONE
+        moreRows["precheck"]?.visibility = if (ready && can("stream")) View.VISIBLE else View.GONE
         extrasText?.text = pcStatusText()
         state?.let { st ->
             extrasPause?.let { if (it.isChecked != st.optBoolean("emergency")) it.isChecked = st.optBoolean("emergency") }
             extrasCam?.let { if (it.isChecked != st.optBoolean("backupCam")) it.isChecked = st.optBoolean("backupCam") }
         }
-        assistantButton?.visibility = if (ready && can("stream")) View.VISIBLE else View.GONE
-        timerButton?.visibility = if (ready && can("stream")) View.VISIBLE else View.GONE
-        infoButton?.visibility = if (ready && can("stream")) View.VISIBLE else View.GONE
+        moreRows["assistant"]?.visibility = if (ready && can("stream")) View.VISIBLE else View.GONE
+        moreRows["timer"]?.visibility = if (ready && can("stream")) View.VISIBLE else View.GONE
+        moreRows["assistant"]?.visibility = if (ready && can("stream") && AppConfig.assistant) View.VISIBLE else View.GONE
+        moreLabel.visibility = if (ready && moreRows.values.any { it.visibility == View.VISIBLE }) View.VISIBLE else View.GONE
+        moreCard.visibility = moreLabel.visibility
+        titleBar.visibility = if (ready && can("stream")) View.VISIBLE else View.GONE
+        if (titleBar.visibility == View.VISIBLE && visible) askTitle()
         recordButton.visibility = if (can("record")) View.VISIBLE else View.GONE
-        pauseRow.visibility = if (ready && can("pause")) View.VISIBLE else View.GONE
-        state?.let { s2 ->
-            val paused = s2.optBoolean("emergency")
-            regiaPause.text = if (paused) L.t("Riprendi") else L.t("Pausa")
-            paintKey(regiaPause, paused, 0xFFFF9F1A.toInt())
-            val mic = s2.optJSONObject("micMain")
-            val micMuted = mic?.optBoolean("muted") == true
-            regiaMute.isEnabled = !mic?.optString("name").isNullOrEmpty()
-            regiaMute.alpha = if (regiaMute.isEnabled) 1f else 0.4f
-            regiaMute.text = if (micMuted) L.t("Muto") else L.t("Microfono")
-            regiaMute.setIconResource(if (micMuted) R.drawable.ic_mic_off else R.drawable.ic_mic)
-            paintKey(regiaMute, micMuted, 0xFFFF8098.toInt())
+        val showPause = ready && can("pause") && st?.optBoolean("streaming") == true
+        if (showPause && pauseSquare.visibility != View.VISIBLE) { pauseSquare.visibility = View.VISIBLE; Fx.popIn(pauseSquare) }
+        else if (!showPause) pauseSquare.visibility = View.GONE
+        st?.let {
+            val paused = it.optBoolean("emergency")
+            val orange = 0xFFFF9F1A.toInt()
+            pauseSquare.setIconResource(if (paused) R.drawable.ic_music_play else R.drawable.ic_music_playpause)
+            pauseSquare.iconTint = android.content.res.ColorStateList.valueOf(if (paused) 0xFF14110A.toInt() else orange)
+            pauseSquare.backgroundTintList = android.content.res.ColorStateList.valueOf(if (paused) orange else 0x24FF9F1A)
+            pauseSquare.strokeColor = android.content.res.ColorStateList.valueOf(orange)
+            pauseSquare.contentDescription = if (paused) L.t("Riprendi") else L.t("Pausa")
         }
         if (st != null) {
             val live = st.optBoolean("streaming")
-            streamButton.text = if (live) "Ferma diretta" else L.t("Avvia diretta")
+            streamButton.text = if (live) L.t("Termina diretta") else L.t("Avvia diretta")
             streamButton.setBackgroundColor(ContextCompat.getColor(activity, if (live) R.color.pb_live else R.color.pb_purple))
             streamButton.setTextColor(if (live) Color.WHITE else ContextCompat.getColor(activity, R.color.pb_on_yellow))
-            recordButton.text = if (st.optBoolean("recording")) "Ferma registrazione" else L.t("Registra")
+            recordButton.text = if (st.optBoolean("recording")) L.t("Ferma registrazione") else android.text.SpannableStringBuilder("● ").apply {
+                setSpan(android.text.style.ForegroundColorSpan(0xFFFF3B5C.toInt()), 0, 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                append(L.t("Registra"))
+            }
         }
 
         val scenes = st?.optJSONArray("scenes") ?: JSONArray()
@@ -1578,18 +1715,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
     }
 
 
-    private fun ensureArrangeButton() {
-        if (arrangeButton != null) return
-        val parent = scenesBox.parent as? LinearLayout ?: return
-        val b = MaterialButton(activity, null, com.google.android.material.R.attr.borderlessButtonStyle)
-        b.text = L.t("Sistema i tasti della regia")
-        b.isAllCaps = false
-        b.setTextColor(ContextCompat.getColor(activity, R.color.pb_text))
-        b.setOnClickListener { openArrange() }
-        parent.addView(b, parent.indexOfChild(scenesBox) + 1,
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { gravity = android.view.Gravity.END })
-        arrangeButton = b
-    }
+    private fun ensureArrangeButton() = ensureMore()
 
     private fun openArrange() {
         val st = state ?: return
@@ -1710,6 +1836,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
             styleScene(b, name == state?.optString("current"))
             colors.optString(id).takeIf { it.isNotEmpty() }?.let { b.setTextColor(Color.parseColor(it)) }
             b.setOnClickListener { send(JSONObject().put("cmd", "scene").put("name", name)) }
+            Fx.press(b)
             val lp = android.widget.GridLayout.LayoutParams(
                 android.widget.GridLayout.spec(android.widget.GridLayout.UNDEFINED),
                 android.widget.GridLayout.spec(android.widget.GridLayout.UNDEFINED, 1f)
