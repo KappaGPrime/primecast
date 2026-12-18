@@ -97,7 +97,9 @@ jobs:
                       continue
                   problems.append(f"manca la DLL {name}")
                   continue
-              if where.startswith(bin_dir):
+              # funzione per funzione solo per le DLL di OBS; per Qt basta che ci sia la DLL (Qt 6 resta
+              # compatibile, e se mancasse qualcosa OBS non caricherebbe il plugin: lo vede la prova di avvio)
+              if where.startswith(bin_dir) and not low.startswith("qt"):
                   have = exp(where)
                   for imp in e.imports:
                       if imp.name and imp.name.decode() not in have:
