@@ -652,16 +652,24 @@ function bind() {
 		const r = data.reports.byDay.find((x) => x.day === a.dataset.delday);
 		if (!confirm('Cancellare tutte le ' + r.count + ' segnalazioni del ' + dshort(r.day) + ' (' + gb(r.bytes) + ')? Non si possono recuperare.')) return;
 		let n = 0, freed = 0;
+		// riquadro di avanzamento subito visibile, con barra
+		const box = document.createElement('div');
+		box.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.55);display:grid;place-items:center;z-index:50';
+		box.innerHTML = '<div class="card" style="width:min(420px,90vw);background:#15151C"><h2>🗑️ Cancello le segnalazioni del ' + dshort(r.day) + '</h2><div class="meter" style="height:12px"><i id="delBar" style="width:0%"></i></div><div class="small dim" id="delTxt" style="margin-top:8px">0 di ' + r.count + '…</div><div class="small dim" style="margin-top:6px">Non chiudere la pagina finché non finisce.</div></div>';
+		document.body.appendChild(box);
+		const step = () => { $('#delBar').style.width = Math.min(100, (n * 100) / r.count) + '%'; $('#delTxt').textContent = n + ' di ' + r.count + ' (' + gb(freed) + ' liberati)…'; };
 		try {
 			for (let i = 0; i < 50; i++) {
-				toast('Cancello… ' + n + ' di ' + r.count);
+				step();
 				const res = await api('POST', 'reports/delete', { day: r.day });
 				n += res.deleted;
 				freed += res.freed;
 				if (!res.left || !res.deleted) break;
 			}
+			step();
 			toast('Cancellate ' + n + ' segnalazioni, liberati ' + gb(freed) + '.');
 		} catch (err) { toast('Mi sono fermato a ' + n + ': ' + err.message + '. Premi di nuovo la ✕ per continuare.'); }
+		box.remove();
 		storage = null;
 		load();
 	}));
