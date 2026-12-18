@@ -331,6 +331,16 @@ export default {
 		}
 		// Consumo del ponte del telefono, giorno per giorno (per noi: chiave admin)
 		//   GET /v1/admin/relay?days=30   intestazione x-admin: <REPORTS_KEY>
+		// Risultato del controllo settimanale delle versioni nuove di OBS (workflow «Controllo OBS nuovo»)
+		if (parts[1] === 'admin' && parts[2] === 'obscheck' && request.method === 'POST' && request.headers.get('x-admin')) {
+			if (!env.REPORTS_KEY || request.headers.get('x-admin') !== env.REPORTS_KEY) return error(403, 'vietato');
+			const b = await request.json().catch(() => null);
+			if (!b) return error(400, 'non valido');
+			const rec = { tag: String(b.tag || '').slice(0, 40), prerelease: !!b.prerelease, ok: !!b.ok, start: String(b.start || '').slice(0, 40),
+				problems: (Array.isArray(b.problems) ? b.problems : []).slice(0, 30).map((x) => String(x).slice(0, 200)), run: String(b.run || '').slice(0, 300), at: Date.now() };
+			await env.FILES.put('_config/obs-check.json', JSON.stringify(rec));
+			return json({ ok: true });
+		}
 		if (parts[1] === 'admin' && parts[2] === 'relay' && request.method === 'GET' && request.headers.get('x-admin')) {
 			if (!env.REPORTS_KEY || request.headers.get('x-admin') !== env.REPORTS_KEY) return error(403, 'vietato');
 			const days = Math.min(Number(url.searchParams.get('days') || 30), 90);

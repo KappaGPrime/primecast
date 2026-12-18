@@ -337,10 +337,13 @@ export async function adminRoute(request, env, url, parts, user, h) {
 			cloudflare(env),
 		]);
 		const storage = await readUsage(env, '_total');
+		let obsCheck = null;
+		try { const o = await env.FILES.get('_config/obs-check.json'); if (o) obsCheck = JSON.parse(await o.text()); } catch (e) {}
 		return json({
 			days, seen, live, relay, regia, reports, switches, accounts, cloudflare: cf,
 			storage: { bytes: storage || 0 },
 			vps: { configured: !!(env.IRL_HOST && env.IRL_PASS), host: env.IRL_HOST || '' },
+			obsCheck,
 			now: Date.now(),
 		});
 	}
@@ -574,6 +577,18 @@ function render() {
 
 	// VPS
 	h += '<div class="card"><h2>🛰️ VPS del ponte IRL</h2>' + (d.vps.configured ? '<div>Collegata: <code>' + esc(d.vps.host) + '</code></div><div class="small dim" style="margin-top:6px">I numeri della VPS (processore, traffico, live collegate) arrivano qui appena la installiamo.</div>' : '<div class="dim">In attesa di GameHosting: appena c\u2019è la installo e qui compaiono processore, traffico e live collegate.</div>') + '</div>';
+
+	// controllo delle versioni nuove di OBS
+	const oc = d.obsCheck;
+	h += '<div class="card"><h2>🔎 OBS nuovo e plugin</h2>';
+	if (!oc) h += '<div class="dim">Il controllo automatico gira ogni lunedì: qui compare l\u2019ultima versione di OBS provata col plugin.</div>';
+	else {
+		h += '<div><b>OBS ' + esc(oc.tag) + '</b>' + (oc.prerelease ? ' <span class="pill">versione di prova</span>' : '') + ' · ' + new Date(oc.at).toLocaleDateString('it-IT') + '</div>';
+		h += oc.ok ? '<div class="green" style="margin-top:6px">✔ Il plugin funziona con questa versione.</div>'
+			: '<div class="red" style="margin-top:6px">✖ Il plugin ha problemi con questa versione:</div><ul class="small" style="margin:6px 0 0 18px;padding:0">' + oc.problems.map((p) => '<li>' + esc(p) + '</li>').join('') + '</ul>';
+		if (oc.run) h += '<div class="small" style="margin-top:6px"><a href="' + esc(oc.run) + '" target="_blank" style="color:#9DB8FF">Dettagli del controllo</a></div>';
+	}
+	h += '</div>';
 
 	// ponte e regia
 	const usageTable = (rows, title, emoji) => {
