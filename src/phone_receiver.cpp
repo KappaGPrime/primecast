@@ -864,11 +864,31 @@ bool parseSrtUrl(const std::string &url, SrtUrl &u)
 class TsDemux {
 public:
 	std::function<void(const uint8_t *, size_t, int64_t)> onVideo, onAudio; // PTS in ns (-1 se manca)
+	// per il log: cosa sta arrivando
+	uint64_t packets = 0, badSync = 0, videoPes = 0, audioPes = 0;
+	int pmtPid = -1, videoPid = -1, audioPid = -1;
+	std::string streams; // tipi trovati nella PMT
 
 	void feed(const uint8_t *d, size_t n)
 	{
-		for (size_t i = 0; i + 188 <= n; i += 188)
-			packet(d + i);
+		// di solito ogni messaggio SRT porta 7 pacchetti interi; se no si ricompone qui
+		if (rest.empty() && n % 188 == 0 && n && d[0] == 0x47) {
+			for (size_t i = 0; i < n; i += 188)
+				packet(d + i);
+			return;
+		}
+		rest.insert(rest.end(), d, d + n);
+		size_t i = 0;
+		while (i + 188 <= rest.size()) {
+			if (rest[i] != 0x47) {
+				i++;
+				badSync++;
+				continue;
+			}
+			packet(rest.data() + i);
+			i += 188;
+		}
+		rest.erase(rest.begin(), rest.begin() + (std::ptrdiff_t)i);
 	}
 
 private:
@@ -876,14 +896,17 @@ private:
 		std::vector<uint8_t> buf;
 		bool active = false;
 	};
-	int pmtPid = -1, videoPid = -1, audioPid = -1;
 	Pes video, audio;
+	std::vector<uint8_t> rest;
 	int64_t lastPts = -1, wrapAdd = 0;
 
 	void packet(const uint8_t *p)
 	{
-		if (p[0] != 0x47)
+		packets++;
+		if (p[0] != 0x47) {
+			badSync++;
 			return;
+		}
 		bool pusi = (p[1] & 0x40) != 0;
 		int pid = ((p[1] & 0x1F) << 8) | p[2];
 		int afc = (p[3] >> 4) & 3;
@@ -947,6 +970,8 @@ private:
 			int type = s[i];
 			int pid = ((s[i + 1] & 0x1F) << 8) | s[i + 2];
 			size_t esLen = ((size_t)(s[i + 3] & 0x0F) << 8) | s[i + 4];
+			if (streams.size() < 60)
+				streams += std::to_string(type) + "@" + std::to_string(pid) + " ";
 			if (type == 0x1B && videoPid < 0)
 				videoPid = pid;
 			else if (type == 0x0F && audioPid < 0)
@@ -997,6 +1022,10 @@ private:
 		}
 		if (end <= start)
 			return;
+		if (isVideo)
+			videoPes++;
+		else
+			audioPes++;
 		if (isVideo && onVideo)
 			onVideo(b.data() + start, end - start, ptsNs);
 		else if (!isVideo && onAudio)
@@ -1312,18 +1341,39 @@ bool PhoneReceiver::runSrt(const std::string &url, const ReceiverCallbacks &cb, 
 				});
 			};
 			std::vector<char> buf(1500);
-			uint64_t lastData = os_gettime_ns();
+			uint64_t start = os_gettime_ns(), lastData = start, lastLog = start, bytes = 0;
+			obs_log(LOG_INFO, "SRT: collegato a %s:%d", u.host.c_str(), u.port);
+			auto logStats = [&](const char *why) {
+				obs_log(LOG_INFO,
+					"SRT %s: %llu byte, %llu pacchetti TS (%llu fuori posto), PMT %d, flussi [%s], video %d (%llu), audio %d (%llu)",
+					why, (unsigned long long)bytes, (unsigned long long)ts.packets,
+					(unsigned long long)ts.badSync, ts.pmtPid, ts.streams.c_str(), ts.videoPid,
+					(unsigned long long)ts.videoPes, ts.audioPid, (unsigned long long)ts.audioPes);
+			};
 			while (!aborted) {
 				int n = srt.recvmsg(sock, buf.data(), (int)buf.size());
+				uint64_t now = os_gettime_ns();
 				if (n > 0) {
-					lastData = os_gettime_ns();
+					lastData = now;
+					bytes += (uint64_t)n;
 					ts.feed((const uint8_t *)buf.data(), (size_t)n);
-					continue;
-				}
-				if (srt.getsockstate(sock) != PB_SRTS_CONNECTED)
+				} else if (srt.getsockstate(sock) != PB_SRTS_CONNECTED) {
+					logStats("chiuso");
 					break;
-				if (os_gettime_ns() - lastData > 10000000000ULL) {
+				}
+				if (!connectedOk && now - lastLog > 3000000000ULL) {
+					lastLog = now;
+					logStats("in arrivo");
+				}
+				if (now - lastData > 10000000000ULL) {
+					logStats("fermo");
 					error = "SRT: non arriva più niente";
+					break;
+				}
+				// collegato ma senza immagine: non si resta appesi (si ricontrolla il telefono)
+				if (!connectedOk && now - start > 15000000000ULL) {
+					logStats("senza video");
+					error = "SRT: arrivano dati ma non il video";
 					break;
 				}
 			}
