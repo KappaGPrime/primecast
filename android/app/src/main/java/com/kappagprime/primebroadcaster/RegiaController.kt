@@ -371,7 +371,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         page.addView(titleBar, page.indexOfChild(programBox), LinearLayout.LayoutParams(-1, dp(44)).apply { bottomMargin = dp(8) })
 
         // quadratino della Pausa nella riga della diretta
-        liveRow.addView(pauseSquare, LinearLayout.LayoutParams(dp(52), dp(52)).apply { marginStart = dp(8) })
+        (liveRow as LinearLayout).addView(pauseSquare, LinearLayout.LayoutParams(dp(52), dp(52)).apply { marginStart = dp(8) })
         pauseSquare.setOnClickListener {
             send(JSONObject().put("cmd", "emergency").put("on", state?.optBoolean("emergency") != true))
         }
