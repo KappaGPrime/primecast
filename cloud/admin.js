@@ -173,13 +173,48 @@ async function reportsList(env) {
 		if (!m.k) {
 			try {
 				const b = JSON.parse(await (await env.FILES.get(o.key)).text());
-				m = { k: b.kind || '', v: String(b.app || b.version || ''), w: b.login || b.device || b.pc || '', e: String(b.error || b.message || b.text || '').slice(0, 200) };
+				const crash = typeof b.crash === 'string' ? ((b.crash.match(/Unhandled exception: [^\r\n]*/) || [''])[0]) : '';
+				m = { k: b.kind || '', v: String(b.app || b.version || ''), w: b.login || b.device || b.pc || '', e: String(b.error || b.message || b.text || crash || Object.keys(b).slice(0, 6).join(', ')).slice(0, 200) };
 			} catch (e) {}
 		}
 		out.push({ key: o.key, at: Number(o.key.split('/')[1].split('_')[0]), uid: o.key.split('/')[1].split('_')[1] || '', kind: m.k || '', version: m.v || '', who: m.w || '', error: m.e || '' });
 	}
 	const weekAgo = Date.now() - 7 * DAY;
 	return { total: objs.length, week: objs.filter((o) => Number(o.key.split('/')[1].split('_')[0]) > weekAgo).length, latest: out };
+}
+
+// Cosa occupa lo spazio su R2: per utente, per cartella e i file più grandi
+async function storageBreakdown(env, names) {
+	const byOwner = new Map();
+	const big = [];
+	let total = 0, count = 0, cursor;
+	do {
+		const page = await env.FILES.list({ cursor, limit: 1000 });
+		for (const o of page.objects) {
+			total += o.size;
+			count++;
+			const parts = o.key.split('/');
+			const first = parts[0];
+			const isUser = /^[0-9a-f-]{36}$/.test(first);
+			const owner = isUser ? first : first || '(radice)';
+			const folder = isUser ? parts.slice(1, -1).join('/') || '(principale)' : parts.slice(1, -1).join('/') || '';
+			const e = byOwner.get(owner) || { owner, user: isUser, name: isUser ? names.get(first) || '' : '', bytes: 0, files: 0, folders: new Map() };
+			e.bytes += o.size;
+			e.files++;
+			const fd = e.folders.get(folder) || { folder, bytes: 0, files: 0 };
+			fd.bytes += o.size;
+			fd.files++;
+			e.folders.set(folder, fd);
+			byOwner.set(owner, e);
+			if (o.size > 50 * 1048576) big.push({ key: o.key, bytes: o.size, at: o.uploaded ? new Date(o.uploaded).getTime() : 0 });
+		}
+		cursor = page.truncated ? page.cursor : undefined;
+	} while (cursor);
+	big.sort((a, b) => b.bytes - a.bytes);
+	const owners = [...byOwner.values()]
+		.sort((a, b) => b.bytes - a.bytes)
+		.map((e) => ({ ...e, folders: [...e.folders.values()].sort((a, b) => b.bytes - a.bytes).slice(0, 12) }));
+	return { total, count, owners, big: big.slice(0, 40) };
 }
 
 // Numeri veri di Cloudflare (servono CF_API_TOKEN con «Account Analytics: Read» e CF_ACCOUNT_ID)
@@ -285,6 +320,10 @@ export async function adminRoute(request, env, url, parts, user, h) {
 			vps: { configured: !!(env.IRL_HOST && env.IRL_PASS), host: env.IRL_HOST || '' },
 			now: Date.now(),
 		});
+	}
+	if (parts[2] === 'storage' && request.method === 'GET') {
+		const seen = await seenStats(env, 60);
+		return json(await storageBreakdown(env, new Map(seen.users.map((u) => [u.uid, u.name]))));
 	}
 	if (parts[2] === 'report' && request.method === 'GET') {
 		const key = url.searchParams.get('key') || '';
@@ -421,7 +460,7 @@ const dshort = (d) => d.slice(8, 10) + '/' + d.slice(5, 7);
 const PLAT = { twitch: 'Twitch', kick: 'Kick', youtube: 'YouTube', google: 'YouTube' };
 const CLIENT = { app: 'App', plugin: 'Plugin', browser: 'Browser' };
 
-let data = null, days = 14, me = null;
+let data = null, days = 14, me = null, storage = null;
 function meter(label, used, max, unit) {
 	const p = max ? Math.min(100, (used * 100) / max) : 0;
 	const cls = p >= 95 ? 'd' : p >= 80 ? 'w' : '';
@@ -508,6 +547,17 @@ function render() {
 		(isGifted(u.uid) ? '<button class="s" data-ungift="' + esc(u.uid) + '">Togli regalo</button>' : '<button class="s" data-gift="' + esc(u.uid) + '">Regala tutto</button>') + '</td></tr>').join('');
 	h += '</table></div></div>';
 
+	// spazio
+	h += '<div class="card wide"><h2>💾 Cosa occupa lo spazio nel cloud<span class="sp"></span><button id="stBtn">' + (storage ? '↻ Ricalcola' : 'Mostra') + '</button></h2>';
+	if (!storage) h += '<div class="dim">Premi «Mostra» per vedere chi e cosa occupa lo spazio (legge tutti i file, ci mette qualche secondo).</div>';
+	else {
+		h += '<div class="small dim" style="margin-bottom:8px">Totale: ' + gb(storage.total) + ' in ' + fmtN(storage.count) + ' file.</div><div class="row2" style="align-items:start"><div><table><tr><th>Di chi / cartella</th><th>File</th><th>Spazio</th></tr>';
+		h += storage.owners.map((o) => '<tr><td><b>' + esc(o.user ? (o.name || o.owner.slice(0, 8)) : ownerName(o.owner)) + '</b>' + (o.user ? '<div class="dim small">' + esc(o.owner) + '</div>' : '') + '</td><td>' + fmtN(o.files) + '</td><td><b>' + gb(o.bytes) + '</b></td></tr>' +
+			o.folders.filter((f) => f.folder).map((f) => '<tr><td class="small" style="padding-left:22px">' + esc(f.folder) + '</td><td class="small">' + fmtN(f.files) + '</td><td class="small">' + gb(f.bytes) + '</td></tr>').join('')).join('');
+		h += '</table></div><div><div style="font-weight:600;margin-bottom:6px">File più grandi</div>' + (storage.big.length ? '<div class="scroll" style="max-height:360px"><table><tr><th>File</th><th>Spazio</th><th>Caricato</th></tr>' + storage.big.map((b) => '<tr><td class="small" style="word-break:break-all">' + esc(b.key) + '</td><td class="small">' + gb(b.bytes) + '</td><td class="small">' + (b.at ? new Date(b.at).toLocaleDateString('it-IT') : '') + '</td></tr>').join('') + '</table></div>' : '<div class="dim">Nessun file sopra i 50 MB.</div>') + '</div></div>';
+	}
+	h += '</div>';
+
 	// segnalazioni
 	h += '<div class="card wide"><h2>🧯 Crash e segnalazioni <span class="dim small">(' + d.reports.total + ' negli ultimi 90 giorni)</span></h2>';
 	if (!d.reports.latest.length) h += '<div class="dim">Nessuna segnalazione. 🎉</div>';
@@ -536,6 +586,9 @@ function render() {
 	$('#app').innerHTML = h;
 	bind();
 }
+function ownerName(k) {
+	return ({ _reports: 'Segnalazioni dei crash', _seen: 'Ingressi (pannello admin)', _stats: 'Statistiche di ponte e regia', _config: 'Impostazioni', _usage: 'Contatori dello spazio', _live: 'Chi è in diretta' })[k] || k;
+}
 function kindName(k) {
 	return ({ crash_android: 'Crash dell\u2019app', crash: 'Crash del plugin', crash_plugin: 'Crash del plugin', problem: 'Problema segnalato', report: 'Problema segnalato' })[k] || k || '—';
 }
@@ -545,6 +598,10 @@ async function saveAccounts(next, ok) {
 function bind() {
 	document.querySelectorAll('[data-days]').forEach((b) => (b.onclick = () => { days = Number(b.dataset.days); load(); }));
 	$('#reload').onclick = load;
+	$('#stBtn').onclick = async () => {
+		$('#stBtn').textContent = 'Leggo…';
+		try { storage = await api('GET', 'storage'); render(); } catch (e) { toast('Non riesco: ' + e.message); $('#stBtn').textContent = 'Mostra'; }
+	};
 	$('#out').onclick = logout;
 	$('#ufind').oninput = (e) => { const q = e.target.value.trim().toLowerCase(); document.querySelectorAll('#utab tr[data-name]').forEach((r) => (r.style.display = !q || r.dataset.name.includes(q) ? '' : 'none')); };
 	const userOf = (uid) => data.seen.users.find((u) => u.uid === uid) || { uid, name: '' };

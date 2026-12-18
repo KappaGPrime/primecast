@@ -125,6 +125,26 @@ async function userInfo(request, env) {
 	return info;
 }
 
+// Riassunto di un crash di OBS: il tipo di errore e il modulo dove è successo
+function crashSummary(t) {
+	if (typeof t !== 'string' || !t) return '';
+	const ex = (t.match(/Unhandled exception: [^\r\n]*/) || [''])[0];
+	const mod = (t.match(/Fault address: [^\r\n]*\(([^)\r\n]*)\)/) || [, ''])[1];
+	return [ex, mod && mod.split(/[\\/]/).pop()].filter(Boolean).join(' · ') || t.split(/\r?\n/).find((l) => l.trim()) || '';
+}
+const reportMemo = new Map();
+function tooManyReports(id) {
+	const now = Date.now();
+	const r = reportMemo.get(id);
+	if (!r || now - r.since > 3600_000) {
+		if (reportMemo.size > 2000) reportMemo.clear();
+		reportMemo.set(id, { since: now, n: 1 });
+		return false;
+	}
+	r.n++;
+	return r.n > 20;
+}
+
 async function userId(request, env) {
 	const info = await userInfo(request, env);
 	return info ? info.uid : null;
@@ -368,10 +388,12 @@ export default {
 			if (raw.length > (uid === 'anonimo' ? 200_000 : 4_000_000)) return error(413, 'segnalazione troppo grande');
 			let b;
 			try { b = JSON.parse(raw); } catch { return error(400, 'non valida'); }
+			// al massimo 20 segnalazioni all'ora per account (o indirizzo, senza accesso): niente valanghe
+			if (tooManyReports(uid !== 'anonimo' ? uid : request.headers.get('cf-connecting-ip') || 'x')) return error(429, 'troppe segnalazioni');
 			const key = `_reports/${Date.now()}_${uid}_${Math.random().toString(36).slice(2, 8)}.json`;
 			// riassunto nei metadati: il pannello admin elenca le segnalazioni senza aprirle tutte
 			const meta = { k: String(b.kind || '').slice(0, 40), v: String(b.app || b.version || '').slice(0, 30),
-				w: String(b.login || b.device || b.pc || '').slice(0, 60), e: String(b.error || b.message || b.text || '').slice(0, 200) };
+				w: String(b.login || b.device || b.pc || '').slice(0, 60), e: String(b.error || b.message || b.text || crashSummary(b.crash)).slice(0, 200) };
 			await env.FILES.put(key, JSON.stringify({ ...b, uid, at: new Date().toISOString() }), { customMetadata: meta });
 			return json({ ok: true });
 		}
