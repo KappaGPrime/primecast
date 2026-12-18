@@ -86,6 +86,9 @@ object Fx {
             })
         }
         decor.alpha = 0f
+        val a = win.attributes
+        st.dim = if (a.flags and android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND != 0) a.dimAmount else if (st.dim > 0) st.dim else 0f
+        if (st.dim > 0) win.clearFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
         // a ogni apertura (anche della stessa finestra) si aspetta che sia misurata, poi parte la molla
         decor.viewTreeObserver.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
             override fun onPreDraw(): Boolean {
@@ -104,10 +107,14 @@ object Fx {
         var screenX = 0
         var screenY = 0
         var anim: ValueAnimator? = null
+        var layer: View? = null
     }
 
+    // Entrata: una «foto» della finestra vola fluida dal punto toccato (come la chiusura), poi al suo posto
+    // compare la finestra vera. Spostare la finestra vera fotogramma per fotogramma faceva gli scatti.
     private fun popIn(decor: View, st: PopState) {
-        val lp = st.win.attributes
+        val act = activityOf(decor.context)
+        val root = act?.window?.decorView as? android.view.ViewGroup
         val l = IntArray(2); decor.getLocationOnScreen(l)
         st.screenX = l[0]; st.screenY = l[1]
         val cx = l[0] + decor.width / 2f
@@ -115,28 +122,51 @@ object Fx {
         val recent = android.os.SystemClock.uptimeMillis() - touchAt < 1500 && touchX >= 0
         st.dx = if (recent) touchX - cx else 0f
         st.dy = if (recent) touchY - cy else 0f
-        st.dim = if (lp.flags and android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND != 0) lp.dimAmount else 0f
-        val x0 = lp.x
-        val y0 = lp.y
-        val ySign = if (lp.gravity and android.view.Gravity.VERTICAL_GRAVITY_MASK == android.view.Gravity.BOTTOM) -1 else 1
-        decor.pivotX = decor.width / 2f
-        decor.pivotY = decor.height / 2f
-        fun frame(q: Float) {
-            val s = SMALL + (1 - SMALL) * q
-            decor.scaleX = s; decor.scaleY = s
-            val a = st.win.attributes
-            a.x = x0 + (st.dx * (1 - q)).toInt()
-            a.y = y0 + (ySign * st.dy * (1 - q)).toInt()
-            if (st.dim > 0) a.dimAmount = st.dim * q.coerceIn(0f, 1f)
-            st.win.attributes = a
+        fun showReal() {
+            decor.alpha = 1f
+            if (st.dim > 0) { st.win.addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND); st.win.setDimAmount(st.dim) }
         }
-        frame(0f)
-        decor.alpha = 1f
+        val bmp = if (root == null || decor.width <= 0 || decor.height <= 0) null else try {
+            android.graphics.Bitmap.createBitmap(decor.width, decor.height, android.graphics.Bitmap.Config.ARGB_8888).also { decor.draw(android.graphics.Canvas(it)) }
+        } catch (_: Throwable) { null }
+        if (bmp == null || root == null) return showReal()
+        val rl = IntArray(2); root.getLocationOnScreen(rl)
+        val layer = android.widget.FrameLayout(act)
+        val dim = View(act).apply { setBackgroundColor(android.graphics.Color.BLACK); alpha = 0f }
+        layer.addView(dim, android.widget.FrameLayout.LayoutParams(-1, -1))
+        val img = android.widget.ImageView(act).apply {
+            setImageBitmap(bmp)
+            setLayerType(View.LAYER_TYPE_HARDWARE, null)
+            pivotX = decor.width / 2f; pivotY = decor.height / 2f
+            scaleX = SMALL; scaleY = SMALL
+            translationX = st.dx; translationY = st.dy
+        }
+        layer.addView(img, android.widget.FrameLayout.LayoutParams(decor.width, decor.height).apply {
+            leftMargin = l[0] - rl[0]; topMargin = l[1] - rl[1]
+        })
+        root.addView(layer, android.view.ViewGroup.LayoutParams(-1, -1))
+        st.layer = layer
         st.anim?.cancel()
         st.anim = ValueAnimator.ofFloat(0f, 1f).apply {
             duration = 1200
             interpolator = SPRING
-            addUpdateListener { if (decor.isAttachedToWindow) frame(it.animatedValue as Float) }
+            addUpdateListener {
+                val q = it.animatedValue as Float
+                val sc = SMALL + (1 - SMALL) * q
+                img.scaleX = sc; img.scaleY = sc
+                img.translationX = st.dx * (1 - q)
+                img.translationY = st.dy * (1 - q)
+                dim.alpha = st.dim * q.coerceIn(0f, 1f)
+            }
+            addListener(object : android.animation.AnimatorListenerAdapter() {
+                private var cancelled = false
+                override fun onAnimationCancel(animation: android.animation.Animator) { cancelled = true }
+                override fun onAnimationEnd(animation: android.animation.Animator) {
+                    if (!cancelled && decor.isAttachedToWindow) showReal()
+                    // la foto si toglie un fotogramma dopo, quando la finestra vera è già disegnata
+                    decor.postOnAnimation { root.removeView(layer); if (st.layer === layer) st.layer = null }
+                }
+            })
             start()
         }
     }
@@ -144,6 +174,7 @@ object Fx {
     // La finestra è già chiusa: al suo posto una «foto» identica rientra nel punto da cui era uscita
     private fun popOut(decor: View, st: PopState) {
         st.anim?.cancel()
+        st.layer?.let { (it.parent as? android.view.ViewGroup)?.removeView(it); st.layer = null }
         val act = activityOf(decor.context) ?: return
         if (act.isFinishing || act.isDestroyed || decor.width <= 0 || decor.height <= 0) return
         val bmp = try {

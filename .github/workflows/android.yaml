@@ -124,7 +124,16 @@ jobs:
               --notes "Versione di PROVA dal ramo ${GITHUB_REF_NAME}. Non è la versione pubblicata." --target "${GITHUB_SHA}"
           fi
           gh release upload prova PrimeBroadcaster-Android-prova.apk --clobber
+          # copia con data e ora nel nome: sul telefono ogni versione nuova ha un nome diverso
+          # (con lo stesso nome si riapriva per sbaglio il file vecchio rimasto in Download)
+          STAMP=$(TZ=Europe/Rome date +%Y-%m-%d-%H%M)
+          DATED="PrimeBroadcaster-Android-prova-${STAMP}.apk"
+          cp PrimeBroadcaster-Android-prova.apk "$DATED"
+          for old in $(gh release view prova --json assets -q '.assets[].name' | grep '^PrimeBroadcaster-Android-prova-.*\.apk$' || true); do
+            gh release delete-asset prova "$old" -y || true
+          done
+          gh release upload prova "$DATED" --clobber
           # per il controllo degli aggiornamenti dell'app: quale commit c'è dentro l'APK
-          printf '{"sha":"%s","url":"https://github.com/%s/releases/download/prova/PrimeBroadcaster-Android-prova.apk"}' \
-            "${GITHUB_SHA}" "${GITHUB_REPOSITORY}" > app-prova.json
+          printf '{"sha":"%s","url":"https://github.com/%s/releases/download/prova/%s"}' \
+            "${GITHUB_SHA}" "${GITHUB_REPOSITORY}" "${DATED}" > app-prova.json
           gh release upload prova app-prova.json --clobber
