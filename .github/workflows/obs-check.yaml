@@ -42,6 +42,7 @@ jobs:
           $skip = ($last -eq "$($r.tag_name) ok") -and ('${{ inputs.force }}' -ne 'true')
           "skip=$skip" >> $env:GITHUB_OUTPUT
           if ($skip) { Write-Host "Già controllata e andava bene: niente da fare." }
+          $global:LASTEXITCODE = 0  # la prima volta la release «controllo-obs» non c'è ancora: non è un errore
 
       - name: Scarica OBS e il plugin di prova
         if: steps.obs.outputs.skip != 'True'
@@ -114,6 +115,7 @@ jobs:
               f.write("problems<<EOF\n" + "\n".join(problems) + "\nEOF\n")
           '@ | Set-Content check.py -Encoding utf8
           python check.py
+          if ($LASTEXITCODE -ne 0) { throw "controllo delle DLL non riuscito" }
 
       - name: Apri OBS col plugin
         if: steps.obs.outputs.skip != 'True'
@@ -138,6 +140,7 @@ jobs:
           if ($text) { ($text -split "`n" | Select-String "prime-broadcaster|error|Failed" | Select-Object -First 40) | ForEach-Object { $_.Line } }
           "result=$result" >> $env:GITHUB_OUTPUT
           if ($crash) { Get-Content ($crash | Select-Object -First 1).FullName -TotalCount 60 }
+          $global:LASTEXITCODE = 0
 
       - name: Risultato
         if: steps.obs.outputs.skip != 'True'
@@ -154,7 +157,8 @@ jobs:
           $ok = $problems.Count -eq 0
           $state = if ($ok) { "ok" } else { "problema" }
           # per la prossima volta
-          if (-not (gh release view controllo-obs 2>$null)) {
+          gh release view controllo-obs 2>$null | Out-Null
+          if ($LASTEXITCODE -ne 0) {
             gh release create controllo-obs --prerelease --title "Controllo OBS (automatico)" --notes "Ultima versione di OBS controllata col plugin."
           }
           "$tag $state" | Set-Content ultimo.txt -NoNewline
