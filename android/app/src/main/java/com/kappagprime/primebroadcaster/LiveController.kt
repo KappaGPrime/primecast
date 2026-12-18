@@ -867,7 +867,7 @@ class LiveController(
                 .setMessage(L.t("Nella prova non si va in diretta. Entra con Twitch per andare in diretta sul tuo canale."))
                 .setPositiveButton(L.t("Accedi con Twitch")) { _, _ -> activity.findViewById<View>(R.id.loginButton)?.performClick() }
                 .setNegativeButton(L.t("Chiudi"), null)
-                .show()
+                .pop()
             return
         }
         if (isLive()) {
@@ -879,14 +879,14 @@ class LiveController(
                             .setMessage(L.t("Sei sicuro di voler chiudere la live?"))
                             .setPositiveButton(L.t("Chiudi la live")) { _, _ -> Live.stopLive() }
                             .setNegativeButton(L.t("Annulla"), null)
-                            .show()
+                            .pop()
                     } else {
                         toast(L.t("Passo la diretta al PC…"))
                         Live.handoffToPc(activity) { err -> toast(err ?: L.t("Diretta passata a OBS.")) }
                     }
                 }
                 .setNegativeButton(L.t("Annulla"), null)
-                .show()
+                .pop()
             return
         }
         if (Live.phase != Live.Phase.PREVIEW) {
@@ -906,7 +906,7 @@ class LiveController(
                         Live.handoffFromPc(activity, { proceedGo() }) { err -> if (err != null) toast(err) }
                     }
                     .setNegativeButton(L.t("Annulla"), null)
-                    .show()
+                    .pop()
             } else proceedGo()
         }
     }
@@ -955,7 +955,7 @@ class LiveController(
                     startLive(0, null)
                 }
                 .setNegativeButton(L.t("Non partire"), null)
-                .show()
+                .pop()
         }
     }
 
@@ -1249,7 +1249,7 @@ class LiveController(
             view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
             insets
         }
-        dialog.show()
+        dialog.pop()
     }
 
     // Mostra/nasconde gli overlay al volo (anche in diretta): utile per outro, intro, schermate.
@@ -1269,7 +1269,7 @@ class LiveController(
                 edit.invalidate()
             }
             .setPositiveButton(L.t("Chiudi"), null)
-            .show()
+            .pop()
     }
 
     private fun pickWebSources(current: List<PcSource>, onPick: (List<PcSource>) -> Unit) {
@@ -1290,7 +1290,7 @@ class LiveController(
                     AlertDialog.Builder(activity)
                         .setMessage(L.t("Nel cloud non ci sono scene. In OBS, dal pannello Prime Broadcaster, carica la raccolta di scene con i tuoi overlay."))
                         .setPositiveButton("OK", null)
-                        .show()
+                        .pop()
                     return@post
                 }
                 val checked = BooleanArray(list.size) { i -> current.any { it.id == list[i].id } }
@@ -1301,7 +1301,7 @@ class LiveController(
                     .setMultiChoiceItems(labels, checked) { _, i, on -> checked[i] = on }
                     .setPositiveButton("OK") { _, _ -> onPick(list.filterIndexed { i, _ -> checked[i] }) }
                     .setNegativeButton(L.t("Annulla"), null)
-                    .show()
+                    .pop()
             }
         }.start()
     }
@@ -1346,12 +1346,12 @@ class LiveController(
                             .setTitle(L.t("Scegli la categoria"))
                             .setItems(list.map { it.name }.toTypedArray()) { _, i -> onPick(list[i]) }
                             .setNegativeButton(L.t("Annulla"), null)
-                            .show()
+                            .pop()
                     }
                 }.start()
             }
             .setNegativeButton(L.t("Annulla"), null)
-            .show()
+            .pop()
     }
 
     // ---------------------------------------------------------------- stato
@@ -1582,7 +1582,7 @@ class LiveController(
             .setMessage(L.t("Sei sicuro di voler mettere in pausa la live?"))
             .setPositiveButton(L.t("Metti in pausa")) { _, _ -> Live.setPaused(true) }
             .setNegativeButton(L.t("Annulla"), null)
-            .show()
+            .pop()
     }
 
     // LiveFull.Host
@@ -1658,7 +1658,7 @@ class LiveController(
                         showVis()
                         d.dismiss()
                     }
-                    .show()
+                    .pop()
             }
             box.addView(vis, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) })
         }
@@ -1674,7 +1674,7 @@ class LiveController(
                 render()
             }
             .setNegativeButton(L.t("Annulla"), null)
-            .show()
+            .pop()
     }
 
     // Riga delle scene del telefono: tocchi una scena e compaiono le sue fonti.
@@ -1805,7 +1805,7 @@ class LiveController(
                     17 -> lookMenu()
                 }
             }
-            .show()
+            .pop()
     }
 
     // Elenco delle fonti della scena: avanti/indietro (chi sta sopra), rinomina, togli
@@ -1834,14 +1834,14 @@ class LiveController(
                                             list[i] = PcSource(n, src.kind, src.spec, src.collection, url = src.url, w = src.width, h = src.height, scope = src.scope)
                                             saveSceneSources(list)
                                         }
-                                    }.setNegativeButton(L.t("Annulla"), null).show()
+                                    }.setNegativeButton(L.t("Annulla"), null).pop()
                             }
                             else -> { list.removeAt(i); saveSceneSources(list) }
                         }
-                    }.show()
+                    }.pop()
             }
             .setNegativeButton(L.t("Chiudi"), null)
-            .show()
+            .pop()
     }
 
     private fun saveSceneSources(list: List<PcSource>) {
@@ -1924,7 +1924,7 @@ class LiveController(
         AlertDialog.Builder(activity).setTitle(title)
             .setView(LinearLayout(activity).apply { setPadding(dp(20), dp(8), dp(20), 0); addView(input) })
             .setPositiveButton("OK") { _, _ -> done(input.text.toString().toIntOrNull()?.coerceIn(1, 24 * 60) ?: value) }
-            .setNegativeButton(L.t("Annulla"), null).show()
+            .setNegativeButton(L.t("Annulla"), null).pop()
     }
 
     private fun askGoal() {
@@ -1946,7 +1946,7 @@ class LiveController(
                 addToScene(Widgets.subGoal(t.text.toString().trim().ifEmpty { L.t("Obiettivo abbonati") },
                     s.text.toString().toIntOrNull() ?: 0, g.text.toString().toIntOrNull()?.coerceAtLeast(1) ?: 50))
             }
-            .setNegativeButton(L.t("Annulla"), null).show()
+            .setNegativeButton(L.t("Annulla"), null).pop()
     }
 
     private fun askWebLink() {
@@ -1963,7 +1963,7 @@ class LiveController(
                 if (url.startsWith("http")) addToScene(Widgets.web(n.text.toString().trim().ifEmpty { L.t("Pagina web") }, url))
                 else toast(L.t("Il link deve iniziare con https://"))
             }
-            .setNegativeButton(L.t("Annulla"), null).show()
+            .setNegativeButton(L.t("Annulla"), null).pop()
     }
 
     private fun phoneSpec(item: org.json.JSONObject) =
@@ -1985,7 +1985,7 @@ class LiveController(
                 addToScene(PcSource(t.take(20), "text", phoneSpec(item), "telefono", url = System.currentTimeMillis().toString()))
             }
             .setNegativeButton(L.t("Annulla"), null)
-            .show()
+            .pop()
     }
 
     // Cestino: toglie la fonte dalla scena attuale (chat e alert dell'app si spengono)
@@ -2014,7 +2014,7 @@ class LiveController(
                 edit.invalidate()
             }
             .setNegativeButton(L.t("Annulla"), null)
-            .show()
+            .pop()
     }
 
     private fun applyScene() {
@@ -2059,7 +2059,7 @@ class LiveController(
                     else -> confirmDelete(sc, all)
                 }
             }
-            .show()
+            .pop()
     }
 
     private fun confirmDelete(sc: PhoneScene, all: MutableList<PhoneScene>) {
@@ -2075,7 +2075,7 @@ class LiveController(
                 applyScene()
             }
             .setNegativeButton(L.t("Annulla"), null)
-            .show()
+            .pop()
     }
 
     private fun askName(current: String, done: (String) -> Unit) {
@@ -2086,7 +2086,7 @@ class LiveController(
             .setView(box)
             .setPositiveButton("OK") { _, _ -> input.text.toString().trim().takeIf { it.isNotEmpty() }?.let(done) }
             .setNegativeButton(L.t("Annulla"), null)
-            .show()
+            .pop()
     }
 
     private fun addScene(name: String, sources: List<PcSource>) {
@@ -2163,9 +2163,9 @@ class LiveController(
                         AlertDialog.Builder(activity).setTitle(L.t("Quali avvisi"))
                             .setMultiChoiceItems(kindNames, checked) { _, k, on -> checked[k] = on }
                             .setPositiveButton(L.t("Salva")) { _, _ -> save() }
-                            .setNegativeButton(L.t("Annulla"), null).show()
-                    }.show()
-            }.show()
+                            .setNegativeButton(L.t("Annulla"), null).pop()
+                    }.pop()
+            }.pop()
     }
 
     private fun copyObsScene() {
@@ -2193,10 +2193,10 @@ class LiveController(
                             msg.append(L.t("\nNon disponibili sul telefono (catture del gioco, finestre, schermo, file rimasti solo sul PC):\n"))
                             sc.skipped.forEach { msg.append("• ").append(it).append('\n') }
                         }
-                        AlertDialog.Builder(activity).setMessage(msg.toString()).setPositiveButton("OK", null).show()
+                        AlertDialog.Builder(activity).setMessage(msg.toString()).setPositiveButton("OK", null).pop()
                     }
                     .setNegativeButton(L.t("Annulla"), null)
-                    .show()
+                    .pop()
             }
         }.start()
     }

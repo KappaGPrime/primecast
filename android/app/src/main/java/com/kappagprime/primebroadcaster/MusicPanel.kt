@@ -291,7 +291,7 @@ class MusicPanel(private val activity: AppCompatActivity, private val send: (JSO
         }
         sheet = dlg
         paint()
-        dlg.show()
+        dlg.pop()
         main.post(tick)
         // la copertina entra con uno zoom morbido
         big.scaleX = 0.82f; big.scaleY = 0.82f; big.alpha = 0f

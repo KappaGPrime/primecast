@@ -369,13 +369,15 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         titleBar.setOnClickListener {
             // la finestra esce dal centro della barra
             val l = IntArray(2); titleBar.getLocationOnScreen(l)
-            PopWindows.touchX = l[0] + titleBar.width / 2f
-            PopWindows.touchY = l[1] + titleBar.height / 2f
-            PopWindows.touchAt = android.os.SystemClock.uptimeMillis()
+            Fx.touchX = l[0] + titleBar.width / 2f
+            Fx.touchY = l[1] + titleBar.height / 2f
+            Fx.touchAt = android.os.SystemClock.uptimeMillis()
             openChannel()
         }
         Fx.press(titleBar, 0.97f)
-        page.addView(titleBar, page.indexOfChild(programBox), LinearLayout.LayoutParams(-1, dp(44)).apply { bottomMargin = dp(8) })
+        (programBox.parent as? ViewGroup)?.let { pp -> // col telefono girato l'anteprima sta nella colonna di sinistra
+            pp.addView(titleBar, pp.indexOfChild(programBox), LinearLayout.LayoutParams(-1, dp(44)).apply { bottomMargin = dp(8) })
+        }
 
         // quadratino della Pausa nella riga della diretta
         (liveRow as LinearLayout).addView(pauseSquare, LinearLayout.LayoutParams(dp(52), dp(52)).apply { marginStart = dp(8) })
@@ -547,7 +549,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
                 .setItems(names.toTypedArray()) { _, which ->
                     if (which == channels.size) logout() else selectChannel(channels[which])
                 }
-                .show()
+                .pop()
         }
     }
 
@@ -876,7 +878,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
             dlg.dismiss()
         }
         dlg.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
-        dlg.show()
+        dlg.pop()
         dlg.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         // si vede subito quello che c'è adesso (poi arriva quello fresco dal PC)
         if (titleMain.text.isNotEmpty() && titleMain.text != L.t("Senza titolo")) title.setText(titleMain.text)
@@ -964,7 +966,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
             .setNegativeButton(L.t("Chiudi"), null)
             .create()
         dlg.setOnDismissListener { timerText = null; timerPause = null }
-        dlg.show()
+        dlg.pop()
         renderTimer()
     }
 
@@ -1235,7 +1237,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
                 if (o != null && !o.optBoolean("canHear")) toast(L.t("${o.optString("label")} ora non può ascoltare: ${o.optString("why").ifEmpty { "non ascolta" }}."))
                 else { icTarget = ids[i]; renderIntercom() }
             }
-            .show()
+            .pop()
     }
 
     private fun chooseIcOutput() {
@@ -1256,7 +1258,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
                 if (o != null && o.optBoolean("live")) toast(L.t("Quell'uscita è catturata da OBS: la voce andrebbe in diretta."))
                 else send(JSONObject().put("cmd", "ic_output").put("id", o?.optString("id") ?: ""))
             }
-            .show()
+            .pop()
     }
 
     private fun renderIntercom() {
@@ -1343,7 +1345,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
                 L.t("Ho fatto il controllo prima della live. Spiegami in modo semplice cosa non va e come lo sistemo, partendo dai problemi rossi:\n\n$lines")))
             toast(L.t("Domanda mandata all'assistente sul PC: la risposta arriva nella scheda Assistente."))
         }
-        b.show()
+        b.pop()
     }
 
     private fun ensureExtrasButton() = ensureMore()
@@ -1437,7 +1439,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
                 AlertDialog.Builder(activity)
                     .setMessage(L.t("Chiudere la diretta su OBS adesso?"))
                     .setPositiveButton(L.t("Chiudi la diretta")) { _, _ -> send(JSONObject().put("cmd", "stream").put("on", false)) }
-                    .setNegativeButton(L.t("Annulla"), null).show()
+                    .setNegativeButton(L.t("Annulla"), null).pop()
             }
         }
         box.addView(stop)
@@ -1453,7 +1455,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
             .setNegativeButton(L.t("Chiudi"), null)
             .create()
         dlg.setOnDismissListener { extrasText = null; extrasPause = null; extrasCam = null }
-        dlg.show()
+        dlg.pop()
     }
 
     private fun ensureAssistantButton() = ensureMore()
@@ -1494,7 +1496,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
             .setNegativeButton(L.t("Chiudi"), null)
             .create()
         dlg.setOnDismissListener { assistantLog = null; assistantScroll = null; assistantSend = null }
-        dlg.show()
+        dlg.pop()
     }
 
     private fun fillChannel(m: JSONObject) {
@@ -1890,7 +1892,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
                 socket?.send(JSONObject().put("t", "layout_set").put("collection", coll).put("layout", JSONObject()).toString())
             }
             .setNegativeButton(L.t("Annulla"), null)
-            .show()
+            .pop()
     }
 
     private fun buildScenes(scenes: JSONArray, layout: JSONObject) {
@@ -1986,7 +1988,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
                         send(JSONObject().put("cmd", "timer").put("action", "add_source").put("what", what[i]))
                     }
                     .setNegativeButton(L.t("Annulla"), null)
-                    .show()
+                    .pop()
             }
             itemsBox.addView(add, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) })
         }
@@ -2041,7 +2043,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
             .setView(scroll)
             .setPositiveButton(L.t("Chiudi"), null)
             .setOnDismissListener { propsBox = null; propsSource = "" }
-            .show()
+            .pop()
         send(JSONObject().put("cmd", "props").put("source", source))
     }
 
@@ -2097,7 +2099,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
                         val labels = Array(items.length()) { items.getJSONObject(it).optString("label") }
                         AlertDialog.Builder(activity).setTitle(label).setItems(labels) { _, which ->
                             setProp(p, items.getJSONObject(which).opt("value") ?: "")
-                        }.show()
+                        }.pop()
                     }
                     box.addView(b)
                 }
@@ -2185,7 +2187,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
                     val o = list.getJSONObject(which)
                     editMember(o.optString("member_login"), o.optJSONObject("perms") ?: JSONObject())
                 }
-                b.show()
+                b.pop()
             }
         }.start()
     }
@@ -2238,7 +2240,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         if (login != null) b.setNeutralButton(L.t("Rimuovi")) { _, _ ->
             confirm(L.t("Togliere a $login la regia del tuo canale?"), L.t("Rimuovi")) { removeMember(login) }
         }
-        b.show()
+        b.pop()
     }
 
     private fun saveMember(login: String, p: JSONObject) {
@@ -2303,7 +2305,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
             .setMessage(message)
             .setPositiveButton(yes) { _, _ -> action() }
             .setNegativeButton(L.t("Annulla"), null)
-            .show()
+            .pop()
     }
 
     private fun toast(s: String) = Toast.makeText(activity, s, Toast.LENGTH_LONG).show()

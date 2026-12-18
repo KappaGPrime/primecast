@@ -45,7 +45,7 @@ object Updater {
                     .setMessage(L.t("C'è una versione nuova di Prime Broadcaster. Aggiorno adesso?"))
                     .setPositiveButton(L.t("Aggiorna")) { _, _ -> download(activity, url) }
                     .setNegativeButton(L.t("Più tardi"), null)
-                    .show()
+                    .pop()
             }
         }.start()
     }
@@ -83,7 +83,7 @@ object Updater {
                     activity.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${activity.packageName}")))
                 }
                 .setNegativeButton(L.t("Annulla"), null)
-                .show()
+                .pop()
             return
         }
         val uri = FileProvider.getUriForFile(activity, "${activity.packageName}.updates", apk)

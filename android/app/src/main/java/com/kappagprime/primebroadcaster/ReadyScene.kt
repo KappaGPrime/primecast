@@ -126,7 +126,7 @@ class ReadyScene(private val activity: AppCompatActivity, private val host: Host
         }
         sheet.setContentView(box)
         sheet.window?.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)?.setBackgroundColor(Color.TRANSPARENT)
-        sheet.show()
+        sheet.pop()
     }
 
     // ================================================================ Scena pronta
@@ -720,7 +720,7 @@ class ReadyScene(private val activity: AppCompatActivity, private val host: Host
             v.setPadding(b.left, b.top, b.right, b.bottom)
             insets
         }
-        dialog.show()
+        dialog.pop()
     }
 
     private fun toast(msg: String) = android.widget.Toast.makeText(activity, msg, android.widget.Toast.LENGTH_LONG).show()
@@ -745,7 +745,7 @@ class ReadyScene(private val activity: AppCompatActivity, private val host: Host
                     .setPositiveButton("OK") { _, _ ->
                         val mins = m.text.toString().toIntOrNull()?.coerceIn(1, 24 * 60) ?: 10
                         done({ Widgets.countdown(mins) }, "%02d:%02d:00".format(mins / 60, mins % 60), null)
-                    }.setNegativeButton(L.t("Annulla"), null).show()
+                    }.setNegativeButton(L.t("Annulla"), null).pop()
             }
             "text" -> {
                 val t = input(L.t("Scritta da mostrare"))
@@ -753,7 +753,7 @@ class ReadyScene(private val activity: AppCompatActivity, private val host: Host
                     .setPositiveButton("OK") { _, _ ->
                         val s = t.text.toString().trim()
                         if (s.isNotEmpty()) done({ Widgets.customText(s) }, s, null)
-                    }.setNegativeButton(L.t("Annulla"), null).show()
+                    }.setNegativeButton(L.t("Annulla"), null).pop()
             }
             "goal" -> {
                 val title = input(L.t("Titolo"), L.t("Obiettivo abbonati"))
@@ -765,7 +765,7 @@ class ReadyScene(private val activity: AppCompatActivity, private val host: Host
                         val s = start.text.toString().toIntOrNull() ?: 0
                         val g = target.text.toString().toIntOrNull()?.coerceAtLeast(1) ?: 50
                         done({ Widgets.subGoal(tt, s, g) }, "$tt|$s / $g", null)
-                    }.setNegativeButton(L.t("Annulla"), null).show()
+                    }.setNegativeButton(L.t("Annulla"), null).pop()
             }
             "web" -> {
                 val n = input(L.t("Nome (es. Sub goal di StreamElements)"))
@@ -775,7 +775,7 @@ class ReadyScene(private val activity: AppCompatActivity, private val host: Host
                         val url = u.text.toString().trim()
                         if (url.startsWith("http")) done({ Widgets.web(n.text.toString().trim().ifEmpty { L.t("Pagina web") }, url) }, "", null)
                         else toast(L.t("Il link deve iniziare con https://"))
-                    }.setNegativeButton(L.t("Annulla"), null).show()
+                    }.setNegativeButton(L.t("Annulla"), null).pop()
             }
             "image" -> host.pickImage { src ->
                 val path = src.spec?.optJSONArray("items")?.optJSONObject(0)?.optString("src")?.removePrefix("file://")

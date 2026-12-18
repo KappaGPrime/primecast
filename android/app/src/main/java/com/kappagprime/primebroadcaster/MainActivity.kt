@@ -34,22 +34,11 @@ class MainActivity : AppCompatActivity() {
         super.onRestoreInstanceState(savedInstanceState)
     }
 
-    // Finestre che escono a molla dal punto toccato (PopWindows): si ricorda dove si tocca lo schermo
-    private var popWindows: PopWindows? = null
-
-    override fun getSystemService(name: String): Any? {
-        val s = super.getSystemService(name)
-        if (name == WINDOW_SERVICE && s is android.view.WindowManager) {
-            return popWindows ?: PopWindows(s).also { popWindows = it }
-        }
-        return s
-    }
-
     override fun dispatchTouchEvent(e: android.view.MotionEvent): Boolean {
         if (e.actionMasked == android.view.MotionEvent.ACTION_DOWN || e.actionMasked == android.view.MotionEvent.ACTION_UP) {
-            PopWindows.touchX = e.rawX
-            PopWindows.touchY = e.rawY
-            PopWindows.touchAt = android.os.SystemClock.uptimeMillis()
+            Fx.touchX = e.rawX
+            Fx.touchY = e.rawY
+            Fx.touchAt = android.os.SystemClock.uptimeMillis()
         }
         return super.dispatchTouchEvent(e)
     }
@@ -181,7 +170,7 @@ class MainActivity : AppCompatActivity() {
                         .setPrimaryClip(android.content.ClipData.newPlainText("errore", trace))
                 }
                 .setNegativeButton(L.t("Chiudi"), null)
-                .show()
+                .pop()
         }
         accountText = findViewById(R.id.accountText)
         loginButton = findViewById(R.id.loginButton)
@@ -345,7 +334,7 @@ class MainActivity : AppCompatActivity() {
                         home.accountChanged()
                     }
                     .setNegativeButton(L.t("Annulla"), null)
-                    .show()
+                    .pop()
             } else startLogin(Platform.TWITCH)
         }
 
@@ -428,7 +417,7 @@ class MainActivity : AppCompatActivity() {
                 regia.accountChanged()
             }
             .setNegativeButton(L.t("Chiudi"), null)
-            .show()
+            .pop()
     }
 
     private fun colored(text: String, color: Int): CharSequence =
@@ -448,7 +437,7 @@ class MainActivity : AppCompatActivity() {
                 if (i == 0) loginButton.performClick() else askAccountDeletion()
             }
             .setNegativeButton(L.t("Chiudi"), null)
-            .show()
+            .pop()
     }
 
     // Cancellazione dell'account e di tutti i dati: si manda la richiesta all'assistenza (entro 30 giorni)
@@ -468,7 +457,7 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             .setNegativeButton(L.t("Annulla"), null)
-            .show()
+            .pop()
     }
 
     // Interruttori del server: aggiornamento obbligatorio e avvisi per tutti
@@ -490,7 +479,7 @@ class MainActivity : AppCompatActivity() {
                     startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url)))
                     finish()
                 }
-                .show()
+                .pop()
             return
         }
         val msg = AppConfig.message
@@ -501,7 +490,7 @@ class MainActivity : AppCompatActivity() {
                 .setTitle(L.t("Avviso"))
                 .setMessage(msg)
                 .setPositiveButton("OK", null)
-                .show()
+                .pop()
         }
     }
 

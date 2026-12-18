@@ -584,7 +584,7 @@ class LiveFull(private val activity: AppCompatActivity, container: ViewGroup, pr
             .setMessage(L.t("Sei sicuro di voler mettere in pausa la live?"))
             .setPositiveButton(L.t("Metti in pausa")) { _, _ -> Live.setPaused(true) }
             .setNegativeButton(L.t("Annulla"), null)
-            .show()
+            .pop()
     }
 
     private fun onStop() {
@@ -596,7 +596,7 @@ class LiveFull(private val activity: AppCompatActivity, container: ViewGroup, pr
             .setMessage(L.t("Sei sicuro di voler chiudere la live?"))
             .setPositiveButton(L.t("Chiudi la live")) { _, _ -> Live.stopLive() }
             .setNegativeButton(L.t("Annulla"), null)
-            .show()
+            .pop()
     }
 
     // ---------------------------------------------------------------- lenti
@@ -639,7 +639,7 @@ class LiveFull(private val activity: AppCompatActivity, container: ViewGroup, pr
         val b = AlertDialog.Builder(activity).setTitle(L.t("Ultimi avvisi"))
         if (items.isEmpty()) b.setMessage(L.t("Nessun avviso per ora: qui trovi follow, abbonamenti, bit, raid e donazioni appena arrivano."))
         else b.setItems(items.toTypedArray(), null)
-        b.setPositiveButton(L.t("Chiudi"), null).show()
+        b.setPositiveButton(L.t("Chiudi"), null).pop()
     }
 
     // ---------------------------------------------------------------- luminosità e messa a fuoco
@@ -720,7 +720,7 @@ class LiveFull(private val activity: AppCompatActivity, container: ViewGroup, pr
                 cam.setFocus(true, 0f)
             }
             .setPositiveButton(L.t("Chiudi"), null)
-            .show()
+            .pop()
         showKeys(true)
     }
 }
