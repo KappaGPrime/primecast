@@ -77,38 +77,27 @@ object Fx {
         win.setWindowAnimations(0)
         d.show()
         val decor = win.decorView
-        if (decor.getTag(R.id.fx_pop) != null) { // già preparata (riaperta): ripete solo l'entrata
-            (decor.getTag(R.id.fx_pop) as PopState).pending = true
-            decor.alpha = 0f
-            return
+        val st = (decor.getTag(R.id.fx_pop) as? PopState) ?: PopState(win).also { s0 ->
+            decor.setTag(R.id.fx_pop, s0)
+            // una volta sola per finestra: quando si chiude, rientra nel punto da cui è uscita
+            decor.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+                override fun onViewAttachedToWindow(v: View) {}
+                override fun onViewDetachedFromWindow(v: View) { popOut(decor, s0) }
+            })
         }
-        val st = PopState(win)
-        decor.setTag(R.id.fx_pop, st)
-        st.pending = true
         decor.alpha = 0f
+        // a ogni apertura (anche della stessa finestra) si aspetta che sia misurata, poi parte la molla
         decor.viewTreeObserver.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
             override fun onPreDraw(): Boolean {
-                if (!decor.isAttachedToWindow) return true
-                if (st.pending) {
-                    st.pending = false
-                    popIn(decor, st)
-                    return false
-                }
-                if (st.anim?.isRunning != true) {
-                    val l = IntArray(2); decor.getLocationOnScreen(l)
-                    st.screenX = l[0]; st.screenY = l[1]
-                }
-                return true
+                decor.viewTreeObserver.removeOnPreDrawListener(this)
+                if (!decor.isAttachedToWindow) { decor.alpha = 1f; return true }
+                popIn(decor, st)
+                return false
             }
-        })
-        decor.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
-            override fun onViewAttachedToWindow(v: View) {}
-            override fun onViewDetachedFromWindow(v: View) { popOut(decor, st) }
         })
     }
 
     private class PopState(val win: android.view.Window) {
-        var pending = false
         var dx = 0f
         var dy = 0f
         var dim = 0f
