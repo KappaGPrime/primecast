@@ -164,8 +164,18 @@ export async function statsByDay(env, kind, days) {
 }
 
 // giorno in ora italiana (AAAA-MM-GG)
+// (calcolo a mano dell'ora legale: Intl su migliaia di file supera il tempo di calcolo del piano gratuito)
+function lastSundayUtc(y, m) {
+	const d = new Date(Date.UTC(y, m + 1, 0, 1));
+	d.setUTCDate(d.getUTCDate() - d.getUTCDay());
+	return d.getTime();
+}
+const dstCache = {};
 function romeDay(ms) {
-	return new Date(ms).toLocaleDateString('sv-SE', { timeZone: 'Europe/Rome' });
+	const y = new Date(ms).getUTCFullYear();
+	const r = dstCache[y] || (dstCache[y] = [lastSundayUtc(y, 2), lastSundayUtc(y, 9)]);
+	const off = ms >= r[0] && ms < r[1] ? 2 : 1;
+	return new Date(ms + off * 3600000).toISOString().slice(0, 10);
 }
 
 async function reportsList(env) {
@@ -351,11 +361,12 @@ export async function adminRoute(request, env, url, parts, user, h) {
 		const day = String(b.day || '');
 		if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return error(400, 'giorno non valido');
 		const objs = await listAll(env, '_reports/', 20000);
-		const del = objs.filter((o) => romeDay(Number(o.key.split('/')[1].split('_')[0])) === day);
-		for (let i = 0; i < del.length; i += 1000) await env.FILES.delete(del.slice(i, i + 1000).map((o) => o.key));
+		const all = objs.filter((o) => romeDay(Number(o.key.split('/')[1].split('_')[0])) === day);
+		const del = all.slice(0, 1000); // 1000 per volta: il pannello ripete da solo finché non sono finite
+		if (del.length) await env.FILES.delete(del.map((o) => o.key));
 		const freed = del.reduce((a, o) => a + (o.size || 0), 0);
-		await h.addTotal(env, -freed);
-		return json({ deleted: del.length, freed });
+		if (freed) await h.addTotal(env, -freed);
+		return json({ deleted: del.length, freed, left: all.length - del.length });
 	}
 	// Cancella un file di un utente (solo nelle cartelle degli utenti)
 	if (parts[2] === 'files' && parts[3] === 'delete' && request.method === 'POST') {
@@ -640,7 +651,19 @@ function bind() {
 		e.preventDefault();
 		const r = data.reports.byDay.find((x) => x.day === a.dataset.delday);
 		if (!confirm('Cancellare tutte le ' + r.count + ' segnalazioni del ' + dshort(r.day) + ' (' + gb(r.bytes) + ')? Non si possono recuperare.')) return;
-		try { const res = await api('POST', 'reports/delete', { day: r.day }); toast('Cancellate ' + res.deleted + ' segnalazioni, liberati ' + gb(res.freed) + '.'); storage = null; load(); } catch (err) { toast('Non riesco: ' + err.message); }
+		let n = 0, freed = 0;
+		try {
+			for (let i = 0; i < 50; i++) {
+				toast('Cancello… ' + n + ' di ' + r.count);
+				const res = await api('POST', 'reports/delete', { day: r.day });
+				n += res.deleted;
+				freed += res.freed;
+				if (!res.left || !res.deleted) break;
+			}
+			toast('Cancellate ' + n + ' segnalazioni, liberati ' + gb(freed) + '.');
+		} catch (err) { toast('Mi sono fermato a ' + n + ': ' + err.message + '. Premi di nuovo la ✕ per continuare.'); }
+		storage = null;
+		load();
 	}));
 	document.querySelectorAll('[data-delfile]').forEach((b) => (b.onclick = async () => {
 		const f = storage.big[Number(b.dataset.delfile)];
