@@ -394,7 +394,16 @@ export default {
 			// riassunto nei metadati: il pannello admin elenca le segnalazioni senza aprirle tutte
 			const meta = { k: String(b.kind || '').slice(0, 40), v: String(b.app || b.version || '').slice(0, 30),
 				w: String(b.login || b.device || b.pc || '').slice(0, 60), e: String(b.error || b.message || b.text || crashSummary(b.crash)).slice(0, 200) };
-			await env.FILES.put(key, JSON.stringify({ ...b, uid, at: new Date().toISOString() }), { customMetadata: meta });
+			// anche le segnalazioni contano nello spazio: vicino al limite si tengono senza i log lunghi
+			let text = JSON.stringify({ ...b, uid, at: new Date().toISOString() });
+			const limit = Number(env.TOTAL_LIMIT || 0);
+			if (limit && (await totalUsage(env)) + text.length > limit * 0.97) {
+				const slim = {};
+				for (const [k, v] of Object.entries(b)) slim[k] = typeof v === 'string' && v.length > 4000 ? v.slice(0, 4000) + '\n[…tagliato: spazio del cloud quasi pieno]' : v;
+				text = JSON.stringify({ ...slim, uid, at: new Date().toISOString() });
+			}
+			await env.FILES.put(key, text, { customMetadata: meta });
+			await writeUsage(env, '_total', (await totalUsage(env)) + text.length);
 			return json({ ok: true });
 		}
 
@@ -669,7 +678,16 @@ export default {
 				const old = await env.FILES.head(key);
 				await mp.complete(body.parts || []);
 				const now = await env.FILES.head(key);
-				await addUsage(env, uid, (now ? now.size : 0) - (old ? old.size : 0));
+				const delta = (now ? now.size : 0) - (old ? old.size : 0);
+				// controllo anche alla fine: più caricamenti insieme (o una misura dichiarata sbagliata)
+				// non devono poter superare i limiti
+				const over = delta > 0 ? await checkSpace(env, delta, uid) : null;
+				if (over) {
+					await env.FILES.delete(key);
+					if (old) await addUsage(env, uid, -old.size);
+					return over;
+				}
+				await addUsage(env, uid, delta);
 				return json({ ok: true, ...(await usageInfo(env, uid)) });
 			}
 			if (request.method === 'DELETE') {
