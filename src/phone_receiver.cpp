@@ -1343,6 +1343,11 @@ bool PhoneReceiver::runSrt(const std::string &url, const ReceiverCallbacks &cb, 
 			std::vector<char> buf(1500);
 			uint64_t start = os_gettime_ns(), lastData = start, lastLog = start, bytes = 0;
 			obs_log(LOG_INFO, "SRT: collegato a %s:%d", u.host.c_str(), u.port);
+			FILE *dump = nullptr;
+			if (char *p = os_get_config_path_ptr("obs-studio/logs/prime-irl-arrivo.ts")) {
+				dump = os_fopen(p, "wb");
+				bfree(p);
+			}
 			auto logStats = [&](const char *why) {
 				obs_log(LOG_INFO,
 					"SRT %s: %llu byte, %llu pacchetti TS (%llu fuori posto), PMT %d, flussi [%s], video %d (%llu), audio %d (%llu)",
@@ -1356,6 +1361,9 @@ bool PhoneReceiver::runSrt(const std::string &url, const ReceiverCallbacks &cb, 
 				if (n > 0) {
 					lastData = now;
 					bytes += (uint64_t)n;
+					// copia dei primi MB nella cartella dei log di OBS, per capire cosa arriva se il video non parte
+					if (dump && bytes <= 4u * 1024 * 1024)
+						fwrite(buf.data(), 1, (size_t)n, dump);
 					ts.feed((const uint8_t *)buf.data(), (size_t)n);
 				} else if (srt.getsockstate(sock) != PB_SRTS_CONNECTED) {
 					logStats("chiuso");
@@ -1377,6 +1385,8 @@ bool PhoneReceiver::runSrt(const std::string &url, const ReceiverCallbacks &cb, 
 					break;
 				}
 			}
+			if (dump)
+				fclose(dump);
 		}
 	}
 	srt.close(sock);
