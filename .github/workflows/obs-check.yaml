@@ -175,4 +175,4 @@ jobs:
             Write-Host $text
             exit 1
           }
-          Write-Host "OBS $tag: tutto a posto (avvio: $run)."
+          Write-Host "OBS ${tag}: tutto a posto (avvio: $run)."
