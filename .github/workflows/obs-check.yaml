@@ -1,0 +1,171 @@
+name: Controllo OBS nuovo 🔎
+# Una volta a settimana guarda se è uscita una versione nuova di OBS (anche di prova). Se sì, ci prova
+# sopra il plugin di prova: controlla che le DLL e le funzioni che il plugin usa ci siano ancora e
+# apre OBS col plugin per vedere che si carichi senza crash. Se qualcosa non va: segnalazione su GitHub
+# (arriva per mail) e riga rossa nel pannello admin. Se non è uscito niente si ferma in pochi secondi.
+on:
+  schedule:
+    - cron: '17 6 * * 1' # lunedì mattina
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Controlla anche se la versione è già stata controllata
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  issues: write
+
+jobs:
+  check:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Ultima versione di OBS
+        id: obs
+        shell: pwsh
+        run: |
+          $rel = gh api "repos/obsproject/obs-studio/releases?per_page=10" | ConvertFrom-Json
+          $r = $rel | Where-Object { -not $_.draft } | Select-Object -First 1
+          $asset = $r.assets | Where-Object { $_.name -match 'Windows.*x64.*\.zip$' -and $_.name -notmatch 'PDB|pdb' } | Select-Object -First 1
+          if (-not $asset) { $asset = $r.assets | Where-Object { $_.name -match 'Windows.*\.zip$' -and $_.name -notmatch 'PDB|pdb|arm' } | Select-Object -First 1 }
+          "tag=$($r.tag_name)" >> $env:GITHUB_OUTPUT
+          "pre=$($r.prerelease)" >> $env:GITHUB_OUTPUT
+          "url=$($asset.browser_download_url)" >> $env:GITHUB_OUTPUT
+          Write-Host "OBS $($r.tag_name) (prova: $($r.prerelease)) -> $($asset.name)"
+          $last = ''
+          try { gh release download controllo-obs -p ultimo.txt -O ultimo.txt --clobber 2>$null; $last = (Get-Content ultimo.txt -Raw).Trim() } catch {}
+          $skip = ($last -eq "$($r.tag_name) ok") -and ('${{ inputs.force }}' -ne 'true')
+          "skip=$skip" >> $env:GITHUB_OUTPUT
+          if ($skip) { Write-Host "Già controllata e andava bene: niente da fare." }
+
+      - name: Scarica OBS e il plugin di prova
+        if: steps.obs.outputs.skip != 'True'
+        shell: pwsh
+        run: |
+          Invoke-WebRequest "${{ steps.obs.outputs.url }}" -OutFile obs.zip
+          Expand-Archive obs.zip -DestinationPath obs
+          gh release download prova -p PrimeBroadcaster-Setup-prova.exe -O setup.exe --clobber
+          7z x setup.exe -oplug -y | Out-Null
+          $dll = Get-ChildItem plug -Recurse -Filter prime-broadcaster.dll | Select-Object -First 1
+          if (-not $dll) { throw "DLL del plugin non trovata nell'installazione" }
+          $root = $dll.Directory.Parent.Parent.FullName  # .../prime-broadcaster
+          $obsRoot = (Get-ChildItem obs -Recurse -Filter obs64.exe | Select-Object -First 1).Directory.Parent.Parent.FullName
+          New-Item -ItemType Directory -Force "$obsRoot\obs-plugins\64bit", "$obsRoot\data\obs-plugins\prime-broadcaster" | Out-Null
+          Copy-Item $dll.FullName "$obsRoot\obs-plugins\64bit\"
+          Copy-Item "$root\data\*" "$obsRoot\data\obs-plugins\prime-broadcaster\" -Recurse -Force
+          "OBSROOT=$obsRoot" >> $env:GITHUB_ENV
+
+      - name: DLL e funzioni usate dal plugin
+        if: steps.obs.outputs.skip != 'True'
+        id: static
+        shell: pwsh
+        run: |
+          pip install -q pefile
+          @'
+          import os, sys, pefile
+          root = os.environ["OBSROOT"]
+          bin_dir = os.path.join(root, "bin", "64bit")
+          plug = os.path.join(root, "obs-plugins", "64bit", "prime-broadcaster.dll")
+          sysdir = os.path.join(os.environ["WINDIR"], "System32")
+          exports = {}
+          def exp(path):
+              if path not in exports:
+                  p = pefile.PE(path, fast_load=True)
+                  p.parse_data_directories(directories=[pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_EXPORT"]])
+                  d = getattr(p, "DIRECTORY_ENTRY_EXPORT", None)
+                  exports[path] = {x.name.decode() for x in d.symbols if x.name} if d else set()
+              return exports[path]
+          pe = pefile.PE(plug)
+          problems = []
+          entries = list(getattr(pe, "DIRECTORY_ENTRY_IMPORT", [])) + list(getattr(pe, "DIRECTORY_ENTRY_DELAY_IMPORT", []))
+          for e in entries:
+              name = e.dll.decode()
+              low = name.lower()
+              if low.startswith("api-ms-win") or low.startswith("ext-ms-"):
+                  continue
+              where = next((p for p in (os.path.join(bin_dir, name), os.path.join(sysdir, name)) if os.path.exists(p)), None)
+              if not where:
+                  # le DLL di Visual C++ le porta OBS stesso o Windows
+                  if low.startswith(("vcruntime", "msvcp", "ucrtbase")):
+                      continue
+                  problems.append(f"manca la DLL {name}")
+                  continue
+              if where.startswith(bin_dir):
+                  have = exp(where)
+                  for imp in e.imports:
+                      if imp.name and imp.name.decode() not in have:
+                          problems.append(f"in {name} manca la funzione {imp.name.decode()}")
+          # srt.dll si carica al primo uso (IRL): devono esserci le funzioni che usiamo
+          srt = os.path.join(bin_dir, "srt.dll")
+          need = ["srt_startup","srt_create_socket","srt_setsockflag","srt_connect","srt_bind","srt_listen",
+                  "srt_accept","srt_recvmsg","srt_close","srt_getsockstate","srt_getlasterror_str"]
+          if not os.path.exists(srt):
+              problems.append("manca srt.dll (serve all'IRL)")
+          else:
+              have = exp(srt)
+              problems += [f"in srt.dll manca {n}" for n in need if n not in have]
+          print("\n".join(problems) if problems else "Tutto presente.")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
+              f.write("problems<<EOF\n" + "\n".join(problems) + "\nEOF\n")
+          '@ | Set-Content check.py -Encoding utf8
+          python check.py
+
+      - name: Apri OBS col plugin
+        if: steps.obs.outputs.skip != 'True'
+        id: run
+        shell: pwsh
+        run: |
+          $bin = Join-Path $env:OBSROOT "bin\64bit"
+          New-Item -ItemType File -Force (Join-Path $env:OBSROOT "portable_mode.txt") | Out-Null
+          $p = Start-Process (Join-Path $bin "obs64.exe") -WorkingDirectory $bin -PassThru `
+            -ArgumentList "--portable","--minimize-to-tray","--disable-updater","--disable-shutdown-check","--multi"
+          Start-Sleep -Seconds 60
+          $alive = -not $p.HasExited
+          if ($alive) { Stop-Process -Id $p.Id -Force }
+          $logDir = Join-Path $env:OBSROOT "config\obs-studio\logs"
+          $log = Get-ChildItem $logDir -Filter *.txt -ErrorAction SilentlyContinue | Sort-Object LastWriteTime | Select-Object -Last 1
+          $text = if ($log) { Get-Content $log.FullName -Raw } else { "" }
+          $crash = Get-ChildItem (Join-Path $env:OBSROOT "config\obs-studio\crashes") -ErrorAction SilentlyContinue
+          $loaded = $text -match '\[prime-broadcaster\] plugin caricato'
+          $modules = $text -match 'Loading module'
+          $result = if ($crash) { "crash" } elseif ($loaded) { "ok" } elseif (-not $modules) { "non verificabile" } else { "non caricato" }
+          Write-Host "Avvio di OBS: $result (vivo dopo 60 s: $alive)"
+          if ($text) { ($text -split "`n" | Select-String "prime-broadcaster|error|Failed" | Select-Object -First 40) | ForEach-Object { $_.Line } }
+          "result=$result" >> $env:GITHUB_OUTPUT
+          if ($crash) { Get-Content ($crash | Select-Object -First 1).FullName -TotalCount 60 }
+
+      - name: Risultato
+        if: steps.obs.outputs.skip != 'True'
+        shell: pwsh
+        env:
+          REPORTS_KEY: ${{ secrets.REPORTS_KEY }}
+          PROBLEMS: ${{ steps.static.outputs.problems }}
+        run: |
+          $tag = "${{ steps.obs.outputs.tag }}"
+          $run = "${{ steps.run.outputs.result }}"
+          $problems = ($env:PROBLEMS -split "`n" | Where-Object { $_.Trim() })
+          if ($run -eq "crash") { $problems += "OBS si chiude con un crash quando carica il plugin" }
+          if ($run -eq "non caricato") { $problems += "OBS parte ma il plugin non si carica" }
+          $ok = $problems.Count -eq 0
+          $state = if ($ok) { "ok" } else { "problema" }
+          # per la prossima volta
+          if (-not (gh release view controllo-obs 2>$null)) {
+            gh release create controllo-obs --prerelease --title "Controllo OBS (automatico)" --notes "Ultima versione di OBS controllata col plugin."
+          }
+          "$tag $state" | Set-Content ultimo.txt -NoNewline
+          gh release upload controllo-obs ultimo.txt --clobber
+          # nel pannello admin
+          $body = @{ tag = $tag; prerelease = "${{ steps.obs.outputs.pre }}" -eq "True"; ok = $ok; start = $run; problems = $problems; run = "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" } | ConvertTo-Json
+          try { Invoke-RestMethod -Method Post -Uri "https://prime-broadcaster-files.killitaly.workers.dev/v1/admin/obscheck" -Headers @{ "x-admin" = $env:REPORTS_KEY } -ContentType "application/json" -Body $body | Out-Null } catch { Write-Host "pannello admin non aggiornato: $_" }
+          if (-not $ok) {
+            $text = "Con **OBS $tag** il plugin Prime Broadcaster ha dei problemi:`n`n" + (($problems | ForEach-Object { "- $_" }) -join "`n") + "`n`nDettagli: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+            gh issue create --title "OBS $tag: il plugin non va" --body $text
+            Write-Host $text
+            exit 1
+          }
+          Write-Host "OBS $tag: tutto a posto (avvio: $run)."
