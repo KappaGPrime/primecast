@@ -69,6 +69,7 @@ jobs:
           pip install -q pefile
           @'
           import os, sys, pefile
+          pefile.MAX_SYMBOL_EXPORT_COUNT = 10**6  # Qt ha più di 8192 funzioni esportate (il limite normale di pefile)
           root = os.environ["OBSROOT"]
           bin_dir = os.path.join(root, "bin", "64bit")
           plug = os.path.join(root, "obs-plugins", "64bit", "prime-broadcaster.dll")
@@ -168,7 +169,7 @@ jobs:
           try { Invoke-RestMethod -Method Post -Uri "https://prime-broadcaster-files.killitaly.workers.dev/v1/admin/obscheck" -Headers @{ "x-admin" = $env:REPORTS_KEY } -ContentType "application/json" -Body $body | Out-Null } catch { Write-Host "pannello admin non aggiornato: $_" }
           if (-not $ok) {
             $text = "Con **OBS $tag** il plugin Prime Broadcaster ha dei problemi:`n`n" + (($problems | ForEach-Object { "- $_" }) -join "`n") + "`n`nDettagli: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
-            gh issue create --title "OBS $tag: il plugin non va" --body $text
+            gh issue create --title "OBS ${tag}: il plugin non va" --body $text
             Write-Host $text
             exit 1
           }
