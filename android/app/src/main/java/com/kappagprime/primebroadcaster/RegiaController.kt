@@ -366,7 +366,14 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
             setImageResource(R.drawable.ic_rg_pencil)
             imageTintList = android.content.res.ColorStateList.valueOf(0xFFFFC83D.toInt())
         }, LinearLayout.LayoutParams(dp(14), dp(14)).apply { marginStart = dp(10) })
-        titleBar.setOnClickListener { openChannel() }
+        titleBar.setOnClickListener {
+            // la finestra esce dal centro della barra
+            val l = IntArray(2); titleBar.getLocationOnScreen(l)
+            PopWindows.touchX = l[0] + titleBar.width / 2f
+            PopWindows.touchY = l[1] + titleBar.height / 2f
+            PopWindows.touchAt = android.os.SystemClock.uptimeMillis()
+            openChannel()
+        }
         Fx.press(titleBar, 0.97f)
         page.addView(titleBar, page.indexOfChild(programBox), LinearLayout.LayoutParams(-1, dp(44)).apply { bottomMargin = dp(8) })
 
@@ -778,29 +785,102 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         setPadding(0, 24, 0, 4)
     }
 
+    // Finestra «Titolo e categoria» come la bozza: esce a molla dal centro della barra (PopWindows)
     private fun openChannel() {
-        val box = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; setPadding(48, 16, 48, 0) }
-        val title = field(L.t("Titolo della live"), 2)
-        val game = field(L.t("Categoria (es. Minecraft)"))
-        box.addView(label("Titolo")); box.addView(title)
-        box.addView(label(L.t("Categoria"))); box.addView(game)
-        val save = MaterialButton(activity).apply { text = L.t("Salva titolo e categoria") }
-        box.addView(save)
+        val grotesk = androidx.core.content.res.ResourcesCompat.getFont(activity, R.font.space_grotesk_semibold)
+        val card = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            background = roundBg(0xFF121219.toInt(), 26, 0x1AFFFFFF)
+            setPadding(dp(18), dp(20), dp(18), dp(18))
+            elevation = dp(24).toFloat()
+        }
+        val head = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val ib = android.widget.FrameLayout(activity).apply { background = roundBg(0x24FFC83D, 10) }
+        ib.addView(android.widget.ImageView(activity).apply {
+            setImageResource(R.drawable.ic_rg_pencil)
+            imageTintList = android.content.res.ColorStateList.valueOf(0xFFFFC83D.toInt())
+        }, android.widget.FrameLayout.LayoutParams(dp(17), dp(17), Gravity.CENTER))
+        head.addView(ib, LinearLayout.LayoutParams(dp(34), dp(34)))
+        head.addView(TextView(activity).apply { text = L.t("Titolo e categoria"); textSize = 20f; setTextColor(0xFFF4F4F7.toInt()); typeface = grotesk },
+            LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(10) })
+        card.addView(head)
+        fun small(t: String, top: Int) = card.addView(TextView(activity).apply { text = t; textSize = 12f; setTextColor(0xFF9C9CAC.toInt()); typeface = inter },
+            LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(top) })
+        fun box(f: EditText) {
+            f.background = roundBg(0x0AFFFFFF, 14, 0x1AFFFFFF)
+            f.setPadding(dp(12), dp(10), dp(12), dp(10))
+            f.textSize = 14f
+            f.setTextColor(0xFFF4F4F7.toInt())
+            f.setHintTextColor(0xFF6E6E80.toInt())
+            f.typeface = inter
+            // bordo giallo mentre scrivi, come nella bozza
+            f.setOnFocusChangeListener { v, has ->
+                v.background = if (has) android.graphics.drawable.GradientDrawable().apply {
+                    setColor(0x0AFFFFFF); cornerRadius = dp(14).toFloat(); setStroke(dp(1) + dp(1) / 2, 0xFFFFC83D.toInt())
+                } else roundBg(0x0AFFFFFF, 14, 0x1AFFFFFF)
+            }
+        }
+        small(L.t("Titolo della live"), 16)
+        val title = field(L.t("Titolo della live"), 2).apply { box(this); minHeight = dp(64); gravity = Gravity.TOP or Gravity.START }
+        card.addView(title, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
+        small(L.t("Categoria"), 12)
+        val gameRow = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = roundBg(0x0AFFFFFF, 14, 0x1AFFFFFF)
+            setPadding(dp(12), 0, dp(4), 0)
+        }
+        gameRow.addView(View(activity).apply {
+            background = android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+                intArrayOf(0xFF9146FF.toInt(), 0xFF3A2A6B.toInt())).apply { cornerRadius = dp(4).toFloat() }
+        }, LinearLayout.LayoutParams(dp(22), dp(30)))
+        val game = field(L.t("Categoria (es. Minecraft)")).apply {
+            background = null; textSize = 14f; setTextColor(0xFFF4F4F7.toInt()); setHintTextColor(0xFF6E6E80.toInt()); typeface = inter
+            setPadding(dp(10), 0, dp(8), 0)
+        }
+        gameRow.addView(game, LinearLayout.LayoutParams(0, -1, 1f))
+        game.setOnFocusChangeListener { _, has ->
+            gameRow.background = if (has) android.graphics.drawable.GradientDrawable().apply {
+                setColor(0x0AFFFFFF); cornerRadius = dp(14).toFloat(); setStroke(dp(1) + dp(1) / 2, 0xFFFFC83D.toInt())
+            } else roundBg(0x0AFFFFFF, 14, 0x1AFFFFFF)
+        }
+        card.addView(gameRow, LinearLayout.LayoutParams(-1, dp(44)).apply { topMargin = dp(6) })
+        val keys = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
+        val cancel = MaterialButton(activity).apply {
+            text = L.t("Annulla"); isAllCaps = false; textSize = 14f; insetTop = 0; insetBottom = 0; cornerRadius = dp(18)
+            setTextColor(0xFFF4F4F7.toInt()); typeface = interSemi
+            backgroundTintList = android.content.res.ColorStateList.valueOf(0x0DFFFFFF)
+            strokeColor = android.content.res.ColorStateList.valueOf(0x1AFFFFFF); strokeWidth = dp(1)
+        }
+        val save = MaterialButton(activity).apply {
+            text = L.t("Salva"); isAllCaps = false; textSize = 14f; insetTop = 0; insetBottom = 0; cornerRadius = dp(18)
+            setTextColor(0xFF14110A.toInt()); setTypeface(interSemi, Typeface.BOLD)
+            backgroundTintList = android.content.res.ColorStateList.valueOf(0xFFFFC83D.toInt())
+        }
+        keys.addView(cancel, LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginEnd = dp(8) })
+        keys.addView(save, LinearLayout.LayoutParams(0, dp(48), 1.4f))
+        Fx.press(cancel); Fx.press(save)
+        card.addView(keys, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(18) })
+        // margine trasparente intorno: il rimbalzo della molla non viene tagliato
+        val frame = android.widget.FrameLayout(activity).apply { setPadding(dp(18), dp(18), dp(18), dp(18)); clipChildren = false }
+        frame.addView(card, android.widget.FrameLayout.LayoutParams(-1, -2))
         channelTitle = title
         channelGame = game
-        val dlg = AlertDialog.Builder(activity)
-            .setTitle(L.t("Titolo e categoria"))
-            .setView(ScrollView(activity).apply { addView(box) })
-            .setNegativeButton(L.t("Chiudi"), null)
-            .create()
+        val dlg = AlertDialog.Builder(activity).setView(frame).create()
         dlg.setOnDismissListener { channelTitle = null; channelGame = null }
+        cancel.setOnClickListener { dlg.dismiss() }
         save.setOnClickListener {
             savedTitle = title.text.toString().trim() to game.text.toString().trim()
             send(JSONObject().put("cmd", "channel_set").put("title", title.text.toString().trim())
                 .put("game", game.text.toString().trim()))
             dlg.dismiss()
         }
+        dlg.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
         dlg.show()
+        dlg.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        // si vede subito quello che c'è adesso (poi arriva quello fresco dal PC)
+        if (titleMain.text.isNotEmpty() && titleMain.text != L.t("Senza titolo")) title.setText(titleMain.text)
+        if (titleGame.text.isNotEmpty() && titleGame.text != L.t("Nessuna categoria")) game.setText(titleGame.text)
         send(JSONObject().put("cmd", "channel_get"))
     }
 

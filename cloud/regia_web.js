@@ -1169,6 +1169,48 @@ function bind() {
 }
 
 // ---------------------------------------------------------------- finestre
+// Le finestre escono dal punto toccato con un movimento a molla e rientrano lì quando si chiudono (come nell'app)
+let popX = -1, popY = -1, popAt = 0;
+document.addEventListener('pointerdown', (e) => { popX = e.clientX; popY = e.clientY; popAt = Date.now(); }, true);
+function popSpring(t) {
+	const z = 0.62, w = 8, wd = w * Math.sqrt(1 - z * z);
+	return 1 - Math.exp(-z * w * t) * (Math.cos(wd * t) + (z * w / wd) * Math.sin(wd * t));
+}
+(function popDialogs() {
+	const d = document.getElementById('dlg');
+	if (!d || d.popReady) return;
+	d.popReady = true;
+	const show = d.showModal.bind(d), close = d.close.bind(d);
+	let off = [0, 0], leaving = null;
+	d.showModal = function () {
+		if (leaving) { leaving.cancel(); leaving = null; close(); }
+		show();
+		const r = d.getBoundingClientRect();
+		const near = Date.now() - popAt < 1500 && popX >= 0;
+		off = near ? [popX - (r.left + r.width / 2), popY - (r.top + r.height / 2)] : [0, 0];
+		const fr = [];
+		for (let i = 0; i <= 48; i++) {
+			const q = popSpring(1.2 * i / 48), s = 0.025 + 0.975 * q;
+			fr.push({ transform: 'translate(' + (off[0] * (1 - q)).toFixed(1) + 'px,' + (off[1] * (1 - q)).toFixed(1) + 'px) scale(' + s.toFixed(4) + ')' });
+		}
+		try { d.animate(fr, { duration: 1200, easing: 'linear' }); } catch (e) {}
+		try { d.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 350, pseudoElement: '::backdrop' }); } catch (e) {}
+	};
+	d.close = function (v) {
+		if (!d.open || leaving) return;
+		const fr = [];
+		for (let i = 0; i <= 16; i++) {
+			const q = Math.pow(i / 16, 3), s = 1 - 0.975 * q;
+			fr.push({ transform: 'translate(' + (off[0] * q).toFixed(1) + 'px,' + (off[1] * q).toFixed(1) + 'px) scale(' + s.toFixed(4) + ')' });
+		}
+		try { d.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 400, pseudoElement: '::backdrop', fill: 'forwards' }); } catch (e) {}
+		try {
+			leaving = d.animate(fr, { duration: 400, easing: 'linear', fill: 'forwards' });
+			leaving.onfinish = () => { leaving = null; close(v); d.getAnimations({ subtree: true }).forEach((a) => a.cancel()); };
+		} catch (e) { leaving = null; close(v); }
+	};
+	d.addEventListener('cancel', (e) => { e.preventDefault(); d.close(); });
+})();
 function dialog(html, bindFn) {
 	const d = $('#dlg');
 	d.innerHTML = html + '<div class="row" style="margin-top:14px"><button id="dclose">Chiudi</button></div>';
