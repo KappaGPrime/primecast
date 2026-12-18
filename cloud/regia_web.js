@@ -889,6 +889,11 @@ function render() {
 	}
 	let cMusic = '';
 	const mu = st.music;
+	if (mu && musicWant) {
+		// play/pausa appena premuto: vale la scelta fatta finché OBS non la conferma (niente scatto indietro)
+		if (mu.playing === musicWant.playing || Date.now() > musicWant.until) musicWant = null;
+		else mu.playing = musicWant.playing;
+	}
 	if (can('audio') && mu && mu.any) {
 		// Musica che suona sul PC (Spotify, YouTube nel browser…): come il mini lettore dell'app
 		const tint = musicColor(mu.app);
@@ -963,7 +968,7 @@ function render() {
 	live2();
 }
 let lastHtml = '';
-let stAt = 0, musicArt = null;
+let stAt = 0, musicArt = null, musicWant = null;
 function musicColor(app) {
 	const a = String(app || '').toLowerCase();
 	if (a === 'spotify') return '#1ED760';
@@ -1128,7 +1133,10 @@ function bind() {
 	document.querySelectorAll('[data-tadd]').forEach((b) => (b.onclick = () => send({ cmd: 'timer', action: 'add', seconds: Number(b.dataset.tadd) })));
 	document.querySelectorAll('[data-mute]').forEach((c) => (c.onchange = () => send({ cmd: 'mute', source: c.dataset.mute, muted: !c.checked })));
 	document.querySelectorAll('[data-item]').forEach((c) => (c.onchange = () => send({ cmd: 'item', scene: editScene(), id: Number(c.dataset.item), name: c.dataset.iname, visible: c.checked })));
-	document.querySelectorAll('[data-mus]').forEach((b) => (b.onclick = () => send({ cmd: 'music_' + b.dataset.mus })));
+	document.querySelectorAll('[data-mus]').forEach((b) => (b.onclick = () => {
+		if (b.dataset.mus === 'toggle' && st.music) { musicWant = { playing: !st.music.playing, until: Date.now() + 3000 }; render(); }
+		send({ cmd: 'music_' + b.dataset.mus });
+	}));
 	const msrc = $('#msrc');
 	if (msrc) msrc.onchange = () => { send({ cmd: 'music_select', player: msrc.value }); msrc.blur(); };
 	document.querySelectorAll('[data-mvol]').forEach((r) => {

@@ -44,6 +44,9 @@ class MusicPanel(private val activity: AppCompatActivity, private val send: (JSO
     private var art: Bitmap? = null
     private var artKey = ""
     private var volUntil = 0L // mentre si trascina il volume, lo stato di OBS non lo sposta
+    // play/pausa appena premuto: vale la scelta fatta finché OBS non la conferma (niente scatto indietro)
+    private var playWanted: Boolean? = null
+    private var playUntil = 0L
 
     private fun round(color: Int, radius: Float, stroke: Int = 0) = GradientDrawable().apply {
         setColor(color)
@@ -133,7 +136,14 @@ class MusicPanel(private val activity: AppCompatActivity, private val send: (JSO
 
     private fun toggle() {
         // risposta subito sul tasto, poi arriva lo stato vero da OBS
-        music?.let { it.put("playing", !it.optBoolean("playing")); musicAt = System.currentTimeMillis(); paint() }
+        music?.let {
+            val want = !it.optBoolean("playing")
+            it.put("playing", want)
+            playWanted = want
+            playUntil = System.currentTimeMillis() + 3_000
+            musicAt = System.currentTimeMillis()
+            paint()
+        }
         send(cmd("toggle"))
     }
 
@@ -380,6 +390,10 @@ class MusicPanel(private val activity: AppCompatActivity, private val send: (JSO
     fun update(m: JSONObject?, allowed: Boolean, show: Boolean) {
         val any = m?.optBoolean("any") == true
         if (any) {
+            playWanted?.let { want ->
+                if (m!!.optBoolean("playing") == want || System.currentTimeMillis() > playUntil) playWanted = null
+                else m.put("playing", want)
+            }
             music = m
             musicAt = System.currentTimeMillis()
         }
