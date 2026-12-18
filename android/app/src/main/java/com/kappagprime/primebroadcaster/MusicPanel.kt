@@ -238,7 +238,7 @@ class MusicPanel(private val activity: AppCompatActivity, private val send: (JSO
             thumbRadius = px(9f)
             haloRadius = 0
             labelBehavior = com.google.android.material.slider.LabelFormatter.LABEL_GONE
-            tickVisible = false
+            isTickVisible = false
         }
         var lastSent = 0L
         slider.addOnChangeListener { _, v, fromUser ->
