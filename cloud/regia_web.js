@@ -140,7 +140,14 @@ body.wide #chatbox .card{margin-top:0!important}
 .wgrid{display:grid;gap:12px;grid-template-columns:auto minmax(0,1fr) minmax(0,1fr);grid-template-areas:"audio onda onda" "audio left fonti";align-items:start}
 .a-left{grid-area:left}
 .wgrid .card{margin-top:0!important}
-.a-audio{grid-area:audio;align-self:stretch}.a-audio .card{height:100%}
+.a-audio{grid-area:audio;align-self:stretch;display:flex;flex-direction:column}.a-audio .card:first-child{flex:1}
+.music{border:1px solid rgba(255,255,255,.09)}.music select{width:auto;max-width:140px;padding:4px 8px;font-size:13px}
+.mrow{display:flex;align-items:center;gap:12px}.mcover{width:44px;height:44px;border-radius:10px;flex:none;overflow:hidden;background:linear-gradient(135deg,#FF7A59,#8A3FFC 60%,#1E1B2E);box-shadow:0 4px 14px rgba(0,0,0,.4)}.mcover img{width:100%;height:100%;object-fit:cover;display:block}
+.mtxt{flex:1;min-width:0;display:flex;flex-direction:column}.mtxt b{font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.mtxt span{font-size:12px;color:#9C9CAC;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mbtn{width:36px;height:36px;min-height:0;padding:0;border-radius:50%;border:0;background:transparent;color:#F4F4F7;display:grid;place-items:center;flex:none}.mbtn:disabled{opacity:.35}.mbtn.mplay{width:42px;height:42px;background:#FFC83D;color:#14110A}
+.mprog{margin-top:12px;height:5px;border-radius:3px;background:rgba(255,255,255,.1);overflow:hidden}.mprog i{display:block;height:5px;background:#F4F4F7;width:0}
+.mtime{display:flex;justify-content:space-between;margin-top:5px;font-size:11px;color:#9C9CAC}
+.mvol{display:flex;align-items:center;gap:10px;margin-top:12px}.mvol input{flex:1;accent-color:#FFC83D}.mvol span{font-size:13px;color:#9C9CAC;width:36px;text-align:right}
 .a-onda{grid-area:onda}.a-scene{grid-area:scene}.a-fonti{grid-area:fonti}
 .a-extra{grid-area:extra;display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));align-items:start}
 .mixer{display:flex;flex-wrap:wrap;gap:6px;max-width:330px}
@@ -366,7 +373,8 @@ function onMessage(m) {
 		case 'hello': connected = true; backoff = 1000; perms = m.perms || {}; obsOnline = !!m.obs; setTimeout(() => { if (!st && ws) ws.send('{"t":"need_state"}'); }, 2500); icReady(); break;
 		case 'ic_devices': icDevices = m.list || []; if (m.me) icMe = m.me; break;
 		case 'ic': icPlay(m); return;
-		case 'state': st = m; obsOnline = true; break;
+		case 'state': st = m; obsOnline = true; stAt = Date.now(); break;
+		case 'music_art': musicArt = { key: m.key, img: m.img }; break;
 		case 'obs': obsOnline = !!m.online; if (!m.online) st = null; break;
 		case 'layouts': layouts = m.data || {}; break;
 		case 'props': showProps(m); return;
@@ -879,6 +887,26 @@ function render() {
 		}
 		cAudio += '</div>';
 	}
+	let cMusic = '';
+	const mu = st.music;
+	if (can('audio') && mu && mu.any) {
+		// Musica che suona sul PC (Spotify, YouTube nel browser…): come il mini lettore dell'app
+		const tint = musicColor(mu.app);
+		const pic = musicArt && musicArt.key === mu.art ? '<img src="data:image/jpeg;base64,' + musicArt.img + '" alt="">' : '';
+		const title = mu.title || mu.app;
+		const sub = (mu.artist ? esc(mu.artist) + ' · ' : '') + '<span style="color:' + tint + '">' + esc(mu.app) + '</span>';
+		const players = mu.players || [];
+		cMusic = '<div class="card music" style="margin-top:12px;background:linear-gradient(90deg,' + tint + '24,rgba(255,255,255,.04) 70%)"><h3>Musica<span class="sp"></span>' +
+			(players.length > 1 ? '<select id="msrc">' + players.map((p) => '<option value="' + esc(p.id) + '"' + (p.id === mu.cur ? ' selected' : '') + '>' + esc(p.app) + '</option>').join('') + '</select>' : '') + '</h3>' +
+			'<div class="mrow"><div class="mcover">' + pic + '</div><div class="mtxt"><b>' + esc(title) + '</b><span>' + sub + '</span></div>' +
+			'<button class="mbtn" data-mus="prev"' + (mu.canPrev === false ? ' disabled' : '') + ' title="Brano precedente"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M6 5h2v14H6zM9.5 12 19 5v14z"/></svg></button>' +
+			'<button class="mbtn mplay" data-mus="toggle" title="' + (mu.playing ? 'Pausa' : 'Riproduci') + '">' + (mu.playing ? '<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/></svg>' : '<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>') + '</button>' +
+			'<button class="mbtn" data-mus="next"' + (mu.canNext === false ? ' disabled' : '') + ' title="Brano successivo"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M16 5h2v14h-2zM5 5l9.5 7L5 19z"/></svg></button></div>' +
+			(mu.dur > 0 ? '<div class="mprog"><i id="mbar"></i></div><div class="mtime"><span id="mpos"></span><span>' + fmtClock(mu.dur) + '</span></div>' : '') +
+			'<div class="mvol"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#9C9CAC" stroke-width="1.8"><path d="M4 10v4h4l5 4V6L8 10z"/></svg>' +
+			(mu.vol >= 0 ? '<input type="range" min="0" max="100" step="1" value="' + mu.vol + '" data-mvol="1"><span>' + mu.vol + '%</span>' : '<input type="range" disabled><span>–</span>') + '</div>' +
+			'<div class="small" style="color:#6E6E80;margin-top:6px">Volume della sola musica sul PC: microfono e gioco non cambiano.</div></div>';
+	}
 	let cFonti = '';
 	if (can('sources') && editItems().length)
 		cFonti = '<div class="card" style="margin-top:12px"><h3>Fonti · ' + esc(editScene()) + (isStudio() ? ' <span class="badge ok">prossima</span>' : '') + '<span class="sp"></span>' + posButton() + '</h3><div class="list">' + sourceToggles() + '</div></div>';
@@ -912,16 +940,16 @@ function render() {
 		h += '<div class="ov fsbottom">' + (can('scenes') ? '<div class="fsscenes">' + sceneButtons() + '</div>' : '') + (posMode ? posTools() : '') + controlsRow(true) + '</div></div>';
 	} else if (wide) {
 		// sotto le scene: interfono e timer affiancati, sotto il PC; le attività nella colonna accanto alla chat
-		h += '<div class="wgrid"><div class="a-audio">' + cAudio + '</div><div class="a-onda">' + cOnda + '</div>' +
+		h += '<div class="wgrid"><div class="a-audio">' + cAudio + cMusic + '</div><div class="a-onda">' + cOnda + '</div>' +
 			'<div class="a-left">' + cScene + (cInter || cTimer ? '<div class="pair">' + cInter + cTimer + '</div>' : '') + cPc + '</div>' +
 			'<div class="a-fonti">' + cFonti + '</div></div>';
 		sideBox(cFeed || '<div class="card feed"><h3>Attività</h3><p class="dim small">Ancora niente: qui compaiono sub, follow, donazioni e raid.</p></div>');
 	} else {
-		h += cOnda + cInter + cScene + cAudio + cFonti + cTimer + cFeed + cPc;
+		h += cOnda + cInter + cScene + cAudio + cMusic + cFonti + cTimer + cFeed + cPc;
 		sideBox('');
 	}
 	// non ricostruire mentre si trascina un volume
-	if (document.activeElement && document.activeElement.dataset && (document.activeElement.dataset.vol || document.activeElement.tagName === 'SELECT')) return;
+	if (document.activeElement && document.activeElement.dataset && (document.activeElement.dataset.vol || document.activeElement.dataset.mvol || document.activeElement.tagName === 'SELECT')) return;
 	if (posDrag) return; // stai trascinando una fonte
 	if ((icTalking || pttMode !== 'idle') && $('#ptt')) return; // mentre parli la pagina non si ridisegna (il dito resta sul tasto)
 	// Si ridisegna solo se è cambiato qualcosa di vero (scene, fonti, tasti...): i numeri che si muovono
@@ -935,6 +963,18 @@ function render() {
 	live2();
 }
 let lastHtml = '';
+let stAt = 0, musicArt = null;
+function musicColor(app) {
+	const a = String(app || '').toLowerCase();
+	if (a === 'spotify') return '#1ED760';
+	if (['chrome', 'edge', 'firefox', 'opera', 'brave', 'vivaldi'].includes(a)) return '#FF4E45';
+	return '#FFC83D';
+}
+function fmtClock(sec) {
+	const t = Math.max(0, Math.floor(sec || 0));
+	const mm = Math.floor(t / 60) % 60, ss = String(t % 60).padStart(2, '0');
+	return t >= 3600 ? Math.floor(t / 3600) + ':' + String(mm).padStart(2, '0') + ':' + ss : mm + ':' + ss;
+}
 // anteprima: un'unica immagine che resta sempre la stessa (si sposta nel suo posto, non si ricrea)
 const pvImg = document.createElement('img');
 pvImg.id = 'pv'; pvImg.alt = ''; pvImg.style.display = 'none';
@@ -955,6 +995,12 @@ function live2() {
 		if (el) el.style.width = pct;
 		const ev = document.querySelector('[data-lvv="' + CSS.escape(a.name) + '"]');
 		if (ev) ev.style.height = pct;
+	}
+	const mp = $('#mpos'), mb = $('#mbar');
+	if (mp && st.music && st.music.dur > 0) {
+		const p = Math.min(st.music.dur, (st.music.pos || 0) + (st.music.playing ? (Date.now() - stAt) / 1000 : 0));
+		mp.textContent = fmtClock(p);
+		if (mb) mb.style.width = (p / st.music.dur * 100).toFixed(2) + '%';
 	}
 	const tl = $('#tleft');
 	if (tl && st.timer) tl.textContent = fmtTime(st.timer.remaining);
@@ -1082,6 +1128,15 @@ function bind() {
 	document.querySelectorAll('[data-tadd]').forEach((b) => (b.onclick = () => send({ cmd: 'timer', action: 'add', seconds: Number(b.dataset.tadd) })));
 	document.querySelectorAll('[data-mute]').forEach((c) => (c.onchange = () => send({ cmd: 'mute', source: c.dataset.mute, muted: !c.checked })));
 	document.querySelectorAll('[data-item]').forEach((c) => (c.onchange = () => send({ cmd: 'item', scene: editScene(), id: Number(c.dataset.item), name: c.dataset.iname, visible: c.checked })));
+	document.querySelectorAll('[data-mus]').forEach((b) => (b.onclick = () => send({ cmd: 'music_' + b.dataset.mus })));
+	const msrc = $('#msrc');
+	if (msrc) msrc.onchange = () => { send({ cmd: 'music_select', player: msrc.value }); msrc.blur(); };
+	document.querySelectorAll('[data-mvol]').forEach((r) => {
+		let t = 0;
+		const lab = r.nextElementSibling;
+		r.oninput = () => { if (lab) lab.textContent = r.value + '%'; if (Date.now() - t > 150) { t = Date.now(); send({ cmd: 'music_volume', value: Number(r.value) }); } };
+		r.onchange = () => { send({ cmd: 'music_volume', value: Number(r.value) }); r.blur(); };
+	});
 	document.querySelectorAll('[data-vol]').forEach((r) => {
 		let t = 0;
 		r.oninput = () => { if (Date.now() - t > 120) { t = Date.now(); send({ cmd: 'volume', source: r.dataset.vol, db: Number(r.value) }); } };

@@ -11,6 +11,7 @@ import android.text.style.StyleSpan
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
 import android.webkit.WebView
 import android.widget.CheckBox
 import android.widget.EditText
@@ -123,6 +124,11 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
     private val scenesBox: android.widget.GridLayout = root.findViewById(R.id.regiaScenes)
     private val audioTitle: View = root.findViewById(R.id.regiaAudioTitle)
     private val audioBox: LinearLayout = root.findViewById(R.id.regiaAudio)
+    // Musica del PC (Spotify, YouTube nel browser…): mini lettore sotto l'audio
+    private val musicPanel = MusicPanel(activity) { send(it) }.also { mp ->
+        val parent = audioBox.parent as ViewGroup
+        parent.addView(mp.bar, parent.indexOfChild(audioBox) + 1, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) })
+    }
     private val itemsTitle: View = root.findViewById(R.id.regiaItemsTitle)
     private val itemsBox: LinearLayout = root.findViewById(R.id.regiaItems)
 
@@ -525,6 +531,10 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
                         previewAt = System.currentTimeMillis()
                     }
                 } catch (_: Exception) {}
+                return
+            }
+            "music_art" -> {
+                musicPanel.setArt(m.optString("key"), m.optString("img"))
                 return
             }
             "ic_devices" -> {
@@ -1495,6 +1505,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         itemsBox.visibility = if (viewGroup.checkedButtonId == R.id.viewBoth) itemsTitle.visibility else View.GONE
         audioTitle.visibility = View.GONE
         itemsTitle.visibility = View.GONE
+        musicPanel.update(st?.optJSONObject("music"), ready && can("audio"), viewGroup.checkedButtonId == R.id.viewControls)
         if (!ready) return
 
         // Si ricostruisce solo se cambiano le liste; altrimenti si aggiornano gli interruttori.

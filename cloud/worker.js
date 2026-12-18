@@ -755,6 +755,11 @@ const CMD_PERM = {
 	backup_cam: 'sources',
 	obs_action: 'stream',
 	precheck: 'stream',
+	music_toggle: 'audio',
+	music_next: 'audio',
+	music_prev: 'audio',
+	music_volume: 'audio',
+	music_select: 'audio',
 };
 
 // Comando a OBS con una semplice richiesta (per il passaggio telefono ↔ PC): risponde quando OBS ha eseguito.
@@ -1135,6 +1140,7 @@ export class RegiaRoom {
 			if (layouts) server.send(JSON.stringify({ t: 'layouts', data: layouts }));
 			// Lo stato in memoria subito (se c'è), poi comunque uno fresco da OBS
 			if (this.state) server.send(this.state);
+			if (this.musicArt) server.send(this.musicArt);
 			this.sendViewers();
 			this.toObs({ t: 'need_state' });
 		}
@@ -1270,6 +1276,12 @@ export class RegiaRoom {
 				if (!(await this.isTarget(ws))) return;
 			}
 			if (msg.t === 'state') this.state = message;
+			if (msg.t === 'music_art') {
+				if (!(await this.isTarget(ws))) return;
+				this.musicArt = message; // copertina del brano: anche ai telefoni che arrivano dopo
+				this.broadcast(message);
+				return;
+			}
 			if (msg.t === 'result' && this.pending && this.pending.has(msg.id)) {
 				const done = this.pending.get(msg.id);
 				this.pending.delete(msg.id);

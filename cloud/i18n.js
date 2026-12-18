@@ -29,6 +29,11 @@ const EN = {
 	'Persi dalla connessione': 'Lost by the connection',
 	'Registrazione': 'Recording',
 	'Velocità di scrittura': 'Write speed',
+	'Musica': 'Music',
+	'Volume della sola musica sul PC: microfono e gioco non cambiano.': "Volume of the music only on the PC: microphone and game don't change.",
+	'Brano precedente': 'Previous track',
+	'Brano successivo': 'Next track',
+	'Riproduci': 'Play',
 	'Dati registrati': 'Data recorded',
 	// --- regia nel browser
 	'Regia · Prime Broadcaster': 'Remote control · Prime Broadcaster',

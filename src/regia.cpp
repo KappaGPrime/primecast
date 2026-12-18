@@ -3,10 +3,12 @@
 #include "twitch.hpp"
 #include "marathon.hpp"
 #include "extras.hpp"
+#include "music.hpp"
 #include "precheck.hpp"
 #include "intercom.hpp"
 #include "claude_dock.hpp"
 #include <thread>
+#include <cmath>
 #include <QUrl>
 #include <QSysInfo>
 #include "auth.hpp"
@@ -94,6 +96,7 @@ struct RegiaPrivate {
 
 	QTimer *timer = nullptr;
 	QString lastState;
+	uint64_t musicArtKey = 0;
 	uint64_t lastSent = 0;
 	// telefoni collegati alla regia (lo dice il cloud); -1 = non si sa: si manda come prima
 	std::atomic<int> viewers{-1};
@@ -578,12 +581,53 @@ void Regia::publish(bool force)
 	st["webcamDown"] = extras::webcamDown();
 	st["pc"] = extras::pcStatus();
 
+	// Musica che suona sul PC (Spotify, YouTube nel browser…): la copertina va a parte, solo quando cambia
+	{
+		music::Snapshot ms = music::snapshot();
+		QJsonObject mo;
+		mo["any"] = ms.any;
+		if (ms.any) {
+			QJsonArray pl;
+			for (const music::Player &p : ms.players)
+				pl.append(QJsonObject{{"id", QString::fromStdString(p.id)}, {"app", QString::fromStdString(p.app)}});
+			mo["players"] = pl;
+			mo["cur"] = QString::fromStdString(ms.cur);
+			mo["app"] = QString::fromStdString(ms.app);
+			mo["title"] = QString::fromStdString(ms.title);
+			mo["artist"] = QString::fromStdString(ms.artist);
+			mo["album"] = QString::fromStdString(ms.album);
+			mo["playing"] = ms.playing;
+			mo["canPrev"] = ms.canPrev;
+			mo["canNext"] = ms.canNext;
+			mo["canToggle"] = ms.canToggle;
+			mo["pos"] = std::round(ms.pos);
+			mo["dur"] = std::round(ms.dur);
+			mo["vol"] = ms.vol;
+			mo["art"] = ms.artKey ? QString::number(ms.artKey, 36) : QString();
+		}
+		st["music"] = mo;
+		uint64_t key = 0;
+		std::string img = music::artBase64(key);
+		if (key && key != d->musicArtKey) {
+			d->musicArtKey = key;
+			QJsonObject a{{"t", "music_art"}, {"key", QString::number(key, 36)}, {"img", QString::fromStdString(img)}};
+			std::lock_guard<std::mutex> lock(d->mutex);
+			if (d->ws)
+				d->ws->send(QJsonDocument(a).toJson(QJsonDocument::Compact).toStdString());
+		}
+	}
+
 	// Si manda solo se cambia qualcosa (i secondi li conta il telefono), più un segnale ogni 5 s
 	QJsonObject cmp = st;
 	cmp.remove("streamSecs");
 	cmp.remove("recordSecs");
 	cmp.remove("fps");
 	cmp.remove("dropped");
+	{
+		QJsonObject mc = cmp.value("music").toObject();
+		mc.remove("pos"); // il punto del brano lo fa avanzare il telefono
+		cmp["music"] = mc;
+	}
 	cmp.remove("pc"); // processore e scheda video cambiano sempre: vanno col segnale dei 5 secondi, non 4 volte al secondo
 	QString key = QString::fromUtf8(QJsonDocument(cmp).toJson(QJsonDocument::Compact));
 	bool changed = key != d->lastState;
@@ -950,6 +994,7 @@ void Regia::runCommand(const QString &json)
 	if (t == "ic_devices")
 		return;
 	if (t == "need_state") {
+		d->musicArtKey = 0; // un telefono nuovo: si rimanda anche la copertina
 		publish(true);
 		return;
 	}
@@ -1242,6 +1287,28 @@ void Regia::runCommand(const QString &json)
 			mt.addSource(m.value("what").toString());
 		else
 			ok = false, error = "azione sconosciuta";
+	} else if (cmd.startsWith("music_")) {
+		// Comandi al lettore: in un thread a parte (un lettore bloccato non deve fermare OBS)
+		std::string action = cmd.mid(6).toStdString();
+		double value = m.value("value").toDouble();
+		std::string player = m.value("player").toString().toStdString();
+		QJsonValue id = m.value("id");
+		std::thread([this, action, value, player, id, cmd]() {
+			std::string err;
+			bool good = music::command(action, value, player, err);
+			obs_log(LOG_INFO, "regia: comando %s %s", cmd.toUtf8().constData(), good ? "eseguito" : "non riuscito");
+			QJsonObject r{{"t", "result"}, {"id", id}, {"ok", good}};
+			if (!good)
+				r["error"] = QString::fromStdString(err);
+			{
+				std::lock_guard<std::mutex> lock(d->mutex);
+				if (d->ws)
+					d->ws->send(QJsonDocument(r).toJson(QJsonDocument::Compact).toStdString());
+			}
+			std::this_thread::sleep_for(std::chrono::milliseconds(350)); // il lettore aggiorna titolo e stato
+			QMetaObject::invokeMethod(this, [this]() { publish(true); });
+		}).detach();
+		return;
 	} else if (cmd == "record") {
 		bool on = m.value("on").toBool();
 		if (on && !obs_frontend_recording_active())

@@ -677,5 +677,7 @@
  "   Dati registrati: ": "   Data recorded: ",
  "Disco pieno tra circa ": "Disk full in about ",
  "{} ore": "{} hours",
- "{} minuti": "{} minutes"
+ "{} minuti": "{} minutes",
+ "Musica": "Music",
+ "Volume della sola musica sul PC: microfono e gioco non cambiano.": "Volume of the music only on the PC: microphone and game don't change."
 }

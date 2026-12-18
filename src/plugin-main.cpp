@@ -42,6 +42,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include "intercom.hpp"
 #include <QMessageBox>
 #include "phone_source.hpp"
+#include "music.hpp"
 #include "regia.hpp"
 #include "handoff.hpp"
 #include "claude_dock.hpp"
@@ -384,6 +385,7 @@ void obs_module_unload(void)
 {
 	obs_frontend_remove_event_callback(on_frontend_event, nullptr);
 	Regia::instance().unload();
+	music::shutdown();
 	Feed::instance().shutdown();
 	Voice::instance().shutdown();
 	Assistant::instance().unload();

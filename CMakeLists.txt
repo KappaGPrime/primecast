@@ -39,7 +39,7 @@ endif()
 target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE PB_COMMIT="$ENV{GITHUB_SHA}" PB_CHANNEL="${PB_CHANNEL}")
 
 if(OS_WINDOWS)
-  target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE winhttp crypt32 ws2_32 bcrypt mfplat mfuuid ole32 oleaut32 uiautomationcore winmm pdh dxgi)
+  target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE winhttp crypt32 ws2_32 bcrypt mfplat mfuuid ole32 oleaut32 uiautomationcore winmm pdh dxgi windowsapp)
   # Discord: amici in chiamata nei riquadri fissi (accessibilità di Windows + cattura finestra)
   target_sources(
     ${CMAKE_PROJECT_NAME}
@@ -87,6 +87,7 @@ target_sources(
     src/marathon.cpp
     src/reports.cpp
     src/extras.cpp
+    src/music.cpp
     src/precheck.cpp
     src/replay.cpp
     src/intercom.cpp
