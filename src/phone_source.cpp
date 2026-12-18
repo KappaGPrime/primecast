@@ -538,6 +538,28 @@ void workerLoop(PhoneSource *s)
 		// IRL tramite la nostra VPS (il telefono manda lì col bonding, OBS la prende da lì)
 		bool vpsMode = phone.mode.size() > 4 && phone.mode.compare(phone.mode.size() - 4, 4, ":vps") == 0;
 		bool srtWaited = false;
+		// Se la VPS IRL dell'account è pronta, il telefono in IRL manda sempre lì (la prova per prima):
+		// si va subito sulla VPS anche se l'app dice ancora «:srt» (lo cambia in «:vps» dopo qualche
+		// secondo, e intanto OBS restava fermo ad aspettarlo in ascolto per 20 secondi)
+		QJsonObject irlInfo;
+		if (srtMode || vpsMode) {
+			QString terr;
+			QString token = Auth::instance().accessToken(terr);
+			HttpResponse res;
+			if (!token.isEmpty())
+				res = http_request("GET", std::string(PRIMECAST_FILES_URL) + "/v1/irl",
+						   {{"Authorization", "Bearer " + token.toStdString()}}, "");
+			if (res.ok())
+				irlInfo = QJsonDocument::fromJson(QByteArray::fromStdString(res.body)).object();
+			else
+				obs_log(LOG_WARNING, "IRL: dati della VPS non letti (%d %s)", res.status, res.error.c_str());
+			if (srtMode && irlInfo.value("ready").toBool()) {
+				srtMode = false;
+				vpsMode = true;
+			}
+		}
+		obs_log(LOG_INFO, "telefono %s: modo «%s»%s", phone.name.c_str(), phone.mode.c_str(),
+			vpsMode ? " → VPS IRL" : srtMode ? " → SRT diretto" : "");
 		// Sincronia audio-video: ogni rete ha la sua (in IRL il video arriva più tardi). Quella misurata
 		// con «lampo e bip» si rimette da sola quando il telefono passa da Casa a IRL e viceversa.
 		// (ogni telefono ha fotocamera e microfono con tempi diversi: si ricorda per telefono e per rete)
@@ -584,26 +606,24 @@ void workerLoop(PhoneSource *s)
 			s->beacon.stop();
 		}
 		if (vpsMode) {
-			QString terr;
-			QString token = Auth::instance().accessToken(terr);
-			HttpResponse res;
-			if (!token.isEmpty())
-				res = http_request("GET", std::string(PRIMECAST_FILES_URL) + "/v1/irl",
-						   {{"Authorization", "Bearer " + token.toStdString()}}, "");
-			QJsonObject o = QJsonDocument::fromJson(QByteArray::fromStdString(res.body)).object();
+			const QJsonObject &o = irlInfo;
 			std::string host = o.value("host").toString().toStdString();
 			std::string key = o.value("key").toString().toStdString();
 			std::string pass = o.value("pass").toString().toStdString();
-			if (res.ok() && o.value("ready").toBool() && !host.empty() && !key.empty() && pass.size() >= 10) {
+			if (o.value("ready").toBool() && !host.empty() && !key.empty() && pass.size() >= 10) {
 				setStatus(s, std::string(T("Phone.Status.Connecting")) + " " + phone.name + " (IRL)…");
 				int latencyUs = o.value("latency").toInt(1500) * 1000;
 				std::string url = "srt://" + host + ":" + std::to_string(o.value("srt_port").toInt(9001)) +
 						  "?streamid=read:irl/" + key + "&passphrase=" + pass +
 						  "&pbkeylen=16&latency=" + std::to_string(latencyUs) +
 						  "&connect_timeout=5000";
+				obs_log(LOG_INFO, "IRL: prendo la diretta dalla VPS %s", host.c_str());
 				connected = s->receiver.runSrt(url, cb, runError);
+				if (!connected)
+					obs_log(LOG_WARNING, "IRL: VPS non collegata: %s", runError.c_str());
 			} else {
 				runError = "VPS IRL non raggiungibile";
+				obs_log(LOG_WARNING, "IRL: VPS non pronta nei dati del cloud");
 			}
 		}
 		// Sulla stessa rete: collegamento diretto (il più veloce). Altrimenti, o se non risponde,
