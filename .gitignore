@@ -19,6 +19,8 @@
 !/android
 !/installer
 !/cloud
+!/vps
+/vps/__pycache__
 
 # File generati dall'app Android
 /android/.gradle
