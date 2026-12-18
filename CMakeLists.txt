@@ -47,21 +47,8 @@ if(OS_WINDOWS)
   )
   target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
 
-  # Telefono in SRT (rete IRL): FFmpeg con SRT è già dentro OBS (avformat/avcodec/avutil di obs-deps).
-  # Caricate solo al primo uso (DELAYLOAD): se una versione di OBS non le avesse, il plugin parte lo stesso.
-  find_path(PB_FFMPEG_INCLUDE libavformat/avformat.h REQUIRED)
-  find_library(PB_AVFORMAT_LIB avformat REQUIRED)
-  find_library(PB_AVCODEC_LIB avcodec REQUIRED)
-  find_library(PB_AVUTIL_LIB avutil REQUIRED)
-  target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE "${PB_FFMPEG_INCLUDE}")
-  target_link_libraries(
-    ${CMAKE_PROJECT_NAME}
-    PRIVATE "${PB_AVFORMAT_LIB}" "${PB_AVCODEC_LIB}" "${PB_AVUTIL_LIB}" delayimp
-  )
-  target_link_options(
-    ${CMAKE_PROJECT_NAME}
-    PRIVATE /DELAYLOAD:avformat-61.dll /DELAYLOAD:avcodec-61.dll /DELAYLOAD:avutil-59.dll
-  )
+  # Telefono in SRT (rete IRL): srt.dll di OBS caricata al primo uso (GetProcAddress), MPEG-TS e AAC
+  # fatti nel plugin con Media Foundation: nessun legame con la versione di FFmpeg di OBS.
 endif()
 
 target_sources(

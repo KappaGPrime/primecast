@@ -19,14 +19,11 @@
 
 #include <algorithm>
 #include <cstring>
+#include <functional>
 #include <mutex>
+#include <string>
+#include <vector>
 
-// FFmpeg di OBS (con SRT dentro): riceve il telefono in SRT e separa video e audio (MPEG-TS)
-extern "C" {
-#include <libavformat/avformat.h>
-#include <libavcodec/avcodec.h>
-#include <libavutil/channel_layout.h>
-}
 
 #ifndef STATUS_SUCCESS
 #define STATUS_SUCCESS ((NTSTATUS)0x00000000L)
@@ -744,34 +741,453 @@ bool PhoneReceiver::session(Link &link, const std::string &passphrase, const Rec
 
 
 // ------------------------------------------------------------------------------- SRT (rete IRL)
+//
+// SRT con la libreria srt.dll che OBS ha sempre accanto a sé (interfaccia C stabile da anni), MPEG-TS
+// separato qui sotto e audio AAC decodificato dal decodificatore di Windows. Così l'IRL non dipende
+// dalla versione di FFmpeg dentro OBS (OBS 32 è passato a FFmpeg 8 e con le DLL di FFmpeg 7 non andava).
 
 namespace {
 
-// Le DLL di FFmpeg si caricano solo qui (DELAYLOAD): se mancano, niente SRT ma il plugin funziona.
-bool ffmpegReady(std::string &error)
+typedef int SRTSOCK;
+struct SrtApi {
+	int (*startup)() = nullptr;
+	SRTSOCK (*create_socket)() = nullptr;
+	int (*setsockflag)(SRTSOCK, int, const void *, int) = nullptr;
+	int (*connect)(SRTSOCK, const sockaddr *, int) = nullptr;
+	int (*bind)(SRTSOCK, const sockaddr *, int) = nullptr;
+	int (*listen)(SRTSOCK, int) = nullptr;
+	SRTSOCK (*accept)(SRTSOCK, sockaddr *, int *) = nullptr;
+	int (*recvmsg)(SRTSOCK, char *, int) = nullptr;
+	int (*close)(SRTSOCK) = nullptr;
+	int (*getsockstate)(SRTSOCK) = nullptr;
+	const char *(*getlasterror_str)() = nullptr;
+	bool ok = false;
+};
+
+// valori di srt.h (stabili in tutte le versioni 1.4 / 1.5)
+enum : int {
+	PB_SRTO_RCVSYN = 2,
+	PB_SRTO_RCVTIMEO = 14,
+	PB_SRTO_LATENCY = 23,
+	PB_SRTO_PASSPHRASE = 26,
+	PB_SRTO_PBKEYLEN = 27,
+	PB_SRTO_CONNTIMEO = 36,
+	PB_SRTO_STREAMID = 46,
+};
+enum : int { PB_SRTS_CONNECTED = 5 };
+
+const SrtApi &srtApi(std::string &error)
 {
-	static int state = -1;
-	static std::mutex m;
-	std::lock_guard<std::mutex> lock(m);
-	if (state < 0)
-		state = LoadLibraryW(L"avutil-59.dll") && LoadLibraryW(L"avcodec-61.dll") && LoadLibraryW(L"avformat-61.dll")
-				? 1
-				: 0;
-	if (!state)
-		error = "questa versione di OBS non ha l'SRT che serve: aggiorna OBS";
-	return state == 1;
+	static SrtApi api;
+	static std::once_flag once;
+	std::call_once(once, [] {
+		HMODULE m = LoadLibraryW(L"srt.dll");
+		if (!m)
+			return;
+		auto get = [m](const char *n) { return (void *)GetProcAddress(m, n); };
+		api.startup = (int (*)())get("srt_startup");
+		api.create_socket = (SRTSOCK(*)())get("srt_create_socket");
+		api.setsockflag = (int (*)(SRTSOCK, int, const void *, int))get("srt_setsockflag");
+		api.connect = (int (*)(SRTSOCK, const sockaddr *, int))get("srt_connect");
+		api.bind = (int (*)(SRTSOCK, const sockaddr *, int))get("srt_bind");
+		api.listen = (int (*)(SRTSOCK, int))get("srt_listen");
+		api.accept = (SRTSOCK(*)(SRTSOCK, sockaddr *, int *))get("srt_accept");
+		api.recvmsg = (int (*)(SRTSOCK, char *, int))get("srt_recvmsg");
+		api.close = (int (*)(SRTSOCK))get("srt_close");
+		api.getsockstate = (int (*)(SRTSOCK))get("srt_getsockstate");
+		api.getlasterror_str = (const char *(*)())get("srt_getlasterror_str");
+		api.ok = api.startup && api.create_socket && api.setsockflag && api.connect && api.bind && api.listen &&
+			 api.accept && api.recvmsg && api.close && api.getsockstate && api.getlasterror_str;
+		if (api.ok)
+			api.startup();
+	});
+	if (!api.ok)
+		error = "in questa versione di OBS manca srt.dll: aggiorna OBS";
+	return api;
 }
 
-int srtInterrupt(void *opaque)
+// Indirizzo «srt://host:porta?chiave=valore&...» (lo stesso formato usato finora con FFmpeg)
+struct SrtUrl {
+	std::string host;
+	int port = 0;
+	bool listener = false;
+	std::string passphrase, streamid;
+	int pbkeylen = 0;
+	int latencyMs = 120;
+	int64_t listenTimeoutUs = 20000000;
+	int connectTimeoutMs = 5000;
+};
+
+bool parseSrtUrl(const std::string &url, SrtUrl &u)
 {
-	return static_cast<std::atomic<bool> *>(opaque)->load() ? 1 : 0;
+	if (url.rfind("srt://", 0) != 0)
+		return false;
+	std::string rest = url.substr(6);
+	size_t q = rest.find('?');
+	std::string hp = rest.substr(0, q);
+	size_t colon = hp.rfind(':');
+	if (colon == std::string::npos)
+		return false;
+	u.host = hp.substr(0, colon);
+	u.port = atoi(hp.c_str() + colon + 1);
+	if (q != std::string::npos) {
+		std::string qs = rest.substr(q + 1);
+		size_t pos = 0;
+		while (pos <= qs.size()) {
+			size_t amp = qs.find('&', pos);
+			std::string kv = qs.substr(pos, amp == std::string::npos ? std::string::npos : amp - pos);
+			size_t eq = kv.find('=');
+			std::string k = kv.substr(0, eq), v = eq == std::string::npos ? "" : kv.substr(eq + 1);
+			if (k == "mode")
+				u.listener = v == "listener";
+			else if (k == "passphrase")
+				u.passphrase = v;
+			else if (k == "streamid")
+				u.streamid = v;
+			else if (k == "pbkeylen")
+				u.pbkeylen = atoi(v.c_str());
+			else if (k == "latency") // in microsecondi, come in FFmpeg
+				u.latencyMs = (int)(atoll(v.c_str()) / 1000);
+			else if (k == "listen_timeout")
+				u.listenTimeoutUs = atoll(v.c_str());
+			else if (k == "connect_timeout")
+				u.connectTimeoutMs = atoi(v.c_str());
+			if (amp == std::string::npos)
+				break;
+			pos = amp + 1;
+		}
+	}
+	return u.port > 0;
 }
 
-std::string avError(int code)
+// ---- MPEG-TS: video H.264 (Annex B) e audio AAC (ADTS) con il loro PTS
+class TsDemux {
+public:
+	std::function<void(const uint8_t *, size_t, int64_t)> onVideo, onAudio; // PTS in ns (-1 se manca)
+
+	void feed(const uint8_t *d, size_t n)
+	{
+		for (size_t i = 0; i + 188 <= n; i += 188)
+			packet(d + i);
+	}
+
+private:
+	struct Pes {
+		std::vector<uint8_t> buf;
+		bool active = false;
+	};
+	int pmtPid = -1, videoPid = -1, audioPid = -1;
+	Pes video, audio;
+	int64_t lastPts = -1, wrapAdd = 0;
+
+	void packet(const uint8_t *p)
+	{
+		if (p[0] != 0x47)
+			return;
+		bool pusi = (p[1] & 0x40) != 0;
+		int pid = ((p[1] & 0x1F) << 8) | p[2];
+		int afc = (p[3] >> 4) & 3;
+		size_t off = 4;
+		if (afc == 2 || afc == 0)
+			return; // solo adattamento, niente dati
+		if (afc == 3)
+			off += 1 + (size_t)p[4];
+		if (off >= 188)
+			return;
+		const uint8_t *pl = p + off;
+		size_t len = 188 - off;
+		if (pid == 0) {
+			if (pusi)
+				pat(pl, len);
+		} else if (pid == pmtPid) {
+			if (pusi)
+				pmt(pl, len);
+		} else if (pid == videoPid) {
+			pes(video, pusi, pl, len, true);
+		} else if (pid == audioPid) {
+			pes(audio, pusi, pl, len, false);
+		}
+	}
+
+	static const uint8_t *section(const uint8_t *pl, size_t len, size_t &slen)
+	{
+		size_t ptr = pl[0];
+		if (1 + ptr + 3 > len)
+			return nullptr;
+		const uint8_t *s = pl + 1 + ptr;
+		slen = std::min<size_t>(3 + (((size_t)(s[1] & 0x0F) << 8) | s[2]), len - 1 - ptr);
+		return s;
+	}
+
+	void pat(const uint8_t *pl, size_t len)
+	{
+		size_t sl = 0;
+		const uint8_t *s = section(pl, len, sl);
+		if (!s || s[0] != 0x00 || sl < 12)
+			return;
+		for (size_t i = 8; i + 4 <= sl - 4; i += 4) {
+			int prog = (s[i] << 8) | s[i + 1];
+			int pid = ((s[i + 2] & 0x1F) << 8) | s[i + 3];
+			if (prog != 0) {
+				pmtPid = pid;
+				return;
+			}
+		}
+	}
+
+	void pmt(const uint8_t *pl, size_t len)
+	{
+		size_t sl = 0;
+		const uint8_t *s = section(pl, len, sl);
+		if (!s || s[0] != 0x02 || sl < 16)
+			return;
+		size_t infoLen = ((size_t)(s[10] & 0x0F) << 8) | s[11];
+		size_t i = 12 + infoLen;
+		while (i + 5 <= sl - 4) {
+			int type = s[i];
+			int pid = ((s[i + 1] & 0x1F) << 8) | s[i + 2];
+			size_t esLen = ((size_t)(s[i + 3] & 0x0F) << 8) | s[i + 4];
+			if (type == 0x1B && videoPid < 0)
+				videoPid = pid;
+			else if (type == 0x0F && audioPid < 0)
+				audioPid = pid;
+			i += 5 + esLen;
+		}
+	}
+
+	void pes(Pes &e, bool pusi, const uint8_t *pl, size_t len, bool isVideo)
+	{
+		if (pusi) {
+			flush(e, isVideo);
+			e.buf.assign(pl, pl + len);
+			e.active = true;
+		} else if (e.active) {
+			e.buf.insert(e.buf.end(), pl, pl + len);
+		}
+		// audio: il PES ha la sua lunghezza, appena è completo si consegna (meno ritardo)
+		if (!isVideo && e.active && e.buf.size() >= 6) {
+			size_t plen = ((size_t)e.buf[4] << 8) | e.buf[5];
+			if (plen && e.buf.size() >= 6 + plen)
+				flush(e, false);
+		}
+	}
+
+	void flush(Pes &e, bool isVideo)
+	{
+		if (!e.active)
+			return;
+		e.active = false;
+		const std::vector<uint8_t> &b = e.buf;
+		if (b.size() < 9 || b[0] != 0 || b[1] != 0 || b[2] != 1)
+			return;
+		size_t hlen = b[8];
+		size_t start = 9 + hlen;
+		if (start > b.size())
+			return;
+		size_t end = b.size();
+		size_t plen = ((size_t)b[4] << 8) | b[5];
+		if (plen && 6 + plen < end)
+			end = 6 + plen;
+		int64_t ptsNs = -1;
+		if ((b[7] & 0x80) && hlen >= 5) {
+			int64_t pts = ((int64_t)(b[9] & 0x0E) << 29) | ((int64_t)b[10] << 22) | ((int64_t)(b[11] & 0xFE) << 14) |
+				      ((int64_t)b[12] << 7) | (b[13] >> 1);
+			pts = unwrap(pts);
+			ptsNs = pts * 100000 / 9; // 90 kHz -> ns
+		}
+		if (end <= start)
+			return;
+		if (isVideo && onVideo)
+			onVideo(b.data() + start, end - start, ptsNs);
+		else if (!isVideo && onAudio)
+			onAudio(b.data() + start, end - start, ptsNs);
+	}
+
+	int64_t unwrap(int64_t pts)
+	{
+		const int64_t wrap = 1LL << 33;
+		if (lastPts >= 0) {
+			int64_t prev = lastPts % wrap;
+			if (pts + wrap / 2 < prev)
+				wrapAdd += wrap;
+			else if (pts > prev + wrap / 2 && wrapAdd >= wrap)
+				wrapAdd -= wrap;
+		}
+		lastPts = pts + wrapAdd;
+		return lastPts;
+	}
+};
+
+// ---- AAC (ADTS) -> PCM 16 bit con il decodificatore AAC di Windows
+const GUID CLSID_PB_MSAACDecMFT = {0x32D186A7, 0x218F, 0x4C75, {0x88, 0x76, 0xDD, 0x77, 0x27, 0x3A, 0x89, 0x99}};
+
+class AacDecoder {
+public:
+	~AacDecoder() { safeRelease(mft); }
+
+	// Uno o più frame ADTS; il PCM esce interlacciato a 16 bit
+	void decode(const uint8_t *d, size_t n, const std::function<void(const int16_t *, uint32_t, int)> &out)
+	{
+		size_t i = 0;
+		while (i + 7 <= n) {
+			if (d[i] != 0xFF || (d[i + 1] & 0xF0) != 0xF0) {
+				i++;
+				continue;
+			}
+			size_t flen = ((size_t)(d[i + 3] & 0x03) << 11) | ((size_t)d[i + 4] << 3) | (d[i + 5] >> 5);
+			if (flen < 7 || i + flen > n)
+				break;
+			int srIdx = (d[i + 2] >> 2) & 0x0F;
+			int ch = ((d[i + 2] & 0x01) << 2) | (d[i + 3] >> 6);
+			static const int rates[] = {96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350};
+			int rate = srIdx < 13 ? rates[srIdx] : 48000;
+			if (ch < 1 || ch > 2)
+				ch = 2;
+			if (!mft || rate != curRate || ch != curCh) {
+				if (!init(rate, ch))
+					return;
+			}
+			frame(d + i, flen, out);
+			i += flen;
+		}
+	}
+
+private:
+	IMFTransform *mft = nullptr;
+	int curRate = 0, curCh = 0;
+	DWORD outSize = 0;
+	bool providesSamples = false;
+
+	bool init(int rate, int ch)
+	{
+		safeRelease(mft);
+		if (FAILED(CoCreateInstance(CLSID_PB_MSAACDecMFT, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&mft))))
+			return false;
+		IMFMediaType *in = nullptr;
+		MFCreateMediaType(&in);
+		in->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Audio);
+		in->SetGUID(MF_MT_SUBTYPE, MFAudioFormat_AAC);
+		in->SetUINT32(MF_MT_AUDIO_SAMPLES_PER_SECOND, (UINT32)rate);
+		in->SetUINT32(MF_MT_AUDIO_NUM_CHANNELS, (UINT32)ch);
+		in->SetUINT32(MF_MT_AUDIO_BITS_PER_SAMPLE, 16);
+		in->SetUINT32(MF_MT_AAC_PAYLOAD_TYPE, 1); // ADTS
+		// coda di HEAACWAVEINFO: tipo di contenuto 1 (ADTS), profilo non indicato
+		const uint8_t heaac[12] = {0x01, 0x00, 0xFE, 0x00, 0, 0, 0, 0, 0, 0, 0, 0};
+		in->SetBlob(MF_MT_USER_DATA, heaac, sizeof(heaac));
+		HRESULT hr = mft->SetInputType(0, in, 0);
+		in->Release();
+		if (FAILED(hr)) {
+			safeRelease(mft);
+			return false;
+		}
+		bool okOut = false;
+		for (DWORD i = 0; !okOut; i++) {
+			IMFMediaType *t = nullptr;
+			if (FAILED(mft->GetOutputAvailableType(0, i, &t)))
+				break;
+			GUID sub = GUID_NULL;
+			t->GetGUID(MF_MT_SUBTYPE, &sub);
+			UINT32 bits = 0;
+			t->GetUINT32(MF_MT_AUDIO_BITS_PER_SAMPLE, &bits);
+			if (sub == MFAudioFormat_PCM && bits == 16 && SUCCEEDED(mft->SetOutputType(0, t, 0)))
+				okOut = true;
+			t->Release();
+		}
+		if (!okOut) {
+			safeRelease(mft);
+			return false;
+		}
+		MFT_OUTPUT_STREAM_INFO info = {};
+		mft->GetOutputStreamInfo(0, &info);
+		outSize = info.cbSize ? info.cbSize : 8192 * 4;
+		providesSamples = (info.dwFlags & MFT_OUTPUT_STREAM_PROVIDES_SAMPLES) != 0;
+		mft->ProcessMessage(MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, 0);
+		mft->ProcessMessage(MFT_MESSAGE_NOTIFY_START_OF_STREAM, 0);
+		curRate = rate;
+		curCh = ch;
+		return true;
+	}
+
+	void frame(const uint8_t *d, size_t n, const std::function<void(const int16_t *, uint32_t, int)> &out)
+	{
+		IMFSample *sample = nullptr;
+		IMFMediaBuffer *buf = nullptr;
+		if (FAILED(MFCreateSample(&sample)) || FAILED(MFCreateMemoryBuffer((DWORD)n, &buf))) {
+			safeRelease(sample);
+			return;
+		}
+		BYTE *p = nullptr;
+		buf->Lock(&p, nullptr, nullptr);
+		memcpy(p, d, n);
+		buf->Unlock();
+		buf->SetCurrentLength((DWORD)n);
+		sample->AddBuffer(buf);
+		buf->Release();
+		HRESULT hr = mft->ProcessInput(0, sample, 0);
+		if (hr == MF_E_NOTACCEPTING) {
+			drain(out);
+			hr = mft->ProcessInput(0, sample, 0);
+		}
+		sample->Release();
+		if (SUCCEEDED(hr))
+			drain(out);
+	}
+
+	void drain(const std::function<void(const int16_t *, uint32_t, int)> &out)
+	{
+		for (int guard = 0; guard < 8; guard++) {
+			MFT_OUTPUT_DATA_BUFFER ob = {};
+			IMFSample *own = nullptr;
+			if (!providesSamples) {
+				IMFMediaBuffer *b = nullptr;
+				if (FAILED(MFCreateSample(&own)) || FAILED(MFCreateMemoryBuffer(outSize, &b))) {
+					safeRelease(own);
+					return;
+				}
+				own->AddBuffer(b);
+				b->Release();
+				ob.pSample = own;
+			}
+			DWORD status = 0;
+			HRESULT hr = mft->ProcessOutput(0, 1, &ob, &status);
+			if (ob.pEvents)
+				ob.pEvents->Release();
+			IMFSample *got = ob.pSample;
+			if (SUCCEEDED(hr) && got) {
+				IMFMediaBuffer *b = nullptr;
+				if (SUCCEEDED(got->ConvertToContiguousBuffer(&b))) {
+					BYTE *p = nullptr;
+					DWORD cur = 0;
+					if (SUCCEEDED(b->Lock(&p, nullptr, &cur))) {
+						uint32_t frames = cur / (2 * (DWORD)curCh);
+						if (frames)
+							out((const int16_t *)p, frames, curCh);
+						b->Unlock();
+					}
+					b->Release();
+				}
+			}
+			if (own)
+				own->Release();
+			else if (got)
+				got->Release();
+			if (FAILED(hr))
+				return;
+		}
+	}
+};
+
+bool resolveSrtHost(const std::string &host, int port, sockaddr_storage &out, int &outLen)
 {
-	char buf[256] = {};
-	av_strerror(code, buf, sizeof(buf));
-	return buf;
+	addrinfo hints = {}, *res = nullptr;
+	hints.ai_family = AF_INET;
+	hints.ai_socktype = SOCK_DGRAM;
+	if (getaddrinfo(host.c_str(), std::to_string(port).c_str(), &hints, &res) != 0 || !res)
+		return false;
+	memcpy(&out, res->ai_addr, res->ai_addrlen);
+	outLen = (int)res->ai_addrlen;
+	freeaddrinfo(res);
+	return true;
 }
 
 } // namespace
@@ -781,120 +1197,139 @@ bool PhoneReceiver::runSrt(const std::string &url, const ReceiverCallbacks &cb, 
 	startupOnce();
 	if (waited)
 		*waited = false;
-	if (!ffmpegReady(error))
+	const SrtApi &srt = srtApi(error);
+	if (!srt.ok)
 		return false;
+	SrtUrl u;
+	if (!parseSrtUrl(url, u)) {
+		error = "indirizzo SRT non valido";
+		return false;
+	}
 
-	uint64_t openStart = os_gettime_ns();
-	AVFormatContext *fmt = avformat_alloc_context();
-	fmt->interrupt_callback.callback = srtInterrupt;
-	fmt->interrupt_callback.opaque = &aborted;
-	fmt->flags |= AVFMT_FLAG_NOBUFFER;
-	fmt->probesize = 512 * 1024;
-	fmt->max_analyze_duration = AV_TIME_BASE; // si parte entro un secondo
-	const AVInputFormat *ts = av_find_input_format("mpegts");
-	int r = avformat_open_input(&fmt, url.c_str(), ts, nullptr);
-	if (r < 0) {
-		// in ascolto: dopo un po' senza nessuno si torna indietro da soli (non è un errore della porta)
-		if (waited)
-			*waited = os_gettime_ns() - openStart > 3000000000ULL;
-		error = aborted ? "interrotto" : "SRT: " + avError(r);
-		return false;
+	auto lastError = [&srt]() { return std::string(srt.getlasterror_str ? srt.getlasterror_str() : "errore SRT"); };
+	auto setOpts = [&](SRTSOCK s) {
+		int latency = u.latencyMs, rcvTimeout = 200, connTimeout = u.connectTimeoutMs;
+		srt.setsockflag(s, PB_SRTO_LATENCY, &latency, sizeof(latency));
+		srt.setsockflag(s, PB_SRTO_RCVTIMEO, &rcvTimeout, sizeof(rcvTimeout));
+		srt.setsockflag(s, PB_SRTO_CONNTIMEO, &connTimeout, sizeof(connTimeout));
+		if (!u.passphrase.empty()) {
+			srt.setsockflag(s, PB_SRTO_PASSPHRASE, u.passphrase.c_str(), (int)u.passphrase.size());
+			if (u.pbkeylen)
+				srt.setsockflag(s, PB_SRTO_PBKEYLEN, &u.pbkeylen, sizeof(u.pbkeylen));
+		}
+		if (!u.streamid.empty())
+			srt.setsockflag(s, PB_SRTO_STREAMID, u.streamid.c_str(), (int)u.streamid.size());
+	};
+
+	SRTSOCK sock = -1;
+	if (u.listener) {
+		// OBS in ascolto, il telefono si collega (rete IRL senza VPS)
+		SRTSOCK lsn = srt.create_socket();
+		if (lsn == -1) {
+			error = "SRT: " + lastError();
+			return false;
+		}
+		setOpts(lsn);
+		int no = 0;
+		srt.setsockflag(lsn, PB_SRTO_RCVSYN, &no, sizeof(no)); // accept senza bloccare: si controlla l'interruzione
+		sockaddr_in a = {};
+		a.sin_family = AF_INET;
+		a.sin_port = htons((u_short)u.port);
+		a.sin_addr.s_addr = INADDR_ANY;
+		if (srt.bind(lsn, (sockaddr *)&a, sizeof(a)) == -1 || srt.listen(lsn, 1) == -1) {
+			error = "SRT: " + lastError();
+			srt.close(lsn);
+			return false;
+		}
+		uint64_t until = os_gettime_ns() + (uint64_t)std::max<int64_t>(u.listenTimeoutUs, 1000000) * (uint64_t)1000;
+		while (!aborted && os_gettime_ns() < until) {
+			sockaddr_storage peer = {};
+			int plen = sizeof(peer);
+			sock = srt.accept(lsn, (sockaddr *)&peer, &plen);
+			if (sock != -1)
+				break;
+			Sleep(100);
+		}
+		srt.close(lsn);
+		if (sock == -1) {
+			if (waited)
+				*waited = !aborted;
+			error = aborted ? "interrotto" : "";
+			return false;
+		}
+		int yes = 1;
+		srt.setsockflag(sock, PB_SRTO_RCVSYN, &yes, sizeof(yes));
+		int rcvTimeout = 200;
+		srt.setsockflag(sock, PB_SRTO_RCVTIMEO, &rcvTimeout, sizeof(rcvTimeout));
+	} else {
+		// OBS si collega (VPS IRL)
+		sockaddr_storage addr = {};
+		int alen = 0;
+		if (!resolveSrtHost(u.host, u.port, addr, alen)) {
+			error = "SRT: indirizzo " + u.host + " non trovato";
+			return false;
+		}
+		sock = srt.create_socket();
+		if (sock == -1) {
+			error = "SRT: " + lastError();
+			return false;
+		}
+		setOpts(sock);
+		if (srt.connect(sock, (sockaddr *)&addr, alen) == -1) {
+			error = "SRT: " + lastError();
+			srt.close(sock);
+			return false;
+		}
 	}
 
 	HRESULT coHr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
 	bool connectedOk = false;
-	AVCodecContext *audio = nullptr;
-	AVPacket *pkt = av_packet_alloc();
-	AVFrame *frm = av_frame_alloc();
-	do {
-		if (avformat_find_stream_info(fmt, nullptr) < 0 && aborted)
-			break;
-		int vIdx = -1, aIdx = -1;
-		for (unsigned i = 0; i < fmt->nb_streams; i++) {
-			const AVCodecParameters *par = fmt->streams[i]->codecpar;
-			if (par->codec_type == AVMEDIA_TYPE_VIDEO && par->codec_id == AV_CODEC_ID_H264 && vIdx < 0)
-				vIdx = (int)i;
-			else if (par->codec_type == AVMEDIA_TYPE_AUDIO && par->codec_id == AV_CODEC_ID_AAC && aIdx < 0)
-				aIdx = (int)i;
-		}
-		if (vIdx < 0) {
-			error = "nel segnale del telefono non c'è il video H.264";
-			break;
-		}
-		if (aIdx >= 0) {
-			const AVCodec *dec = avcodec_find_decoder(AV_CODEC_ID_AAC);
-			audio = dec ? avcodec_alloc_context3(dec) : nullptr;
-			if (audio && (avcodec_parameters_to_context(audio, fmt->streams[aIdx]->codecpar) < 0 ||
-				      avcodec_open2(audio, dec, nullptr) < 0))
-				avcodec_free_context(&audio);
-		}
+	{
 		H264Decoder decoder;
-		if (!decoder.init(error))
-			break;
-
-		connectedOk = true;
-		if (cb.connected)
-			cb.connected();
-
-		ClockMap clock;
-		const AVRational ns{1, 1000000000};
-		std::vector<int16_t> pcm;
-		while (!aborted) {
-			r = av_read_frame(fmt, pkt);
-			if (r == AVERROR(EAGAIN))
-				continue;
-			if (r < 0)
-				break;
-			const AVStream *st = fmt->streams[pkt->stream_index];
-			int64_t pts = pkt->pts != AV_NOPTS_VALUE ? pkt->pts : pkt->dts;
+		if (decoder.init(error)) {
+			AacDecoder aac;
+			ClockMap clock;
+			TsDemux ts;
 			// stesso orologio per video e audio (quello del telefono): restano allineati
-			uint64_t when = pts == AV_NOPTS_VALUE ? os_gettime_ns() : clock.map(av_rescale_q(pts, st->time_base, ns));
-			if (pkt->stream_index == vIdx) {
-				decoder.decode(pkt->data, (size_t)pkt->size, when, cb.video);
-			} else if (pkt->stream_index == aIdx && audio && cb.audio) {
-				if (avcodec_send_packet(audio, pkt) >= 0) {
-					while (avcodec_receive_frame(audio, frm) >= 0) {
-						int ch = std::clamp(frm->ch_layout.nb_channels, 1, 2);
-						int n = frm->nb_samples;
-						pcm.resize((size_t)n * ch);
-						for (int i = 0; i < n; i++) {
-							for (int c = 0; c < ch; c++) {
-								float v = 0.0f;
-								switch (frm->format) {
-								case AV_SAMPLE_FMT_FLTP:
-									v = ((const float *)frm->extended_data[c])[i];
-									break;
-								case AV_SAMPLE_FMT_FLT:
-									v = ((const float *)frm->data[0])[i * frm->ch_layout.nb_channels + c];
-									break;
-								case AV_SAMPLE_FMT_S16P:
-									v = ((const int16_t *)frm->extended_data[c])[i] / 32768.0f;
-									break;
-								case AV_SAMPLE_FMT_S16:
-									v = ((const int16_t *)frm->data[0])[i * frm->ch_layout.nb_channels + c] / 32768.0f;
-									break;
-								default:
-									break;
-								}
-								v = std::clamp(v, -1.0f, 1.0f);
-								pcm[(size_t)i * ch + c] = (int16_t)(v * 32767.0f);
-							}
-						}
-						if (n > 0)
-							cb.audio((const uint8_t *)pcm.data(), (uint32_t)n, ch, when);
-						av_frame_unref(frm);
-					}
+			auto when = [&clock](int64_t ptsNs) {
+				return ptsNs < 0 ? os_gettime_ns() : clock.map(ptsNs);
+			};
+			ts.onVideo = [&](const uint8_t *d, size_t n, int64_t pts) {
+				if (!connectedOk) {
+					connectedOk = true;
+					if (cb.connected)
+						cb.connected();
+				}
+				decoder.decode(d, n, when(pts), cb.video);
+			};
+			ts.onAudio = [&](const uint8_t *d, size_t n, int64_t pts) {
+				if (!cb.audio)
+					return;
+				uint64_t t = when(pts);
+				aac.decode(d, n, [&](const int16_t *pcm, uint32_t frames, int ch) {
+					cb.audio((const uint8_t *)pcm, frames, ch, t);
+					t += (uint64_t)frames * 1000000000ULL / 48000ULL;
+				});
+			};
+			std::vector<char> buf(1500);
+			uint64_t lastData = os_gettime_ns();
+			while (!aborted) {
+				int n = srt.recvmsg(sock, buf.data(), (int)buf.size());
+				if (n > 0) {
+					lastData = os_gettime_ns();
+					ts.feed((const uint8_t *)buf.data(), (size_t)n);
+					continue;
+				}
+				if (srt.getsockstate(sock) != PB_SRTS_CONNECTED)
+					break;
+				if (os_gettime_ns() - lastData > 10000000000ULL) {
+					error = "SRT: non arriva più niente";
+					break;
 				}
 			}
-			av_packet_unref(pkt);
 		}
-	} while (false);
-
-	av_packet_free(&pkt);
-	av_frame_free(&frm);
-	if (audio)
-		avcodec_free_context(&audio);
-	avformat_close_input(&fmt);
+	}
+	srt.close(sock);
 	if (SUCCEEDED(coHr))
 		CoUninitialize();
 	if (!connectedOk && error.empty())
