@@ -444,7 +444,8 @@ export default {
 
 		// Pannello admin: solo gli account in ADMIN_UIDS (variabile del Worker)
 		if (parts[1] === 'admin')
-			return adminRoute(request, env, url, parts, me, { json, error, readSwitches, writeSwitches, readUsage });
+			return adminRoute(request, env, url, parts, me, { json, error, readSwitches, writeSwitches, readUsage, addUsage,
+				addTotal: async (e, d) => writeUsage(e, '_total', (await totalUsage(e)) + d) });
 
 		// Diretta dal telefono iniziata o finita (per il pannello admin: chi è in diretta adesso)
 		if (parts[1] === 'live' && request.method === 'POST') {

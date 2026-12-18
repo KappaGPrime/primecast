@@ -163,6 +163,11 @@ export async function statsByDay(env, kind, days) {
 		}));
 }
 
+// giorno in ora italiana (AAAA-MM-GG)
+function romeDay(ms) {
+	return new Date(ms).toLocaleDateString('sv-SE', { timeZone: 'Europe/Rome' });
+}
+
 async function reportsList(env) {
 	const objs = await listAll(env, '_reports/', 5000);
 	objs.sort((a, b) => (a.key < b.key ? 1 : -1));
@@ -180,7 +185,15 @@ async function reportsList(env) {
 		out.push({ key: o.key, at: Number(o.key.split('/')[1].split('_')[0]), uid: o.key.split('/')[1].split('_')[1] || '', kind: m.k || '', version: m.v || '', who: m.w || '', error: m.e || '' });
 	}
 	const weekAgo = Date.now() - 7 * DAY;
-	return { total: objs.length, week: objs.filter((o) => Number(o.key.split('/')[1].split('_')[0]) > weekAgo).length, latest: out };
+	const byDay = {};
+	for (const o of objs) {
+		const d = romeDay(Number(o.key.split('/')[1].split('_')[0]));
+		const e = (byDay[d] = byDay[d] || { day: d, count: 0, bytes: 0 });
+		e.count++;
+		e.bytes += o.size || 0;
+	}
+	return { total: objs.length, week: objs.filter((o) => Number(o.key.split('/')[1].split('_')[0]) > weekAgo).length, latest: out,
+		byDay: Object.values(byDay).sort((a, b) => (a.day < b.day ? 1 : -1)) };
 }
 
 // Cosa occupa lo spazio su R2: per utente, per cartella e i file più grandi
@@ -331,6 +344,30 @@ export async function adminRoute(request, env, url, parts, user, h) {
 		const o = await env.FILES.get(key);
 		if (!o) return error(404, 'non trovata');
 		return new Response(await o.text(), { headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
+	}
+	// Cancella le segnalazioni di un giorno (ora italiana)
+	if (parts[2] === 'reports' && parts[3] === 'delete' && request.method === 'POST') {
+		const b = await request.json().catch(() => ({}));
+		const day = String(b.day || '');
+		if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return error(400, 'giorno non valido');
+		const objs = await listAll(env, '_reports/', 20000);
+		const del = objs.filter((o) => romeDay(Number(o.key.split('/')[1].split('_')[0])) === day);
+		for (let i = 0; i < del.length; i += 1000) await env.FILES.delete(del.slice(i, i + 1000).map((o) => o.key));
+		const freed = del.reduce((a, o) => a + (o.size || 0), 0);
+		await h.addTotal(env, -freed);
+		return json({ deleted: del.length, freed });
+	}
+	// Cancella un file di un utente (solo nelle cartelle degli utenti)
+	if (parts[2] === 'files' && parts[3] === 'delete' && request.method === 'POST') {
+		const b = await request.json().catch(() => ({}));
+		const key = String(b.key || '');
+		const owner = key.split('/')[0];
+		if (!/^[0-9a-f-]{36}$/.test(owner) || key.includes('..')) return error(400, 'si possono cancellare solo i file degli utenti');
+		const o = await env.FILES.head(key);
+		if (!o) return error(404, 'file non trovato');
+		await env.FILES.delete(key);
+		await h.addUsage(env, owner, -o.size);
+		return json({ deleted: 1, freed: o.size });
 	}
 	if (parts[2] === 'switches' && request.method === 'POST') {
 		const b = await request.json().catch(() => null);
@@ -554,12 +591,13 @@ function render() {
 		h += '<div class="small dim" style="margin-bottom:8px">Totale: ' + gb(storage.total) + ' in ' + fmtN(storage.count) + ' file.</div><div class="row2" style="align-items:start"><div><table><tr><th>Di chi / cartella</th><th>File</th><th>Spazio</th></tr>';
 		h += storage.owners.map((o) => '<tr><td><b>' + esc(o.user ? (o.name || o.owner.slice(0, 8)) : ownerName(o.owner)) + '</b>' + (o.user ? '<div class="dim small">' + esc(o.owner) + '</div>' : '') + '</td><td>' + fmtN(o.files) + '</td><td><b>' + gb(o.bytes) + '</b></td></tr>' +
 			o.folders.filter((f) => f.folder).map((f) => '<tr><td class="small" style="padding-left:22px">' + esc(f.folder) + '</td><td class="small">' + fmtN(f.files) + '</td><td class="small">' + gb(f.bytes) + '</td></tr>').join('')).join('');
-		h += '</table></div><div><div style="font-weight:600;margin-bottom:6px">File più grandi</div>' + (storage.big.length ? '<div class="scroll" style="max-height:360px"><table><tr><th>File</th><th>Spazio</th><th>Caricato</th></tr>' + storage.big.map((b) => '<tr><td class="small" style="word-break:break-all">' + esc(b.key) + '</td><td class="small">' + gb(b.bytes) + '</td><td class="small">' + (b.at ? new Date(b.at).toLocaleDateString('it-IT') : '') + '</td></tr>').join('') + '</table></div>' : '<div class="dim">Nessun file sopra i 50 MB.</div>') + '</div></div>';
+		h += '</table></div><div><div style="font-weight:600;margin-bottom:6px">File più grandi</div>' + (storage.big.length ? '<div class="scroll" style="max-height:360px"><table><tr><th>File</th><th>Spazio</th><th>Caricato</th><th></th></tr>' + storage.big.map((b, i) => '<tr><td class="small" style="word-break:break-all">' + esc(b.key) + '</td><td class="small">' + gb(b.bytes) + '</td><td class="small">' + (b.at ? new Date(b.at).toLocaleDateString('it-IT') : '') + '</td><td>' + (/^[0-9a-f-]{36}\//.test(b.key) ? '<button class="s r" data-delfile="' + i + '">Cancella</button>' : '') + '</td></tr>').join('') + '</table></div>' : '<div class="dim">Nessun file sopra i 50 MB.</div>') + '</div></div>';
 	}
 	h += '</div>';
 
 	// segnalazioni
 	h += '<div class="card wide"><h2>🧯 Crash e segnalazioni <span class="dim small">(' + d.reports.total + ' negli ultimi 90 giorni)</span></h2>';
+	if (d.reports.byDay && d.reports.byDay.length) h += '<div class="small dim" style="margin-bottom:8px">Per giorno: ' + d.reports.byDay.slice(0, 14).map((r) => '<span class="pill" style="margin:2px 4px 2px 0">' + dshort(r.day) + ' · ' + r.count + ' · ' + gb(r.bytes) + ' <a href="#" data-delday="' + r.day + '" style="color:#FF8A8A;text-decoration:none">✕</a></span>').join('') + '</div>';
 	if (!d.reports.latest.length) h += '<div class="dim">Nessuna segnalazione. 🎉</div>';
 	else h += '<div class="scroll"><table><tr><th>Quando</th><th>Cosa</th><th>Versione</th><th>Chi</th><th>Errore</th><th></th></tr>' + d.reports.latest.map((r, i) => '<tr><td style="white-space:nowrap">' + new Date(r.at).toLocaleString('it-IT', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) + '</td><td>' + esc(kindName(r.kind)) + '</td><td>' + esc(r.version) + '</td><td>' + esc(r.who || (r.uid === 'anonimo' ? 'senza accesso' : r.uid.slice(0, 8))) + '</td><td class="small">' + esc(r.error) + '</td><td><button class="s" data-rep="' + i + '">Apri</button></td></tr>').join('') + '</table></div>';
 	h += '</div>';
@@ -598,6 +636,17 @@ async function saveAccounts(next, ok) {
 function bind() {
 	document.querySelectorAll('[data-days]').forEach((b) => (b.onclick = () => { days = Number(b.dataset.days); load(); }));
 	$('#reload').onclick = load;
+	document.querySelectorAll('[data-delday]').forEach((a) => (a.onclick = async (e) => {
+		e.preventDefault();
+		const r = data.reports.byDay.find((x) => x.day === a.dataset.delday);
+		if (!confirm('Cancellare tutte le ' + r.count + ' segnalazioni del ' + dshort(r.day) + ' (' + gb(r.bytes) + ')? Non si possono recuperare.')) return;
+		try { const res = await api('POST', 'reports/delete', { day: r.day }); toast('Cancellate ' + res.deleted + ' segnalazioni, liberati ' + gb(res.freed) + '.'); storage = null; load(); } catch (err) { toast('Non riesco: ' + err.message); }
+	}));
+	document.querySelectorAll('[data-delfile]').forEach((b) => (b.onclick = async () => {
+		const f = storage.big[Number(b.dataset.delfile)];
+		if (!confirm('Cancellare il file ' + f.key.split('/').pop() + ' (' + gb(f.bytes) + ')? Non si può recuperare.')) return;
+		try { await api('POST', 'files/delete', { key: f.key }); toast('File cancellato.'); storage = await api('GET', 'storage'); render(); } catch (err) { toast('Non riesco: ' + err.message); }
+	}));
 	$('#stBtn').onclick = async () => {
 		$('#stBtn').textContent = 'Leggo…';
 		try { storage = await api('GET', 'storage'); render(); } catch (e) { toast('Non riesco: ' + e.message); $('#stBtn').textContent = 'Mostra'; }
