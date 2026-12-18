@@ -337,12 +337,14 @@ export async function adminRoute(request, env, url, parts, user, h) {
 			cloudflare(env),
 		]);
 		const storage = await readUsage(env, '_total');
+		let vpsStatus = null;
+		try { const o = await env.FILES.get('_config/vps-status.json'); if (o) vpsStatus = JSON.parse(await o.text()); } catch (e) {}
 		let obsCheck = null;
 		try { const o = await env.FILES.get('_config/obs-check.json'); if (o) obsCheck = JSON.parse(await o.text()); } catch (e) {}
 		return json({
 			days, seen, live, relay, regia, reports, switches, accounts, cloudflare: cf,
 			storage: { bytes: storage || 0 },
-			vps: { configured: !!(env.IRL_HOST && env.IRL_PASS), host: env.IRL_HOST || '' },
+			vps: { configured: !!(env.IRL_HOST && env.IRL_PASS), host: env.IRL_HOST || '', status: vpsStatus },
 			obsCheck,
 			now: Date.now(),
 		});
@@ -521,6 +523,48 @@ function bars(rows, val, label) {
 	const max = Math.max(1, ...rows.map(val));
 	return '<div class="bars">' + rows.map((r) => '<div title="' + esc(label(r)) + '"><em>' + (val(r) || '') + '</em><i style="height:' + (val(r) * 100) / max + '%"></i><span>' + dshort(r.day || r.giorno) + '</span></div>').join('') + '</div>';
 }
+function spark(vals, color) {
+	const v = vals.map((x) => (typeof x === 'number' ? x : 0));
+	if (v.length < 2) return '';
+	const max = Math.max(1, ...v), w = 300, hh = 40;
+	const pts = v.map((x, i) => ((i * w) / (v.length - 1)).toFixed(1) + ',' + (hh - (x * hh) / max).toFixed(1)).join(' ');
+	return '<svg viewBox="0 0 ' + w + ' ' + hh + '" preserveAspectRatio="none" style="width:100%;height:40px;display:block"><polyline fill="none" stroke="' + color + '" stroke-width="2" points="' + pts + '"/></svg>';
+}
+function vpsCard(v) {
+	let h = '<div class="card"><h2>🛰️ VPS del ponte IRL</h2>';
+	if (!v.configured) return h + '<div class="dim">La VPS non è ancora collegata al cloud.</div></div>';
+	const s = v.status;
+	h += '<div>Indirizzo: <code>' + esc(v.host) + '</code></div>';
+	if (!s) return h + '<div class="small dim" style="margin-top:6px">Ancora nessun dato: la VPS manda i suoi numeri appena aggiornata (un comando sul terminale della VPS).</div></div>';
+	const age = Math.round((Date.now() - (s.received || 0)) / 1000);
+	const on = age < 120;
+	h += '<div style="margin-top:4px">' + (on ? '<span class="green">● In linea</span>' : '<span class="red">● Non risponde da ' + Math.round(age / 60) + ' minuti</span>') + '</div>';
+	const lives = (s.paths || []).filter((p) => p.ready);
+	const readers = (s.paths || []).reduce((a, p) => a + (p.readers || 0), 0);
+	h += '<div class="small" style="margin-top:8px;display:grid;grid-template-columns:auto 1fr;gap:3px 14px">' +
+		'<span class="dim">Live che arrivano</span><span>' + lives.length + ' su ' + (s.max_lives || '?') + ' (OBS collegati: ' + readers + ')</span>' +
+		'<span class="dim">Processore</span><span>' + (s.cpu != null ? s.cpu + '%' : '?') + ' (carico ' + (s.load || []).map((x) => Number(x).toFixed(2)).join(' / ') + ')</span>' +
+		'<span class="dim">Memoria</span><span>' + (s.mem ? s.mem.used_mb + ' MB su ' + s.mem.total_mb + ' MB' : '?') + '</span>' +
+		'<span class="dim">Traffico adesso</span><span>entra ' + fmtN(s.rx_kbps) + ' kb/s, esce ' + fmtN(s.tx_kbps) + ' kb/s</span>' +
+		'<span class="dim">Traffico dall\u2019accensione</span><span>entrati ' + s.rx_total_gb + ' GB, usciti ' + s.tx_total_gb + ' GB</span></div>';
+	const hist = s.history || [];
+	if (hist.length > 1) {
+		h += '<div class="small dim" style="margin-top:8px">Processore (ultime 2 ore)</div>' + spark(hist.map((x) => x.cpu), '#FFC83D');
+		h += '<div class="small dim">Traffico in entrata (ultime 2 ore)</div>' + spark(hist.map((x) => x.rx), '#3CDC8C');
+	}
+	if (lives.length) {
+		h += '<div class="small dim" style="margin-top:8px">Live in arrivo</div><table><tr><th>Live</th><th>Tracce</th><th>OBS</th><th>Ricevuti</th></tr>';
+		h += lives.map((p) => '<tr><td><code>' + esc(p.name) + '</code></td><td>' + esc((p.tracks || []).join(', ')) + '</td><td>' + p.readers + '</td><td>' + (p.bytes_in / 1048576).toFixed(1) + ' MB</td></tr>').join('') + '</table>';
+	}
+	const srt = s.srt || [];
+	if (srt.length) {
+		h += '<div class="small dim" style="margin-top:8px">Collegamenti SRT (telefoni che mandano e OBS che ricevono)</div><div class="scroll"><table><tr><th>Live</th><th>Stato</th><th>Ritardo</th><th>Arrivati</th><th>Persi</th><th>Scartati</th><th>Rimandati</th><th>Mb/s</th></tr>';
+		h += srt.map((c) => '<tr><td><code>' + esc(c.path) + '</code></td><td>' + esc(c.state) + '</td><td>' + (c.msRTT != null ? Number(c.msRTT).toFixed(0) + ' ms' : '') + '</td><td>' + fmtN(c.packetsReceived) + '</td><td>' + fmtN(c.packetsReceivedLoss) + '</td><td>' + fmtN(c.packetsReceivedDrop) + '</td><td>' + fmtN(c.packetsRetrans) + '</td><td>' + (c.mbpsReceiveRate != null ? Number(c.mbpsReceiveRate).toFixed(2) : '') + ' / ' + (c.mbpsSendRate != null ? Number(c.mbpsSendRate).toFixed(2) : '') + '</td></tr>').join('') + '</table></div>';
+	}
+	h += '<details style="margin-top:8px"><summary class="small">Registro di MediaMTX (ultime righe)</summary><pre class="small" style="white-space:pre-wrap;max-height:300px;overflow:auto">' + esc(s.log_mediamtx || '') + '</pre></details>';
+	h += '<details><summary class="small">Registro del bonding (srtla)</summary><pre class="small" style="white-space:pre-wrap;max-height:200px;overflow:auto">' + esc(s.log_srtla || '') + '</pre></details>';
+	return h + '</div>';
+}
 function isBlocked(uid) { return data.accounts.blocked.some((b) => b.uid === uid); }
 function isGifted(uid) { return data.accounts.gifted.some((b) => b.uid === uid); }
 
@@ -575,8 +619,8 @@ function render() {
 	}
 	h += '<div class="small dim" style="margin-top:6px">Limiti gratuiti: 100.000 richieste al giorno (Worker e stanze), 10 GB su R2, 1 milione di scritture e 10 milioni di letture al mese.</div></div>';
 
-	// VPS
-	h += '<div class="card"><h2>🛰️ VPS del ponte IRL</h2>' + (d.vps.configured ? '<div>Collegata: <code>' + esc(d.vps.host) + '</code></div><div class="small dim" style="margin-top:6px">I numeri della VPS (processore, traffico, live collegate) arrivano qui appena la installiamo.</div>' : '<div class="dim">In attesa di GameHosting: appena c\u2019è la installo e qui compaiono processore, traffico e live collegate.</div>') + '</div>';
+	// VPS: lo stato lo manda il portinaio della VPS ogni 30 secondi
+	h += vpsCard(d.vps);
 
 	// controllo delle versioni nuove di OBS
 	const oc = d.obsCheck;

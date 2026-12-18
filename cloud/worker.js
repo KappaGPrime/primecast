@@ -448,6 +448,27 @@ export default {
 			return json({ ok: !!o });
 		}
 
+		// Stato della VPS IRL (lo manda il portinaio ogni 30 s): per il pannello admin
+		//   POST /v1/irl/status  { at, cpu, mem, rx_kbps, tx_kbps, paths, srt, log_* }  intestazione x-irl
+		if (parts[1] === 'irl' && parts[2] === 'status' && request.method === 'POST') {
+			if (!env.IRL_SECRET || request.headers.get('x-irl') !== env.IRL_SECRET) return error(403, 'vietato');
+			const text = await request.text();
+			if (text.length > 200000) return error(413, 'troppo grande');
+			let st;
+			try { st = JSON.parse(text); } catch (e) { return error(400, 'richiesta non valida'); }
+			// storico leggero per i grafici (ultime 2 ore circa, un punto ogni 30 s)
+			let hist = [];
+			const old = await env.FILES.get('_config/vps-status.json');
+			if (old) { try { hist = (await old.json()).history || []; } catch (e) {} }
+			hist.push({ at: Date.now(), cpu: st.cpu, mem: st.mem ? st.mem.used_mb : null, rx: st.rx_kbps, tx: st.tx_kbps,
+				lives: (st.paths || []).filter((p) => p.ready).length, readers: (st.paths || []).reduce((a, p) => a + (p.readers || 0), 0) });
+			if (hist.length > 240) hist = hist.slice(-240);
+			st.received = Date.now();
+			st.history = hist;
+			await env.FILES.put('_config/vps-status.json', JSON.stringify(st), { httpMetadata: { contentType: 'application/json' } });
+			return json({ ok: true });
+		}
+
 		const me = await userInfo(request, env);
 		if (!me) return error(401, 'accesso non valido');
 		const uid = me.uid;

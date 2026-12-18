@@ -25,7 +25,7 @@ fi
 TAG=$(curl -fsSL https://api.github.com/repos/bluenviron/mediamtx/releases/latest | python3 -c 'import json,sys;print(json.load(sys.stdin)["tag_name"])')
 curl -fsSL "https://github.com/bluenviron/mediamtx/releases/download/${TAG}/mediamtx_${TAG}_linux_amd64.tar.gz" | tar xz -C "$DIR" mediamtx
 cat > "$DIR/mediamtx.yml" <<YML
-logLevel: warn
+logLevel: info
 api: yes
 apiAddress: 127.0.0.1:9997
 authMethod: http

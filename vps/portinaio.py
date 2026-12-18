@@ -6,6 +6,8 @@
 #    chi ha mandato negli ultimi minuti ha il posto tenuto).
 import json
 import os
+import re
+import subprocess
 import threading
 import time
 import urllib.error
@@ -33,7 +35,7 @@ def key_ok(key):
         # nome del programma esplicito: Cloudflare può rifiutare quello predefinito di Python
         req = urllib.request.Request(CLOUD + "/v1/irl/check", data=json.dumps({"key": key}).encode(),
                                      headers={"Content-Type": "application/json", "x-irl": SECRET,
-                                              "User-Agent": "PrimeBroadcaster-Portinaio/1.1"}, method="POST")
+                                              "User-Agent": "PrimeBroadcaster-Portinaio/1.2"}, method="POST")
         with urllib.request.urlopen(req, timeout=5) as r:
             ok = bool(json.load(r).get("ok"))
     except urllib.error.HTTPError as e:
@@ -85,6 +87,120 @@ def watcher():
         time.sleep(5)
 
 
+# ------------------------------------------------------------------ stato della VPS per il pannello admin
+# Ogni 30 secondi manda al cloud: processore, memoria, traffico, live e collegamenti SRT (pacchetti persi,
+# ritardo...) e le ultime righe dei registri di MediaMTX e srtla. Le chiavi delle live non escono mai intere.
+
+def api(path):
+    try:
+        with urllib.request.urlopen("http://127.0.0.1:9997" + path, timeout=3) as r:
+            return json.load(r).get("items", [])
+    except Exception:
+        return None
+
+
+def hide(text):
+    return re.sub(r"irl/([a-z0-9]{4})[a-z0-9]+", r"irl/\1…", str(text))
+
+
+def net_bytes():
+    rx = tx = 0
+    try:
+        for line in open("/proc/net/dev"):
+            if ":" not in line:
+                continue
+            name, data = line.split(":", 1)
+            if name.strip() == "lo":
+                continue
+            f = data.split()
+            rx += int(f[0])
+            tx += int(f[8])
+    except Exception:
+        pass
+    return rx, tx
+
+
+def cpu_times():
+    try:
+        f = [int(x) for x in open("/proc/stat").readline().split()[1:]]
+        return sum(f), f[3] + f[4]
+    except Exception:
+        return 0, 0
+
+
+def memory():
+    m = {}
+    try:
+        for line in open("/proc/meminfo"):
+            k, v = line.split(":", 1)
+            m[k] = int(v.split()[0])
+    except Exception:
+        return None
+    total = m.get("MemTotal", 0)
+    free = m.get("MemAvailable", 0)
+    return {"total_mb": total // 1024, "used_mb": (total - free) // 1024}
+
+
+def journal(unit, n=40):
+    try:
+        out = subprocess.run(["journalctl", "-u", unit, "-n", str(n), "--no-pager", "-o", "short-iso"],
+                             capture_output=True, text=True, timeout=5).stdout
+        return hide(out)[-6000:]
+    except Exception as e:
+        return "registro non leggibile: %s" % e
+
+
+def reporter():
+    last_net = net_bytes()
+    last_cpu = cpu_times()
+    last_t = time.time()
+    while True:
+        time.sleep(30)
+        try:
+            now = time.time()
+            rx, tx = net_bytes()
+            tot, idle = cpu_times()
+            dt = max(1.0, now - last_t)
+            cpu = None
+            if tot > last_cpu[0]:
+                cpu = round(100.0 * (1 - (idle - last_cpu[1]) / (tot - last_cpu[0])), 1)
+            st = {
+                "at": int(now),
+                "cpu": cpu,
+                "load": os.getloadavg(),
+                "mem": memory(),
+                "rx_kbps": round((rx - last_net[0]) * 8 / 1000 / dt),
+                "tx_kbps": round((tx - last_net[1]) * 8 / 1000 / dt),
+                "rx_total_gb": round(rx / 1e9, 2),
+                "tx_total_gb": round(tx / 1e9, 2),
+                "max_lives": MAX_LIVES,
+            }
+            last_net, last_cpu, last_t = (rx, tx), (tot, idle), now
+            paths = api("/v3/paths/list?itemsPerPage=1000") or []
+            st["paths"] = [{
+                "name": hide(p.get("name")),
+                "ready": bool(p.get("ready")),
+                "tracks": p.get("tracks", []),
+                "readers": len(p.get("readers", []) or []),
+                "bytes_in": p.get("bytesReceived", 0),
+                "bytes_out": p.get("bytesSent", 0),
+            } for p in paths]
+            conns = api("/v3/srtconns/list?itemsPerPage=1000") or []
+            keys = ("state", "remoteAddr", "msRTT", "packetsReceived", "packetsReceivedLoss", "packetsReceivedDrop",
+                    "packetsReceivedRetrans", "packetsSent", "packetsSentLoss", "packetsSentDrop", "packetsRetrans",
+                    "mbpsReceiveRate", "mbpsSendRate", "bytesReceived", "bytesSent", "msReceiveBuf")
+            st["srt"] = [dict({"path": hide(c.get("path")), "created": c.get("created")},
+                              **{k: c.get(k) for k in keys if k in c}) for c in conns]
+            st["log_mediamtx"] = journal("pb-mediamtx")
+            st["log_srtla"] = journal("pb-srtla", 25)
+            req = urllib.request.Request(CLOUD + "/v1/irl/status", data=json.dumps(st).encode(),
+                                         headers={"Content-Type": "application/json", "x-irl": SECRET,
+                                                  "User-Agent": "PrimeBroadcaster-Portinaio/1.2"}, method="POST")
+            urllib.request.urlopen(req, timeout=8).read()
+        except Exception as e:
+            print("stato non mandato:", e, flush=True)
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
@@ -130,4 +246,5 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     threading.Thread(target=watcher, daemon=True).start()
+    threading.Thread(target=reporter, daemon=True).start()
     ThreadingHTTPServer(("127.0.0.1", 9998), Handler).serve_forever()
