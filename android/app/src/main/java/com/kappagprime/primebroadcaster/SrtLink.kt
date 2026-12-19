@@ -63,6 +63,7 @@ class SrtLink(
 
         override fun onConnectionSuccess() {
             Log.i(TAG, "collegato in SRT a $where")
+            giveVideoInfo()
             waitKey = true
             baseUs = -1L
             publishing = true
@@ -124,13 +125,28 @@ class SrtLink(
         }
     }
 
+    // Le intestazioni vanno ridate al client a OGNI collegamento: quando si scollega (anche solo per
+    // un tentativo andato male) il client le cancella, e da lì mandava solo l'audio: il video veniva
+    // scartato tutto («waiting for a valid video info»). Era il motivo del video che non arrivava.
+    @Volatile private var spsPps: Pair<ByteArray, ByteArray>? = null
+
+    private fun giveVideoInfo() {
+        val (s, p) = spsPps ?: return
+        try {
+            client.setVideoInfo(ByteBuffer.wrap(s), ByteBuffer.wrap(p), null)
+        } catch (e: Exception) {
+            Log.w(TAG, "intestazioni video: ${e.message}")
+        }
+    }
+
     // Intestazioni H.264 (SPS e PPS), da chiamare a ogni nuovo codificatore (cambia la misura).
     fun setVideoConfig(cfg: ByteArray) {
         val nals = splitNals(cfg)
         val s = nals.firstOrNull { (it[startLen(it)].toInt() and 0x1F) == 7 } ?: return
         val p = nals.firstOrNull { (it[startLen(it)].toInt() and 0x1F) == 8 } ?: return
         // senza il prefisso 00 00 00 01: il client lo rimette da solo (prima finiva doppio)
-        client.setVideoInfo(ByteBuffer.wrap(s.copyOfRange(startLen(s), s.size)), ByteBuffer.wrap(p.copyOfRange(startLen(p), p.size)), null)
+        spsPps = s.copyOfRange(startLen(s), s.size) to p.copyOfRange(startLen(p), p.size)
+        giveVideoInfo()
         haveVideoInfo = true
         synchronized(lock) { lock.notifyAll() }
     }
@@ -180,7 +196,10 @@ class SrtLink(
                     Log.i(TAG, "mi collego a ${t.label}")
                     main.post {
                         // isRetry: il client riparte anche dopo un tentativo andato male
-                        if (running) client.connect(t.url, true) else connecting = false
+                        if (running) {
+                            giveVideoInfo()
+                            client.connect(t.url, true)
+                        } else connecting = false
                     }
                     // se il collegamento non riesce entro poco, si riprova
                     waitMs(12_000)
