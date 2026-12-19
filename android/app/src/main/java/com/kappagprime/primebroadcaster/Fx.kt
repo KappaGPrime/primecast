@@ -94,8 +94,10 @@ object Fx {
             override fun onPreDraw(): Boolean {
                 decor.viewTreeObserver.removeOnPreDrawListener(this)
                 if (!decor.isAttachedToWindow) { decor.alpha = 1f; return true }
-                popIn(decor, st)
-                return false
+                // la «foto» si fa dopo due fotogrammi (ancora invisibili): prima i tasti e le scritte
+                // della finestra non erano tutti al loro posto e comparivano un attimo dopo
+                decor.postOnAnimation { decor.postOnAnimation { if (decor.isAttachedToWindow) popIn(decor, st) } }
+                return true
             }
         })
     }

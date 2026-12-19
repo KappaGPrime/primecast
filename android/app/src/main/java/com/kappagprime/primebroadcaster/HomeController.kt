@@ -97,11 +97,14 @@ class HomeController(
         root.findViewById<TextView>(R.id.homePlatform).text =
             if (demo) L.t("Stai provando l'app senza account") else L.t("Collegato con ${Platform.label(p)} · tocca per l'account")
         root.findViewById<TextView>(R.id.homeAvatar).apply {
+            background = ContextCompat.getDrawable(activity, R.drawable.avatar)
             text = if (demo) "P" else Auth.displayName.take(1).uppercase().ifEmpty { "?" }
             backgroundTintList = ColorStateList.valueOf(
                 if (demo) ContextCompat.getColor(activity, R.color.pb_purple) else Platform.color(p)
             )
             setTextColor(if (demo) ContextCompat.getColor(activity, R.color.pb_on_yellow) else Platform.onColor(p))
+            // immagine del canale al posto dell'iniziale, appena scaricata
+            if (!demo && Auth.loggedIn) Avatar.show(this, Auth.avatarUrl)
         }
     }
 
