@@ -26,10 +26,14 @@ class SrtLink(
     private val onState: (connected: Boolean, where: String?) -> Unit,
     private val onKeyFrameNeeded: () -> Unit,
     private val onVia: (vps: Boolean) -> Unit = {},
+    // bitrate che segue la rete (solo sulla VPS): massimo scelto nelle impostazioni
+    private val maxBitrate: Int = 8_000_000,
+    private val onBitrate: (Int) -> Unit = {},
 ) {
     companion object {
         private const val TAG = "PB-Srt"
         private const val LATENCY_MS = 200 // margine per rimandare i pacchetti persi
+        private const val MIN_BITRATE = 300_000
     }
 
     private val main = Handler(Looper.getMainLooper())
@@ -49,6 +53,10 @@ class SrtLink(
     @Volatile var viaVps = false
         private set
     private var lastLinks = ""
+    @Volatile var bitrate = 0
+        private set
+    private var calm = 0
+    private var abr: Thread? = null
 
     private val client = SrtClient(object : ConnectChecker {
         override fun onConnectionStarted(url: String) {}
@@ -61,6 +69,7 @@ class SrtLink(
             connecting = false
             onKeyFrameNeeded()
             onState(true, where)
+            if (viaVps) startAbr()
         }
 
         override fun onConnectionFailed(reason: String) {
@@ -193,15 +202,50 @@ class SrtLink(
             // sulla VPS: la scritta dice su quali reti sta andando (cambiano mentre si gira)
             val b = bond
             if (publishing && viaVps && b != null) {
-                val links = b.linksText()
+                val links = b.linksText() + speedText()
                 if (links != lastLinks) {
                     lastLinks = links
-                    onState(true, if (links.isEmpty()) "VPS IRL" else L.t("VPS IRL · $links"))
+                    onState(true, if (links.isEmpty()) "VPS IRL" else L.t("VPS IRL · ") + links.removePrefix(" · "))
                 }
             }
             waitMs(2_000)
         }
     }
+
+
+    // ------------------------------------------------------------------ bitrate che segue la rete
+    // Sulla VPS (5G, reti in giro) la banda in invio cambia di continuo: se la VPS segnala pacchetti
+    // persi il video scende subito, quando la rete è tranquilla risale piano fino al massimo scelto.
+    // Senza questo, con poca banda passava solo l'audio (il video arrivava sempre a pezzi).
+    private fun startAbr() {
+        if (abr?.isAlive == true) return
+        bitrate = (maxBitrate / 2).coerceAtMost(3_000_000).coerceAtLeast(MIN_BITRATE) // si parte prudenti e si sale
+        onBitrate(bitrate)
+        calm = 0
+        abr = Thread({
+            while (running && publishing && viaVps) {
+                try { Thread.sleep(1000) } catch (_: InterruptedException) { break }
+                val b = bond ?: continue
+                val (sent, lost) = b.takeStats()
+                if (sent <= 0) continue
+                val loss = lost.toDouble() / sent
+                val nb = when {
+                    loss > 0.10 -> { calm = 0; bitrate * 6 / 10 }
+                    loss > 0.03 -> { calm = 0; bitrate * 8 / 10 }
+                    loss < 0.01 && ++calm >= 4 -> { calm = 2; bitrate * 110 / 100 }
+                    else -> bitrate
+                }.coerceIn(MIN_BITRATE, maxBitrate)
+                if (nb != bitrate) {
+                    bitrate = nb
+                    onBitrate(nb)
+                    Log.i(TAG, "rete: persi ${(loss * 100).toInt()}%, video a ${nb / 1000} kb/s")
+                    lastLinks = "" // la scritta si aggiorna con la velocità nuova
+                }
+            }
+        }, "pb-srt-abr").apply { isDaemon = true; start() }
+    }
+
+    private fun speedText(): String = if (bitrate > 0) " · " + "%.1f".format(bitrate / 1_000_000.0).replace('.', ',') + " Mb/s" else ""
 
     // VPS IRL dell'account (chiave e indirizzo dal cloud; si richiede ogni 5 minuti)
     private fun vpsTarget(token: String): Target? {

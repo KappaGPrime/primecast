@@ -69,6 +69,11 @@ class SrtlaBond(private val context: Context, private val host: String, private 
 
     val localPort: Int get() = local.localPort
 
+    // Per il bitrate che segue la rete: pacchetti dati mandati e pacchetti che la VPS dice persi
+    private val sentData = java.util.concurrent.atomic.AtomicInteger()
+    private val lostData = java.util.concurrent.atomic.AtomicInteger()
+    fun takeStats(): Pair<Int, Int> = sentData.getAndSet(0) to lostData.getAndSet(0)
+
     // Reti attive adesso (es. "Wi-Fi + Dati mobili"), per la scritta nell'app
     fun linksText(): String = synchronized(lock) {
         val now = now()
@@ -209,6 +214,7 @@ class SrtlaBond(private val context: Context, private val host: String, private 
             val c = synchronized(lock) { selectConn() } ?: continue
             if (send(c, buf, n)) {
                 val sn = sn(buf, n)
+                if (sn >= 0) sentData.incrementAndGet()
                 if (sn >= 0) synchronized(lock) {
                     c.log[c.idx] = sn
                     c.idx = (c.idx + 1) % PKT_LOG
@@ -288,9 +294,11 @@ class SrtlaBond(private val context: Context, private val host: String, private 
                                     val first = (v and 0x7FFFFFFF).toInt()
                                     val last = u32(buf, (i + 1) * 4).toInt()
                                     var lost = first
+                                    lostData.addAndGet((last - first + 1).coerceIn(1, 1000))
                                     while (lost <= last && lost - first < 1000) nak(lost++)
                                     i += 2
                                 } else {
+                                    lostData.incrementAndGet()
                                     nak(v.toInt())
                                     i++
                                 }

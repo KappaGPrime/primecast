@@ -180,6 +180,8 @@ class StreamService : Service() {
                     else setStatus(L.t("In attesa di OBS sul PC (SRT)…"), null)
                 },
                 onKeyFrameNeeded = { video?.requestKeyFrame() },
+                maxBitrate = bitrate,
+                onBitrate = { b -> video?.setBitrate(b) },
                 onVia = { vps ->
                     // il plugin capisce dal «:vps» che deve prendere la live dalla VPS IRL
                     presence?.let {
@@ -240,7 +242,11 @@ class StreamService : Service() {
                 w, h, fps, bitrate, hevc, repeatFrames = !isCamera,
                 onConfig = { link.setVideoConfig(it) },
                 onFrame = { data, ptsUs, key -> link.sendVideo(data, clockUs(ptsUs * 1000), key) },
-            ).also { it.start() }
+            ).also {
+                it.start()
+                // codificatore rifatto (es. telefono girato): riparte dal bitrate che la rete regge adesso
+                if (link.bitrate > 0) it.setBitrate(link.bitrate)
+            }
         }
         val srv = server!!
         var config: ByteArray? = null
