@@ -25,7 +25,8 @@ class SrtlaBond(private val context: Context, private val host: String, private 
         private const val ID_LEN = 256
         private const val PKT_LOG = 256
         private const val CONN_TIMEOUT_S = 4
-        private const val REG_TIMEOUT_S = 4
+        private const val REG_TIMEOUT_S = 2
+        private const val T_REG_ERR = 0x9210
         private const val IDLE_S = 1
         private const val WINDOW_MIN = 1
         private const val WINDOW_DEF = 20
@@ -270,6 +271,13 @@ class SrtlaBond(private val context: Context, private val host: String, private 
                         }
                     }
                 }
+                T_REG_ERR -> synchronized(lock) {
+                    // registrazione rifiutata: si riparte subito da capo
+                    if (pendingReg2 == c) {
+                        pendingReg2 = null
+                        pendingTimeout = 0
+                    }
+                }
                 T_REG2 -> {
                     var all: List<Conn> = emptyList()
                     synchronized(lock) {
@@ -378,7 +386,9 @@ class SrtlaBond(private val context: Context, private val host: String, private 
     private fun housekeeping() {
         while (running) {
             try {
-                Thread.sleep(1000)
+                // finché non è registrata si riprova più spesso (sul 5G i pacchetti della registrazione si
+                // perdono: ogni secondo d'attesa era un secondo in più prima che partisse la diretta)
+                Thread.sleep(if (registered) 1000 else 400)
             } catch (_: InterruptedException) {
             }
             val t = now()

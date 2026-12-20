@@ -34,6 +34,7 @@ fi
 
 # srtla_rec (bonding)
 rm -rf /tmp/srtla && git clone -q --depth 1 https://github.com/BELABOX/srtla /tmp/srtla
+python3 "$(dirname "$0")/patch_srtla.py" /tmp/srtla/srtla_rec.c
 make -s -C /tmp/srtla
 install -m 755 /tmp/srtla/srtla_rec "$DIR/srtla_rec"
 if "$DIR/srtla_rec" --help 2>&1 | grep -q -- '--srtla_port'; then
