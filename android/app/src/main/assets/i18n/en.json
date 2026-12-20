@@ -693,5 +693,14 @@
  "Parli a": "Talking to",
  "Lo streamer sente da": "Streamer hears on",
  "nessuna": "none",
- " (spento)": " (off)"
+ " (spento)": " (off)",
+ "Devi aggiornare l'app": "You need to update the app",
+ "C'è una versione nuova di Prime Broadcaster. Aggiornala e poi entri.": "There's a new version of Prime Broadcaster. Update it, then you're in.",
+ "Entra senza aggiornare": "Continue without updating",
+ "Scarico…": "Downloading…",
+ "Non chiudere l'app: ci vuole poco.": "Don't close the app: it only takes a moment.",
+ "Riprova": "Retry",
+ "Scaricato. Ora conferma l'installazione di Android.": "Downloaded. Now confirm Android's installation.",
+ "Installa": "Install",
+ "Per installare l'aggiornamento Android chiede di permettere a Prime Broadcaster di installare app. Accendi l'interruttore, torna indietro e premi «Installa».": "To install the update Android asks you to allow Prime Broadcaster to install apps. Turn on the switch, go back and press «Install»."
 }
