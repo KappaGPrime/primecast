@@ -202,7 +202,9 @@ class SrtLink(
                         } else connecting = false
                     }
                     // se il collegamento non riesce entro poco, si riprova
-                    waitMs(if (t.vps) 8_000 else 12_000)
+                    // (sulla VPS il collegamento può metterci una decina di secondi: con 8 s si
+                    //  interrompeva sempre prima che riuscisse, e la diretta non partiva mai)
+                    waitMs(if (t.vps) 20_000 else 12_000)
                     if (!publishing) {
                         connecting = false
                         try {
