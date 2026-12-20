@@ -115,7 +115,9 @@ void checkLater()
 {
 	if (std::string(PB_COMMIT).empty())
 		return; // compilato a mano: niente aggiornamenti
-	QTimer::singleShot(15000, []() {
+	// subito dopo l'apertura (prima aspettava 15 s dopo il caricamento di OBS: la domanda arrivava
+	// mezzo minuto dopo l'avvio); il controllo gira in un thread, OBS non rallenta
+	QTimer::singleShot(1500, []() {
 		std::thread([]() {
 			std::string url = std::string(REPO) + PB_CHANNEL + "/plugin-" + PB_CHANNEL + ".json";
 			HttpResponse r = http_request("GET", url, {});
