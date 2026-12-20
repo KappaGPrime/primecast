@@ -24,7 +24,14 @@ fi
 # pb-relay: il passaggio SRT (telefono -> OBS) fatto da noi, al posto di MediaMTX (che smontava il video e
 # buttava fuori OBS quando la rete del telefono perdeva pezzi)
 apt-get install -y -qq g++ pkg-config libsrt-openssl-dev >/dev/null
-g++ -O2 -std=c++17 -o "$DIR/pb-relay.new" "$(dirname "$0")/relay/pb_relay.cpp" $(pkg-config --cflags --libs srt) -pthread
+# la libreria SRT: prima come la dà pkg-config, se no -lsrt, se no il file della libreria trovato sul disco
+SRT_LIBS="$(pkg-config --libs srt 2>/dev/null || true)"
+[ -n "$SRT_LIBS" ] || SRT_LIBS="-lsrt"
+if ! g++ -O2 -std=c++17 -o "$DIR/pb-relay.new" "$(dirname "$0")/relay/pb_relay.cpp" $SRT_LIBS -pthread 2>/tmp/pb-relay-build.log; then
+  LIBF="$(ls /usr/lib/x86_64-linux-gnu/libsrt*.so* 2>/dev/null | grep -v srtp | head -1)"
+  echo "libreria SRT: provo $LIBF"
+  g++ -O2 -std=c++17 -o "$DIR/pb-relay.new" "$(dirname "$0")/relay/pb_relay.cpp" "$LIBF" -pthread
+fi
 mv -f "$DIR/pb-relay.new" "$DIR/pb-relay"
 # MediaMTX non serve più
 if systemctl list-unit-files pb-mediamtx.service >/dev/null 2>&1; then
