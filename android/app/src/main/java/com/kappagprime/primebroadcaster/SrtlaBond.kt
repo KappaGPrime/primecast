@@ -68,6 +68,9 @@ class SrtlaBond(private val context: Context, private val host: String, private 
     private val callbacks = mutableListOf<ConnectivityManager.NetworkCallback>()
 
     val localPort: Int get() = local.localPort
+    // almeno una rete registrata sulla VPS: solo da qui ha senso far partire il collegamento SRT
+    @Volatile var registered = false
+        private set
 
     // Per il bitrate che segue la rete: pacchetti dati mandati e pacchetti che la VPS dice persi
     private val sentData = java.util.concurrent.atomic.AtomicInteger()
@@ -310,6 +313,7 @@ class SrtlaBond(private val context: Context, private val host: String, private 
                         }
                         T_KEEPALIVE -> continue
                         T_REG3 -> {
+                            registered = true
                             Log.i(TAG, "rete collegata: ${c.label}")
                             continue
                         }

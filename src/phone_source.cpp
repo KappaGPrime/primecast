@@ -612,7 +612,8 @@ void workerLoop(PhoneSource *s)
 			std::string pass = o.value("pass").toString().toStdString();
 			if (o.value("ready").toBool() && !host.empty() && !key.empty() && pass.size() >= 10) {
 				setStatus(s, std::string(T("Phone.Status.Connecting")) + " " + phone.name + " (IRL)…");
-				int latencyUs = o.value("latency").toInt(1500) * 1000;
+				// verso OBS basta poco margine (rete fissa); il telefono usa il suo («latency»)
+				int latencyUs = o.value("read_latency").toInt(o.value("latency").toInt(1500)) * 1000;
 				std::string url = "srt://" + host + ":" + std::to_string(o.value("srt_port").toInt(9001)) +
 						  "?streamid=read:irl/" + key + "&passphrase=" + pass +
 						  "&pbkeylen=16&latency=" + std::to_string(latencyUs) +

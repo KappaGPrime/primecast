@@ -202,7 +202,7 @@ class SrtLink(
                         } else connecting = false
                     }
                     // se il collegamento non riesce entro poco, si riprova
-                    waitMs(12_000)
+                    waitMs(if (t.vps) 8_000 else 12_000)
                     if (!publishing) {
                         connecting = false
                         try {
@@ -285,6 +285,12 @@ class SrtLink(
         val b = bond ?: SrtlaBond(context, host, o.optInt("srtla_port", 9000)).also {
             it.start()
             bond = it
+        }
+        // si aspetta che il bonding sia registrato sulla VPS (pochi decimi di secondo): prima il primo
+        // tentativo SRT andava quasi sempre perso e la diretta partiva con 10-15 secondi di ritardo
+        val until = System.currentTimeMillis() + 6_000
+        while (!b.registered && running && System.currentTimeMillis() < until) {
+            try { Thread.sleep(100) } catch (_: InterruptedException) { break }
         }
         val url = "srt://127.0.0.1:${b.localPort}?streamid=publish:irl/$key&passphrase=$pass" +
             "&latency=${o.optInt("latency", 1500)}"

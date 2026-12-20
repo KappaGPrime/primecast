@@ -500,7 +500,10 @@ export default {
 			}
 			const ready = !!(env.IRL_HOST && env.IRL_PASS);
 			return json({ ready, host: env.IRL_HOST || '', srtla_port: 9000, srt_port: 9001, key,
-				pass: ready ? env.IRL_PASS : '', latency: 1500 });
+				// ritardo di sicurezza SRT: telefono→VPS su rete mobile (serve margine per rimandare i
+				// pacchetti persi) e VPS→OBS sul PC (rete fissa, basta poco). Prima 1,5 s per tratto:
+				// in tutto 3 s solo di attesa, più il resto.
+				pass: ready ? env.IRL_PASS : '', latency: 800, read_latency: 300 });
 		}
 
 		// Rinnovo dei token di Kick (il segreto di Kick resta qui sul server)
