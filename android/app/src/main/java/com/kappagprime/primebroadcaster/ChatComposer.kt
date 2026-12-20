@@ -184,7 +184,6 @@ class ChatComposer(context: Context, private val onSend: (String) -> Unit) : Fra
     private fun toHost(): Boolean {
         val act = context as? Activity ?: return false
         if (parent === host && host != null) return true
-        val from = IntArray(2).also { getLocationOnScreen(it) }
         val p = parent as? ViewGroup ?: return false
         home = p
         homeIndex = p.indexOfChild(this)
@@ -194,13 +193,6 @@ class ChatComposer(context: Context, private val onSend: (String) -> Unit) : Fra
         val h = hostFor(act)
         h.addView(this, LayoutParams(w, px(46f), Gravity.BOTTOM or Gravity.END))
         ViewCompat.getRootWindowInsets(h)?.let { ViewCompat.dispatchApplyWindowInsets(h, it) }
-        // parte da dov'era e scivola al suo posto sopra la tastiera
-        h.post {
-            val to = IntArray(2).also { getLocationOnScreen(it) }
-            translationX = (from[0] - to[0]).toFloat() + (w - width)
-            translationY = (from[1] - to[1]).toFloat()
-            animate().translationX(0f).translationY(0f).setDuration(380).setInterpolator(OvershootInterpolator(0.8f)).start()
-        }
         return true
     }
 
@@ -217,23 +209,46 @@ class ChatComposer(context: Context, private val onSend: (String) -> Unit) : Fra
         host = null
     }
 
+    private var pillRect: IntArray? = null
+
+    private fun pillLook() {
+        bg.setColor(0xFFFFC83D.toInt())
+        bg.setStroke(0, Color.TRANSPARENT)
+        closedBox.visibility = View.VISIBLE; closedBox.alpha = 1f
+        openBox.visibility = View.GONE
+    }
+
+    private fun barLook() {
+        bg.setColor(0xFF1C1D25.toInt())
+        bg.setStroke(px(1.5f), 0xFFFFC83D.toInt())
+        closedBox.visibility = View.GONE
+        openBox.visibility = View.VISIBLE; openBox.alpha = 1f
+    }
+
+    // Come la bozza: il tasto si stringe in un puntino, il puntino vola sopra la tastiera, una linea scivola
+    // da destra a sinistra, si gonfia nella barra e la barra si compone (freccia, ✕, poi il testo)
     fun open(text: String? = null) {
         if (isOpen) return
-        if (!toHost()) return
-        val act = context as Activity
-        val decorW = act.window.decorView.width
+        val act = context as? Activity ?: return
         isOpen = true
         if (text != null) input.setText(text)
         input.setSelection(input.text.length)
-        closedBox.animate().alpha(0f).setDuration(120).withEndAction { closedBox.visibility = View.GONE }.start()
-        openBox.visibility = View.VISIBLE
-        openBox.animate().alpha(1f).setStartDelay(160).setDuration(220).start()
-        val ins = ViewCompat.getRootWindowInsets(act.window.decorView)?.getInsets(WindowInsetsCompat.Type.systemBars())
-        stretch(decorW - px(20f) - (ins?.left ?: 0) - (ins?.right ?: 0), true)
+        pillRect = IntArray(2).let { l -> getLocationOnScreen(l); intArrayOf(l[0], l[1], width, height) }
         input.requestFocus()
         postDelayed({
             (context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).showSoftInput(input, 0)
         }, 120)
+        pivotX = width.toFloat(); pivotY = height / 2f
+        closedBox.animate().alpha(0f).setDuration(140).start()
+        animate().scaleX(0.6f).scaleY(0.6f).alpha(0f).setDuration(240).setStartDelay(60).withEndAction {
+            if (!isOpen) return@withEndAction
+            if (!toHost()) return@withEndAction
+            val ins = ViewCompat.getRootWindowInsets(act.window.decorView)?.getInsets(WindowInsetsCompat.Type.systemBars())
+            layoutParams = layoutParams.apply { width = act.window.decorView.width - px(20f) - (ins?.left ?: 0) - (ins?.right ?: 0) }
+            scaleX = 1f; scaleY = 1f
+            barLook()
+            ChatBarFx.open(this, null, listOf(closeBtn, sendBtn), input, pillRect)
+        }.start()
     }
 
     fun close() {
@@ -241,22 +256,16 @@ class ChatComposer(context: Context, private val onSend: (String) -> Unit) : Fra
         isOpen = false
         (context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(input.windowToken, 0)
         input.clearFocus()
-        openBox.animate().alpha(0f).setStartDelay(0).setDuration(120).withEndAction { openBox.visibility = View.GONE }.start()
-        closedBox.visibility = View.VISIBLE
-        closedBox.animate().alpha(1f).setStartDelay(200).setDuration(200).start()
-        stretch(closedW, false)
-        // finito di accorciarsi torna nella scheda della chat, scivolando al suo posto
-        postDelayed({
-            if (isOpen) return@postDelayed
-            val from = IntArray(2).also { getLocationOnScreen(it) }
+        animate().cancel()
+        ChatBarFx.close(this, null, pillRect, listOf(closeBtn, sendBtn), input) {
+            if (isOpen) return@close
             toHome()
-            post {
-                val to = IntArray(2).also { getLocationOnScreen(it) }
-                translationX = (from[0] - to[0]).toFloat()
-                translationY = (from[1] - to[1]).toFloat()
-                animate().translationX(0f).translationY(0f).setDuration(300).setInterpolator(AccelerateDecelerateInterpolator()).start()
-            }
-        }, 380)
+            layoutParams = layoutParams?.apply { width = closedW }
+            pillLook()
+            pivotX = closedW.toFloat(); pivotY = px(23f).toFloat()
+            scaleX = 0.6f; scaleY = 0.6f; alpha = 0f
+            animate().scaleX(1f).scaleY(1f).alpha(1f).setStartDelay(0).setDuration(260).setInterpolator(OvershootInterpolator(2.5f)).start()
+        }
     }
 
     override fun onAttachedToWindow() {
@@ -278,6 +287,8 @@ class ChatComposer(context: Context, private val onSend: (String) -> Unit) : Fra
     fun reset() {
         anim?.cancel()
         animate().cancel()
+        ChatBarFx.cancel(this)
+        scaleX = 1f; scaleY = 1f; alpha = 1f
         if (isOpen) {
             (context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(input.windowToken, 0)
             input.clearFocus()

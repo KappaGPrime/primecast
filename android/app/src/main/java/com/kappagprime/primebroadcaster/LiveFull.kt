@@ -176,6 +176,7 @@ class LiveFull(private val activity: AppCompatActivity, container: ViewGroup, pr
         writing = on
         val imm = activity.getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
         imeSeen = false
+        val sendBtn = v<View>(R.id.fsChatSend)
         if (on) {
             showKeys(true)
             main.removeCallbacks(hideKeys)
@@ -183,11 +184,16 @@ class LiveFull(private val activity: AppCompatActivity, container: ViewGroup, pr
             scenesBox.visibility = View.INVISIBLE
             chatInput.requestFocus()
             imm.showSoftInput(chatInput, 0)
+            // come la bozza: puntino dal tasto della chat, linea che scivola, barra che si compone
+            ChatBarFx.open(chatWrite, v<View>(R.id.fsChatBtn), listOf(sendBtn), chatInput)
         } else {
             imm.hideSoftInputFromWindow(chatInput.windowToken, 0)
-            chatWrite.visibility = View.GONE
-            scenesBox.visibility = View.VISIBLE
-            liftForKeyboard(0)
+            ChatBarFx.close(chatWrite, v<View>(R.id.fsChatBtn), null, listOf(sendBtn), chatInput) {
+                if (writing) return@close
+                chatWrite.visibility = View.GONE
+                scenesBox.visibility = View.VISIBLE
+                liftForKeyboard(0)
+            }
             showKeys(true)
         }
     }
