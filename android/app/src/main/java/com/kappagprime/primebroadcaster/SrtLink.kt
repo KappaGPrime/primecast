@@ -1,19 +1,20 @@
 package com.kappagprime.primebroadcaster
 
 import android.content.Context
-import android.media.MediaCodec
-import android.os.Handler
-import android.os.Looper
 import android.util.Log
-import com.pedro.common.ConnectChecker
-import com.pedro.srt.srt.SrtClient
+import io.github.thibaultbee.srtdroid.core.enums.SockOpt
+import io.github.thibaultbee.srtdroid.core.enums.Transtype
+import io.github.thibaultbee.srtdroid.core.models.SrtSocket
 import org.json.JSONArray
 import org.json.JSONObject
-import java.net.URLEncoder
-import java.nio.ByteBuffer
+import java.util.concurrent.LinkedBlockingDeque
+import java.util.concurrent.TimeUnit
 
 // Invio al PC in SRT (rete «IRL»): video H.264 + audio AAC in MPEG-TS, cifrati con la parola d'ordine.
 // SRT rimanda i pacchetti persi e regge le reti che cambiano: è il collegamento per quando si è in giro.
+// SRT è libsrt (la libreria ufficiale di Haivision, la stessa delle app IRL e di OBS): prima era quello di
+// RootEncoder, che non ripeteva la stretta di mano quando un pacchetto andava perso (sul 5G il collegamento
+// ci metteva 10 secondi e più) e rimandava i pacchetti persi solo in parte.
 //
 // Dove mandare: il PC (plugin, fonte «Telefono») si mette in ascolto e scrive nel cloud dove trovarlo
 // (riga in «phones» con mode "obs-srt:<id del telefono>"). Il telefono legge quella riga e si collega.
@@ -34,9 +35,9 @@ class SrtLink(
         private const val TAG = "PB-Srt"
         private const val LATENCY_MS = 200 // margine per rimandare i pacchetti persi
         private const val MIN_BITRATE = 300_000
+        private const val QUEUE_MAX = 1500 // pezzi da 1316 byte: circa 2 MB
     }
 
-    private val main = Handler(Looper.getMainLooper())
     private val deviceId = Presence.deviceId(context)
     @Volatile private var running = false
     @Volatile private var connecting = false
@@ -58,33 +59,42 @@ class SrtLink(
     private var calm = 0
     private var abr: Thread? = null
 
-    private val client = SrtClient(object : ConnectChecker {
-        override fun onConnectionStarted(url: String) {}
+    // MPEG-TS a pezzi da 1316 byte -> coda -> SRT (un thread che manda, così il codificatore non aspetta)
+    private val muxLock = Any()
+    private val mux = TsMuxer { chunk, _ -> queue.offer(chunk) }
+    private val queue = LinkedBlockingDeque<ByteArray>()
+    @Volatile private var socket: SrtSocket? = null
+    private var sender: Thread? = null
 
-        override fun onConnectionSuccess() {
-            Log.i(TAG, "collegato in SRT a $where")
-            giveVideoInfo()
+    private fun onConnected(s: SrtSocket) {
+        Log.i(TAG, "collegato in SRT a $where")
+        synchronized(muxLock) {
+            mux.reset()
+            queue.clear()
             waitKey = true
             baseUs = -1L
-            publishing = true
-            connecting = false
-            onKeyFrameNeeded()
-            onState(true, where)
-            if (viaVps) startAbr()
         }
+        socket = s
+        publishing = true
+        connecting = false
+        sender = Thread({ sendLoop(s) }, "pb-srt-send").apply { start() }
+        onKeyFrameNeeded()
+        onState(true, where)
+        if (viaVps) startAbr()
+    }
 
-        override fun onConnectionFailed(reason: String) {
-            Log.w(TAG, "SRT: $reason")
-            lost()
+    private fun sendLoop(s: SrtSocket) {
+        while (running && publishing && socket === s) {
+            val chunk = try { queue.poll(200, TimeUnit.MILLISECONDS) } catch (_: InterruptedException) { break } ?: continue
+            try {
+                s.send(chunk)
+            } catch (e: Exception) {
+                Log.w(TAG, "SRT: ${e.message}")
+                lost()
+                break
+            }
         }
-
-        override fun onDisconnect() {
-            if (publishing) lost()
-        }
-
-        override fun onAuthError() {}
-        override fun onAuthSuccess() {}
-    })
+    }
 
     private fun lost() {
         val was = publishing
@@ -92,20 +102,27 @@ class SrtLink(
         connecting = false
         if (was) onState(false, null)
         // si chiude del tutto; il thread che cerca il PC si ricollega da solo (anche a un'altra rete)
-        try {
-            client.disconnect()
-        } catch (_: Exception) {
-        }
+        closeSocket()
         synchronized(lock) { lock.notifyAll() }
     }
 
+    private fun closeSocket() {
+        val s = socket
+        socket = null
+        try {
+            s?.close()
+        } catch (_: Exception) {
+        }
+        queue.clear()
+    }
+
     fun setAudioInfo(sampleRate: Int, stereo: Boolean) {
-        client.setAudioInfo(sampleRate, stereo)
+        synchronized(muxLock) { mux.setAudio(true, sampleRate, stereo) }
     }
 
     // Senza audio (es. permesso del microfono negato): da chiamare prima di start().
     fun videoOnly() {
-        client.setOnlyVideo(true)
+        synchronized(muxLock) { mux.setAudio(false) }
     }
 
     fun start() {
@@ -119,24 +136,14 @@ class SrtLink(
         bond?.stop()
         bond = null
         synchronized(lock) { lock.notifyAll() }
-        try {
-            client.disconnect()
-        } catch (_: Exception) {
-        }
+        closeSocket()
     }
 
-    // Le intestazioni vanno ridate al client a OGNI collegamento: quando si scollega (anche solo per
-    // un tentativo andato male) il client le cancella, e da lì mandava solo l'audio: il video veniva
-    // scartato tutto («waiting for a valid video info»). Era il motivo del video che non arrivava.
     @Volatile private var spsPps: Pair<ByteArray, ByteArray>? = null
 
     private fun giveVideoInfo() {
         val (s, p) = spsPps ?: return
-        try {
-            client.setVideoInfo(ByteBuffer.wrap(s), ByteBuffer.wrap(p), null)
-        } catch (e: Exception) {
-            Log.w(TAG, "intestazioni video: ${e.message}")
-        }
+        synchronized(muxLock) { mux.setVideoConfig(s, p) }
     }
 
     // Intestazioni H.264 (SPS e PPS), da chiamare a ogni nuovo codificatore (cambia la misura).
@@ -144,7 +151,7 @@ class SrtLink(
         val nals = splitNals(cfg)
         val s = nals.firstOrNull { (it[startLen(it)].toInt() and 0x1F) == 7 } ?: return
         val p = nals.firstOrNull { (it[startLen(it)].toInt() and 0x1F) == 8 } ?: return
-        // senza il prefisso 00 00 00 01: il client lo rimette da solo (prima finiva doppio)
+        // senza il prefisso 00 00 00 01: lo rimette il muxer
         spsPps = s.copyOfRange(startLen(s), s.size) to p.copyOfRange(startLen(p), p.size)
         giveVideoInfo()
         haveVideoInfo = true
@@ -153,29 +160,68 @@ class SrtLink(
 
     fun sendVideo(data: ByteArray, ptsUs: Long, key: Boolean) {
         if (!publishing) return
-        if (waitKey) {
-            if (!key) return
-            waitKey = false
-            baseUs = ptsUs
+        synchronized(muxLock) {
+            // la rete non tiene il passo (più di ~2 s di roba in coda): si butta il vecchio e si riparte da
+            // un fotogramma intero, invece di accumulare ritardo
+            if (queue.size > QUEUE_MAX && !waitKey) {
+                queue.clear()
+                waitKey = true
+                onKeyFrameNeeded()
+                Log.w(TAG, "rete troppo lenta: coda svuotata")
+            }
+            if (waitKey) {
+                if (!key) return
+                waitKey = false
+                if (baseUs < 0) baseUs = ptsUs
+            }
+            val ts = ptsUs - baseUs
+            if (ts < 0) return
+            mux.video(data, ts, key)
         }
-        val ts = ptsUs - baseUs
-        if (ts < 0) return
-        val info = MediaCodec.BufferInfo().apply { set(0, data.size, ts, if (key) MediaCodec.BUFFER_FLAG_KEY_FRAME else 0) }
-        client.sendVideo(ByteBuffer.wrap(data), info)
     }
 
     fun sendAudio(data: ByteArray, ptsUs: Long) {
-        val base = baseUs
-        if (!publishing || waitKey || base < 0) return
-        val ts = ptsUs - base
-        if (ts < 0) return
-        val info = MediaCodec.BufferInfo().apply { set(0, data.size, ts, 0) }
-        client.sendAudio(ByteBuffer.wrap(data), info)
+        synchronized(muxLock) {
+            val base = baseUs
+            if (!publishing || waitKey || base < 0) return
+            val ts = ptsUs - base
+            if (ts < 0) return
+            mux.audio(data, ts)
+        }
     }
 
     // ------------------------------------------------------------------ ricerca del PC
 
-    private class Target(val url: String, val label: String, val vps: Boolean = false)
+    private class Target(
+        val host: String, val port: Int, val streamId: String, val pass: String, val latency: Int,
+        val label: String, val vps: Boolean = false,
+    )
+
+    // libsrt: la stretta di mano si ripete da sola ogni 250 ms se un pacchetto si perde
+    private fun connectSrt(t: Target): SrtSocket? {
+        val s = SrtSocket()
+        return try {
+            s.setSockFlag(SockOpt.TRANSTYPE, Transtype.LIVE)
+            s.setSockFlag(SockOpt.PAYLOADSIZE, 1316)
+            s.setSockFlag(SockOpt.LATENCY, t.latency)
+            s.setSockFlag(SockOpt.STREAMID, t.streamId)
+            s.setSockFlag(SockOpt.PASSPHRASE, t.pass)
+            s.setSockFlag(SockOpt.PBKEYLEN, 16)
+            s.setSockFlag(SockOpt.CONNTIMEO, 8000)
+            s.setSockFlag(SockOpt.PEERIDLETIMEO, 5000)
+            // invio a ritmo costante (stima del flusso + margine per rimandare i persi): niente raffiche
+            // a ogni fotogramma chiave che riempivano la rete del telefono
+            s.setSockFlag(SockOpt.MAXBW, 0L)
+            s.setSockFlag(SockOpt.INPUTBW, 0L)
+            s.setSockFlag(SockOpt.OHEADBW, 50)
+            s.connect(t.host, t.port)
+            s
+        } catch (e: Exception) {
+            Log.w(TAG, "SRT non collegato a ${t.label}: ${e.message}")
+            try { s.close() } catch (_: Exception) {}
+            null
+        }
+    }
 
     private fun findLoop() {
         while (running) {
@@ -194,28 +240,14 @@ class SrtLink(
                     }
                     connecting = true
                     Log.i(TAG, "mi collego a ${t.label}")
-                    main.post {
-                        // isRetry: il client riparte anche dopo un tentativo andato male
-                        if (running) {
-                            giveVideoInfo()
-                            client.connect(t.url, true)
-                        } else connecting = false
-                    }
-                    // se il collegamento non riesce entro poco, si riprova
-                    // (sulla VPS il collegamento può metterci una decina di secondi: con 8 s si
-                    //  interrompeva sempre prima che riuscisse, e la diretta non partiva mai)
-                    waitMs(if (t.vps) 20_000 else 12_000)
-                    if (!publishing) {
+                    val s = connectSrt(t)
+                    if (s != null && running) {
+                        onConnected(s)
+                    } else {
+                        try { s?.close() } catch (_: Exception) {}
                         connecting = false
-                        try {
-                            client.disconnect()
-                        } catch (_: Exception) {
-                        }
-                        // un attimo perché il client si chiuda del tutto prima del prossimo tentativo
-                        try {
-                            Thread.sleep(2_000)
-                        } catch (_: InterruptedException) {
-                        }
+                        // si riprova tra poco (il cloud può dare un indirizzo nuovo)
+                        try { Thread.sleep(1_000) } catch (_: InterruptedException) {}
                     }
                     continue
                 }
@@ -246,20 +278,23 @@ class SrtLink(
         abr = Thread({
             while (running && publishing && viaVps) {
                 try { Thread.sleep(1000) } catch (_: InterruptedException) { break }
-                val b = bond ?: continue
-                val (sent, lost) = b.takeStats()
+                val s = socket ?: continue
+                // dati di libsrt dell'ultimo secondo: pacchetti mandati e persi, e quanto aspetta in uscita
+                val st = try { s.bstats(true) } catch (_: Exception) { continue }
+                val sent = st.pktSent.toInt()
                 if (sent <= 0) continue
-                val loss = lost.toDouble() / sent
+                val loss = st.pktSndLoss.toDouble() / sent
+                val waiting = st.msSndBuf
                 val nb = when {
-                    loss > 0.10 -> { calm = 0; bitrate * 6 / 10 }
-                    loss > 0.03 -> { calm = 0; bitrate * 8 / 10 }
-                    loss < 0.01 && ++calm >= 4 -> { calm = 2; bitrate * 110 / 100 }
+                    loss > 0.10 || waiting > 600 -> { calm = 0; bitrate * 6 / 10 }
+                    loss > 0.03 || waiting > 300 -> { calm = 0; bitrate * 8 / 10 }
+                    loss < 0.01 && waiting < 150 && ++calm >= 4 -> { calm = 2; bitrate * 110 / 100 }
                     else -> bitrate
                 }.coerceIn(MIN_BITRATE, maxBitrate)
                 if (nb != bitrate) {
                     bitrate = nb
                     onBitrate(nb)
-                    Log.i(TAG, "rete: persi ${(loss * 100).toInt()}%, video a ${nb / 1000} kb/s")
+                    Log.i(TAG, "rete: persi ${(loss * 100).toInt()}%, in uscita $waiting ms, rtt ${st.msRTT.toInt()} ms, video a ${nb / 1000} kb/s")
                     lastLinks = "" // la scritta si aggiorna con la velocità nuova
                 }
             }
@@ -294,9 +329,7 @@ class SrtLink(
         while (!b.registered && running && System.currentTimeMillis() < until) {
             try { Thread.sleep(100) } catch (_: InterruptedException) { break }
         }
-        val url = "srt://127.0.0.1:${b.localPort}?streamid=publish:irl/$key&passphrase=$pass" +
-            "&latency=${o.optInt("latency", 1500)}"
-        return Target(url, "VPS IRL", vps = true)
+        return Target("127.0.0.1", b.localPort, "publish:irl/$key", pass, o.optInt("latency", 800), "VPS IRL", vps = true)
     }
 
     private fun waitMs(ms: Long) {
@@ -333,9 +366,7 @@ class SrtLink(
                 val score = (if (sameSubnet(ip, mine)) 10 else 0) + (if (forPhone.isNotEmpty()) 2 else 0)
                 if (score > bestScore) {
                     bestScore = score
-                    val url = "srt://$ip:$port?streamid=" + URLEncoder.encode(deviceId, "UTF-8") +
-                        "&passphrase=" + URLEncoder.encode(pass, "UTF-8") + "&latency=$LATENCY_MS"
-                    best = Target(url, o.optString("name", "PC"))
+                    best = Target(ip, port, deviceId, pass, LATENCY_MS, o.optString("name", "PC"))
                 }
             }
         }

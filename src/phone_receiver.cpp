@@ -489,6 +489,13 @@ public:
 	{
 		int64_t now = (int64_t)os_gettime_ns();
 		int64_t d = now - phoneNs;
+		// tempi del telefono ripartiti da capo (il telefono si è ricollegato alla VPS mentre OBS restava
+		// collegato): si riparte da qui invece di mettere i fotogrammi nel passato
+		if (have && d - offset > 2000000000LL) {
+			have = false;
+			windowMin = INT64_MAX;
+			windowStart = 0;
+		}
 		if (!have || d < offset) {
 			offset = d;
 			have = true;

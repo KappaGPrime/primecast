@@ -73,5 +73,6 @@ dependencies {
     // Diretta dal telefono: invio RTMPS a Twitch (con riconnessione automatica)
     implementation("com.github.pedroSG94.RootEncoder:rtmp:2.8.2")
     // Invio al PC in SRT (rete «IRL»: regge le reti che perdono pacchetti, poi il bonding Wi-Fi + 4G)
-    implementation("com.github.pedroSG94.RootEncoder:srt:2.8.2")
+    // SRT vero (libsrt di Haivision) per l'invio IRL
+    implementation("io.github.thibaultbee.srtdroid:srtdroid-core:1.10.1")
 }
