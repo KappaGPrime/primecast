@@ -94,6 +94,13 @@ object Fx {
             override fun onPreDraw(): Boolean {
                 decor.viewTreeObserver.removeOnPreDrawListener(this)
                 if (!decor.isAttachedToWindow) { decor.alpha = 1f; return true }
+                // finestre a tutto schermo (es. Impostazioni diretta): si anima la finestra vera, che copre
+                // già tutto. Con la «foto» sotto, la finestra vuota davanti restava nera per un secondo e mezzo.
+                val dm = decor.resources.displayMetrics
+                if (decor.width >= dm.widthPixels * 0.95f && decor.height >= dm.heightPixels * 0.85f) {
+                    popInFull(decor, st)
+                    return true
+                }
                 // la «foto» si fa dopo due fotogrammi (ancora invisibili): prima i tasti e le scritte
                 // della finestra non erano tutti al loro posto e comparivano un attimo dopo
                 decor.postOnAnimation { decor.postOnAnimation { if (decor.isAttachedToWindow) popIn(decor, st) } }
@@ -110,6 +117,41 @@ object Fx {
         var screenY = 0
         var anim: ValueAnimator? = null
         var layer: View? = null
+    }
+
+    private fun popInFull(decor: View, st: PopState) {
+        // la finestra deve lasciar vedere l'app dietro mentre cresce (lo sfondo vero torna alla fine)
+        val oldBg = decor.background
+        st.win.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
+        st.win.setFormat(android.graphics.PixelFormat.TRANSLUCENT)
+        val l = IntArray(2); decor.getLocationOnScreen(l)
+        st.screenX = l[0]; st.screenY = l[1]
+        val recent = android.os.SystemClock.uptimeMillis() - touchAt < 1500 && touchX >= 0
+        st.dx = if (recent) touchX - (l[0] + decor.width / 2f) else 0f
+        st.dy = if (recent) touchY - (l[1] + decor.height / 2f) else 0f
+        decor.pivotX = decor.width / 2f; decor.pivotY = decor.height / 2f
+        decor.scaleX = SMALL; decor.scaleY = SMALL
+        decor.translationX = st.dx; decor.translationY = st.dy
+        decor.alpha = 1f
+        st.anim?.cancel()
+        st.anim = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 1200
+            interpolator = SPRING
+            addUpdateListener {
+                val q = it.animatedValue as Float
+                val sc = SMALL + (1 - SMALL) * q
+                decor.scaleX = sc; decor.scaleY = sc
+                decor.translationX = st.dx * (1 - q)
+                decor.translationY = st.dy * (1 - q)
+            }
+            addListener(object : android.animation.AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: android.animation.Animator) {
+                    decor.scaleX = 1f; decor.scaleY = 1f; decor.translationX = 0f; decor.translationY = 0f
+                    if (decor.isAttachedToWindow && oldBg != null) st.win.setBackgroundDrawable(oldBg)
+                }
+            })
+            start()
+        }
     }
 
     // Entrata: una «foto» della finestra vola fluida dal punto toccato (come la chiusura), poi al suo posto

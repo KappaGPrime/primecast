@@ -1,6 +1,7 @@
 package com.kappagprime.primebroadcaster
 
 import android.animation.ArgbEvaluator
+import android.app.Activity
 import android.animation.ValueAnimator
 import android.content.Context
 import android.content.res.ColorStateList
@@ -20,11 +21,22 @@ import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.view.ViewGroup
 import androidx.core.content.res.ResourcesCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsAnimationCompat
+import androidx.core.view.WindowInsetsCompat
 
 // Tasto «Scrivi» della chat della regia: toccandolo si allunga (con un rimbalzo elastico in fondo)
 // e diventa la barra per scrivere; ✕ la richiude all'indietro, la freccia manda il messaggio.
+// Aperta, la barra esce dalla scheda della chat e sta appoggiata subito sopra la tastiera (la segue mentre
+// sale e scende); se si gira il telefono resta aperta col testo scritto.
 class ChatComposer(context: Context, private val onSend: (String) -> Unit) : FrameLayout(context) {
+    companion object {
+        // barra aperta mentre il telefono gira (l'activity si ricrea): testo da rimettere
+        private var savedText: String? = null
+    }
+
     private val d = resources.displayMetrics.density
     private fun px(v: Float) = (v * d).toInt()
     private val closedW = px(112f)
@@ -132,17 +144,96 @@ class ChatComposer(context: Context, private val onSend: (String) -> Unit) : Fra
         }
     }
 
-    fun open() {
-        val parentW = (parent as? View)?.width ?: return
+    // dove sta la barra da chiusa (nella scheda della chat) e il livello sopra tutto dove va da aperta
+    private var home: ViewGroup? = null
+    private var homeIndex = 0
+    private var homeLp: ViewGroup.LayoutParams? = null
+    private var host: FrameLayout? = null
+    private var imeBottom = 0
+
+    private fun hostFor(act: Activity): FrameLayout {
+        host?.let { return it }
+        val h = FrameLayout(act)
+        h.clipChildren = false
+        (act.window.decorView as ViewGroup).addView(h, ViewGroup.LayoutParams(-1, -1))
+        fun place(insets: WindowInsetsCompat) {
+            val ime = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            imeBottom = maxOf(ime, bars.bottom)
+            (layoutParams as? LayoutParams)?.let { lp ->
+                if (parent === h) {
+                    lp.bottomMargin = imeBottom + px(8f)
+                    lp.rightMargin = bars.right + px(10f)
+                    lp.leftMargin = bars.left + px(10f)
+                    layoutParams = lp
+                }
+            }
+        }
+        ViewCompat.setOnApplyWindowInsetsListener(h) { _, insets -> place(insets); insets }
+        // mentre la tastiera sale o scende la barra la segue passo passo
+        ViewCompat.setWindowInsetsAnimationCallback(h, object : WindowInsetsAnimationCompat.Callback(DISPATCH_MODE_STOP) {
+            override fun onProgress(insets: WindowInsetsCompat, running: MutableList<WindowInsetsAnimationCompat>): WindowInsetsCompat {
+                place(insets)
+                return insets
+            }
+        })
+        host = h
+        return h
+    }
+
+    private fun toHost(): Boolean {
+        val act = context as? Activity ?: return false
+        if (parent === host && host != null) return true
+        val from = IntArray(2).also { getLocationOnScreen(it) }
+        val p = parent as? ViewGroup ?: return false
+        home = p
+        homeIndex = p.indexOfChild(this)
+        homeLp = layoutParams
+        val w = width
+        p.removeView(this)
+        val h = hostFor(act)
+        h.addView(this, LayoutParams(w, px(46f), Gravity.BOTTOM or Gravity.END))
+        ViewCompat.getRootWindowInsets(h)?.let { ViewCompat.dispatchApplyWindowInsets(h, it) }
+        // parte da dov'era e scivola al suo posto sopra la tastiera
+        h.post {
+            val to = IntArray(2).also { getLocationOnScreen(it) }
+            translationX = (from[0] - to[0]).toFloat() + (w - width)
+            translationY = (from[1] - to[1]).toFloat()
+            animate().translationX(0f).translationY(0f).setDuration(380).setInterpolator(OvershootInterpolator(0.8f)).start()
+        }
+        return true
+    }
+
+    private fun toHome() {
+        val p = home ?: return
+        val h = host
+        if (parent === h) {
+            h?.removeView(this)
+            translationX = 0f
+            translationY = 0f
+            p.addView(this, homeIndex.coerceAtMost(p.childCount), homeLp ?: LayoutParams(closedW, px(46f)))
+        }
+        h?.let { (it.parent as? ViewGroup)?.removeView(it) }
+        host = null
+    }
+
+    fun open(text: String? = null) {
+        if (isOpen) return
+        if (!toHost()) return
+        val act = context as Activity
+        val decorW = act.window.decorView.width
         isOpen = true
+        if (text != null) input.setText(text)
+        input.setSelection(input.text.length)
         closedBox.animate().alpha(0f).setDuration(120).withEndAction { closedBox.visibility = View.GONE }.start()
         openBox.visibility = View.VISIBLE
         openBox.animate().alpha(1f).setStartDelay(160).setDuration(220).start()
-        stretch(parentW - px(20f), true)
+        val ins = ViewCompat.getRootWindowInsets(act.window.decorView)?.getInsets(WindowInsetsCompat.Type.systemBars())
+        stretch(decorW - px(20f) - (ins?.left ?: 0) - (ins?.right ?: 0), true)
         input.requestFocus()
         postDelayed({
             (context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).showSoftInput(input, 0)
-        }, 200)
+        }, 120)
     }
 
     fun close() {
@@ -154,12 +245,47 @@ class ChatComposer(context: Context, private val onSend: (String) -> Unit) : Fra
         closedBox.visibility = View.VISIBLE
         closedBox.animate().alpha(1f).setStartDelay(200).setDuration(200).start()
         stretch(closedW, false)
+        // finito di accorciarsi torna nella scheda della chat, scivolando al suo posto
+        postDelayed({
+            if (isOpen) return@postDelayed
+            val from = IntArray(2).also { getLocationOnScreen(it) }
+            toHome()
+            post {
+                val to = IntArray(2).also { getLocationOnScreen(it) }
+                translationX = (from[0] - to[0]).toFloat()
+                translationY = (from[1] - to[1]).toFloat()
+                animate().translationX(0f).translationY(0f).setDuration(300).setInterpolator(AccelerateDecelerateInterpolator()).start()
+            }
+        }, 380)
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        // il telefono è stato girato con la barra aperta: si riapre col testo di prima
+        val t = savedText ?: return
+        if (parent === host) return
+        savedText = null
+        postDelayed({ if (isAttachedToWindow && isShown) open(t) }, 250)
+    }
+
+    override fun onDetachedFromWindow() {
+        val act = context as? Activity
+        if (isOpen && act?.isChangingConfigurations == true) savedText = input.text.toString()
+        super.onDetachedFromWindow()
     }
 
     // Subito chiuso, senza animazione (quando si lascia la scheda)
     fun reset() {
         anim?.cancel()
+        animate().cancel()
+        if (isOpen) {
+            (context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(input.windowToken, 0)
+            input.clearFocus()
+        }
         isOpen = false
+        toHome()
+        translationX = 0f
+        translationY = 0f
         layoutParams = layoutParams?.apply { width = closedW }
         bg.setColor(0xFFFFC83D.toInt())
         bg.setStroke(0, Color.TRANSPARENT)
