@@ -1132,7 +1132,23 @@ void PrimeCastDock::installPauseButton()
 	// stretto: lo spazio resta ad «Avvia la trasmissione»
 	pause->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Preferred);
 	pause->setIconSize(QSize(12, 12));
-	box->insertWidget(box->indexOf(stream) + 1, pause, 0);
+	// a DESTRA di «Avvia la trasmissione»: nei Controlli di OBS i tasti stanno in colonna, quindi il
+	// tasto di OBS e la pausa si mettono insieme in una riga (prima la pausa finiva sotto, a tutta riga)
+	bool vertical = box->direction() == QBoxLayout::TopToBottom || box->direction() == QBoxLayout::BottomToTop;
+	if (vertical) {
+		int idx = box->indexOf(stream);
+		auto *row = new QWidget(stream->parentWidget());
+		row->setObjectName("primeBroadcasterStreamRow");
+		auto *h = new QHBoxLayout(row);
+		h->setContentsMargins(0, 0, 0, 0);
+		h->setSpacing(box->spacing() >= 0 ? box->spacing() : 4);
+		box->removeWidget(stream);
+		box->insertWidget(idx, row);
+		h->addWidget(stream, 1);
+		h->addWidget(pause, 0);
+	} else {
+		box->insertWidget(box->indexOf(stream) + 1, pause, 0);
+	}
 	// simbolo disegnato (due barre per la pausa, triangolo per riprendere): uguale su ogni Windows
 	auto icon = [](bool play, const QColor &c) {
 		qreal dpr = 2.0;
@@ -1155,6 +1171,8 @@ void PrimeCastDock::installPauseButton()
 	};
 	auto paint = [pause, icon]() {
 		bool on = extras::emergencyOn();
+		// c'è solo in diretta (o mentre la pausa è attiva, per poterla togliere)
+		pause->setVisible(on || obs_frontend_streaming_active());
 		QColor fg = on ? QColor(0x14, 0x11, 0x0a) : pause->palette().color(QPalette::ButtonText);
 		pause->setIcon(icon(on, fg));
 		pause->setText(on ? QString::fromUtf8("Riprendi") : QString::fromUtf8("Pausa"));
