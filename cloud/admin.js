@@ -545,7 +545,7 @@ function vpsCard(v) {
 		'<span class="dim">Live che arrivano</span><span>' + lives.length + ' su ' + (s.max_lives || '?') + ' (OBS collegati: ' + readers + ')</span>' +
 		'<span class="dim">Processore</span><span>' + (s.cpu != null ? s.cpu + '%' : '?') + ' (carico ' + (s.load || []).map((x) => Number(x).toFixed(2)).join(' / ') + ')</span>' +
 		'<span class="dim">Memoria</span><span>' + (s.mem ? s.mem.used_mb + ' MB su ' + s.mem.total_mb + ' MB' : '?') + '</span>' +
-		'<span class="dim">Ponte di «Casa»</span><span>' + (s.ponte ? s.ponte.phones + ' telefoni in attesa, ' + s.ponte.pcs + ' OBS collegati (' + (s.ponte.bytes / 1073741824).toFixed(2) + ' GB passati)' : 'non attivo') + '</span>' +
+		'<span class="dim">Ponte di «Diretto»</span><span>' + (s.ponte ? s.ponte.phones + ' telefoni in attesa, ' + s.ponte.pcs + ' OBS collegati (' + (s.ponte.bytes / 1073741824).toFixed(2) + ' GB passati)' : 'non attivo') + '</span>' +
 		'<span class="dim">Traffico adesso</span><span>entra ' + fmtN(s.rx_kbps) + ' kb/s, esce ' + fmtN(s.tx_kbps) + ' kb/s</span>' +
 		'<span class="dim">Traffico dall\u2019accensione</span><span>entrati ' + s.rx_total_gb + ' GB, usciti ' + s.tx_total_gb + ' GB</span></div>';
 	const hist = s.history || [];

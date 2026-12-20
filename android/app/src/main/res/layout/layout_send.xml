@@ -249,7 +249,7 @@
                 <RadioButton
                     android:id="@+id/netHome"
                     style="@style/PB.Seg"
-                    android:text="Casa" />
+                    android:text="Diretto" />
 
                 <RadioButton
                     android:id="@+id/netIrl"

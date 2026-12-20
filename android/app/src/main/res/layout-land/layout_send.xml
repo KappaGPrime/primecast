@@ -236,7 +236,7 @@
                         android:id="@+id/netHome"
                         style="@style/PB.Seg"
                         android:layout_height="34dp"
-                        android:text="Casa"
+                        android:text="Diretto"
                         android:textSize="12sp" />
 
                     <RadioButton

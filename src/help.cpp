@@ -103,7 +103,7 @@ void open(QWidget *parent)
 	html += s("Telefono come fonte",
 		  "La fonte «Telefono (Prime Broadcaster)» mostra in OBS la fotocamera o lo schermo del telefono (anche un "
 		  "gioco), senza indirizzi IP da scrivere: si trovano da soli con il tuo account. Nell'app scegli la rete: "
-		  "«Casa» (stesso Wi-Fi, la più veloce) o «IRL» (quando sei in giro). Nelle proprietà della fonte c'è anche "
+		  "«Diretto» (quasi istantaneo, con rete stabile) o «IRL» (quando sei in giro). Nelle proprietà della fonte c'è anche "
 		  "«Sincronizza audio e video (lampo e bip)» per il telefono.");
 	html += s("Passaggio telefono ↔ PC",
 		  "Passi la diretta dal telefono al PC e al contrario. Mentre uno si stacca e l'altro parte, il pubblico vede "

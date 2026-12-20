@@ -286,13 +286,13 @@ class MainActivity : AppCompatActivity() {
         frontSwitch.isChecked = prefs.getBoolean("front", false)
         naturalSwitch.isChecked = !prefs.getBoolean("natural", true) // acceso = Noise canceling
         hevcSwitch.isChecked = prefs.getBoolean("hevc", false)
-        // Rete: «Casa» = collegamento diretto di sempre; «IRL» = SRT (regge reti che cambiano e perdono pacchetti)
+        // Rete: «Diretto» = collegamento diretto di sempre; «IRL» = SRT (regge reti che cambiano e perdono pacchetti)
         val netGroup = findViewById<RadioGroup>(R.id.netGroup)
         val netHint = findViewById<TextView>(R.id.netHint)
         fun netText() {
             netHint.text = if (netGroup.checkedRadioButtonId == R.id.netIrl)
                 L.t("IRL: per quando sei in giro col 4G/5G. Il video arriva con un attimo di ritardo in più ma regge i buchi di rete.")
-            else L.t("Casa: telefono e PC sulla stessa rete, il più veloce.")
+            else L.t("Diretto: il telefono va dritto al PC, quasi senza ritardo. Funziona sulla stessa rete e anche fuori, se la rete è stabile.")
         }
         netGroup.check(if (prefs.getString("net", "home") == "irl") R.id.netIrl else R.id.netHome)
         netText()
