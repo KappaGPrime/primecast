@@ -545,6 +545,7 @@ function vpsCard(v) {
 		'<span class="dim">Live che arrivano</span><span>' + lives.length + ' su ' + (s.max_lives || '?') + ' (OBS collegati: ' + readers + ')</span>' +
 		'<span class="dim">Processore</span><span>' + (s.cpu != null ? s.cpu + '%' : '?') + ' (carico ' + (s.load || []).map((x) => Number(x).toFixed(2)).join(' / ') + ')</span>' +
 		'<span class="dim">Memoria</span><span>' + (s.mem ? s.mem.used_mb + ' MB su ' + s.mem.total_mb + ' MB' : '?') + '</span>' +
+		'<span class="dim">Ponte di «Casa»</span><span>' + (s.ponte ? s.ponte.phones + ' telefoni in attesa, ' + s.ponte.pcs + ' OBS collegati (' + (s.ponte.bytes / 1073741824).toFixed(2) + ' GB passati)' : 'non attivo') + '</span>' +
 		'<span class="dim">Traffico adesso</span><span>entra ' + fmtN(s.rx_kbps) + ' kb/s, esce ' + fmtN(s.tx_kbps) + ' kb/s</span>' +
 		'<span class="dim">Traffico dall\u2019accensione</span><span>entrati ' + s.rx_total_gb + ' GB, usciti ' + s.tx_total_gb + ' GB</span></div>';
 	const hist = s.history || [];
@@ -562,6 +563,7 @@ function vpsCard(v) {
 		h += srt.map((c) => '<tr><td><code>' + esc(c.path) + '</code></td><td>' + esc(c.state) + '</td><td>' + (c.msRTT != null ? Number(c.msRTT).toFixed(0) + ' ms' : '') + '</td><td>' + fmtN(c.packetsReceived) + '</td><td>' + fmtN(c.packetsReceivedLoss) + '</td><td>' + fmtN(c.packetsReceivedDrop) + '</td><td>' + fmtN(c.packetsRetrans) + '</td><td>' + (c.mbpsReceiveRate != null ? Number(c.mbpsReceiveRate).toFixed(2) : '') + ' / ' + (c.mbpsSendRate != null ? Number(c.mbpsSendRate).toFixed(2) : '') + '</td></tr>').join('') + '</table></div>';
 	}
 	h += '<details style="margin-top:8px"><summary class="small">Registro di MediaMTX (ultime righe)</summary><pre class="small" style="white-space:pre-wrap;max-height:300px;overflow:auto">' + esc(s.log_mediamtx || '') + '</pre></details>';
+	h += '<details><summary class="small">Registro del ponte</summary><pre class="small" style="white-space:pre-wrap;max-height:200px;overflow:auto">' + esc(s.log_ponte || '') + '</pre></details>';
 	h += '<details><summary class="small">Registro del bonding (srtla)</summary><pre class="small" style="white-space:pre-wrap;max-height:200px;overflow:auto">' + esc(s.log_srtla || '') + '</pre></details>';
 	return h + '</div>';
 }
@@ -674,7 +676,7 @@ function render() {
 
 	// interruttori
 	const f = sw.features || {}, mn = sw.min || {}, lim = sw.limits || {};
-	const FEAT = [['relay', 'Ponte del telefono (Invia al PC fuori casa)'], ['preview', 'Anteprima nella regia'], ['assistant', 'Assistente (Claude)'], ['regia', 'Regia a distanza']];
+	const FEAT = [['relay', 'Ponte del telefono (Invia al PC fuori casa)'], ['vps_pipe', 'Ponte del telefono sulla VPS (se spento: solo Cloudflare)'], ['preview', 'Anteprima nella regia'], ['assistant', 'Assistente (Claude)'], ['regia', 'Regia a distanza']];
 	h += '<div class="card"><h2>🔌 Interruttori</h2><div class="small dim" style="margin-bottom:6px">Valgono subito per tutti (app e plugin li rileggono all\u2019avvio e ogni tanto).</div>';
 	h += FEAT.map(([k, l]) => '<div class="sw"><span>' + l + '</span><span class="tg' + (f[k] !== false ? ' on' : '') + '" data-feat="' + k + '"></span></div>').join('');
 	h += '<div class="row2"><div><label>Versione minima dell\u2019app (numero)</label><input id="minA" value="' + esc(mn.android || 0) + '"></div><div><label>Versione minima del plugin</label><input id="minP" value="' + esc(mn.plugin || '0.0.0') + '"></div></div>';

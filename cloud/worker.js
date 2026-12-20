@@ -485,6 +485,22 @@ export default {
 			return json({ ok: true });
 		}
 
+		// Ponte di «Casa» sulla VPS: biglietto valido 10 minuti per quel telefono di quell'account
+		//   GET /v1/irl/pipe?dev=<telefono>  ->  { ready, url, ticket }
+		if (parts[1] === 'irl' && parts[2] === 'pipe' && request.method === 'GET') {
+			const dev = (url.searchParams.get('dev') || '').slice(0, 80);
+			if (!dev || dev.includes('|')) return error(400, 'telefono mancante');
+			const sw = await readSwitches(env);
+			const ready = !!(env.IRL_HOST && env.IRL_SECRET) && !(sw.features && sw.features.vps_pipe === false);
+			if (!ready) return json({ ready: false });
+			const raw = `${uid}|${dev}|${Math.floor(Date.now() / 1000) + 600}`;
+			const b64u = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+			const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(env.IRL_SECRET), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+			const sig = await crypto.subtle.sign('HMAC', k, new TextEncoder().encode(raw));
+			const ticket = b64u(new TextEncoder().encode(raw)) + '.' + b64u(sig);
+			return json({ ready: true, url: `ws://${env.IRL_HOST}:9010/v1/pipe`, ticket });
+		}
+
 		// Live IRL tramite la nostra VPS: chiave segreta dell'account (la stessa per telefono e plugin)
 		//   GET /v1/irl  ->  { ready, host, srtla_port, srt_port, key, pass, latency }
 		if (parts[1] === 'irl' && !parts[2] && request.method === 'GET') {

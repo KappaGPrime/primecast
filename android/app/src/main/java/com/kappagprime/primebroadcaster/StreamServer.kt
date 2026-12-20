@@ -1,6 +1,7 @@
 package com.kappagprime.primebroadcaster
 
 import android.util.Log
+import org.json.JSONObject
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -273,8 +274,6 @@ class StreamServer(
     // Il telefono resta collegato al ponte del cloud; quando OBS lo chiama da lì, il ponte manda
     // «start» e parte lo stesso saluto cifrato della rete di casa. Il ponte vede solo byte cifrati.
     private val http = OkHttpClient.Builder().pingInterval(15, TimeUnit.SECONDS).build()
-    @Volatile private var relaySocket: WebSocket? = null
-    @Volatile private var relayConn: RelayConn? = null
     @Volatile var relayOnline = false
         private set
 
@@ -323,50 +322,78 @@ class StreamServer(
         fun close() { closed = true; incoming.offer(EOF) }
     }
 
+    // Il telefono aspetta il PC su due ponti insieme: quello sulla nostra VPS (più diretto, niente limiti
+    // di Cloudflare) e quello su Cloudflare (riserva se la VPS è spenta o irraggiungibile). Il plugin prova
+    // prima la VPS e, se lì il telefono non c'è, passa a Cloudflare: si usa quello dove arriva il PC.
+    private val relaySockets = java.util.concurrent.ConcurrentHashMap<String, WebSocket>()
+    private val relayUp = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
+
     fun startRelay(deviceId: String) {
+        val dev = URLEncoder.encode(deviceId, "UTF-8")
+        relayLoop("cloud") { token ->
+            if (!AppConfig.relay) null
+            else Request.Builder()
+                .url(Config.FILES_URL.replace("https://", "wss://") + "/v1/pipe?role=phone&dev=" + dev)
+                .header("Authorization", "Bearer $token")
+                .build()
+        }
+        relayLoop("vps") { token ->
+            // biglietto dal cloud (vale 10 minuti, si chiede a ogni collegamento)
+            val res = Http.request("GET", "${Config.FILES_URL}/v1/irl/pipe?dev=$dev", mapOf("Authorization" to "Bearer $token"), null)
+            val o = if (res.ok) runCatching { JSONObject(res.body) }.getOrNull() else null
+            if (o == null || !o.optBoolean("ready")) null
+            else Request.Builder()
+                .url(o.optString("url") + "?role=phone&dev=" + dev + "&t=" + URLEncoder.encode(o.optString("ticket"), "UTF-8"))
+                .build()
+        }
+    }
+
+    private fun relayLoop(name: String, makeRequest: (String) -> Request?) {
         Thread({
             var backoff = 2000L
+            var conn: RelayConn? = null
             while (running) {
-                // spento dagli interruttori del server: si riprova più tardi
-                if (!AppConfig.relay) { Thread.sleep(60_000); AppConfig.refresh(); continue }
                 val token = Auth.accessToken()
                 if (token == null) { Thread.sleep(5000); continue }
+                val req = try { makeRequest(token) } catch (_: Exception) { null }
+                // ponte spento dal server o VPS non pronta: si riprova più tardi
+                if (req == null) { Thread.sleep(60_000); if (name == "cloud") AppConfig.refresh(); continue }
                 val done = java.util.concurrent.CountDownLatch(1)
-                val req = Request.Builder()
-                    .url(Config.FILES_URL.replace("https://", "wss://") + "/v1/pipe?role=phone&dev=" + URLEncoder.encode(deviceId, "UTF-8"))
-                    .header("Authorization", "Bearer $token")
-                    .build()
-                relaySocket = http.newWebSocket(req, object : WebSocketListener() {
-                    override fun onOpen(webSocket: WebSocket, response: Response) { relayOnline = true; backoff = 2000L }
+                val ws = http.newWebSocket(req, object : WebSocketListener() {
+                    override fun onOpen(webSocket: WebSocket, response: Response) {
+                        relayUp[name] = true; relayOnline = true; backoff = 2000L
+                    }
                     override fun onMessage(webSocket: WebSocket, text: String) {
                         when (text) {
                             "start" -> {
-                                relayConn?.close()
+                                conn?.close()
                                 val c = RelayConn(webSocket)
-                                relayConn = c
+                                conn = c
                                 Thread({
                                     handshake(c.input, c.output, "internet", ready = {}, closer = { c.close() })
-                                }, "pb-relay-handshake").start()
+                                }, "pb-relay-handshake-$name").start()
                             }
-                            "end" -> relayConn?.finish()
+                            "end" -> conn?.finish()
                         }
                     }
-                    override fun onMessage(webSocket: WebSocket, bytes: ByteString) { relayConn?.feed(bytes.toByteArray()) }
-                    override fun onClosed(webSocket: WebSocket, code: Int, reason: String) { relayConn?.close(); done.countDown() }
-                    override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) { relayConn?.close(); done.countDown() }
+                    override fun onMessage(webSocket: WebSocket, bytes: ByteString) { conn?.feed(bytes.toByteArray()) }
+                    override fun onClosed(webSocket: WebSocket, code: Int, reason: String) { conn?.close(); done.countDown() }
+                    override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) { conn?.close(); done.countDown() }
                 })
+                relaySockets[name] = ws
                 done.await()
-                relayOnline = false
-                relaySocket = null
+                relaySockets.remove(name)
+                relayUp[name] = false
+                relayOnline = relayUp.values.any { it }
                 if (running) { Thread.sleep(backoff); backoff = minOf(backoff * 2, 30_000L) }
             }
-        }, "pb-relay").apply { isDaemon = true; start() }
+            conn?.close()
+        }, "pb-relay-$name").apply { isDaemon = true; start() }
     }
 
     fun stop() {
         running = false
-        relayConn?.close()
-        relaySocket?.close(1000, null)
+        relaySockets.values.forEach { it.close(1000, null) }
         session?.close()
         session = null
         try {

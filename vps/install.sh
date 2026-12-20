@@ -10,7 +10,7 @@ ENVF=/etc/primebroadcaster/irl.env
 mkdir -p "$DIR" /etc/primebroadcaster
 
 apt-get update -qq
-apt-get install -y -qq curl git build-essential python3 ufw ca-certificates >/dev/null
+apt-get install -y -qq curl git build-essential python3 python3-websockets ufw ca-certificates >/dev/null
 
 # chiavi (fatte una volta sola)
 if [ ! -f "$ENVF" ]; then
@@ -95,6 +95,21 @@ RestartSec=2
 WantedBy=multi-user.target
 UNIT
 
+# ponte di «Casa» quando telefono e PC non sono sulla stessa rete (al posto di quello su Cloudflare)
+cp "$(dirname "$0")/ponte.py" "$DIR/ponte.py"
+cat > /etc/systemd/system/pb-ponte.service <<UNIT
+[Unit]
+Description=Prime Broadcaster - ponte del telefono
+After=network-online.target
+[Service]
+EnvironmentFile=$ENVF
+ExecStart=/usr/bin/python3 $DIR/ponte.py
+Restart=always
+RestartSec=2
+[Install]
+WantedBy=multi-user.target
+UNIT
+
 # rete: buffer UDP grandi per SRT
 cat > /etc/sysctl.d/90-primebroadcaster.conf <<SYS
 net.core.rmem_max=26214400
@@ -107,12 +122,13 @@ sysctl -q --system
 ufw allow 22/tcp >/dev/null
 ufw allow 9000/udp >/dev/null
 ufw allow 9001/udp >/dev/null
+ufw allow 9010/tcp >/dev/null
 ufw --force enable >/dev/null
 
 systemctl daemon-reload
-systemctl enable -q --now pb-portinaio pb-mediamtx pb-srtla
-systemctl restart pb-portinaio pb-mediamtx pb-srtla
+systemctl enable -q --now pb-portinaio pb-mediamtx pb-srtla pb-ponte
+systemctl restart pb-portinaio pb-mediamtx pb-srtla pb-ponte
 sleep 2
-systemctl --no-pager --quiet is-active pb-portinaio pb-mediamtx pb-srtla && echo "TUTTO ATTIVO"
+systemctl --no-pager --quiet is-active pb-portinaio pb-mediamtx pb-srtla pb-ponte && echo "TUTTO ATTIVO"
 echo "IRL_SECRET=$IRL_SECRET"
 echo "IRL_PASS=$IRL_PASS"

@@ -191,7 +191,12 @@ def reporter():
                     "mbpsReceiveRate", "mbpsSendRate", "bytesReceived", "bytesSent", "msReceiveBuf")
             st["srt"] = [dict({"path": hide(c.get("path")), "created": c.get("created")},
                               **{k: c.get(k) for k in keys if k in c}) for c in conns]
+            try:
+                st["ponte"] = json.load(open("/run/pb-ponte.json"))
+            except Exception:
+                st["ponte"] = None
             st["log_mediamtx"] = journal("pb-mediamtx")
+            st["log_ponte"] = journal("pb-ponte", 20)
             st["log_srtla"] = journal("pb-srtla", 25)
             req = urllib.request.Request(CLOUD + "/v1/irl/status", data=json.dumps(st).encode(),
                                          headers={"Content-Type": "application/json", "x-irl": SECRET,

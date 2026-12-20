@@ -642,9 +642,32 @@ void workerLoop(PhoneSource *s)
 			if (!token.isEmpty()) {
 				setStatus(s, std::string(T("Phone.Status.Connecting")) + " " + phone.name + " (via internet)…");
 				std::string relayError;
-				std::string url = std::string(PRIMECAST_FILES_URL) + "/v1/pipe?role=pc&dev=" +
-						  QUrl::toPercentEncoding(QString::fromStdString(phone.id)).toStdString();
-				connected = s->receiver.runRelay(url, "Bearer " + token.toStdString(), phone.pass, cb, relayError);
+				std::string devEnc = QUrl::toPercentEncoding(QString::fromStdString(phone.id)).toStdString();
+				// Prima il ponte sulla nostra VPS (più diretto e senza i limiti di Cloudflare): il telefono
+				// aspetta su tutti e due. Se lì il telefono non c'è o la VPS non risponde, Cloudflare.
+				HttpResponse pr = http_request("GET", std::string(PRIMECAST_FILES_URL) + "/v1/irl/pipe?dev=" + devEnc,
+							       {{"Authorization", "Bearer " + token.toStdString()}}, "");
+				QJsonObject po = pr.ok() ? QJsonDocument::fromJson(QByteArray::fromStdString(pr.body)).object()
+							 : QJsonObject();
+				if (po.value("ready").toBool() && !po.value("url").toString().isEmpty()) {
+					std::string vurl = po.value("url").toString().toStdString() + "?role=pc&dev=" + devEnc +
+							   "&t=" + QUrl::toPercentEncoding(po.value("ticket").toString()).toStdString();
+					obs_log(LOG_INFO, "via internet: provo il ponte sulla VPS");
+					connected = s->receiver.runRelay(vurl, "", phone.pass, cb, relayError);
+					if (!connected)
+						obs_log(LOG_INFO, "ponte VPS non usato (%s): provo Cloudflare", relayError.c_str());
+				}
+				{
+					std::lock_guard<std::mutex> lock(s->mutex);
+					stopping = s->stop;
+				}
+				if (!connected && !stopping) {
+					relayError.clear();
+					std::string url = std::string(PRIMECAST_FILES_URL) + "/v1/pipe?role=pc&dev=" + devEnc;
+					obs_log(LOG_INFO, "via internet: ponte Cloudflare");
+					connected = s->receiver.runRelay(url, "Bearer " + token.toStdString(), phone.pass, cb,
+									 relayError);
+				}
 				if (!connected)
 					runError = runError.empty() ? relayError : runError + " / " + relayError;
 			}

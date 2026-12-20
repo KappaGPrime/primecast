@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Il ponte sulla nostra VPS è ws:// (senza certificato): il contenuto è già cifrato tra telefono e PC.
+     Solo quell'indirizzo può andare in chiaro, tutto il resto resta https. -->
+<network-security-config>
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">185.229.237.212</domain>
+    </domain-config>
+</network-security-config>
