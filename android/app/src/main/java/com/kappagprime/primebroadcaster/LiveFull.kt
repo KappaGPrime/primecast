@@ -177,9 +177,22 @@ class LiveFull(private val activity: AppCompatActivity, container: ViewGroup, pr
         val imm = activity.getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
         imeSeen = false
         val sendBtn = v<View>(R.id.fsChatSend)
+        val camBtns = root.findViewById<View>(R.id.fsCamBtns)
         if (on) {
             showKeys(true)
             main.removeCallbacks(hideKeys)
+            // in verticale la barra finisce prima della colonna dei tasti (il tasto della chat resta libero
+            // per chiuderla) e i tasti della fotocamera si fanno da parte finché scrivi
+            if (!landscape) {
+                val col = root.findViewById<View>(R.id.fsRightBtns)
+                val d = activity.resources.displayMetrics.density
+                if (col != null && col.width > 0) {
+                    val lp = chatWrite.layoutParams as ViewGroup.MarginLayoutParams
+                    lp.marginEnd = (root.width - root.paddingRight - col.left + 8 * d).toInt().coerceAtLeast((12 * d).toInt())
+                    chatWrite.layoutParams = lp
+                }
+                camBtns?.animate()?.alpha(0f)?.setDuration(180)?.withEndAction { if (writing) camBtns.visibility = View.INVISIBLE }?.start()
+            }
             chatWrite.visibility = View.VISIBLE
             scenesBox.visibility = View.INVISIBLE
             chatInput.requestFocus()
@@ -193,6 +206,7 @@ class LiveFull(private val activity: AppCompatActivity, container: ViewGroup, pr
                 chatWrite.visibility = View.GONE
                 scenesBox.visibility = View.VISIBLE
                 liftForKeyboard(0)
+                camBtns?.let { it.visibility = View.VISIBLE; it.animate().alpha(1f).setDuration(200).start() }
             }
             showKeys(true)
         }
