@@ -1,7 +1,7 @@
 #!/bin/bash
 # Installa la VPS IRL di Prime Broadcaster su Ubuntu 24.04 (da root):
-#   - MediaMTX: riceve le live in SRT (porta UDP 9001) e le dà a OBS
-#   - srtla_rec: riceve il bonding del telefono (Wi-Fi + dati insieme, porta UDP 9000) e lo passa a MediaMTX
+#   - pb-relay: riceve le live in SRT (porta UDP 9001) e le passa a OBS così come sono
+#   - srtla_rec: riceve il bonding del telefono (Wi-Fi + dati insieme, porta UDP 9000) e lo passa a pb-relay
 #   - portinaio: solo chiavi vere, e quando è piena rifiuta le live nuove (mai quelle in corso)
 # Si può rilanciare: aggiorna tutto e tiene le chiavi già fatte.
 set -euo pipefail
@@ -21,31 +21,16 @@ if [ ! -f "$ENVF" ]; then
 fi
 . "$ENVF"
 
-# MediaMTX (ultima versione)
-TAG=$(curl -fsSL https://api.github.com/repos/bluenviron/mediamtx/releases/latest | python3 -c 'import json,sys;print(json.load(sys.stdin)["tag_name"])')
-curl -fsSL "https://github.com/bluenviron/mediamtx/releases/download/${TAG}/mediamtx_${TAG}_linux_amd64.tar.gz" | tar xz -C "$DIR" mediamtx
-cat > "$DIR/mediamtx.yml" <<YML
-logLevel: info
-api: yes
-apiAddress: 127.0.0.1:9997
-authMethod: http
-authHTTPAddress: http://127.0.0.1:9998/auth
-authHTTPExclude:
-  - action: api
-  - action: metrics
-  - action: pprof
-rtsp: no
-rtmp: no
-hls: no
-webrtc: no
-playback: no
-srt: yes
-srtAddress: :9001
-paths:
-  all_others:
-    srtPublishPassphrase: ${IRL_PASS}
-    srtReadPassphrase: ${IRL_PASS}
-YML
+# pb-relay: il passaggio SRT (telefono -> OBS) fatto da noi, al posto di MediaMTX (che smontava il video e
+# buttava fuori OBS quando la rete del telefono perdeva pezzi)
+apt-get install -y -qq g++ pkg-config libsrt-openssl-dev >/dev/null
+g++ -O2 -std=c++17 -o "$DIR/pb-relay.new" "$(dirname "$0")/relay/pb_relay.cpp" $(pkg-config --cflags --libs srt) -pthread
+mv -f "$DIR/pb-relay.new" "$DIR/pb-relay"
+# MediaMTX non serve più
+if systemctl list-unit-files pb-mediamtx.service >/dev/null 2>&1; then
+  systemctl disable -q --now pb-mediamtx 2>/dev/null || true
+  rm -f /etc/systemd/system/pb-mediamtx.service "$DIR/mediamtx" "$DIR/mediamtx.yml"
+fi
 
 # srtla_rec (bonding)
 rm -rf /tmp/srtla && git clone -q --depth 1 https://github.com/BELABOX/srtla /tmp/srtla
@@ -59,14 +44,16 @@ fi
 
 install -m 755 "$(dirname "$0")/portinaio.py" "$DIR/portinaio.py"
 
-cat > /etc/systemd/system/pb-mediamtx.service <<UNIT
+cat > /etc/systemd/system/pb-relay.service <<UNIT
 [Unit]
-Description=Prime Broadcaster - MediaMTX (SRT)
+Description=Prime Broadcaster - relay SRT
 After=network-online.target pb-portinaio.service
 [Service]
-ExecStart=$DIR/mediamtx $DIR/mediamtx.yml
+EnvironmentFile=$ENVF
+Environment=SRT_PORT=9001
+ExecStart=$DIR/pb-relay
 Restart=always
-RestartSec=2
+RestartSec=1
 LimitNOFILE=65536
 [Install]
 WantedBy=multi-user.target
@@ -74,7 +61,7 @@ UNIT
 cat > /etc/systemd/system/pb-srtla.service <<UNIT
 [Unit]
 Description=Prime Broadcaster - srtla_rec (bonding)
-After=pb-mediamtx.service
+After=pb-relay.service
 [Service]
 ExecStart=$DIR/srtla_rec $SRTLA_ARGS
 Restart=always
@@ -126,9 +113,9 @@ ufw allow 9010/tcp >/dev/null
 ufw --force enable >/dev/null
 
 systemctl daemon-reload
-systemctl enable -q --now pb-portinaio pb-mediamtx pb-srtla pb-ponte
-systemctl restart pb-portinaio pb-mediamtx pb-srtla pb-ponte
+systemctl enable -q --now pb-portinaio pb-relay pb-srtla pb-ponte
+systemctl restart pb-portinaio pb-relay pb-srtla pb-ponte
 sleep 2
-systemctl --no-pager --quiet is-active pb-portinaio pb-mediamtx pb-srtla pb-ponte && echo "TUTTO ATTIVO"
+systemctl --no-pager --quiet is-active pb-portinaio pb-relay pb-srtla pb-ponte && echo "TUTTO ATTIVO"
 echo "IRL_SECRET=$IRL_SECRET"
 echo "IRL_PASS=$IRL_PASS"

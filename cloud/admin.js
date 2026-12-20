@@ -562,7 +562,7 @@ function vpsCard(v) {
 		h += '<div class="small dim" style="margin-top:8px">Collegamenti SRT (telefoni che mandano e OBS che ricevono)</div><div class="scroll"><table><tr><th>Live</th><th>Stato</th><th>Ritardo</th><th>Arrivati</th><th>Persi</th><th>Scartati</th><th>Rimandati</th><th>Mb/s</th></tr>';
 		h += srt.map((c) => '<tr><td><code>' + esc(c.path) + '</code></td><td>' + esc(c.state) + '</td><td>' + (c.msRTT != null ? Number(c.msRTT).toFixed(0) + ' ms' : '') + '</td><td>' + fmtN(c.packetsReceived) + '</td><td>' + fmtN(c.packetsReceivedLoss) + '</td><td>' + fmtN(c.packetsReceivedDrop) + '</td><td>' + fmtN(c.packetsRetrans) + '</td><td>' + (c.mbpsReceiveRate != null ? Number(c.mbpsReceiveRate).toFixed(2) : '') + ' / ' + (c.mbpsSendRate != null ? Number(c.mbpsSendRate).toFixed(2) : '') + '</td></tr>').join('') + '</table></div>';
 	}
-	h += '<details style="margin-top:8px"><summary class="small">Registro di MediaMTX (ultime righe)</summary><pre class="small" style="white-space:pre-wrap;max-height:300px;overflow:auto">' + esc(s.log_mediamtx || '') + '</pre></details>';
+	h += '<details style="margin-top:8px"><summary class="small">Registro del relay SRT (ultime righe)</summary><pre class="small" style="white-space:pre-wrap;max-height:300px;overflow:auto">' + esc(s.log_mediamtx || '') + '</pre></details>';
 	h += '<details><summary class="small">Registro del ponte</summary><pre class="small" style="white-space:pre-wrap;max-height:200px;overflow:auto">' + esc(s.log_ponte || '') + '</pre></details>';
 	h += '<details><summary class="small">Registro del bonding (srtla)</summary><pre class="small" style="white-space:pre-wrap;max-height:200px;overflow:auto">' + esc(s.log_srtla || '') + '</pre></details>';
 	return h + '</div>';

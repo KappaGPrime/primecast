@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Portinaio della VPS IRL di Prime Broadcaster.
-# MediaMTX gli chiede il permesso per ogni collegamento SRT (telefono che manda, OBS che riceve):
+# pb-relay gli chiede il permesso per ogni collegamento SRT (telefono che manda, OBS che riceve):
 #  - fa entrare solo chi ha una chiave vera (la chiede al nostro cloud, e se la ricorda per un po');
 #  - se la VPS è piena rifiuta le live NUOVE, ma non quelle già in corso (né chi si sta ricollegando:
 #    chi ha mandato negli ultimi minuti ha il posto tenuto).
@@ -89,7 +89,7 @@ def watcher():
 
 # ------------------------------------------------------------------ stato della VPS per il pannello admin
 # Ogni 30 secondi manda al cloud: processore, memoria, traffico, live e collegamenti SRT (pacchetti persi,
-# ritardo...) e le ultime righe dei registri di MediaMTX e srtla. Le chiavi delle live non escono mai intere.
+# ritardo...) e le ultime righe dei registri del relay e di srtla. Le chiavi delle live non escono mai intere.
 
 def api(path):
     try:
@@ -195,7 +195,7 @@ def reporter():
                 st["ponte"] = json.load(open("/run/pb-ponte.json"))
             except Exception:
                 st["ponte"] = None
-            st["log_mediamtx"] = journal("pb-mediamtx")
+            st["log_mediamtx"] = journal("pb-relay")  # (nome vecchio del campo: il pannello lo legge così)
             st["log_ponte"] = journal("pb-ponte", 20)
             st["log_srtla"] = journal("pb-srtla", 25)
             req = urllib.request.Request(CLOUD + "/v1/irl/status", data=json.dumps(st).encode(),
