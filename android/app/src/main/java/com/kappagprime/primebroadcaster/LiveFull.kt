@@ -165,9 +165,17 @@ class LiveFull(private val activity: AppCompatActivity, container: ViewGroup, pr
 
     private fun liftForKeyboard(ime: Int) {
         val d = activity.resources.displayMetrics.density
-        val lp = chatWrite.layoutParams as ViewGroup.MarginLayoutParams
-        val bottomNow = lp.bottomMargin + root.paddingBottom
-        val lift = if (ime > 0) -maxOf(0f, ime + 8 * d - bottomNow) else 0f
+        // la barra si appoggia 8dp sopra la tastiera: si misura sullo schermo dove sta davvero (prima si
+        // contava dal fondo della pagina, che non è il fondo dello schermo, e restava molto più in alto)
+        val lift = if (ime > 0 && chatWrite.height > 0) {
+            val decor = activity.window.decorView
+            val dl = IntArray(2).also { decor.getLocationOnScreen(it) }
+            val target = dl[1] + decor.height - ime - 8 * d
+            // dal genitore (senza gli spostamenti e gli ingrandimenti dell'animazione)
+            val pl = IntArray(2).also { (chatWrite.parent as View).getLocationOnScreen(it) }
+            val naturalBottom = (pl[1] + chatWrite.bottom).toFloat()
+            target - naturalBottom
+        } else 0f
         chatWrite.translationY = lift
         if (!landscape) root.findViewById<View>(R.id.fsChatArea)?.translationY = lift
     }
