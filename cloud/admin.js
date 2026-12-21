@@ -676,7 +676,7 @@ function render() {
 
 	// interruttori
 	const f = sw.features || {}, mn = sw.min || {}, lim = sw.limits || {};
-	const FEAT = [['relay', 'Ponte del telefono (Invia al PC fuori casa)'], ['vps_pipe', 'Ponte del telefono sulla VPS (se spento: solo Cloudflare)'], ['preview', 'Anteprima nella regia'], ['assistant', 'Assistente (Claude)'], ['regia', 'Regia a distanza']];
+	const FEAT = [['relay', 'Ponte del telefono (Invia al PC fuori casa)'], ['vps_pipe', 'Ponte del telefono sulla VPS (se spento: solo Cloudflare)'], ['vps_live', 'Dirette del telefono che passano dalla VPS (passaggio al PC senza buchi; se spento: dritte a Twitch)'], ['preview', 'Anteprima nella regia'], ['assistant', 'Assistente (Claude)'], ['regia', 'Regia a distanza']];
 	h += '<div class="card"><h2>🔌 Interruttori</h2><div class="small dim" style="margin-bottom:6px">Valgono subito per tutti (app e plugin li rileggono all\u2019avvio e ogni tanto).</div>';
 	h += FEAT.map(([k, l]) => '<div class="sw"><span>' + l + '</span><span class="tg' + (f[k] !== false ? ' on' : '') + '" data-feat="' + k + '"></span></div>').join('');
 	h += '<div class="row2"><div><label>Versione minima dell\u2019app (numero)</label><input id="minA" value="' + esc(mn.android || 0) + '"></div><div><label>Versione minima del plugin</label><input id="minP" value="' + esc(mn.plugin || '0.0.0') + '"></div></div>';

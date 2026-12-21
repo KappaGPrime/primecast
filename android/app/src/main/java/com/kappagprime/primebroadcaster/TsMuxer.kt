@@ -77,6 +77,19 @@ class TsMuxer(private val out: (ByteArray, Boolean) -> Unit) {
         flush()
     }
 
+    // «fine diretta» per la VPS (pacchetto sul PID 0x1FFE, che i lettori ignorano): chiude subito verso Twitch
+    fun endMarker() {
+        val p = ByteArray(188) { 0xFF.toByte() }
+        p[0] = 0x47
+        p[1] = (0x40 or (0x1FFE shr 8)).toByte()
+        p[2] = 0xFE.toByte()
+        p[3] = (0x10 or nextCc(0x1FFE)).toByte()
+        val m = "PRIMEBROADCASTER-FINE".toByteArray()
+        System.arraycopy(m, 0, p, 4, m.size)
+        emit(p, false)
+        flush()
+    }
+
     // 1,4 s di margine: il PCR (un po' prima del PTS) non va mai sotto zero
     private fun pts90(us: Long) = ((us + 1_400_000L) * 9 / 100) and 0x1FFFFFFFFL
 

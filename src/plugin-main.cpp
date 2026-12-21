@@ -218,6 +218,8 @@ static void on_frontend_event(enum obs_frontend_event event, void *)
 		break;
 	case OBS_FRONTEND_EVENT_STREAMING_STOPPED:
 		multistream::onStreamingStopping(); // anche se la diretta si è chiusa da sola
+		// diretta passata dalla VPS: si rimettono le impostazioni di diretta di prima (Twitch...)
+		QTimer::singleShot(500, []() { handoff::restoreService(); });
 		if (!Assistant::userStoppedStream)
 			Assistant::streamDroppedAt = QDateTime::currentSecsSinceEpoch(); // si è chiusa da sola
 		Assistant::userStoppedStream = false;
@@ -235,6 +237,7 @@ static void on_frontend_event(enum obs_frontend_event event, void *)
 			dock->updateStreamButton();
 		break;
 	case OBS_FRONTEND_EVENT_FINISHED_LOADING:
+		handoff::restoreService(); // OBS chiuso male durante una diretta dalla VPS
 		vod::cleanup();
 		if (dock) {
 			dock->installControlsButton();

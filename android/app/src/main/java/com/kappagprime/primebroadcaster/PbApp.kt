@@ -77,6 +77,7 @@ object AppConfig {
     @Volatile var preview = true
     @Volatile var assistant = true
     @Volatile var regia = true
+    @Volatile var vpsLive = true
     @Volatile var minAndroid = 0
     @Volatile var message = ""
     @Volatile private var lastLoad = 0L
@@ -95,6 +96,7 @@ object AppConfig {
                         preview = it.optBoolean("preview", true)
                         assistant = it.optBoolean("assistant", true)
                         regia = it.optBoolean("regia", true)
+                        vpsLive = it.optBoolean("vps_live", true)
                     }
                     minAndroid = j.optJSONObject("min")?.optInt("android", 0) ?: 0
                     message = j.optString("message", "")

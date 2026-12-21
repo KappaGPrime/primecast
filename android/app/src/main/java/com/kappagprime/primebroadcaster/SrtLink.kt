@@ -30,6 +30,8 @@ class SrtLink(
     // bitrate che segue la rete (solo sulla VPS): massimo scelto nelle impostazioni
     private val maxBitrate: Int = 8_000_000,
     private val onBitrate: (Int) -> Unit = {},
+    // "irl": al PC (OBS legge dalla VPS o direttamente); "tel": diretta che la VPS manda a Twitch
+    private val path: String = "irl",
 ) {
     companion object {
         private const val TAG = "PB-Srt"
@@ -128,6 +130,18 @@ class SrtLink(
     fun start() {
         running = true
         finder = Thread({ findLoop() }, "pb-srt-find").apply { start() }
+    }
+
+    // Fine della diretta voluta (non una rete persa): la VPS chiude subito verso Twitch invece di aspettare.
+    // Bloccante per al massimo un secondo: da chiamare fuori dal thread dell'interfaccia.
+    fun finish() {
+        if (publishing) {
+            synchronized(muxLock) { mux.endMarker() }
+            val until = System.currentTimeMillis() + 1000
+            while (queue.isNotEmpty() && System.currentTimeMillis() < until) Thread.sleep(20)
+            Thread.sleep(150)
+        }
+        stop()
     }
 
     fun stop() {
@@ -329,7 +343,7 @@ class SrtLink(
         while (!b.registered && running && System.currentTimeMillis() < until) {
             try { Thread.sleep(100) } catch (_: InterruptedException) { break }
         }
-        return Target("127.0.0.1", b.localPort, "publish:irl/$key", pass, o.optInt("latency", 800), "VPS IRL", vps = true)
+        return Target("127.0.0.1", b.localPort, "publish:$path/$key", pass, o.optInt("latency", 800), "VPS IRL", vps = true)
     }
 
     private fun waitMs(ms: Long) {
@@ -342,6 +356,7 @@ class SrtLink(
     private fun findTarget(): Target? {
         val token = Auth.accessToken() ?: return null
         vpsTarget(token)?.let { return it }
+        if (path != "irl") return null // la diretta verso Twitch passa solo dalla VPS
         val res = Http.request("POST", "${Config.SUPABASE_URL}/rest/v1/rpc/my_phones", Http.supabaseHeaders(token), "{}")
         if (!res.ok) return null
         val arr = JSONArray(res.body)

@@ -365,6 +365,8 @@ struct Out {
 	int sincePsi = 1000;
 	std::string obuf;
 	int64_t lastData = 0, startAt = 0, restartAt = 0;
+	int64_t goneAt = 0;  // quando è andata via l'ultima sorgente (0 = c'è)
+	std::string goneSrc;
 	bool hevc = false;
 };
 static std::map<std::string, std::unique_ptr<Out>> outs;
@@ -525,6 +527,7 @@ static void outFeed(Out &o, const std::string &src, const TsWatch &ts, const uin
 	if (src != o.active)
 		return;
 	o.lastData = nowMs();
+	o.goneAt = 0;
 	o.hevc = ts.hevc;
 	if (o.fd < 0) {
 		if (o.pid > 0 || nowMs() < o.restartAt)
@@ -626,9 +629,11 @@ static void outSweep()
 				}
 			}
 		}
-		// nessuna sorgente da 45 s: la diretta è finita
-		if (o.fd >= 0 && nowMs() - o.lastData > 45000)
+		// sorgenti andate via: OBS dopo 8 s, il telefono dopo 45 s (rete persa, si sta ricollegando)
+		if (o.fd >= 0 && o.goneAt && nowMs() - o.goneAt > (o.goneSrc == "pc/" ? 8000 : 45000))
 			outStop(o, "nessuna sorgente");
+		else if (o.fd >= 0 && nowMs() - o.lastData > 45000)
+			outStop(o, "nessun dato");
 		if (o.fd < 0 && o.pid <= 0 && nowMs() - o.lastData > 120000)
 			dead.push_back(it.first);
 	}
@@ -650,8 +655,14 @@ static void removePub(Stream &st, const char *why)
 			if (o.active == srcOf(st.key)) {
 				std::string other = srcOf(st.key) == "pc/" ? "tel/" : "pc/";
 				auto si = streams.find(other + acctOf(st.key));
-				if (si != streams.end() && si->second->pub != SRT_INVALID_SOCK)
+				if (si != streams.end() && si->second->pub != SRT_INVALID_SOCK) {
 					o.pending = other;
+				} else {
+					// nessun'altra sorgente: OBS (rete fissa) che si stacca = fine diretta tra poco;
+					// il telefono può aver solo perso la rete: si aspetta che torni
+					o.goneAt = nowMs();
+					o.goneSrc = srcOf(st.key);
+				}
 			}
 		}
 	}
@@ -758,6 +769,22 @@ static void onPublisherData(Stream &st)
 		st.bytesIn += n;
 		st.lastData = nowMs();
 		bool key = st.ts.scan((const uint8_t *)buf, n);
+		// «fine diretta» mandata dall'app (pacchetto sul PID 0x1FFE): si chiude subito verso Twitch
+		if (isOutSrc(st.key)) {
+			for (int off = 0; off + 188 <= n; off += 188) {
+				const uint8_t *q = (const uint8_t *)buf + off;
+				if (q[0] == 0x47 && (((q[1] & 0x1f) << 8) | q[2]) == 0x1FFE &&
+				    memmem(q + 4, 184, "PRIMEBROADCASTER-FINE", 21)) {
+					auto oi = outs.find(acctOf(st.key));
+					if (oi != outs.end() && oi->second->active == srcOf(st.key)) {
+						oi->second->goneAt = 0;
+						outStop(*oi->second, "fine diretta dal telefono");
+						oi->second->active.clear();
+						oi->second->lastData = nowMs();
+					}
+				}
+			}
+		}
 		if (getenv("PB_DEBUG") && key)
 			logf("debug %s: fotogramma intero (video %d, audio %d)", hidden(st.key).c_str(), st.ts.videoPid, st.ts.audioPid);
 		if (isOutSrc(st.key))

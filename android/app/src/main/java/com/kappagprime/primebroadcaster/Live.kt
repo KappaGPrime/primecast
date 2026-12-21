@@ -149,6 +149,11 @@ object Live {
     private var mic: AudioCapture? = null
     private val effects = mutableListOf<AudioEffect>()
     private var rtmp: RtmpClient? = null
+    // Diretta che passa dalla VPS: il telefono manda in SRT (con il bonding Wi-Fi + dati mobili) e la VPS tiene
+    // il collegamento con Twitch. Così il passaggio al PC (e ritorno) avviene senza staccarsi da Twitch.
+    private var vps: SrtLink? = null
+    var viaVps = false
+        private set
     private var chat: TwitchChat? = null
     private var projection: android.media.projection.MediaProjection? = null
     @Volatile private var overlayAudio: OverlayAudio? = null
@@ -339,6 +344,7 @@ object Live {
             } catch (e: Exception) {
                 null
             }
+            val useVps = key != null && vpsReady(key)
             main.post {
                 if (phase != Phase.STARTING) return@post
                 if (key == null) {
@@ -349,10 +355,26 @@ object Live {
                     return@post
                 }
                 url = key
+                viaVps = useVps
                 ytChat?.chatKnown()
                 startEncoders()
             }
         }.start()
+    }
+
+    // Prova a far passare la diretta dalla VPS: le dice dove mandarla e controlla che sia pronta.
+    private fun vpsReady(target: String): Boolean {
+        if (!AppConfig.vpsLive) return false
+        val token = Auth.accessToken() ?: return false
+        return try {
+            val irl = Http.request("GET", "${Config.FILES_URL}/v1/irl", mapOf("Authorization" to "Bearer $token"), null)
+            if (!irl.ok || !org.json.JSONObject(irl.body).optBoolean("ready")) return false
+            val body = org.json.JSONObject().put("url", target).toString()
+            Http.request("POST", "${Config.FILES_URL}/v1/irl/out",
+                mapOf("Authorization" to "Bearer $token", "Content-Type" to "application/json"), body).ok
+        } catch (_: Exception) {
+            false
+        }
     }
 
     private fun startEncoders() {
@@ -366,6 +388,7 @@ object Live {
         client.setVideoResolution(outW, outH)
         client.setFps(fps)
         rtmp = client
+        if (viaVps) startVps()
 
         val enc = VideoEncoder(
             outW, outH, fps, currentBitrate, hevc = false, repeatFrames = false,
@@ -387,6 +410,7 @@ object Live {
             a.start()
             aac = a
             client.setAudioInfo(rec.sampleRate, rec.channelCount == 2)
+            vps?.setAudioInfo(rec.sampleRate, rec.channelCount == 2)
             val cap = AudioCapture(rec) { pcm, ptsNs, channels ->
                 if (micMuted || paused) pcm.fill(0)
                 meter(pcm)
@@ -401,8 +425,64 @@ object Live {
         } catch (e: Exception) {
             Log.w(TAG, "microfono: ${e.message}")
             client.setOnlyVideo(true)
+            vps?.videoOnly()
         }
     }
+
+    private fun startVps() {
+        val link = SrtLink(app,
+            onState = { connected, where -> main.post { onVpsState(connected, where) } },
+            onKeyFrameNeeded = { video?.requestKeyFrame() },
+            maxBitrate = targetBitrate,
+            onBitrate = { b -> main.post { if (vps != null) { currentBitrate = b; kbps = b / 1000; video?.setBitrate(b) } } },
+            path = "tel",
+        )
+        vps = link
+        link.start()
+        // se entro 15 secondi la VPS non risponde, si va dritti su Twitch come prima
+        main.postDelayed(vpsFallback, 15_000)
+    }
+
+    private val vpsFallback = Runnable {
+        if (vps == null || phase != Phase.STARTING) return@Runnable
+        Log.w(TAG, "VPS non raggiungibile: diretta dritta a ${Auth.platformLabel}")
+        vps?.stop()
+        vps = null
+        viaVps = false
+        val client = rtmp ?: return@Runnable
+        sps?.let { client.connect(url) }
+    }
+
+    private fun onVpsState(connected: Boolean, where: String?) {
+        if (vps == null) return
+        if (connected) {
+            main.removeCallbacks(vpsFallback)
+            vpsWhere = where
+            if (phase == Phase.STARTING || phase == Phase.RECONNECTING) {
+                if (liveSinceMs == 0L) liveSinceMs = System.currentTimeMillis()
+                val first = phase == Phase.STARTING
+                phase = Phase.LIVE
+                if (first) {
+                    announceLive(true)
+                    Intercom.Listener.start(app)
+                }
+                status = ""
+                main.removeCallbacks(tick)
+                main.postDelayed(tick, 2_000)
+            }
+            quality = Quality.GOOD
+        } else if (phase == Phase.LIVE && !userStopped) {
+            // il bonding si ricollega da solo (anche su un'altra rete); Twitch intanto aspetta sulla VPS
+            phase = Phase.RECONNECTING
+            status = L.t("Rete persa, mi ricollego…")
+            quality = Quality.BAD
+        }
+        notifyChanged()
+    }
+
+    // su quali reti sta andando (Wi-Fi, dati mobili o tutte e due), per il riquadro Rete
+    var vpsWhere: String? = null
+        private set
 
     // Suoni degli overlay (StreamElements...) presi direttamente dall'app e mescolati al microfono.
     fun setProjection(mp: android.media.projection.MediaProjection) {
@@ -426,11 +506,13 @@ object Live {
         val nals = splitNals(cfg)
         val s = nals.firstOrNull { (it[startLen(it)].toInt() and 0x1F) == 7 } ?: return
         val p = nals.firstOrNull { (it[startLen(it)].toInt() and 0x1F) == 8 } ?: return
+        vps?.setVideoConfig(cfg)
         val client = rtmp ?: return
         client.setVideoInfo(ByteBuffer.wrap(s), ByteBuffer.wrap(p), null)
         if (sps == null) {
             sps = ByteBuffer.wrap(s)
-            main.post { if (rtmp === client) client.connect(url) }
+            // dalla VPS non serve il collegamento diretto (resta pronto se la VPS non risponde)
+            main.post { if (rtmp === client && vps == null) client.connect(url) }
         }
     }
 
@@ -452,6 +534,11 @@ object Live {
     }
 
     private fun onVideo(data: ByteArray, ptsUs: Long, key: Boolean) {
+        vps?.let {
+            it.sendVideo(data, ptsUs, key)
+            bytesSent += data.size
+            return
+        }
         val client = rtmp ?: return
         if (!publishing) return
         if (waitKey) {
@@ -469,6 +556,11 @@ object Live {
     }
 
     private fun onAudio(data: ByteArray, ptsUs: Long) {
+        vps?.let {
+            it.sendAudio(data, ptsUs)
+            bytesSent += data.size
+            return
+        }
         val client = rtmp ?: return
         val base = baseUs
         if (!publishing || waitKey || base < 0) return
@@ -560,6 +652,16 @@ object Live {
     }
 
     private fun adaptBitrate() {
+        if (vps != null) {
+            // dalla VPS il bitrate lo regola il collegamento SRT (dai pacchetti persi): qui solo l'indicatore
+            val cap = (targetBitrate * thermalCap).toInt()
+            quality = when {
+                phase == Phase.RECONNECTING || currentBitrate < cap * 45 / 100 -> Quality.BAD
+                currentBitrate < cap * 80 / 100 -> Quality.FAIR
+                else -> Quality.GOOD
+            }
+            return
+        }
         val client = rtmp ?: return
         val severe = try { client.hasCongestion(50f) } catch (_: Exception) { false }
         val mild = severe || try { client.hasCongestion(20f) } catch (_: Exception) { false }
@@ -614,7 +716,7 @@ object Live {
                 main.post {
                     val old = currentNet
                     currentNet = network
-                    if (old == null || old == network || phase != Phase.LIVE) return@post
+                    if (old == null || old == network || phase != Phase.LIVE || vps != null) return@post
                     val caps = cm.getNetworkCapabilities(network)
                     val name = when {
                         caps?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) == true -> L.t("Wi-Fi")
@@ -695,9 +797,38 @@ object Live {
         return true
     }
 
+    // Il telefono esce dalla diretta senza chiuderla (la continua il PC attraverso la VPS)
+    private fun leaveLive() {
+        if (phase != Phase.LIVE && phase != Phase.STARTING && phase != Phase.RECONNECTING) return
+        userStopped = true
+        endLive(final = false)
+        phase = if (camera != null) Phase.PREVIEW else Phase.OFF
+        notifyChanged()
+    }
+
     // Dal telefono al PC: maschera, si chiude la diretta del telefono e OBS parte sulla sua maschera.
     fun handoffToPc(ctx: android.content.Context, done: (String?) -> Unit) {
         if (phase != Phase.LIVE) return done(L.t("Il telefono non è in diretta."))
+        if (vps != null) {
+            // dalla VPS: OBS manda alla VPS, la VPS passa a OBS senza staccarsi da Twitch, poi il telefono esce
+            status = L.t("Passo la diretta al PC…")
+            notifyChanged()
+            ObsLink.command("handoff_to_pc_vps") { ok, e ->
+                if (!ok) {
+                    status = ""
+                    notifyChanged()
+                    return@command done((e ?: L.t("OBS non ha risposto.")) + L.t(" La diretta resta sul telefono."))
+                }
+                // OBS è partito: la VPS passa a lui al primo fotogramma intero (al massimo un paio di secondi)
+                main.postDelayed({
+                    leaveLive()
+                    status = L.t("Diretta passata al PC.")
+                    notifyChanged()
+                    done(null)
+                }, 5_000)
+            }
+            return
+        }
         run {
             val masked = showMask(ctx, true)
             main.postDelayed({
@@ -724,7 +855,39 @@ object Live {
     }
 
     // Dal PC al telefono: OBS mette la maschera e si stacca, poi parte il telefono (con la sua maschera).
+    // Se la diretta del telefono passa dalla VPS: il telefono parte, appena è in onda (e la VPS è passata a
+    // lui) OBS si stacca. Se anche OBS era sulla VPS non c'è nessun buco.
     fun handoffFromPc(ctx: android.content.Context, startLive: () -> Unit, done: (String?) -> Unit) {
+        if (AppConfig.vpsLive) {
+            startLive()
+            val until = System.currentTimeMillis() + 25_000
+            fun waitOnAir() {
+                if (phase == Phase.LIVE) {
+                    if (vps == null) return handoffFromPcOld(ctx, done) // la VPS non ha risposto: come prima
+                    main.postDelayed({
+                        ObsLink.command("handoff_to_phone") { ok, err ->
+                            done(if (ok) null else (err ?: L.t("OBS non ha risposto: chiudi la diretta da OBS.")))
+                        }
+                    }, 3_000)
+                    return
+                }
+                if (System.currentTimeMillis() > until || phase == Phase.PREVIEW || phase == Phase.OFF)
+                    return done(L.t("Il telefono non è partito: la diretta resta su OBS."))
+                main.postDelayed({ waitOnAir() }, 500)
+            }
+            waitOnAir()
+            return
+        }
+        handoffFromPcOldStart(ctx, startLive, done)
+    }
+
+    private fun handoffFromPcOld(ctx: android.content.Context, done: (String?) -> Unit) {
+        ObsLink.command("handoff_to_phone") { ok, err ->
+            done(if (ok) null else (err ?: L.t("OBS non ha risposto: chiudi la diretta da OBS.")))
+        }
+    }
+
+    private fun handoffFromPcOldStart(ctx: android.content.Context, startLive: () -> Unit, done: (String?) -> Unit) {
         val masked = showMask(ctx, true)
         // Prima parte il telefono (con la maschera), poi OBS si stacca: niente buco in mezzo
         startLive()
@@ -780,7 +943,7 @@ object Live {
         }.start()
     }
 
-    private fun endLive() {
+    private fun endLive(final: Boolean = true) {
         announceLive(false)
         main.removeCallbacks(tick)
         Intercom.Listener.stop()
@@ -791,6 +954,11 @@ object Live {
         publishing = false
         micLevel = 0f
         val client = rtmp
+        main.removeCallbacks(vpsFallback)
+        // fine voluta: la VPS chiude subito verso Twitch; nel passaggio al PC invece la diretta continua da OBS
+        vps?.let { l -> Thread { if (final) l.finish() else l.stop() }.start() }
+        vps = null
+        vpsWhere = null
         val v = video
         val a = aac
         val m = mic

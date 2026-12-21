@@ -8,10 +8,12 @@
 #include "intercom.hpp"
 #include "claude_dock.hpp"
 #include <thread>
+#include <chrono>
 #include <cmath>
 #include <QUrl>
 #include <QSysInfo>
 #include "auth.hpp"
+#include "http.hpp"
 #include "assistant.hpp"
 #include "feed.hpp"
 #include "websocket.hpp"
@@ -50,6 +52,7 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <chrono>
 #include <vector>
 #include <algorithm>
 #include <cstring>
@@ -1145,6 +1148,53 @@ void Regia::runCommand(const QString &json)
 		ok = handoff::toPc(&error);
 	} else if (cmd == "handoff_to_phone") {
 		ok = handoff::toPhone(&error);
+	} else if (cmd == "handoff_to_pc_vps") {
+		// la diretta del telefono passa dalla VPS: OBS manda lì e la VPS cambia sorgente senza buchi.
+		// I dati della VPS arrivano dalla rete: si risponde dopo.
+		QJsonValue id = m.value("id");
+		std::thread([id]() {
+			QJsonObject r{{"t", "result"}, {"id", id}, {"ok", false}};
+			QString terr;
+			QString token = Auth::instance().accessToken(terr);
+			HttpResponse res;
+			if (!token.isEmpty())
+				res = http_request("GET", std::string(PRIMECAST_FILES_URL) + "/v1/irl",
+						   {{"Authorization", "Bearer " + token.toStdString()}}, "");
+			QJsonObject o = res.ok() ? QJsonDocument::fromJson(QByteArray::fromStdString(res.body)).object() : QJsonObject();
+			if (!o.value("ready").toBool()) {
+				r["error"] = TR("VPS non pronta");
+			} else {
+				QString url = QString("srt://%1:%2?streamid=publish:pc/%3&passphrase=%4&pbkeylen=16&latency=800000")
+						      .arg(o.value("host").toString())
+						      .arg(o.value("srt_port").toInt(9001))
+						      .arg(o.value("key").toString())
+						      .arg(QString::fromUtf8(QUrl::toPercentEncoding(o.value("pass").toString())));
+				bool done = false;
+				QString err;
+				QMetaObject::invokeMethod(
+					qApp, [&]() { done = handoff::toPcVps(url, &err); }, Qt::BlockingQueuedConnection);
+				// si risponde quando OBS è davvero in onda (il telefono esce solo dopo)
+				for (int i = 0; done && i < 32; i++) {
+					bool on = false;
+					QMetaObject::invokeMethod(
+						qApp, [&]() { on = obs_frontend_streaming_active(); }, Qt::BlockingQueuedConnection);
+					if (on)
+						break;
+					if (i == 31) {
+						done = false;
+						err = TR("OBS non è partito in tempo");
+					}
+					std::this_thread::sleep_for(std::chrono::milliseconds(250));
+				}
+				r["ok"] = done;
+				if (!done)
+					r["error"] = err;
+			}
+			std::lock_guard<std::mutex> lock(d->mutex);
+			if (d->ws)
+				d->ws->send(QJsonDocument(r).toJson(QJsonDocument::Compact).toStdString());
+		}).detach();
+		return;
 	} else if (cmd == "channel_get" || cmd == "channel_set" || cmd == "chat_send" || cmd == "chat_mod") {
 		// Twitch passa dalla rete: si risponde dopo, da un thread
 		QJsonValue id = m.value("id");

@@ -17,4 +17,12 @@ bool toPc(QString *error);
 // Dal PC al telefono: OBS mette la maschera, aspetta un attimo e chiude la diretta.
 bool toPhone(QString *error);
 
+// Dal telefono al PC quando la diretta passa dalla VPS: OBS manda alla VPS (in SRT) invece che dritto a
+// Twitch, e la VPS cambia sorgente senza staccarsi da Twitch (niente buco, niente maschera).
+// Le impostazioni di diretta di OBS si cambiano solo per questa diretta e tornano come prima quando finisce.
+bool toPcVps(const QString &srtUrl, QString *error);
+
+// Da chiamare all'avvio e quando una diretta di OBS finisce: rimette il servizio di diretta di prima.
+void restoreService();
+
 } // namespace handoff

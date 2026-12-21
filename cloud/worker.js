@@ -40,7 +40,7 @@ const tokenCache = new Map(); // token -> { uid, until }
 
 // Interruttori (vedi /v1/config): tutto acceso finché non lo spegniamo noi
 const SWITCH_DEFAULTS = {
-	features: { relay: true, preview: true, assistant: true, regia: true },
+	features: { relay: true, preview: true, assistant: true, regia: true, vps_pipe: true, vps_live: true },
 	min: { android: 0, plugin: '0.0.0' },
 	// spazio per i file grandi di ogni utente (byte); si cambia con gli Interruttori senza aggiornare niente
 	limits: { user: 3 * 1024 * 1024 * 1024 },

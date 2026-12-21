@@ -348,4 +348,88 @@ bool toPhone(QString *error)
 	return true;
 }
 
+namespace {
+QString backupPath()
+{
+	char *p = obs_module_config_path("servizio-prima-della-vps.json");
+	QString s = QString::fromUtf8(p);
+	bfree(p);
+	return s;
+}
+} // namespace
+
+void restoreService()
+{
+	QFile f(backupPath());
+	if (!f.exists())
+		return;
+	if (obs_frontend_streaming_active())
+		return; // si rimette quando la diretta finisce
+	if (!f.open(QIODevice::ReadOnly))
+		return;
+	QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();
+	f.close();
+	QByteArray type = o.value("type").toString().toUtf8();
+	QByteArray json = QJsonDocument(o.value("settings").toObject()).toJson(QJsonDocument::Compact);
+	obs_data_t *st = obs_data_create_from_json(json.constData());
+	obs_service_t *svc = obs_service_create(type.constData(), "default_service", st, nullptr);
+	obs_data_release(st);
+	if (svc) {
+		obs_frontend_set_streaming_service(svc);
+		obs_frontend_save_streaming_service();
+		obs_service_release(svc);
+		obs_log(LOG_INFO, "passaggio: impostazioni di diretta di OBS rimesse come prima");
+	}
+	QFile::remove(backupPath());
+}
+
+bool toPcVps(const QString &srtUrl, QString *error)
+{
+	if (obs_frontend_streaming_active()) {
+		*error = TR("OBS è già in diretta");
+		return false;
+	}
+	// copia del servizio di diretta attuale (Twitch...), da rimettere a fine diretta (anche dopo un crash)
+	obs_service_t *cur = obs_frontend_get_streaming_service();
+	if (!cur) {
+		*error = TR("servizio di diretta di OBS non trovato");
+		return false;
+	}
+	if (!QFile::exists(backupPath())) {
+		obs_data_t *cs = obs_service_get_settings(cur);
+		QJsonObject o{{"type", QString::fromUtf8(obs_service_get_type(cur))},
+			      {"settings", QJsonDocument::fromJson(obs_data_get_json(cs)).object()}};
+		obs_data_release(cs);
+		QFile f(backupPath());
+		if (!f.open(QIODevice::WriteOnly)) {
+			*error = TR("non riesco a salvare le impostazioni di diretta");
+			return false;
+		}
+		f.write(QJsonDocument(o).toJson());
+		f.close();
+	}
+	obs_data_t *st = obs_data_create();
+	obs_data_set_string(st, "server", srtUrl.toUtf8().constData());
+	obs_data_set_string(st, "key", "");
+	obs_service_t *svc = obs_service_create("rtmp_custom", "prime_broadcaster_vps", st, nullptr);
+	obs_data_release(st);
+	if (!svc) {
+		QFile::remove(backupPath());
+		*error = TR("non riesco a preparare la diretta verso la VPS");
+		return false;
+	}
+	obs_frontend_set_streaming_service(svc);
+	obs_service_release(svc);
+	// Con Enhanced Broadcasting la velocità variabile fa uscire una finestra che blocca la partenza
+	if (config_t *pc = obs_frontend_get_profile_config()) {
+		if (config_get_bool(pc, "Stream1", "EnableMultitrackVideo") && config_get_bool(pc, "Output", "DynamicBitrate")) {
+			config_set_bool(pc, "Output", "DynamicBitrate", false);
+			config_save_safe(pc, "tmp", nullptr);
+		}
+	}
+	obs_frontend_streaming_start();
+	obs_log(LOG_INFO, "passaggio: dal telefono al PC passando dalla VPS");
+	return true;
+}
+
 } // namespace handoff
