@@ -67,6 +67,8 @@ public:
 	FeedSettings settings() const { return cfg; }
 	void setSettings(const FeedSettings &s, bool share = true);
 	void syncSeToken(); // prende/salva il collegamento a StreamElements nell'account
+	// Cambiato account: via gli eventi e il collegamento StreamElements di quello vecchio, si carica il nuovo
+	void checkOwner();
 	void toggleType(const QString &type);
 
 	// In alto: live, spettatori, contatori della sessione
@@ -90,6 +92,7 @@ public:
 	void add(FeedEvent e);
 	void setStatus(const QString &s);
 	bool seOnline = false;
+	QString owner; // account (Prime Broadcaster) a cui appartengono eventi e StreamElements salvati
 
 signals:
 	void changed();

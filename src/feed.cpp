@@ -177,6 +177,7 @@ void Feed::load()
 		cfg.onPhone = s.value("onPhone").toBool(true);
 		cfg.seAsked = s.value("seAsked").toBool(false);
 		cfg.zoom = s.value("zoom").toDouble(1.0);
+		owner = o.value("owner").toString();
 		qint64 limit = now() - 30 * 24 * 3600;
 		// Versione 2: regali raggruppati e testi puliti; gli eventi vecchi si riprendono da StreamElements
 		const QJsonArray oldEvents = o.value("v").toInt() >= 4 ? o.value("events").toArray() : QJsonArray();
@@ -243,6 +244,7 @@ void Feed::save()
 	o["settings"] = s;
 	o["events"] = arr;
 	o["v"] = 4;
+	o["owner"] = owner;
 	QFile f(configFile("feed.json"));
 	if (f.open(QIODevice::WriteOnly | QIODevice::Truncate))
 		f.write(QJsonDocument(o).toJson(QJsonDocument::Compact));
@@ -272,8 +274,34 @@ static void pushSeToken(const QString &value)
 	}).detach();
 }
 
+void Feed::checkOwner()
+{
+	QString me = Auth::instance().userId();
+	if (me.isEmpty() || me == owner)
+		return;
+	bool hadOwner = !owner.isEmpty() || !list.empty();
+	owner = me;
+	if (!hadOwner) { // prima volta: gli eventi già salvati sono di questo account
+		save();
+		return;
+	}
+	obs_log(LOG_INFO, "feed: cambiato account, tolgo gli eventi e StreamElements dell'account di prima");
+	list.clear();
+	FeedSettings s = cfg;
+	s.seToken.clear(); // quello giusto (se c'è) arriva dall'account nuovo con syncSeToken
+	setSettings(s, false);
+	if (w) {
+		std::lock_guard<std::mutex> lock(w->mutex);
+		if (w->subWs)
+			w->subWs->abort(); // si ricollega agli eventi del canale nuovo
+	}
+	emit changed();
+	reloadHistory();
+}
+
 void Feed::syncSeToken()
 {
+	checkOwner();
 	std::thread([this]() {
 		QString err;
 		QString token = Auth::instance().accessToken(err);
@@ -289,8 +317,9 @@ void Feed::syncSeToken()
 		QMetaObject::invokeMethod(this, [this, remote]() {
 			seSynced = true;
 			if (remote.isEmpty()) {
-				if (!cfg.seToken.isEmpty())
-					pushSeToken(cfg.seToken); // c'era solo su questo PC: lo salvo anche nell'account
+				// c'era solo su questo PC: lo salvo anche nell'account (solo se è di questo account)
+				if (!cfg.seToken.isEmpty() && owner == Auth::instance().userId())
+					pushSeToken(cfg.seToken);
 				return;
 			}
 			if (remote == cfg.seToken)
@@ -1216,6 +1245,7 @@ void Feed::start()
 	w->se = std::thread(streamElementsLoop);
 	w->stats = std::thread(statsLoop);
 	connect(&Twitch::instance(), &Twitch::changed, this, [this]() {
+		checkOwner();
 		if (w) {
 			std::lock_guard<std::mutex> lock(w->mutex);
 			if (w->subWs)
