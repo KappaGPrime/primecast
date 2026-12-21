@@ -59,6 +59,19 @@ def key_ok(key):
     return ok
 
 
+def out_target(key):
+    # dove mandare la diretta (Twitch, YouTube, Kick...): lo dice il cloud, l'ha salvato l'app o il plugin
+    try:
+        req = urllib.request.Request(CLOUD + "/v1/irl/check", data=json.dumps({"key": key, "out": True}).encode(),
+                                     headers={"Content-Type": "application/json", "x-irl": SECRET,
+                                              "User-Agent": "PrimeBroadcaster-Portinaio/1.3"}, method="POST")
+        with urllib.request.urlopen(req, timeout=5) as r:
+            return json.load(r).get("out") or ""
+    except Exception as e:
+        print("destinazione della diretta non letta:", e, flush=True)
+        return ""
+
+
 def live_now():
     try:
         with urllib.request.urlopen("http://127.0.0.1:9997/v3/paths/list?itemsPerPage=1000", timeout=3) as r:
@@ -69,8 +82,9 @@ def live_now():
     for it in items:
         if it.get("ready") or it.get("available"):
             name = it.get("name", "")
-            if name.startswith("irl/"):
-                out.add(name[4:])
+            for pre in ("irl/", "tel/", "pc/"):
+                if name.startswith(pre):
+                    out.add(name[len(pre):])
     return out
 
 
@@ -100,7 +114,9 @@ def api(path):
 
 
 def hide(text):
-    return re.sub(r"irl/([a-z0-9]{4})[a-z0-9]+", r"irl/\1…", str(text))
+    text = re.sub(r"(irl|tel|pc|out)/([a-z0-9]{4})[a-z0-9]+", r"\1/\2…", str(text))
+    # chiavi di Twitch/YouTube negli indirizzi rtmp
+    return re.sub(r"(rtmps?://[^\s/]+/[^\s/]+/)[^\s\"']+", r"\1…", text)
 
 
 def net_bytes():
@@ -210,10 +226,14 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
 
-    def answer(self, code):
+    def answer(self, code, body=None):
+        data = json.dumps(body).encode() if body is not None else b""
         self.send_response(code)
-        self.send_header("Content-Length", "0")
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
         self.end_headers()
+        if data:
+            self.wfile.write(data)
 
     def do_POST(self):
         try:
@@ -225,13 +245,24 @@ class Handler(BaseHTTPRequestHandler):
         path = req.get("path", "")
         if action in ("api", "metrics", "pprof") and req.get("ip") in ("127.0.0.1", "::1"):
             return self.answer(200)
-        if action not in ("publish", "read") or not path.startswith("irl/"):
+        # irl/<chiave>: telefono -> OBS; tel/<chiave> e pc/<chiave>: telefono o OBS -> Twitch dalla VPS
+        pre = path.split("/", 1)[0] + "/" if "/" in path else ""
+        if action not in ("publish", "read") or pre not in ("irl/", "tel/", "pc/"):
             return self.answer(401)
-        key = path[4:]
+        if pre != "irl/" and action != "publish":
+            return self.answer(401)
+        key = path[len(pre):]
         if not key_ok(key):
             return self.answer(401)
         if action == "read":
             return self.answer(200)
+        extra = None
+        if pre != "irl/":
+            target = out_target(key)
+            if not target:
+                print("manca dove mandare la diretta", flush=True)
+                return self.answer(401)
+            extra = {"out": target}
         # nuova live: c'è posto?
         lives = live_now()
         if lives is None:
@@ -240,13 +271,13 @@ class Handler(BaseHTTPRequestHandler):
         with lock:
             if key in lives or key in recent:
                 recent[key] = now
-                return self.answer(200)  # già in corso o si sta ricollegando: mai rifiutare
+                return self.answer(200, extra)  # già in corso o si sta ricollegando: mai rifiutare
             taken = len(lives | set(recent))
             if taken >= MAX_LIVES:
                 print("piena: rifiutata una live nuova", flush=True)
                 return self.answer(401)
             recent[key] = now
-        return self.answer(200)
+        return self.answer(200, extra)
 
 
 if __name__ == "__main__":

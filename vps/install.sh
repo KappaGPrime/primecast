@@ -24,6 +24,8 @@ fi
 # pb-relay: il passaggio SRT (telefono -> OBS) fatto da noi, al posto di MediaMTX (che smontava il video e
 # buttava fuori OBS quando la rete del telefono perdeva pezzi)
 apt-get install -y -qq g++ pkg-config libsrt-openssl-dev >/dev/null
+# ffmpeg: copia la diretta verso Twitch quando passa dalla VPS (senza ricodificare)
+apt-get install -y -qq --no-install-recommends ffmpeg >/dev/null
 # la libreria SRT: prima come la dà pkg-config, se no -lsrt, se no il file della libreria trovato sul disco
 SRT_LIBS="$(pkg-config --libs srt 2>/dev/null || true)"
 [ -n "$SRT_LIBS" ] || SRT_LIBS="-lsrt"

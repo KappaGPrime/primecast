@@ -445,7 +445,14 @@ export default {
 			const key = b && typeof b.key === 'string' ? b.key : '';
 			if (!/^[a-z0-9]{16,40}$/.test(key)) return json({ ok: false });
 			const o = await env.FILES.get(`_irl/${key}`);
-			return json({ ok: !!o });
+			if (!o) return json({ ok: false });
+			// dove mandare la diretta quando passa dalla VPS (telefono o OBS -> Twitch/YouTube/Kick)
+			if (b.out) {
+				const owner = (await o.text()).trim();
+				const t = await env.FILES.get(`_secret/${owner}/irlout`);
+				return json({ ok: true, out: t ? (await t.text()).trim() : '' });
+			}
+			return json({ ok: true });
 		}
 
 		// Stato della VPS IRL (lo manda il portinaio ogni 30 s): per il pannello admin
@@ -499,6 +506,16 @@ export default {
 			const sig = await crypto.subtle.sign('HMAC', k, new TextEncoder().encode(raw));
 			const ticket = b64u(new TextEncoder().encode(raw)) + '.' + b64u(sig);
 			return json({ ready: true, url: `ws://${env.IRL_HOST}:9010/v1/pipe`, ticket });
+		}
+
+		// Dove la VPS manda la diretta (passaggio telefono <-> PC senza buchi): indirizzo rtmp(s) con la chiave
+		//   POST /v1/irl/out  { url }   (lo salva l'app o il plugin prima di andare in diretta dalla VPS)
+		if (parts[1] === 'irl' && parts[2] === 'out' && request.method === 'POST') {
+			const b = await request.json().catch(() => null);
+			const u = b && typeof b.url === 'string' ? b.url.trim() : '';
+			if (!/^rtmps?:\/\/[^\s]{6,500}$/.test(u)) return error(400, 'indirizzo non valido');
+			await env.FILES.put(`_secret/${uid}/irlout`, u);
+			return json({ ok: true });
 		}
 
 		// Live IRL tramite la nostra VPS: chiave segreta dell'account (la stessa per telefono e plugin)

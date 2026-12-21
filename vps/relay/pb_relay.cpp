@@ -13,6 +13,10 @@
 // portinaio e il pannello admin non cambiano.
 #include <srt/srt.h>
 
+#include <fcntl.h>
+#include <signal.h>
+#include <sys/wait.h>
+
 #include <arpa/inet.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
@@ -65,9 +69,12 @@ static void logf(const char *fmt, ...)
 }
 
 // chiave nascosta nei registri: irl/abcd…
-static std::string hidden(const std::string &key)
+static std::string hidden(const std::string &path)
 {
-	return "irl/" + key.substr(0, 4) + "…";
+	size_t sl = path.find('/');
+	if (sl == std::string::npos)
+		return path.substr(0, 4) + "…";
+	return path.substr(0, sl + 1) + path.substr(sl + 1, 4) + "…";
 }
 
 // ------------------------------------------------------------------------------------------ MPEG-TS
@@ -76,6 +83,7 @@ struct TsWatch {
 	int pmtPid = -1;
 	int videoPid = -1;
 	bool hevc = false;
+	int audioPid = -1;
 	std::string pat, pmt;  // ultimi pacchetti PAT e PMT (si mandano per primi a chi arriva)
 
 	static bool nalIsKey(const uint8_t *p, size_t n, bool hevc)
@@ -148,7 +156,8 @@ struct TsWatch {
 						if (st == 0x1b || st == 0x24) {
 							videoPid = epid;
 							hevc = st == 0x24;
-							break;
+						} else if (audioPid < 0 && (st == 0x0f || st == 0x11 || st == 0x03 || st == 0x04)) {
+							audioPid = epid;
 						}
 						i += 5 + esLen;
 					}
@@ -196,6 +205,7 @@ struct Pending {
 	bool publish;
 	std::string key, ip;
 	bool ok;
+	std::string out;  // dove mandare la diretta (tel/ e pc/)
 };
 static std::mutex pendMu;
 static std::vector<Pending> pending;
@@ -231,19 +241,29 @@ static bool parseSid(const std::string &sid, bool &publish, std::string &key)
 	} else {
 		return false;
 	}
-	if (rest.rfind("irl/", 0) != 0)
+	// irl/<chiave>: telefono -> OBS (lo legge il plugin)
+	// tel/<chiave>, pc/<chiave>: telefono o OBS -> la VPS lo manda a Twitch (solo invio)
+	std::string pre;
+	if (rest.rfind("irl/", 0) == 0)
+		pre = "irl/";
+	else if (rest.rfind("tel/", 0) == 0 || rest.rfind("pc/", 0) == 0)
+		pre = rest.substr(0, rest.find('/') + 1);
+	else
 		return false;
-	key = rest.substr(4);
-	if (key.empty() || key.size() > 64)
+	if (pre != "irl/" && !publish)
 		return false;
-	for (char c : key)
+	std::string k = rest.substr(pre.size());
+	if (k.empty() || k.size() > 64)
+		return false;
+	for (char c : k)
 		if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')))
 			return false;
+	key = pre + k;
 	return true;
 }
 
 // domanda al portinaio (HTTP semplice su 127.0.0.1)
-static bool askPortinaio(bool publish, const std::string &key, const std::string &ip)
+static bool askPortinaio(bool publish, const std::string &key, const std::string &ip, std::string *out = nullptr)
 {
 	int fd = socket(AF_INET, SOCK_STREAM, 0);
 	if (fd < 0)
@@ -258,14 +278,27 @@ static bool askPortinaio(bool publish, const std::string &key, const std::string
 	bool ok = false;
 	if (connect(fd, (sockaddr *)&a, sizeof(a)) == 0) {
 		std::string ipOnly = ip.substr(0, ip.rfind(':'));
-		std::string body = std::string("{\"action\":\"") + (publish ? "publish" : "read") + "\",\"path\":\"irl/" +
+		std::string body = std::string("{\"action\":\"") + (publish ? "publish" : "read") + "\",\"path\":\"" +
 				   key + "\",\"protocol\":\"srt\",\"ip\":\"" + ipOnly + "\"}";
 		std::string req = "POST /auth HTTP/1.0\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: " +
 				  std::to_string(body.size()) + "\r\n\r\n" + body;
 		if (send(fd, req.data(), req.size(), MSG_NOSIGNAL) == (ssize_t)req.size()) {
-			char buf[64] = {0};
-			ssize_t n = recv(fd, buf, sizeof(buf) - 1, 0);
-			ok = n > 12 && strncmp(buf + 9, "200", 3) == 0;
+			std::string resp;
+			char buf[2048];
+			ssize_t n;
+			while ((n = recv(fd, buf, sizeof(buf), 0)) > 0 && resp.size() < 16384)
+				resp.append(buf, n);
+			ok = resp.size() > 12 && resp.compare(9, 3, "200") == 0;
+			// {"out": "rtmp://..."}: dove mandare la diretta (solo per tel/ e pc/)
+			if (ok && out) {
+				size_t k = resp.find("\"out\"");
+				if (k != std::string::npos) {
+					size_t a = resp.find('"', resp.find(':', k) + 1);
+					size_t b = a == std::string::npos ? a : resp.find('"', a + 1);
+					if (b != std::string::npos)
+						*out = resp.substr(a + 1, b - a - 1);
+				}
+			}
 		}
 	}
 	close(fd);
@@ -288,12 +321,340 @@ static void dropSocket(SRTSOCKET s)
 	srt_close(s);
 }
 
+
+// ------------------------------------------------------------------------------------------ uscita verso Twitch
+// Per ogni account: un solo collegamento con Twitch (ffmpeg che copia, senza ricodificare), tenuto aperto
+// dalla VPS. Le sorgenti sono il telefono (tel/) e OBS (pc/): si manda quella attiva e al passaggio si
+// cambia al primo fotogramma intero della nuova, con i tempi che continuano (per Twitch è la stessa diretta).
+static const int64_t TS_MASK = (1LL << 33) - 1;
+static bool tsAfter(int64_t a, int64_t b) { return ((a - b) & TS_MASK) < (1LL << 32) && a != b; }
+
+static std::string crcSection(int tableId, const std::string &body)
+{
+	int len = (int)body.size() + 4;
+	std::string sec;
+	sec += (char)tableId;
+	sec += (char)(0xB0 | (len >> 8));
+	sec += (char)(len & 0xFF);
+	sec += body;
+	uint32_t crc = 0xFFFFFFFF;
+	for (unsigned char c : sec) {
+		crc ^= (uint32_t)c << 24;
+		for (int i = 0; i < 8; i++)
+			crc = (crc & 0x80000000) ? (crc << 1) ^ 0x04C11DB7 : crc << 1;
+	}
+	sec += (char)(crc >> 24);
+	sec += (char)(crc >> 16);
+	sec += (char)(crc >> 8);
+	sec += (char)crc;
+	return sec;
+}
+
+struct Out {
+	std::string acct;
+	std::string target;
+	pid_t pid = -1;
+	int fd = -1;
+	std::string active, pending;  // "tel/" o "pc/"
+	bool haveOffset = false;
+	int64_t offset = 0;
+	int64_t lastPts = -1, lastAudio = -1;
+	bool needKey = true;
+	bool dropAudio = false;
+	std::map<int, int> cc;
+	int sincePsi = 1000;
+	std::string obuf;
+	int64_t lastData = 0, startAt = 0, restartAt = 0;
+	bool hevc = false;
+};
+static std::map<std::string, std::unique_ptr<Out>> outs;
+
+static void outStop(Out &o, const char *why)
+{
+	if (o.fd >= 0)
+		close(o.fd);
+	o.fd = -1;
+	if (o.pid > 0) {
+		kill(o.pid, SIGINT);
+		logf("%s: diretta verso Twitch chiusa (%s)", hidden("out/" + o.acct).c_str(), why);
+	}
+	// il processo si raccoglie nel giro di controllo (waitpid)
+	o.obuf.clear();
+	o.needKey = true;
+}
+
+static bool outStart(Out &o)
+{
+	if (o.target.empty())
+		return false;
+	int pf[2];
+	if (pipe(pf) != 0)
+		return false;
+	pid_t pid = fork();
+	if (pid < 0) {
+		close(pf[0]);
+		close(pf[1]);
+		return false;
+	}
+	if (pid == 0) {
+		dup2(pf[0], 0);
+		close(pf[0]);
+		close(pf[1]);
+		int nul = open("/dev/null", O_WRONLY);
+		if (nul >= 0)
+			dup2(nul, 1);
+		execlp("ffmpeg", "ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error", "-fflags", "+genpts+nobuffer",
+		       "-analyzeduration", "2000000", "-probesize", "2000000", "-f", "mpegts", "-i", "pipe:0", "-map", "0:v?",
+		       "-map", "0:a?", "-c", "copy", "-f", "flv", "-flvflags", "no_duration_filesize", o.target.c_str(),
+		       (char *)nullptr);
+		_exit(127);
+	}
+	close(pf[0]);
+	fcntl(pf[1], F_SETFL, fcntl(pf[1], F_GETFL) | O_NONBLOCK);
+	fcntl(pf[1], F_SETPIPE_SZ, 1 << 20);
+	o.fd = pf[1];
+	o.pid = pid;
+	o.startAt = nowMs();
+	o.needKey = true;
+	o.sincePsi = 1000;
+	logf("%s: diretta verso Twitch aperta", hidden("out/" + o.acct).c_str());
+	return true;
+}
+
+static void outFlush(Out &o)
+{
+	while (o.fd >= 0 && !o.obuf.empty()) {
+		ssize_t n = write(o.fd, o.obuf.data(), o.obuf.size());
+		if (n > 0) {
+			o.obuf.erase(0, n);
+			continue;
+		}
+		if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK))
+			break;
+		outStop(o, "uscita interrotta");
+		return;
+	}
+	// Twitch non tiene il passo: si butta e si riparte dal prossimo fotogramma intero
+	if (o.obuf.size() > 6 * 1024 * 1024) {
+		o.obuf.clear();
+		o.needKey = true;
+		logf("%s: rete verso Twitch lenta, salto al prossimo fotogramma intero", hidden("out/" + o.acct).c_str());
+	}
+}
+
+static void outPacket(Out &o, int pid, const uint8_t *p)
+{
+	uint8_t q[188];
+	memcpy(q, p, 188);
+	q[1] = (q[1] & 0xE0) | (pid >> 8);
+	q[2] = pid & 0xFF;
+	int &c = o.cc[pid];
+	if (((q[3] >> 4) & 1) != 0)  // con dati: il contatore avanza
+		c = (c + 1) & 0x0F;
+	q[3] = (q[3] & 0xF0) | c;
+	o.obuf.append((const char *)q, 188);
+}
+
+static void outPsi(Out &o)
+{
+	static std::string pat, pmtV, pmtH;
+	if (pat.empty()) {
+		pat = crcSection(0x00, std::string("\x00\x01\xC1\x00\x00\x00\x01\xF0\x00", 9));
+		std::string body("\x00\x01\xC1\x00\x00\xE1\x00\xF0\x00", 9);
+		pmtV = crcSection(0x02, body + std::string("\x1B\xE1\x00\xF0\x00\x0F\xE1\x01\xF0\x00", 10));
+		pmtH = crcSection(0x02, body + std::string("\x24\xE1\x00\xF0\x00\x0F\xE1\x01\xF0\x00", 10));
+	}
+	for (int i = 0; i < 2; i++) {
+		const std::string &sec = i == 0 ? pat : (o.hevc ? pmtH : pmtV);
+		int pid = i == 0 ? 0 : 0x1000;
+		uint8_t q[188];
+		memset(q, 0xFF, 188);
+		q[0] = 0x47;
+		q[1] = 0x40 | (pid >> 8);
+		q[2] = pid & 0xFF;
+		q[3] = 0x10;
+		q[4] = 0;
+		memcpy(q + 5, sec.data(), sec.size());
+		outPacket(o, pid, q);
+	}
+	o.sincePsi = 0;
+}
+
+static int64_t rdTs(const uint8_t *b)
+{
+	return ((int64_t)((b[0] >> 1) & 7) << 30) | ((int64_t)b[1] << 22) | ((int64_t)(b[2] >> 1) << 15) |
+	       ((int64_t)b[3] << 7) | (b[4] >> 1);
+}
+
+static void wrTs(uint8_t *b, int64_t v)
+{
+	v &= TS_MASK;
+	b[0] = (b[0] & 0xF0) | (uint8_t)(((v >> 29) & 0x0E) | 1);
+	b[1] = (uint8_t)(v >> 22);
+	b[2] = (uint8_t)(((v >> 14) & 0xFE) | 1);
+	b[3] = (uint8_t)(v >> 7);
+	b[4] = (uint8_t)(((v << 1) & 0xFE) | 1);
+}
+
+static Out &outFor(const std::string &acct)
+{
+	auto &p = outs[acct];
+	if (!p) {
+		p.reset(new Out);
+		p->acct = acct;
+		p->lastData = nowMs();  // appena creata: non va tolta dal giro di controllo prima che arrivi qualcosa
+	}
+	return *p;
+}
+
+static void outFeed(Out &o, const std::string &src, const TsWatch &ts, const uint8_t *m, size_t len, bool key)
+{
+	if (src == o.pending && key) {
+		if (o.active != src)
+			logf("%s: passaggio a %s", hidden("out/" + o.acct).c_str(), src == "pc/" ? "OBS" : "telefono");
+		o.active = src;
+		o.pending.clear();
+		o.haveOffset = false;
+		o.needKey = false;
+		o.sincePsi = 1000;
+	}
+	if (o.active.empty() && key) {
+		o.active = src;
+		o.pending.clear();
+	}
+	if (src != o.active)
+		return;
+	o.lastData = nowMs();
+	o.hevc = ts.hevc;
+	if (o.fd < 0) {
+		if (o.pid > 0 || nowMs() < o.restartAt)
+			return;
+		if (!outStart(o))
+			return;
+	}
+	if (o.needKey) {
+		if (!key)
+			return;
+		o.needKey = false;
+		o.sincePsi = 1000;
+	}
+	for (size_t off = 0; off + 188 <= len; off += 188) {
+		const uint8_t *p = m + off;
+		if (p[0] != 0x47)
+			continue;
+		int pid = ((p[1] & 0x1f) << 8) | p[2];
+		bool pusi = p[1] & 0x40;
+		int outPid;
+		if (pid == ts.videoPid)
+			outPid = 0x100;
+		else if (pid == ts.audioPid)
+			outPid = 0x101;
+		else
+			continue;  // tabelle e altro: le tabelle le rifà l'uscita
+		if (outPid == 0x101 && o.dropAudio && !pusi)
+			continue;
+		if (o.sincePsi++ >= 40)
+			outPsi(o);
+		uint8_t q[188];
+		memcpy(q, p, 188);
+		int afc = (q[3] >> 4) & 3;
+		size_t pl = 4;
+		if (afc & 2) {
+			pl = 5 + q[4];
+			// PCR spostato come i tempi
+			if (q[4] >= 7 && (q[5] & 0x10) && o.haveOffset) {
+				int64_t b = ((int64_t)q[6] << 25) | ((int64_t)q[7] << 17) | ((int64_t)q[8] << 9) | ((int64_t)q[9] << 1) |
+					    (q[10] >> 7);
+				b = (b + o.offset) & TS_MASK;
+				q[6] = (uint8_t)(b >> 25);
+				q[7] = (uint8_t)(b >> 17);
+				q[8] = (uint8_t)(b >> 9);
+				q[9] = (uint8_t)(b >> 1);
+				q[10] = (uint8_t)(((b & 1) << 7) | 0x7E | (q[10] & 1));
+			}
+		}
+		if (pusi && pl + 14 <= 188 && q[pl] == 0 && q[pl + 1] == 0 && q[pl + 2] == 1 && (q[pl + 7] & 0x80)) {
+			int64_t pts = rdTs(q + pl + 9);
+			if (!o.haveOffset) {
+				// i tempi della sorgente nuova continuano da dove era arrivata l'uscita
+				o.offset = o.lastPts >= 0 ? ((o.lastPts + 3003 - pts) & TS_MASK) : 0;
+				o.haveOffset = true;
+				if (o.lastPts >= 0)
+					o.lastAudio = o.lastPts;
+			}
+			int64_t np = (pts + o.offset) & TS_MASK;
+			if (outPid == 0x101) {
+				o.dropAudio = o.lastAudio >= 0 && !tsAfter(np, o.lastAudio);
+				if (o.dropAudio)
+					continue;
+				o.lastAudio = np;
+			}
+			wrTs(q + pl + 9, np);
+			if ((q[pl + 7] & 0xC0) == 0xC0 && pl + 19 <= 188)
+				wrTs(q + pl + 14, rdTs(q + pl + 14) + o.offset);
+			if (o.lastPts < 0 || tsAfter(np, o.lastPts))
+				o.lastPts = np;
+		} else if (!o.haveOffset) {
+			continue;  // pezzi prima del primo inizio con i tempi
+		}
+		outPacket(o, outPid, q);
+	}
+	outFlush(o);
+}
+
+static std::string acctOf(const std::string &path) { return path.substr(path.find('/') + 1); }
+static std::string srcOf(const std::string &path) { return path.substr(0, path.find('/') + 1); }
+static bool isOutSrc(const std::string &path) { return path.rfind("tel/", 0) == 0 || path.rfind("pc/", 0) == 0; }
+
+// giro di controllo (ogni secondo): processi finiti, ripartenze, dirette senza più sorgenti
+static void outSweep()
+{
+	std::vector<std::string> dead;
+	for (auto &it : outs) {
+		Out &o = *it.second;
+		if (o.pid > 0) {
+			int st;
+			if (waitpid(o.pid, &st, WNOHANG) == o.pid) {
+				o.pid = -1;
+				if (o.fd >= 0) {
+					close(o.fd);
+					o.fd = -1;
+					// caduta da sola (rete, Twitch): si riapre tra poco se c'è ancora chi manda
+					o.restartAt = nowMs() + 2000;
+					o.needKey = true;
+					logf("%s: collegamento con Twitch caduto, lo riapro", hidden("out/" + o.acct).c_str());
+				}
+			}
+		}
+		// nessuna sorgente da 45 s: la diretta è finita
+		if (o.fd >= 0 && nowMs() - o.lastData > 45000)
+			outStop(o, "nessuna sorgente");
+		if (o.fd < 0 && o.pid <= 0 && nowMs() - o.lastData > 120000)
+			dead.push_back(it.first);
+	}
+	for (auto &k : dead)
+		outs.erase(k);
+}
+
 // a lock preso
 static void removePub(Stream &st, const char *why)
 {
 	if (st.pub == SRT_INVALID_SOCK)
 		return;
-	logf("%s: telefono staccato (%s)", hidden(st.key).c_str(), why);
+	logf("%s: %s staccato (%s)", hidden(st.key).c_str(), srcOf(st.key) == "pc/" ? "OBS" : "telefono", why);
+	if (isOutSrc(st.key)) {
+		auto oi = outs.find(acctOf(st.key));
+		if (oi != outs.end()) {
+			Out &o = *oi->second;
+			// era quella in onda: se l'altra sorgente c'è, si passa a lei al suo primo fotogramma intero
+			if (o.active == srcOf(st.key)) {
+				std::string other = srcOf(st.key) == "pc/" ? "tel/" : "pc/";
+				auto si = streams.find(other + acctOf(st.key));
+				if (si != streams.end() && si->second->pub != SRT_INVALID_SOCK)
+					o.pending = other;
+			}
+		}
+	}
 	pubOf.erase(st.pub);
 	dropSocket(st.pub);
 	st.pub = SRT_INVALID_SOCK;
@@ -344,7 +705,16 @@ static void attach(const Pending &p)
 		st.pubSince = nowMs();
 		st.lastData = nowMs();
 		pubOf[p.s] = p.key;
-		logf("%s: telefono collegato da %s", hidden(p.key).c_str(), p.ip.c_str());
+		logf("%s: %s collegato da %s", hidden(p.key).c_str(), srcOf(p.key) == "pc/" ? "OBS" : "telefono", p.ip.c_str());
+		if (isOutSrc(p.key)) {
+			Out &o = outFor(acctOf(p.key));
+			if (!p.out.empty())
+				o.target = p.out;
+			// l'ultimo arrivato va in onda (al suo primo fotogramma intero)
+			o.pending = srcOf(p.key);
+			if (o.target.empty())
+				logf("%s: manca dove mandare la diretta", hidden(p.key).c_str());
+		}
 	} else {
 		Reader r{p.s, p.ip, nowMs()};
 		st.readers[p.s] = r;
@@ -388,6 +758,10 @@ static void onPublisherData(Stream &st)
 		st.bytesIn += n;
 		st.lastData = nowMs();
 		bool key = st.ts.scan((const uint8_t *)buf, n);
+		if (getenv("PB_DEBUG") && key)
+			logf("debug %s: fotogramma intero (video %d, audio %d)", hidden(st.key).c_str(), st.ts.videoPid, st.ts.audioPid);
+		if (isOutSrc(st.key))
+			outFeed(outFor(acctOf(st.key)), srcOf(st.key), st.ts, (const uint8_t *)buf, n, key);
 		for (auto &it : st.readers) {
 			Reader &r = it.second;
 			if (r.waitKey) {
@@ -452,7 +826,7 @@ static std::string pathsJson()
 		if (!first)
 			o += ",";
 		first = false;
-		o += "{\"name\":" + jstr("irl/" + st.key) + ",\"ready\":" + (ready ? "true" : "false") +
+		o += "{\"name\":" + jstr(st.key) + ",\"ready\":" + (ready ? "true" : "false") +
 		     ",\"available\":" + (st.pub != SRT_INVALID_SOCK ? "true" : "false") + ",\"tracks\":[" +
 		     (st.ts.videoPid >= 0 ? (st.ts.hevc ? "\"H265\"" : "\"H264\"") : "") + "],\"readers\":[";
 		bool f2 = true;
@@ -475,7 +849,7 @@ static std::string connsJson()
 	bool first = true;
 	for (auto &it : streams) {
 		Stream &st = *it.second;
-		std::string path = "irl/" + st.key;
+		std::string path = st.key;
 		if (st.pub != SRT_INVALID_SOCK) {
 			o += (first ? "" : ",") + connJson(st.pub, path, st.pubCreated, st.pubIp, "publish");
 			first = false;
@@ -541,6 +915,7 @@ static int onListen(void *, SRTSOCKET, int, const sockaddr *, const char *sid)
 int main()
 {
 	setvbuf(stdout, nullptr, _IOLBF, 0);
+	signal(SIGPIPE, SIG_IGN);
 	std::string pass = envs("IRL_PASS", "");
 	int port = atoi(envs("SRT_PORT", "9001"));
 	int latency = atoi(envs("SRT_LATENCY", "120"));  // minimo: vale quello più alto tra i due lati
@@ -630,14 +1005,14 @@ int main()
 					char sid[600] = {0};
 					int sidl = sizeof(sid) - 1;
 					srt_getsockflag(c, SRTO_STREAMID, sid, &sidl);
-					Pending p{c, false, "", peerIp(c), false};
+					Pending p{c, false, "", peerIp(c), false, ""};
 					if (!parseSid(std::string(sid, sidl > 0 ? sidl : 0), p.publish, p.key)) {
 						srt_close(c);
 						continue;
 					}
 					authInFlight++;
 					std::thread([p]() mutable {
-						p.ok = askPortinaio(p.publish, p.key, p.ip);
+						p.ok = askPortinaio(p.publish, p.key, p.ip, &p.out);
 						{
 							std::lock_guard<std::mutex> pl(pendMu);
 							pending.push_back(p);
@@ -668,6 +1043,7 @@ int main()
 		// ogni secondo: si tolgono i collegamenti morti che non hanno dato segno
 		if (nowMs() - lastSweep > 1000) {
 			lastSweep = nowMs();
+			outSweep();
 			std::vector<std::string> keys;
 			for (auto &it : streams)
 				keys.push_back(it.first);
