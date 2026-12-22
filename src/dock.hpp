@@ -30,6 +30,7 @@ public:
 	void showDock();
 	// Ripristina i file mancanti delle fonti dal cloud o dalla cartella dei file grandi.
 	void repairMissing(bool manual);
+	void repairFound(bool manual); // il secondo passo, quando un file manca davvero
 
 protected:
 	// Avvisa se si prova a chiudere OBS mentre si comprime o si carica.

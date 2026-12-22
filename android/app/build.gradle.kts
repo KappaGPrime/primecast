@@ -46,7 +46,10 @@ android {
 
     buildTypes {
         getByName("release") {
-            isMinifyEnabled = false
+            // via il codice e le risorse delle librerie che l'app non usa (regole in proguard-rules.pro)
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = if (System.getenv("PB_KEYSTORE_FILE").isNullOrEmpty())
                 signingConfigs.getByName("debug") else signingConfigs.getByName("release")
         }

@@ -248,6 +248,22 @@ QString findByNameAndSize(const QString &folder, const QString &name, qint64 siz
 	return QString();
 }
 
+// C'è almeno un file che non si trova? (legge il disco: da chiamare fuori dal thread dell'interfaccia)
+bool anyMissing(const std::vector<QByteArray> &settings)
+{
+	bool found = false;
+	for (const QByteArray &json : settings) {
+		mapStrings(QJsonDocument::fromJson(json).object(), [&](const QString &s) {
+			if (!found && looksLikeMissingFile(s))
+				found = true;
+			return s;
+		});
+		if (found)
+			break;
+	}
+	return found;
+}
+
 bool repairSettings(std::vector<QByteArray> &settings, std::vector<bool> &changed, int &fixed, QStringList &unresolved,
 		    QString &error)
 {

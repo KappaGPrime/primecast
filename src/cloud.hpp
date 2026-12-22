@@ -53,6 +53,9 @@ QString largeFilesFolder();
 void setLargeFilesFolder(const QString &folder);
 QString findByNameAndSize(const QString &folder, const QString &name, qint64 size);
 
+// C'è almeno un file che non si trova? Legge il disco: mai dal thread dell'interfaccia.
+bool anyMissing(const std::vector<QByteArray> &settings);
+
 // Riparazione dei file mancanti: per ogni impostazione (JSON di una fonte) sostituisce i percorsi
 // che non esistono più con la copia nel cloud (scaricata se serve) o con il file grande ritrovato.
 // changed[i] diventa true se settings[i] è stato modificato.

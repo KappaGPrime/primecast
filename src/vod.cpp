@@ -182,12 +182,29 @@ void verifyCloud();
 QPointer<QWidget> g_listHost;
 QString g_listSig;
 
-QString listSignature()
+// Una registrazione sul PC: i dati si leggono dal disco in un altro thread (su un disco lento o addormentato
+// ci vogliono secondi, e la finestra di OBS restava bloccata)
+struct Rec {
+	QString name, path;
+	qint64 size;
+	QDateTime when;
+};
+
+QList<Rec> readRecordings(const QString &folder)
 {
-	QDir dir(recordFolder());
+	QList<Rec> out;
+	if (folder.isEmpty())
+		return out;
+	for (const QFileInfo &fi : QDir(folder).entryInfoList({"*.mkv", "*.mp4", "*.mov", "*.flv", "*.ts"}, QDir::Files, QDir::Time))
+		out << Rec{fi.fileName(), fi.absoluteFilePath(), fi.size(), fi.lastModified()};
+	return out;
+}
+
+QString listSignature(const QList<Rec> &files)
+{
 	QStringList names;
-	for (const QFileInfo &fi : dir.entryInfoList({"*.mkv", "*.mp4", "*.mov", "*.flv", "*.ts"}, QDir::Files, QDir::Time))
-		names << fi.fileName() + QString::number(fi.size());
+	for (const Rec &r : files)
+		names << r.name + QString::number(r.size);
 	QJsonObject st = load();
 	QJsonObject up = st.value("uploaded").toObject();
 	for (auto it = up.begin(); it != up.end(); ++it) {
@@ -200,22 +217,20 @@ QString listSignature()
 	       QJsonDocument(st.value("titles").toObject()).toJson(QJsonDocument::Compact);
 }
 
-void fillList(QWidget *host, QVBoxLayout *lay)
+void fillList(QWidget *host, QVBoxLayout *lay, const QList<Rec> &files)
 {
 	QJsonObject st = load();
 	// Elenco delle registrazioni: spunta verde se è nel cloud, X rossa se no
 	auto *listTitle = new QLabel(TR("<b>Registrazioni</b>"));
 	lay->addWidget(listTitle);
-	QDir dir(recordFolder());
-	QFileInfoList files = dir.entryInfoList({"*.mkv", "*.mp4", "*.mov", "*.flv", "*.ts"}, QDir::Files, QDir::Time);
 	QJsonObject uploaded = st.value("uploaded").toObject();
 	int shown = 0;
-	for (const QFileInfo &fi : files) {
+	for (const Rec &fi : files) {
 		if (++shown > 15)
 			break;
-		QJsonObject info = uploaded.value(fi.fileName()).toObject();
+		QJsonObject info = uploaded.value(fi.name).toObject();
 		bool gone = info.value("gone").toBool(); // caricato, ma poi cancellato dal cloud
-		bool ok = uploaded.contains(fi.fileName()) && !gone;
+		bool ok = uploaded.contains(fi.name) && !gone;
 		auto *row = new QHBoxLayout();
 		auto *mark = new QLabel(QString::fromUtf8(ok ? "✓" : gone ? "●" : "✕"));
 		mark->setStyleSheet(ok     ? "color: #3cdc8c; font-weight: bold; font-size: 15px;"
@@ -236,14 +251,14 @@ void fillList(QWidget *host, QVBoxLayout *lay)
 		} else if (gone)
 			when = TR(" · <span style='color:#FFC83D'>il file è stato cancellato dal cloud</span>");
 		// col titolo della live (se c'è) è più facile riconoscerla; sotto, piccolo, il nome del file
-		QString recTitle = recordingTitle(fi.fileName());
-		QString shown = recTitle.isEmpty() ? fi.fileName().toHtmlEscaped()
+		QString recTitle = recordingTitle(fi.name);
+		QString shown = recTitle.isEmpty() ? fi.name.toHtmlEscaped()
 						   : "<b>" + recTitle.toHtmlEscaped() + "</b><br><span style='color:#6f7285;font-size:11px'>" +
-							     fi.fileName().toHtmlEscaped() + "</span>";
+							     fi.name.toHtmlEscaped() + "</span>";
 		auto *name = new QLabel(QString("%1  <span style='color:#8a8d9a'>%2 · %3 GB</span>%4")
 						.arg(shown,
-						     fi.lastModified().toString("dd/MM HH:mm"),
-						     QString::number(fi.size() / 1e9, 'f', 1), when));
+						     fi.when.toString("dd/MM HH:mm"),
+						     QString::number(fi.size / 1e9, 'f', 1), when));
 		name->setWordWrap(true);
 		row->addWidget(mark);
 		// nome con sotto la barra del caricamento (compare solo mentre carica)
@@ -265,7 +280,7 @@ void fillList(QWidget *host, QVBoxLayout *lay)
 			keep->setToolTip(TR("Toglie la registrazione dal PC 3 giorni dopo il caricamento, "
 							   "solo se nel cloud c'è davvero"));
 			keep->setChecked(info.value("remove").toBool());
-			QString fname = fi.fileName();
+			QString fname = fi.name;
 			QPointer<QLabel> nameGuard(name);
 			QObject::connect(keep, &QCheckBox::toggled, host, [fname](bool on) {
 				QJsonObject st = load();
@@ -281,7 +296,7 @@ void fillList(QWidget *host, QVBoxLayout *lay)
 		}
 		if (!ok) {
 			auto *up = new QPushButton(QString::fromUtf8(gone ? "Ricarica VOD" : "Carica VOD"));
-			QString path = fi.absoluteFilePath();
+			QString path = fi.path;
 			up->setProperty("bar", QVariant::fromValue<QObject *>(bar));
 			QPointer<QPushButton> ub(up);
 			// se sta già caricando (es. partito da solo a fine registrazione) si vede l'avanzamento
@@ -319,11 +334,39 @@ void fillList(QWidget *host, QVBoxLayout *lay)
 	}
 }
 
+void showList(const QList<Rec> &files, bool force);
+
 void refreshList(bool force)
 {
 	if (!g_listHost)
 		return;
-	QString sig = listSignature();
+	if (!force && !g_listHost->isVisible())
+		return; // pagina chiusa: il disco si lascia in pace
+	static bool reading = false, again = false;
+	if (reading) {
+		again = again || force;
+		return;
+	}
+	reading = true;
+	const QString folder = recordFolder();
+	std::thread([folder, force]() {
+		QList<Rec> files = readRecordings(folder);
+		QMetaObject::invokeMethod(qApp, [files, force]() {
+			reading = false;
+			showList(files, force);
+			if (again) {
+				again = false;
+				refreshList(true);
+			}
+		});
+	}).detach();
+}
+
+void showList(const QList<Rec> &files, bool force)
+{
+	if (!g_listHost)
+		return;
+	QString sig = listSignature(files);
 	if (!force && sig == g_listSig)
 		return;
 	g_listSig = sig;
@@ -336,7 +379,7 @@ void refreshList(bool force)
 	auto *content = new QWidget(g_listHost);
 	auto *cl = new QVBoxLayout(content);
 	cl->setContentsMargins(0, 0, 0, 0);
-	fillList(content, cl);
+	fillList(content, cl, files);
 	l->addWidget(content);
 }
 

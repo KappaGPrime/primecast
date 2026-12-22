@@ -78,6 +78,16 @@ MODULE_EXPORT const char *obs_module_description(void)
 
 static PrimeCastDock *dock = nullptr;
 
+// Quanto dura ogni passaggio dell'avvio: nel log di OBS solo se si sente (così si vede subito chi rallenta)
+static void timed(const char *what, const std::function<void()> &work)
+{
+	const qint64 t0 = QDateTime::currentMSecsSinceEpoch();
+	work();
+	const qint64 ms = QDateTime::currentMSecsSinceEpoch() - t0;
+	if (ms >= 60)
+		blog(LOG_INFO, "[prime-broadcaster] avvio lento: %s %lld ms", what, (long long)ms);
+}
+
 // Nel menu Pannelli i nostri pannelli stanno tutti sotto «Prime Broadcaster ▸», con «Apri tutto» in cima.
 // Pannelli di OBS un po' più comodi: «Transizioni di scena» si può chiudere come gli altri, e
 // «Statistiche» si può stringere quanto si vuole (se è piccolo compare la barra per scorrere).
@@ -242,15 +252,17 @@ static void on_frontend_event(enum obs_frontend_event event, void *)
 			dock->updateStreamButton();
 		break;
 	case OBS_FRONTEND_EVENT_FINISHED_LOADING:
-		handoff::restoreService(); // OBS chiuso male durante una diretta dalla VPS
+		timed("ripristino diretta", []() { handoff::restoreService(); }); // OBS chiuso male durante una diretta dalla VPS
 		handoff::guardStopButton(); // «Interrompi diretta»: chiudere o passarla al telefono
-		vod::cleanup();
+		timed("registrazioni", []() { vod::cleanup(); });
 		if (dock) {
 			dock->installControlsButton();
 			dock->updateStreamButton();
 		}
-		groupDocksMenu();
-		freeObsDocks();
+		timed("menu e pannelli", []() {
+			groupDocksMenu();
+			freeObsDocks();
+		});
 #ifdef _WIN32
 		discord::gridStart(); // griglie automatiche di Discord
 #endif
@@ -269,7 +281,7 @@ static void on_frontend_event(enum obs_frontend_event event, void *)
 			// dopo il caricamento, così la finestra dei file mancanti di OBS è già aperta
 			QTimer::singleShot(800, dock, [] {
 				if (dock)
-					dock->repairMissing(false);
+					timed("file mancanti", []() { dock->repairMissing(false); });
 			});
 		}
 		break;
@@ -300,6 +312,7 @@ static void on_frontend_event(enum obs_frontend_event event, void *)
 
 bool obs_module_load(void)
 {
+	const qint64 loadStart = QDateTime::currentMSecsSinceEpoch();
 	register_phone_source();
 #ifdef _WIN32
 	discord::registerSource();
@@ -331,7 +344,7 @@ bool obs_module_load(void)
 	QTimer::singleShot(10000, [] { qint64 t0 = QDateTime::currentMSecsSinceEpoch(); Voice::instance().start(); blog(LOG_INFO, "[prime-broadcaster] avvio Voice %lld ms", (long long)(QDateTime::currentMSecsSinceEpoch() - t0)); }); // il riconoscimento vocale è il più pesante
 
 	auto *main = static_cast<QMainWindow *>(obs_frontend_get_main_window());
-	dock = new PrimeCastDock(main);
+	timed("pannello Stato", [&]() { dock = new PrimeCastDock(main); });
 	if (!obs_frontend_add_dock_by_id("prime-broadcaster", "Stato \xC2\xB7 Prime Broadcaster", dock)) {
 		obs_log(LOG_ERROR, "impossibile aggiungere il pannello");
 		delete dock;
@@ -340,12 +353,16 @@ bool obs_module_load(void)
 	}
 	obs_frontend_add_event_callback(on_frontend_event, nullptr);
 	// Pannelli in più (Pannelli → Feed / Chat Prime Broadcaster)
-	obs_frontend_add_dock_by_id("prime-broadcaster-feed", "Attivit\xC3\xA0 \xC2\xB7 Prime Broadcaster", new FeedDock(main));
-	obs_frontend_add_dock_by_id("prime-broadcaster-chat", "Chat \xC2\xB7 Prime Broadcaster", new ChatDock(main));
-	obs_frontend_add_dock_by_id("prime-broadcaster-chat-all", "Chat unificata \xC2\xB7 Prime Broadcaster",
-				    new UnifiedChatDock(main));
+	timed("pannello Attività", [&]() {
+		obs_frontend_add_dock_by_id("prime-broadcaster-feed", "Attivit\xC3\xA0 \xC2\xB7 Prime Broadcaster", new FeedDock(main));
+	});
+	timed("pannelli Chat", [&]() {
+		obs_frontend_add_dock_by_id("prime-broadcaster-chat", "Chat \xC2\xB7 Prime Broadcaster", new ChatDock(main));
+		obs_frontend_add_dock_by_id("prime-broadcaster-chat-all", "Chat unificata \xC2\xB7 Prime Broadcaster",
+					    new UnifiedChatDock(main));
+	});
 	// L'assistente non è più un pannello: si apre da Strumenti → Prime Broadcaster → Assistente
-	ClaudeDock::window(main);
+	timed("finestra Assistente", [&]() { ClaudeDock::window(main); });
 	// Strumenti → Prime Broadcaster ▸ (una voce sola con il sottomenu)
 	{
 		auto *action = static_cast<QAction *>(obs_frontend_add_tools_menu_qaction("Prime Broadcaster"));
@@ -375,7 +392,8 @@ bool obs_module_load(void)
 		action->setIcon(pbLogoIcon());
 	}
 	switches::start();
-	obs_log(LOG_INFO, "plugin caricato (versione %s)", PLUGIN_VERSION);
+	obs_log(LOG_INFO, "plugin caricato (versione %s) in %lld ms", PLUGIN_VERSION,
+		(long long)(QDateTime::currentMSecsSinceEpoch() - loadStart));
 	return true;
 }
 

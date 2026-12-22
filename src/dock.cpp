@@ -905,6 +905,32 @@ void PrimeCastDock::repairMissing(bool manual)
 	if (busy || repairing)
 		return;
 
+	// All'avvio si guarda prima, in un altro thread, se manca qualcosa: il controllo di OBS cerca ogni file sul
+	// disco e bloccava la finestra (se non manca niente, che è il caso normale, qui si finisce subito)
+	if (!manual) {
+		auto json = std::make_shared<std::vector<QByteArray>>();
+		std::vector<obs_source_t *> all = allSources();
+		for (obs_source_t *src : all) {
+			obs_data_t *data = obs_source_get_settings(src);
+			json->push_back(QByteArray(obs_data_get_json(data)));
+			obs_data_release(data);
+		}
+		releaseAll(all);
+		auto missing = std::make_shared<bool>(false);
+		runAsync([json, missing]() { *missing = cloud::anyMissing(*json); },
+			 [this, missing]() {
+				 if (*missing)
+					 repairFound(false);
+			 });
+		return;
+	}
+	repairFound(manual);
+}
+
+void PrimeCastDock::repairFound(bool manual)
+{
+	if (busy || repairing)
+		return;
 	std::vector<obs_source_t *> sources = allSources();
 	if (missingCount(sources) == 0) {
 		releaseAll(sources);
