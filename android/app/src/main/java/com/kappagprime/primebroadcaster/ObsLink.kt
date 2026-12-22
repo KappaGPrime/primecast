@@ -27,7 +27,8 @@ object ObsLink {
         Diag.step("comando $cmd")
         val sent = Pronto.command(cmd, 14_000) { ok, err ->
             Diag.step("comando $cmd (collegamento aperto): ${if (ok) "ok" else err} in ${System.currentTimeMillis() - t0} ms")
-            if (ok || err == "OBS non è collegato") done(ok, err) else commandHttp(cmd, done)
+            // niente secondo tentativo: OBS potrebbe averlo già eseguito in ritardo (due passaggi insieme)
+            done(ok, if (err == "OBS non è collegato") L.t("Il server non vede OBS collegato alla regia.") else err)
         }
         if (!sent) commandHttp(cmd, done)
     }
