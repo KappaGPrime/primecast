@@ -26,7 +26,6 @@ import android.text.style.ForegroundColorSpan
 import android.text.style.ImageSpan
 import android.text.style.StyleSpan
 import android.util.LruCache
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -937,7 +936,7 @@ class LiveOverlay(private val context: android.content.Context) : GlOverlay {
 object Emotes {
     private val cache = LruCache<String, Bitmap>(300)
     private val loading = ConcurrentHashMap.newKeySet<String>()
-    private val client = OkHttpClient()
+    private val client = Http.base
 
     // Null se non è ancora pronta: quando arriva viene chiamato onReady.
     fun get(id: String, onReady: () -> Unit): Bitmap? {

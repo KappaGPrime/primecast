@@ -3,7 +3,6 @@ package com.kappagprime.primebroadcaster
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
@@ -15,7 +14,7 @@ import kotlin.concurrent.thread
 // Telefono «pronto»: mentre l'app è aperta resta collegato alla stanza della regia, così il plugin
 // in OBS lo vede e, quando premi «Interrompi diretta», può passargli la diretta (arriva «take_live»).
 object Pronto {
-    private val client = OkHttpClient.Builder().pingInterval(20, TimeUnit.SECONDS).build()
+    private val client = Http.base.newBuilder().pingInterval(20, TimeUnit.SECONDS).build()
     private val main = Handler(Looper.getMainLooper())
     private var on = false
     private var socket: WebSocket? = null
@@ -38,7 +37,7 @@ object Pronto {
             waiting.remove(id)
             return false
         }
-        main.postDelayed({ waiting.remove(id)?.invoke(false, L.t("OBS non ha risposto in tempo.")) }, timeoutMs)
+        main.postDelayed({ answer(id, false, L.t("OBS non ha risposto in tempo.")) }, timeoutMs)
         return true
     }
 
@@ -48,16 +47,28 @@ object Pronto {
         on = true
         ctx = context.applicationContext
         backoff = 2_000
-        connect()
+        if (socket == null) connect()
     }
 
+    // App in secondo piano: ci si stacca, ma se un comando a OBS aspetta ancora la risposta (es. «Passa al PC» e
+    // poi schermo spento) si resta collegati finché arriva: prima il telefono non sapeva mai che OBS era partito
+    // e continuava a trasmettere anche lui.
     fun stop() {
         if (!on) return
         on = false
-        main.removeCallbacksAndMessages(null)
-        socket?.close(1000, "app chiusa")
+        if (waiting.isEmpty()) closeNow()
+    }
+
+    private fun closeNow() {
+        val s = socket
         socket = null
         open = false
+        s?.close(1000, "app chiusa")
+    }
+
+    private fun answer(id: String, ok: Boolean, err: String?) {
+        waiting.remove(id)?.invoke(ok, err)
+        if (!on && waiting.isEmpty()) closeNow()
     }
 
     private fun connect() {
@@ -66,7 +77,7 @@ object Pronto {
         thread(name = "pb-pronto") {
             val token = Auth.accessToken()
             main.post {
-                if (!on) return@post
+                if (!on || socket != null) return@post
                 if (token == null) { main.postDelayed({ connect() }, 10_000); return@post }
                 val dev = URLEncoder.encode(Presence.deviceName(c), "UTF-8")
                 val req = Request.Builder()
@@ -84,7 +95,7 @@ object Pronto {
                             val id = m.optString("id")
                             val ok = m.optBoolean("ok")
                             val err = m.optString("error").ifEmpty { null }.takeIf { it != "null" }
-                            main.post { waiting.remove(id)?.invoke(ok, err) }
+                            main.post { answer(id, ok, err) }
                             return
                         }
                         if (m.optString("t") == "take_live") {
@@ -102,9 +113,10 @@ object Pronto {
 
     private fun retry(ws: WebSocket) {
         main.post {
-            if (socket === ws) open = false
-            if (!on || socket !== ws) return@post
+            if (socket !== ws) return@post
+            open = false
             socket = null
+            if (!on) return@post
             main.postDelayed({ connect() }, backoff)
             backoff = minOf(backoff * 2, 30_000)
         }

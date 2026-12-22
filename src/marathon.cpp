@@ -1,4 +1,5 @@
 #include "i18n.hpp"
+#include "safe_file.hpp"
 #include "marathon.hpp"
 #include "feed.hpp"
 #include "http.hpp"
@@ -285,9 +286,7 @@ void Marathon::persistState()
 		       {"bits", goalBits},          {"euro", goalEuro},         {"lastSeen", (double)nowMs()},
 		       {"testSubs", testSubs},      {"testBits", testBits},     {"testEuro", testEuro},
 		       {"testSecs", testSecs}};
-	QFile f(cfgPath("marathon.json"));
-	if (f.open(QIODevice::WriteOnly | QIODevice::Truncate))
-		f.write(QJsonDocument(QJsonObject{{"cfg", cfg}, {"state", st}}).toJson(QJsonDocument::Compact));
+	pbSaveFile(cfgPath("marathon.json"), QJsonDocument(QJsonObject{{"cfg", cfg}, {"state", st}}).toJson(QJsonDocument::Compact));
 }
 
 void Marathon::save()

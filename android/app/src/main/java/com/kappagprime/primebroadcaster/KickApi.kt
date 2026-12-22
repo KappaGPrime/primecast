@@ -2,7 +2,6 @@ package com.kappagprime.primebroadcaster
 
 import android.os.Handler
 import android.os.Looper
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 import okhttp3.WebSocket
@@ -110,7 +109,7 @@ class KickChat(
     private val onState: (Boolean) -> Unit,
 ) {
     private val main = Handler(Looper.getMainLooper())
-    private val client = OkHttpClient.Builder().pingInterval(30, TimeUnit.SECONDS).build()
+    private val client = Http.base.newBuilder().pingInterval(30, TimeUnit.SECONDS).build()
     private var socket: WebSocket? = null
     private var channel = ""
     private var running = false

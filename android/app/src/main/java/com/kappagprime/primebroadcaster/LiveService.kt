@@ -72,7 +72,9 @@ class LiveService : Service() {
                 val mp = getSystemService(android.media.projection.MediaProjectionManager::class.java)
                     .getMediaProjection(intent.getIntExtra(EXTRA_CODE, 0), data)
                 if (mp != null) {
-                    mp.registerCallback(object : android.media.projection.MediaProjection.Callback() {}, null)
+                    mp.registerCallback(object : android.media.projection.MediaProjection.Callback() {
+                        override fun onStop() { Live.projectionStopped(mp) }
+                    }, null)
                     Live.setProjection(mp)
                 }
             } catch (e: Exception) {
@@ -101,7 +103,7 @@ class LiveService : Service() {
         )
         return Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat)
-            .setContentTitle(if (Live.phase == Live.Phase.PREVIEW) L.t("Prime Broadcaster: cattura dello schermo") else L.t("In diretta su Twitch"))
+            .setContentTitle(if (Live.phase == Live.Phase.PREVIEW) L.t("Prime Broadcaster: cattura dello schermo") else L.t("In diretta su ${Auth.platformLabel}"))
             .setContentText(L.t("Prime Broadcaster"))
             .setContentIntent(open)
             .setOngoing(true)

@@ -373,11 +373,13 @@ void step()
 	g_anims.swap(keep);
 }
 
-void recompute()
+// true = c'è almeno una scena con la griglia da tenere in ordine
+bool recompute()
 {
 	obs_video_info ovi;
 	if (!obs_get_video_info(&ovi))
-		return;
+		return false;
+	bool any = false;
 	int nBig = 0, nSmall = 0;
 	auto snap = tracker::latest();
 	if (snap && snap->status == Status::InCall)
@@ -387,17 +389,27 @@ void recompute()
 	obs_frontend_get_scenes(&scenes);
 	for (size_t i = 0; i < scenes.sources.num; i++) {
 		obs_source_t *s = scenes.sources.array[i];
-		if (isGridScene(s))
+		if (isGridScene(s)) {
+			any = true;
 			arrangeScene(s, nBig, nSmall, (float)ovi.base_width, (float)ovi.base_height);
+		}
 	}
 	obs_frontend_source_list_free(&scenes);
+	return any;
 }
 
+bool g_anyGrid = false;
+
+// 30 volte al secondo solo mentre qualcosa si muove; se no 4 al secondo (1 se nessuna scena ha la griglia):
+// prima girava sempre alla massima velocità, anche per chi non usa Discord
 void tick()
 {
 	step();
-	if (++g_tick % 8 == 0)
-		recompute();
+	if (g_anims.empty() || ++g_tick % 8 == 0)
+		g_anyGrid = recompute();
+	int every = !g_anims.empty() ? 33 : g_anyGrid ? 250 : 1000;
+	if (g_timer && g_timer->interval() != every)
+		g_timer->setInterval(every);
 	int64_t now = nowMs();
 	if (now - g_lastAssign >= 1000) {
 		g_lastAssign = now;
@@ -524,7 +536,9 @@ void gridStop()
 void gridKick()
 {
 	g_lastSig.clear();
-	recompute();
+	g_anyGrid = recompute();
+	if (g_timer)
+		g_timer->setInterval(33); // il primo giro rimette la velocità giusta
 }
 
 bool createAutoGrid(const std::vector<std::string> &users, QString &sceneName)

@@ -2,7 +2,6 @@ package com.kappagprime.primebroadcaster
 
 import android.os.Handler
 import android.os.Looper
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 import okhttp3.WebSocket
@@ -16,7 +15,7 @@ import java.util.concurrent.TimeUnit
 object ObsLink {
     class State(val online: Boolean, val streaming: Boolean)
 
-    private val client = OkHttpClient.Builder().pingInterval(15, TimeUnit.SECONDS).build()
+    private val client = Http.base.newBuilder().pingInterval(15, TimeUnit.SECONDS).build()
     private val main = Handler(Looper.getMainLooper())
 
     // Comando a OBS con una richiesta normale (più affidabile del collegamento continuo mentre si è in

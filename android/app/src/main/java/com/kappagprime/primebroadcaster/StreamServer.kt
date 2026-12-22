@@ -2,7 +2,6 @@ package com.kappagprime.primebroadcaster
 
 import android.util.Log
 import org.json.JSONObject
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 import okhttp3.WebSocket
@@ -273,7 +272,7 @@ class StreamServer(
     // ---- ponte via internet: quando OBS non è sulla stessa rete (telefono col 5G / 4G) -----------
     // Il telefono resta collegato al ponte del cloud; quando OBS lo chiama da lì, il ponte manda
     // «start» e parte lo stesso saluto cifrato della rete di casa. Il ponte vede solo byte cifrati.
-    private val http = OkHttpClient.Builder().pingInterval(15, TimeUnit.SECONDS).build()
+    private val http = Http.base.newBuilder().pingInterval(15, TimeUnit.SECONDS).build()
     @Volatile var relayOnline = false
         private set
 

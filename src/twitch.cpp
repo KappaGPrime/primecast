@@ -1,4 +1,5 @@
 #include "i18n.hpp"
+#include "safe_file.hpp"
 #include "twitch.hpp"
 #include "config.hpp"
 #include "http.hpp"
@@ -139,9 +140,7 @@ void Twitch::save()
 	o["mode"] = mode;
 	o["lcid"] = loginClientId;
 	o["scopes"] = QJsonArray::fromStringList(grantedScopes);
-	QFile f(configFile());
-	if (f.open(QIODevice::WriteOnly | QIODevice::Truncate))
-		f.write(protect(QJsonDocument(o).toJson(QJsonDocument::Compact)));
+	pbSaveFile(configFile(), protect(QJsonDocument(o).toJson(QJsonDocument::Compact)));
 }
 
 bool Twitch::linked()

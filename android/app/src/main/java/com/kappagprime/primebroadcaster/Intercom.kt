@@ -16,7 +16,6 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Base64
 import android.util.Log
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
@@ -136,7 +135,7 @@ object Intercom {
     // Collegamento leggero alla stanza (ruolo «ic»: non fa partire lo stato di OBS né l'anteprima).
     object Listener {
         private val main = Handler(Looper.getMainLooper())
-        private val client = OkHttpClient.Builder().pingInterval(25, TimeUnit.SECONDS).build()
+        private val client = Http.base.newBuilder().pingInterval(25, TimeUnit.SECONDS).build()
         private var socket: WebSocket? = null
         private var ctx: Context? = null
         private var on = false

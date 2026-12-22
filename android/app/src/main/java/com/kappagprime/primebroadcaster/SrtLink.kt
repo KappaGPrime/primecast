@@ -324,7 +324,8 @@ class SrtLink(
             val res = Http.request("GET", "${Config.FILES_URL}/v1/irl", mapOf("Authorization" to "Bearer $token"), null)
             if (res.ok) {
                 irl = JSONObject(res.body)
-                irlAt = now
+                // «non pronta» non si tiene a mente 5 minuti: si richiede tra poco
+                irlAt = if (irl?.optBoolean("ready") == true) now else now - 290_000
             }
         }
         val o = irl ?: return null
@@ -333,9 +334,15 @@ class SrtLink(
         val key = o.optString("key")
         val pass = o.optString("pass")
         if (host.isEmpty() || key.isEmpty() || pass.length !in 10..79) return null
+        if (!running) return null // fermato mentre si chiedeva l'indirizzo: niente collegamenti orfani
         val b = bond ?: SrtlaBond(context, host, o.optInt("srtla_port", 9000)).also {
             it.start()
             bond = it
+        }
+        if (!running) {
+            b.stop()
+            bond = null
+            return null
         }
         // si aspetta che il bonding sia registrato sulla VPS (pochi decimi di secondo): prima il primo
         // tentativo SRT andava quasi sempre perso e la diretta partiva con 10-15 secondi di ritardo

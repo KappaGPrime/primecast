@@ -1,4 +1,5 @@
 #include "voice.hpp"
+#include "safe_file.hpp"
 #include "assistant.hpp"
 #include "media_tools.hpp"
 #include "http.hpp"
@@ -439,9 +440,7 @@ void Voice::setEnabled(bool enable)
 	on = enable;
 	QJsonObject o;
 	o["enabled"] = on;
-	QFile f(settingsPath());
-	if (f.open(QIODevice::WriteOnly | QIODevice::Truncate))
-		f.write(QJsonDocument(o).toJson());
+	pbSaveFile(settingsPath(), QJsonDocument(o).toJson());
 	if (on) {
 		startEngine();
 	} else {
@@ -801,9 +800,7 @@ void learnAlias(const QString &said, const QString &name)
 	QJsonObject o;
 	for (auto it = aliases.begin(); it != aliases.end(); ++it)
 		o[it.key()] = it.value();
-	QFile f(aliasPath());
-	if (f.open(QIODevice::WriteOnly | QIODevice::Truncate))
-		f.write(QJsonDocument(o).toJson());
+	pbSaveFile(aliasPath(), QJsonDocument(o).toJson());
 }
 
 // I nomi in ordine di somiglianza (per far scegliere quello giusto quando non è sicuro).

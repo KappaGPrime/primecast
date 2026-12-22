@@ -3,7 +3,6 @@ package com.kappagprime.primebroadcaster
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 import okhttp3.WebSocket
@@ -20,11 +19,28 @@ class TwitchEvents(private val onAlert: (LiveAlert) -> Unit, private val onState
     }
 
     private val main = Handler(Looper.getMainLooper())
-    private val client = OkHttpClient.Builder().readTimeout(0, TimeUnit.MILLISECONDS).build()
+    private val client = Http.base.newBuilder().readTimeout(0, TimeUnit.MILLISECONDS).build()
     private var socket: WebSocket? = null
     @Volatile private var running = false
     private var generation = 0
     private var backoff = 3_000L
+
+    // Twitch manda almeno un segnale ogni 10 secondi: se tace per 35 il collegamento è morto (es. passati dal
+    // Wi-Fi al 5G) e ci si ricollega. Prima restava appeso e gli avvisi sparivano senza dirlo.
+    @Volatile private var lastSeen = 0L
+    private val watch = object : Runnable {
+        override fun run() {
+            if (!running) return
+            if (System.currentTimeMillis() - lastSeen > 35_000) {
+                lastSeen = System.currentTimeMillis()
+                Log.w(TAG, "Twitch tace: mi ricollego")
+                val gen = generation
+                socket?.cancel()
+                lost(gen)
+            }
+            main.postDelayed(this, 5_000)
+        }
+    }
     @Volatile var connected = false
         private set
 
@@ -32,10 +48,13 @@ class TwitchEvents(private val onAlert: (LiveAlert) -> Unit, private val onState
         if (running) return
         running = true
         connect(URL)
+        main.removeCallbacks(watch)
+        main.postDelayed(watch, 5_000)
     }
 
     fun stop() {
         running = false
+        main.removeCallbacks(watch)
         generation++
         connected = false
         socket?.close(1000, null)
@@ -44,9 +63,11 @@ class TwitchEvents(private val onAlert: (LiveAlert) -> Unit, private val onState
 
     private fun connect(url: String) {
         val gen = ++generation
+        lastSeen = System.currentTimeMillis()
         socket = client.newWebSocket(Request.Builder().url(url).build(), object : WebSocketListener() {
             override fun onMessage(webSocket: WebSocket, text: String) {
                 if (gen != generation) return
+                lastSeen = System.currentTimeMillis()
                 try {
                     handle(JSONObject(text))
                 } catch (e: Exception) {
@@ -60,11 +81,15 @@ class TwitchEvents(private val onAlert: (LiveAlert) -> Unit, private val onState
     }
 
     private fun lost(gen: Int) {
-        if (gen != generation || !running) return
+        val next = synchronized(this) {
+            if (gen != generation || !running) return
+            ++generation
+        }
         setConnected(false)
         val wait = backoff
         backoff = (backoff * 2).coerceAtMost(60_000)
-        main.postDelayed({ if (gen == generation && running) connect(URL) }, wait)
+        lastSeen = System.currentTimeMillis() + wait
+        main.postDelayed({ if (next == generation && running) connect(URL) }, wait)
     }
 
     private fun setConnected(v: Boolean) {
@@ -133,10 +158,10 @@ class TwitchEvents(private val onAlert: (LiveAlert) -> Unit, private val onState
     private fun toAlert(type: String, e: JSONObject): LiveAlert? {
         val user = e.optString("user_name").ifEmpty { e.optString("user_login") }
         return when (type) {
-            "channel.follow" -> LiveAlert("follow", user, "Nuovo follower")
+            "channel.follow" -> LiveAlert("follow", user, L.t("Nuovo follower"))
             "channel.subscribe" -> {
                 if (e.optBoolean("is_gift")) null // arriva già con le sub regalate
-                else LiveAlert("sub", user, "Nuovo abbonato" + tier(e.optString("tier")), count = 1)
+                else LiveAlert("sub", user, L.t("Nuovo abbonato") + tier(e.optString("tier")), count = 1)
             }
             "channel.subscription.message" -> {
                 val months = e.optInt("cumulative_months", 0)
@@ -145,11 +170,11 @@ class TwitchEvents(private val onAlert: (LiveAlert) -> Unit, private val onState
             }
             "channel.subscription.gift" -> {
                 val n = e.optInt("total", 1)
-                val who = if (e.optBoolean("is_anonymous")) "Anonimo" else user
+                val who = if (e.optBoolean("is_anonymous")) L.t("Anonimo") else user
                 LiveAlert("subgift", who, if (n == 1) L.t("Ha regalato una sub") else L.t("Ha regalato $n sub"), count = n)
             }
             "channel.cheer" -> {
-                val who = if (e.optBoolean("is_anonymous")) "Anonimo" else user
+                val who = if (e.optBoolean("is_anonymous")) L.t("Anonimo") else user
                 val bits = e.optInt("bits", 0)
                 LiveAlert("bits", who, "$bits bit", e.optString("message"), amount = bits.toDouble())
             }
@@ -162,8 +187,8 @@ class TwitchEvents(private val onAlert: (LiveAlert) -> Unit, private val onState
     }
 
     private fun tier(t: String) = when (t) {
-        "2000" -> " (livello 2)"
-        "3000" -> " (livello 3)"
+        "2000" -> L.t(" (livello 2)")
+        "3000" -> L.t(" (livello 3)")
         else -> ""
     }
 }

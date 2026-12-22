@@ -48,6 +48,8 @@ class CameraCapture(
     private val context: Context,
     front: Boolean,
     private val fps: Int,
+    // chiamata quando la fotocamera si perde (true) e quando torna (false); se manca, vale come errore
+    private val onLost: ((Boolean) -> Unit)? = null,
     private val onError: (String) -> Unit,
 ) {
     companion object {
@@ -108,10 +110,16 @@ class CameraCapture(
     // fotocamera, così schermo del gioco e overlay vanno avanti anche con la fotocamera nascosta.
     @Volatile private var ticking = false
     @Volatile private var newFrame = false
+    private var nextTick = 0.0
     private val tick = object : Runnable {
         override fun run() {
             if (!ticking) return
-            handler.postDelayed(this, (1000L / fps).coerceAtLeast(10))
+            // tabella di marcia fissa: ogni fotogramma ha il suo orario, così i ritardi non si sommano (prima
+            // uscivano meno fotogrammi di quelli scelti)
+            val now = android.os.SystemClock.uptimeMillis()
+            nextTick += 1000.0 / fps
+            if (nextTick < now) nextTick = now + 1.0
+            handler.postAtTime(this, nextTick.toLong())
             // OpenGL non ancora pronto: si riprova al giro dopo (prima il disegno si fermava per sempre)
             if (eglDisplay == EGL14.EGL_NO_DISPLAY) return
             try {
@@ -126,6 +134,7 @@ class CameraCapture(
         handler.post {
             if (ticking) return@post
             ticking = true
+            nextTick = android.os.SystemClock.uptimeMillis().toDouble()
             handler.post(tick)
         }
     }
@@ -267,9 +276,36 @@ class CameraCapture(
         }
     }
 
+    // Fotocamera presa da un'altra app (es. videochiamata) o andata in errore mentre si era già in onda: la
+    // diretta NON si ferma. Resta l'ultima immagine (audio e overlay vanno avanti) e si riprova ogni 2 secondi.
+    private var everOpened = false
+    private var retrying = false
+    private fun lostDevice(message: String) {
+        val cb = onLost
+        if (cb == null || !everOpened) return onError(message)
+        session = null
+        if (!retrying) {
+            retrying = true
+            Log.w(TAG, "$message La riprendo appena si libera.")
+            cb(true)
+        }
+        val gen = openGen
+        handler.postDelayed({
+            if (retrying && gen == openGen && camera == null && eglDisplay != EGL14.EGL_NO_DISPLAY) openDevice {}
+        }, 2_000)
+    }
+
     // Dal thread di OpenGL.
-    @SuppressLint("MissingPermission")
     private fun openDevice(onReady: () -> Unit) {
+        try {
+            openDeviceNow(onReady)
+        } catch (e: Exception) {
+            lostDevice(L.t("Impossibile aprire la fotocamera: ${e.message}"))
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun openDeviceNow(onReady: () -> Unit) {
         val manager = context.getSystemService(CameraManager::class.java)
         val facing = if (front) CameraCharacteristics.LENS_FACING_FRONT else CameraCharacteristics.LENS_FACING_BACK
         val id = manager.cameraIdList.firstOrNull {
@@ -301,28 +337,33 @@ class CameraCapture(
                         return
                     }
                     camera = device
+                    everOpened = true
+                    if (retrying) {
+                        retrying = false
+                        onLost?.invoke(false)
+                    }
                     startSession(device, range)
                     onReady()
                 }
 
                 override fun onDisconnected(device: CameraDevice) {
                     device.close()
-                    if (camera === device) {
+                    if (camera === device || (camera == null && gen == openGen)) {
                         camera = null
-                        onError(L.t("La fotocamera è stata presa da un'altra app."))
+                        lostDevice(L.t("La fotocamera è stata presa da un'altra app."))
                     }
                 }
 
                 override fun onError(device: CameraDevice, error: Int) {
                     device.close()
-                    if (camera === device) {
+                    if (camera === device || (camera == null && gen == openGen)) {
                         camera = null
-                        onError(L.t("Errore della fotocamera ($error)."))
+                        lostDevice(L.t("Errore della fotocamera ($error)."))
                     }
                 }
             })
         } catch (e: Exception) {
-            onError(L.t("Impossibile aprire la fotocamera: ${e.message}"))
+            lostDevice(L.t("Impossibile aprire la fotocamera: ${e.message}"))
         }
     }
 

@@ -366,7 +366,11 @@ class StreamService : Service() {
     // ---------------------------------------------------------------- fotocamera
 
     private fun startCamera(front: Boolean, micGranted: Boolean) {
-        val cam = CameraCapture(this, front, fps) { msg -> main.post { fail(msg) } }
+        val cam = CameraCapture(this, front, fps,
+            onLost = { lost ->
+                if (lost) setStatus(L.t("📷 La fotocamera la sta usando un'altra app: la riprendo appena si libera."))
+                else { video?.requestKeyFrame(); setStatus(L.t("Fotocamera ripresa.")) }
+            }) { msg -> main.post { fail(msg) } }
         camera = cam
         val longSide = align8(shortSide * 16.0 / 9.0)
         cam.open(longSide) {

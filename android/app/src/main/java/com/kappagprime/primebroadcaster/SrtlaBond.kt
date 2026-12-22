@@ -132,25 +132,38 @@ class SrtlaBond(private val context: Context, private val host: String, private 
     private fun addNetwork(network: Network, label: String) {
         if (!running) return
         Thread({
+            // rete appena arrivata: a volte i primi tentativi non vanno. Prima bastava un errore e quella rete non
+            // si usava più fino al cambio dopo
+            for (attempt in 1..5) {
+                if (!running || tryAdd(network, label)) break
+                try { Thread.sleep(1_000) } catch (_: InterruptedException) { break }
+            }
+        }, "pb-srtla-add").start()
+    }
+
+    // true = aggiunta (o non serve più)
+    private fun tryAdd(network: Network, label: String): Boolean {
+            val c = try { Conn(network, label) } catch (e: Exception) { return false }
             try {
-                val c = Conn(network, label)
                 network.bindSocket(c.socket)
                 c.server = InetSocketAddress(network.getByName(host), port)
                 c.window = WINDOW_MIN * WINDOW_MULT
                 synchronized(lock) {
                     if (!running || conns.any { it.network == network }) {
                         c.socket.close()
-                        return@Thread
+                        return true
                     }
                     conns += c
                 }
                 Log.i(TAG, "rete aggiunta: $label")
                 c.reader = Thread({ fromServer(c) }, "pb-srtla-$label").apply { start() }
                 sendReg2(c) // il server risponde «nessun gruppo» e si parte con la registrazione
+                return true
             } catch (e: Exception) {
                 Log.w(TAG, "rete $label non usabile: ${e.message}")
+                c.socket.close()
+                return cm.getNetworkCapabilities(network) == null // sparita: inutile riprovare
             }
-        }, "pb-srtla-add").start()
     }
 
     private fun removeNetwork(network: Network) {

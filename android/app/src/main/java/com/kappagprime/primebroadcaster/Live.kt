@@ -112,7 +112,7 @@ object Live {
             typeface = android.graphics.Typeface.DEFAULT_BOLD
             textSize = minOf(w, h) / 8f
         }
-        c.drawText("Torno subito", w / 2f, h / 2f + p.textSize / 3f, p)
+        c.drawText(L.t("Torno subito"), w / 2f, h / 2f + p.textSize / 3f, p)
         return bmp
     }
 
@@ -203,7 +203,8 @@ object Live {
         }
         overlay = ov
         val scene = PhoneScenes.current(app.getSharedPreferences("live", Context.MODE_PRIVATE))
-        val cam = CameraCapture(app, if (scene != null && scene.camera != "none") scene.camera == "front" else front, fps) { msg -> main.post { fail(msg) } }
+        val cam = CameraCapture(app, if (scene != null && scene.camera != "none") scene.camera == "front" else front, fps,
+            onLost = { lost -> main.post { cameraLost(lost) } }) { msg -> main.post { fail(msg) } }
         camera = cam
         cam.setPlannedOutput(w, h)
         cam.startTicking()
@@ -245,6 +246,17 @@ object Live {
         val r = (d?.rotation ?: 1) * 90
         return if (r == 270) 270 else 90
     }
+
+    // La fotocamera l'ha presa un'altra app (o è tornata): la diretta resta in piedi
+    @Volatile private var cameraAway = false
+    private fun cameraLost(lost: Boolean) {
+        cameraAway = lost
+        warning = if (lost) CAMERA_AWAY else null
+        if (!lost) video?.requestKeyFrame()
+        if (phase == Phase.PREVIEW) status = if (lost) CAMERA_AWAY else ""
+        notifyChanged()
+    }
+    private val CAMERA_AWAY get() = L.t("📷 La fotocamera la sta usando un'altra app: la diretta continua, la riprendo appena si libera.")
 
     fun setPreviewSurface(surface: Surface?, w: Int, h: Int) {
         camera?.setPreviewSurface(surface, w, h)
@@ -318,8 +330,8 @@ object Live {
     }
 
     private fun chatEventToAlert(l: ChatLine): LiveAlert? = when (val ev = l.event) {
-        "sub", "resub" -> LiveAlert(ev ?: "sub", l.name, "Nuovo abbonato", l.text)
-        "subgift" -> LiveAlert("subgift", l.name, l.system ?: "Sub regalata")
+        "sub", "resub" -> LiveAlert(ev ?: "sub", l.name, L.t("Nuovo abbonato"), l.text)
+        "subgift" -> LiveAlert("subgift", l.name, l.system ?: L.t("Sub regalata"))
         "raid" -> LiveAlert("raid", l.name, l.system ?: L.t("Raid"))
         "bits" -> LiveAlert("bits", l.name, l.system ?: L.t("Bit"), l.text)
         else -> null
@@ -457,6 +469,28 @@ object Live {
         sps?.let { client.connect(url) }
     }
 
+    // In onda dalla VPS, e la VPS non risponde più da 45 secondi mentre il telefono ha internet (server fermo):
+    // si va dritti sulla piattaforma, invece di restare per sempre su «mi ricollego»
+    private val vpsGone = object : Runnable {
+        override fun run() {
+            if (vps == null || phase != Phase.RECONNECTING || userStopped) return
+            val cm = app.getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+            val online = cm.getNetworkCapabilities(cm.activeNetwork)
+                ?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
+            if (!online) { main.postDelayed(this, 5_000); return } // è la rete del telefono: si aspetta
+            Diag.step("VPS ferma da 45 s: diretta dritta")
+            val old = vps
+            vps = null
+            vpsWhere = null
+            viaVps = false
+            Thread { old?.stop() }.start()
+            status = L.t("Rete persa, mi ricollego a ${Auth.platformLabel}…")
+            notifyChanged()
+            val client = rtmp ?: return
+            if (sps != null) client.connect(url)
+        }
+    }
+
     // true mentre «Prendi dal PC» fa il passaggio da sé (OBS lo chiude lui)
     private var handoffInCorso = false
 
@@ -479,6 +513,7 @@ object Live {
     private fun onVpsState(connected: Boolean, where: String?) {
         if (vps == null) return
         if (connected) {
+            main.removeCallbacks(vpsGone)
             if (phase == Phase.STARTING) Diag.step("collegato alla VPS ($where)")
             main.removeCallbacks(vpsFallback)
             vpsWhere = where
@@ -504,6 +539,8 @@ object Live {
             phase = Phase.RECONNECTING
             status = L.t("Rete persa, mi ricollego…")
             quality = Quality.BAD
+            main.removeCallbacks(vpsGone)
+            main.postDelayed(vpsGone, 45_000)
         }
         notifyChanged()
     }
@@ -720,6 +757,7 @@ object Live {
         val level = bat?.let { it.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1) * 100 / maxOf(1, it.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, 100)) } ?: -1
         val plugged = (bat?.getIntExtra(android.os.BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0
         warning = when {
+            cameraAway -> CAMERA_AWAY
             t >= android.os.PowerManager.THERMAL_STATUS_CRITICAL -> L.t("🔥 Telefono bollente: qualità al minimo. Toglilo dal sole e dalla cover, o rischia di spegnersi.")
             t >= android.os.PowerManager.THERMAL_STATUS_SEVERE -> L.t("🔥 Telefono molto caldo: ho abbassato la qualità per non farlo spegnere.")
             netNote != null && System.currentTimeMillis() < netNoteUntil -> netNote
@@ -748,8 +786,8 @@ object Live {
                     val caps = cm.getNetworkCapabilities(network)
                     val name = when {
                         caps?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) == true -> L.t("Wi-Fi")
-                        caps?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR) == true -> "rete mobile"
-                        else -> "rete nuova"
+                        caps?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR) == true -> L.t("Dati mobili")
+                        else -> L.t("Rete")
                     }
                     netNote = L.t("📶 Passata a $name: mi ricollego subito.")
                     netNoteUntil = System.currentTimeMillis() + 8_000
@@ -1000,6 +1038,7 @@ object Live {
         micLevel = 0f
         val client = rtmp
         main.removeCallbacks(vpsFallback)
+        main.removeCallbacks(vpsGone)
         // fine voluta: la VPS chiude subito verso Twitch; nel passaggio al PC invece la diretta continua da OBS
         vps?.let { l -> Thread { if (final) l.finish() else l.stop() }.start() }
         vps = null
@@ -1038,6 +1077,20 @@ object Live {
     }
 
     val hasProjection get() = projection != null
+
+    // Cattura dello schermo fermata da Android (tasto «Interrompi condivisione»): si lascia andare, senza toccare
+    // la diretta né il servizio che la tiene viva
+    fun projectionStopped(mp: android.media.projection.MediaProjection) = main.post {
+        if (projection !== mp) return@post
+        val oa = overlayAudio
+        val vd = screenDisplay
+        overlayAudio = null
+        projection = null
+        screenDisplay = null
+        Thread { oa?.stop(); vd?.release() }.start()
+        if (phase == Phase.PREVIEW || phase == Phase.OFF) LiveService.stop(app)
+        notifyChanged()
+    }
 
     private fun releaseProjection() {
         val oa = overlayAudio
@@ -1133,6 +1186,7 @@ object Live {
         events?.stop()
         events = null
         Cassa.stop()
+        cameraAway = false
         val cam = camera
         val ov = overlay
         camera = null

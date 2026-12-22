@@ -1,4 +1,7 @@
 #include "i18n.hpp"
+#include "safe_file.hpp"
+#include <algorithm>
+#include <functional>
 #include "regia.hpp"
 #include "twitch.hpp"
 #include "marathon.hpp"
@@ -89,6 +92,7 @@ QString sourceName(obs_source_t *s)
 
 struct RegiaPrivate {
 	std::thread thread;
+	std::thread sender;
 	std::mutex mutex;
 	std::condition_variable cv;
 	bool stop = false;
@@ -96,6 +100,7 @@ struct RegiaPrivate {
 	std::atomic<bool> enabled{true};
 	std::atomic<bool> connected{false};
 	WebSocket *ws = nullptr; // protetto da mutex
+	std::mutex sendMx;       // preso mentre si spedisce (il collegamento non si può distruggere)
 
 	QTimer *timer = nullptr;
 	QString lastState;
@@ -108,6 +113,89 @@ struct RegiaPrivate {
 };
 
 static RegiaPrivate *d = nullptr;
+
+// ------------------------------------------------------------------------------------------------
+// Posta in uscita: chi manda qualcosa la lascia qui e va avanti, un thread solo la spedisce. Prima si spediva dal
+// thread dell'interfaccia: con la connessione lenta OBS si bloccava finché il pezzo non era partito.
+// (sta fuori da RegiaPrivate: i thread dei comandi possono finire anche dopo la chiusura della regia)
+struct OutMsg {
+	int kind = 0; // 0 = messaggi (tutti, in ordine), 1 = stato, 2 e 3 = anteprime: di questi serve solo l'ultimo
+	bool binary = false;
+	std::string data;
+	std::function<std::string()> make; // da preparare al momento (es. l'immagine JPG), fuori dall'interfaccia
+	std::function<void()> done;
+};
+static std::mutex outMx;
+static std::condition_variable outCv;
+static std::deque<OutMsg> outQueue;
+static bool outRunning = false;
+
+static void post(OutMsg m)
+{
+	std::function<void()> dropped;
+	{
+		std::lock_guard<std::mutex> l(outMx);
+		if (!outRunning) {
+			dropped = m.done;
+		} else {
+			auto same = m.kind == 0 ? outQueue.end()
+						: std::find_if(outQueue.begin(), outQueue.end(),
+							       [&](const OutMsg &x) { return x.kind == m.kind; });
+			if (same != outQueue.end()) {
+				dropped = same->done;
+				*same = std::move(m);
+			} else {
+				if (outQueue.size() > 1000) { // rete ferma da tanto: via il più vecchio
+					dropped = outQueue.front().done;
+					outQueue.pop_front();
+				}
+				outQueue.push_back(std::move(m));
+			}
+		}
+	}
+	if (dropped)
+		dropped();
+	outCv.notify_one();
+}
+
+static void post(const QJsonObject &o)
+{
+	OutMsg m;
+	m.data = QJsonDocument(o).toJson(QJsonDocument::Compact).toStdString();
+	post(std::move(m));
+}
+
+static void outLoop()
+{
+	while (true) {
+		OutMsg m;
+		{
+			std::unique_lock<std::mutex> l(outMx);
+			outCv.wait(l, [] { return !outRunning || !outQueue.empty(); });
+			if (!outRunning)
+				return;
+			m = std::move(outQueue.front());
+			outQueue.pop_front();
+		}
+		if (m.make && d->connected)
+			m.data = m.make();
+		if (!m.data.empty()) {
+			// sendMx tiene in vita il collegamento durante l'invio (che può durare); d->mutex si tiene un attimo
+			// solo, così chi deve chiudere la regia non aspetta
+			std::lock_guard<std::mutex> sending(d->sendMx);
+			WebSocket *ws = nullptr;
+			{
+				std::lock_guard<std::mutex> lock(d->mutex);
+				ws = d->connected ? d->ws : nullptr;
+			}
+			// Se l'invio non riesce la rete è caduta: si chiude e il thread della regia si ricollega
+			if (ws && !(m.binary ? ws->sendBinary(m.data.data(), m.data.size()) : ws->send(m.data)))
+				ws->abort();
+		}
+		if (m.done)
+			m.done();
+	}
+}
 
 Regia &Regia::instance()
 {
@@ -132,9 +220,7 @@ void Regia::setEnabled(bool on)
 	d->enabled = on;
 	QJsonObject o;
 	o["enabled"] = on;
-	QFile f(settingsPath());
-	if (f.open(QIODevice::WriteOnly | QIODevice::Truncate))
-		f.write(QJsonDocument(o).toJson());
+	pbSaveFile(settingsPath(), QJsonDocument(o).toJson());
 	{
 		std::lock_guard<std::mutex> lock(d->mutex);
 		d->wake = true;
@@ -227,6 +313,12 @@ void Regia::start()
 		d->cv.notify_all();
 	});
 
+	{
+		std::lock_guard<std::mutex> l(outMx);
+		outRunning = true;
+		outQueue.clear();
+	}
+	d->sender = std::thread(outLoop);
 	d->thread = std::thread([this]() {
 		int backoff = 2;
 		while (true) {
@@ -291,9 +383,13 @@ void Regia::start()
 			{
 				std::lock_guard<std::mutex> lock(d->mutex);
 				d->ws = nullptr;
+				d->connected = false;
+			}
+			ws.abort(); // sblocca un invio in corso
+			{
+				std::lock_guard<std::mutex> sending(d->sendMx);
 			}
 			ws.close();
-			d->connected = false;
 			obs_log(LOG_INFO, "regia: scollegata");
 			QMetaObject::invokeMethod(this, [this]() { emit statusChanged(); });
 
@@ -314,6 +410,18 @@ void Regia::shutdown()
 			d->ws->abort();
 	}
 	d->cv.notify_all();
+	std::deque<OutMsg> left;
+	{
+		std::lock_guard<std::mutex> l(outMx);
+		outRunning = false;
+		left.swap(outQueue);
+	}
+	outCv.notify_all();
+	if (d->sender.joinable())
+		d->sender.join();
+	for (OutMsg &m : left)
+		if (m.done)
+			m.done();
 	if (d->thread.joinable())
 		d->thread.join();
 	delete d->timer;
@@ -339,6 +447,7 @@ void Regia::unload()
 // tra un invio e l'altro, in dB, dopo il volume impostato.
 struct Meter {
 	obs_volmeter_t *vm = nullptr;
+	obs_weak_source_t *src = nullptr; // a quale fonte è attaccato
 	float peak = -100.0f;
 };
 static std::mutex meterMx;
@@ -357,17 +466,24 @@ static void meterCb(void *param, const float[MAX_AUDIO_CHANNELS], const float pe
 		m->peak = p;
 }
 
+// (solo dal thread dell'interfaccia: l'elenco dei misuratori lo tocca solo lui)
 static double takeLevel(obs_source_t *src, const QString &name)
 {
-	std::string key = name.toStdString();
-	std::lock_guard<std::mutex> l(meterMx);
-	Meter *&m = meters[key];
+	Meter *&m = meters[name.toStdString()];
 	if (!m) {
 		m = new Meter();
 		m->vm = obs_volmeter_create(OBS_FADER_LOG);
-		obs_volmeter_attach_source(m->vm, src);
 		obs_volmeter_add_callback(m->vm, meterCb, m);
 	}
+	// fonte nuova con lo stesso nome (raccolta di scene cambiata, fonte tolta e rimessa): prima il misuratore
+	// restava attaccato a quella vecchia e la stanghetta sul telefono era morta fino al riavvio di OBS
+	if (!m->src || !obs_weak_source_references_source(m->src, src)) {
+		obs_volmeter_detach_source(m->vm);
+		obs_weak_source_release(m->src);
+		m->src = obs_source_get_weak_source(src);
+		obs_volmeter_attach_source(m->vm, src);
+	}
+	std::lock_guard<std::mutex> l(meterMx);
 	double v = m->peak;
 	m->peak = -100.0f;
 	return v;
@@ -614,9 +730,7 @@ void Regia::publish(bool force)
 		if (key && key != d->musicArtKey) {
 			d->musicArtKey = key;
 			QJsonObject a{{"t", "music_art"}, {"key", QString::number(key, 36)}, {"img", QString::fromStdString(img)}};
-			std::lock_guard<std::mutex> lock(d->mutex);
-			if (d->ws)
-				d->ws->send(QJsonDocument(a).toJson(QJsonDocument::Compact).toStdString());
+			post(a);
 		}
 	}
 
@@ -642,10 +756,10 @@ void Regia::publish(bool force)
 	// "t" per primo: il cloud riconosce lo stato senza doverlo leggere tutto
 	QByteArray body = QJsonDocument(st).toJson(QJsonDocument::Compact);
 	std::string text = "{\"t\":\"state\"" + std::string(body.size() > 2 ? "," : "") + body.mid(1).toStdString();
-	std::lock_guard<std::mutex> lock(d->mutex);
-	// Se l'invio non riesce la rete è caduta: si chiude e il thread si ricollega.
-	if (d->ws && !d->ws->send(text))
-		d->ws->abort();
+	OutMsg m;
+	m.kind = 1;
+	m.data = std::move(text);
+	post(std::move(m));
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -766,9 +880,7 @@ void Regia::sendProps(obs_source_t *src, const QJsonValue &id)
 	r["id"] = id;
 	r["source"] = sourceName(src);
 	r["list"] = list;
-	std::lock_guard<std::mutex> lock(d->mutex);
-	if (d->ws)
-		d->ws->send(QJsonDocument(r).toJson(QJsonDocument::Compact).toStdString());
+	post(r);
 }
 
 void Regia::applyProp(obs_source_t *src, const QJsonObject &m)
@@ -813,6 +925,24 @@ qint64 msNow()
 	return (qint64)(os_gettime_ns() / 1000000);
 }
 
+// Immagine per chi guarda: il JPG si prepara e parte nel thread della posta; finché non è partita non se ne fa
+// un'altra (così con la rete lenta calano le immagini al secondo, non si accumula ritardo)
+void postImage(int kind, const char *tag, const QImage &img, int quality, std::atomic<bool> &busy)
+{
+	OutMsg m;
+	m.kind = kind;
+	m.binary = true;
+	m.make = [img, quality, tag]() {
+		QByteArray jpg(tag);
+		QBuffer buf(&jpg);
+		buf.open(QIODevice::WriteOnly | QIODevice::Append);
+		img.save(&buf, "JPG", quality);
+		return std::string(jpg.constData(), (size_t)jpg.size());
+	};
+	m.done = [&busy]() { busy = false; };
+	post(std::move(m));
+}
+
 void previewFrame(void *, struct video_data *frame)
 {
 	qint64 now = msNow();
@@ -823,15 +953,7 @@ void previewFrame(void *, struct video_data *frame)
 	QImage img(frame->data[0], (int)previewInfo.width, (int)previewInfo.height, (int)frame->linesize[0],
 		   QImage::Format_RGBA8888);
 	QImage copy = img.convertToFormat(QImage::Format_RGB888); // copia: il fotogramma non resta valido
-	int quality = previewQuality.load();
-	QMetaObject::invokeMethod(qApp, [copy, quality]() {
-		QByteArray jpg;
-		QBuffer buf(&jpg);
-		buf.open(QIODevice::WriteOnly);
-		copy.save(&buf, "JPG", quality);
-		Regia::instance().sendBinary(QByteArray("PBTH") + jpg); // binario: niente base64 né JSON da leggere
-		previewBusy = false;
-	});
+	postImage(2, "PBTH", copy, previewQuality.load(), previewBusy); // binario: niente base64 né JSON da leggere
 }
 
 void previewStop()
@@ -923,15 +1045,7 @@ static void studioRendered(void *)
 			}
 			gs_stagesurface_unmap(studioStage);
 			studioBusy = true;
-			int quality = previewQuality.load();
-			QMetaObject::invokeMethod(qApp, [img, quality]() {
-				QByteArray jpg;
-				QBuffer buf(&jpg);
-				buf.open(QIODevice::WriteOnly);
-				img.save(&buf, "JPG", quality);
-				Regia::instance().sendBinary(QByteArray("PBTP") + jpg);
-				studioBusy = false;
-			});
+			postImage(3, "PBTP", img, previewQuality.load(), studioBusy);
 		}
 	}
 	qint64 now = msNow();
@@ -1206,9 +1320,7 @@ void Regia::runCommand(const QString &json)
 				if (!done)
 					r["error"] = err;
 			}
-			std::lock_guard<std::mutex> lock(d->mutex);
-			if (d->ws)
-				d->ws->send(QJsonDocument(r).toJson(QJsonDocument::Compact).toStdString());
+			post(r);
 		}).detach();
 		return;
 	} else if (cmd == "channel_get" || cmd == "channel_set" || cmd == "chat_send" || cmd == "chat_mod") {
@@ -1296,9 +1408,7 @@ void Regia::runCommand(const QString &json)
 				if (!ok && !r.contains("error"))
 					r["error"] = out.value("message").toString(TR("messaggio non inviato"));
 			}
-			std::lock_guard<std::mutex> lock(d->mutex);
-			if (d->ws)
-				d->ws->send(QJsonDocument(r).toJson(QJsonDocument::Compact).toStdString());
+			post(r);
 		}).detach();
 		return;
 	} else if (cmd == "assistant_ask") {
@@ -1367,9 +1477,7 @@ void Regia::runCommand(const QString &json)
 			if (!good)
 				r["error"] = QString::fromStdString(err);
 			{
-				std::lock_guard<std::mutex> lock(d->mutex);
-				if (d->ws)
-					d->ws->send(QJsonDocument(r).toJson(QJsonDocument::Compact).toStdString());
+				post(r);
 			}
 			std::this_thread::sleep_for(std::chrono::milliseconds(350)); // il lettore aggiorna titolo e stato
 			QMetaObject::invokeMethod(this, [this]() { publish(true); });
@@ -1395,9 +1503,7 @@ void Regia::runCommand(const QString &json)
 	if (!ok)
 		r["error"] = error;
 	{
-		std::lock_guard<std::mutex> lock(d->mutex);
-		if (d->ws)
-			d->ws->send(QJsonDocument(r).toJson(QJsonDocument::Compact).toStdString());
+		post(r);
 	}
 	publish(true);
 }
@@ -1425,15 +1531,6 @@ void Regia::passToPhone(const QString &id)
 	sendRaw(QJsonObject{{"t", "take_live"}, {"to", id}});
 }
 
-void Regia::sendBinary(const QByteArray &data)
-{
-	if (!d)
-		return;
-	std::lock_guard<std::mutex> lock(d->mutex);
-	if (d->ws)
-		d->ws->sendBinary(data.constData(), (size_t)data.size());
-}
-
 // Dice alla stanza se questo PC può ascoltare l'interfono in privato (e perché no); si ricontrolla
 // ogni 10 secondi perché le fonti audio di OBS possono cambiare.
 void Regia::announceIntercom(bool force)
@@ -1450,12 +1547,7 @@ void Regia::announceIntercom(bool force)
 
 void Regia::sendRaw(const QJsonObject &o)
 {
-	if (!d)
-		return;
-	std::string text = QJsonDocument(o).toJson(QJsonDocument::Compact).toStdString();
-	std::lock_guard<std::mutex> lock(d->mutex);
-	if (d->ws)
-		d->ws->send(text);
+	post(o);
 }
 
 void Regia::passToPc(const QString &pc)

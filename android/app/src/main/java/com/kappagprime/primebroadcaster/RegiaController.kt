@@ -27,7 +27,6 @@ import com.google.android.material.button.MaterialButtonToggleGroup
 import com.google.android.material.chip.Chip
 import com.google.android.material.chip.ChipGroup
 import com.google.android.material.materialswitch.MaterialSwitch
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 import okhttp3.WebSocket
@@ -53,14 +52,15 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
             "intercom" to L.t("Interfono"),
             "record" to L.t("Avviare e fermare la registrazione"),
             "chat" to L.t("Vedere la chat"),
-            "preview" to L.t("Anteprima con audio (in arrivo)"),
+            "chatmod" to L.t("Sospendere e bannare in chat"),
+            "preview" to L.t("Anteprima"),
         )
         private const val MAX_CHAT = 250
     }
 
     private val main = Handler(Looper.getMainLooper())
     private val prefs = activity.getSharedPreferences("settings", AppCompatActivity.MODE_PRIVATE)
-    private val client = OkHttpClient.Builder().pingInterval(20, TimeUnit.SECONDS).build()
+    private val client = Http.base.newBuilder().pingInterval(20, TimeUnit.SECONDS).build()
 
     private val channelButton: MaterialButton = root.findViewById(R.id.regiaChannel)
     private val teamButton: MaterialButton = root.findViewById(R.id.regiaTeam)
@@ -2182,7 +2182,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
                     .setTitle(L.t("Registi del tuo canale"))
                     .setPositiveButton(L.t("Aggiungi regista")) { _, _ -> editMember(null, JSONObject()) }
                     .setNegativeButton(L.t("Chiudi"), null)
-                if (names.isEmpty()) b.setMessage(L.t("Nessuno per ora. Aggiungi un moderatore con il suo nome Twitch e scegli cosa può fare."))
+                if (names.isEmpty()) b.setMessage(L.t("Nessuno per ora. Aggiungi un moderatore con il suo nome di ${Auth.platformLabel} e scegli cosa può fare."))
                 else b.setItems(names) { _, which ->
                     val o = list.getJSONObject(which)
                     editMember(o.optString("member_login"), o.optJSONObject("perms") ?: JSONObject())
@@ -2197,7 +2197,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         box.orientation = LinearLayout.VERTICAL
         box.setPadding(dp(20), dp(8), dp(20), 0)
         val input = EditText(activity)
-        input.hint = L.t("Nome Twitch (es. polterguys)")
+        input.hint = L.t("Nome su ${Auth.platformLabel} (es. polterguys)")
         input.isSingleLine = true
         if (login != null) {
             input.setText(login)
@@ -2207,7 +2207,6 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         val checks = PERMS.map { (key, label) ->
             val cb = CheckBox(activity)
             cb.text = label
-            // L'anteprima con audio arriva nella prossima fase, ma si può già concedere.
             // «Pausa e muto» e «Interfono» mai impostati valgono come «Diretta» (lo stesso fa il server)
             cb.isChecked = when {
                 login == null -> key == "scenes" || key == "chat" || key == "audio"
@@ -2220,19 +2219,20 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         val scroll = ScrollView(activity)
         scroll.addView(box)
         val b = AlertDialog.Builder(activity)
-            .setTitle(if (login == null) "Nuovo regista" else L.t("Permessi di $login"))
+            .setTitle(if (login == null) L.t("Nuovo regista") else L.t("Permessi di $login"))
             .setView(scroll)
             .setPositiveButton(L.t("Salva")) { _, _ ->
                 val l = input.text.toString().trim().removePrefix("@").lowercase()
-                if (!l.matches(Regex("[a-z0-9_]{2,25}"))) {
-                    toast(L.t("Nome Twitch non valido."))
+                if (!l.matches(Regex("[a-z0-9_.-]{2,40}"))) {
+                    toast(L.t("Nome ${Auth.platformLabel} non valido."))
                     return@setPositiveButton
                 }
                 if (l == Auth.login) {
                     toast(L.t("Il tuo canale lo comandi già tu."))
                     return@setPositiveButton
                 }
-                val p = JSONObject()
+                // si parte da quelli che ha già: i permessi che questa versione non conosce non si perdono
+                val p = JSONObject(current.toString())
                 for ((key, cb) in checks) p.put(key, cb.isChecked)
                 saveMember(l, p)
             }
@@ -2266,7 +2266,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
                 false
             }
             main.post {
-                toast(if (ok) L.t("Fatto: $login ora può fare regia (gli basta entrare nell'app con il suo Twitch).") else L.t("Salvataggio non riuscito."))
+                toast(if (ok) L.t("Fatto: $login ora può fare regia (gli basta entrare nell'app con il suo account ${Auth.platformLabel}).") else L.t("Salvataggio non riuscito."))
             }
         }.start()
     }
@@ -2294,7 +2294,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
             } catch (_: Exception) {
                 false
             }
-            main.post { toast(if (ok) "$login rimosso." else L.t("Rimozione non riuscita.")) }
+            main.post { toast(if (ok) L.t("$login rimosso.") else L.t("Rimozione non riuscita.")) }
         }.start()
     }
 

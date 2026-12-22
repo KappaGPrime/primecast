@@ -1,4 +1,5 @@
 #include "i18n.hpp"
+#include "safe_file.hpp"
 #include "assistant.hpp"
 #include <QDialog>
 #include "twitch.hpp"
@@ -273,9 +274,7 @@ static void saveSettings()
 	QJsonObject o;
 	o["enabled"] = d->enabled;
 	o["gamePopup"] = d->gamePopup;
-	QFile f(settingsPath());
-	if (f.open(QIODevice::WriteOnly | QIODevice::Truncate))
-		f.write(QJsonDocument(o).toJson());
+	pbSaveFile(settingsPath(), QJsonDocument(o).toJson());
 }
 
 bool Assistant::gamePopup() const

@@ -44,6 +44,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     companion object {
+        private var crashGuard = false
         private const val LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"
     }
 
@@ -145,18 +146,21 @@ class MainActivity : AppCompatActivity() {
         // Se l'app si chiude per un errore: si salva il motivo, e alla riapertura si riparte
         // dalla pagina «Invia al PC» in verticale (così non resta bloccata) e lo si mostra.
         val crashPrefs = getSharedPreferences("crash", MODE_PRIVATE)
+        val app = applicationContext
         val previous = Thread.getDefaultUncaughtExceptionHandler()
-        Thread.setDefaultUncaughtExceptionHandler { t, e ->
+        // una volta sola (prima a ogni rotazione se ne aggiungeva uno, e la schermata vecchia restava in memoria)
+        if (!crashGuard) Thread.setDefaultUncaughtExceptionHandler { t, e ->
             try {
                 val sw = java.io.StringWriter()
                 e.printStackTrace(java.io.PrintWriter(sw))
                 crashPrefs.edit().putString("last", sw.toString().take(6000)).commit()
-                getSharedPreferences("settings", MODE_PRIVATE).edit().putString("page", "home").commit()
-                getSharedPreferences("live", MODE_PRIVATE).edit().putBoolean("landscape", false).commit()
+                app.getSharedPreferences("settings", MODE_PRIVATE).edit().putString("page", "home").commit()
+                app.getSharedPreferences("live", MODE_PRIVATE).edit().putBoolean("landscape", false).commit()
             } catch (_: Throwable) {
             }
             previous?.uncaughtException(t, e)
         }
+        crashGuard = true
         Auth.init(this)
         Demo.init(this)
         setContentView(R.layout.activity_main)
@@ -446,8 +450,8 @@ class MainActivity : AppCompatActivity() {
             .setTitle(Auth.displayName)
             // Esci in verde; Elimina in rosso, separato e sempre con conferma
             .setItems(arrayOf(
-                colored("Esci dall'account", android.graphics.Color.parseColor("#3CDC8C")),
-                colored("Elimina account", ContextCompat.getColor(this, R.color.pb_live)),
+                colored(L.t("Esci dall'account"), android.graphics.Color.parseColor("#3CDC8C")),
+                colored(L.t("Elimina account"), ContextCompat.getColor(this, R.color.pb_live)),
                 L.t("Informativa sulla privacy"),
                 L.t("Termini di servizio"),
                 L.t("Licenze open source"),

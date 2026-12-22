@@ -1,4 +1,5 @@
 #include "auth.hpp"
+#include "safe_file.hpp"
 #include "twitch_web.hpp"
 #include "twitch.hpp"
 #include "config.hpp"
@@ -165,9 +166,7 @@ void Auth::save()
 		o["p_expires_at"] = (double)pExpiresAt;
 		o["p_channel"] = pChannel;
 	}
-	QFile f(configFile("session.dat"));
-	if (f.open(QIODevice::WriteOnly | QIODevice::Truncate))
-		f.write(protect(QJsonDocument(o).toJson(QJsonDocument::Compact)));
+	pbSaveFile(configFile("session.dat"), protect(QJsonDocument(o).toJson(QJsonDocument::Compact)));
 }
 
 void Auth::clear()
@@ -229,6 +228,9 @@ QString Auth::platformChannelId()
 
 QString Auth::platformAccessToken()
 {
+	// Un rinnovo alla volta: Kick cambia il codice di rinnovo a ogni uso, due insieme lo bruciavano
+	static std::mutex renew;
+	std::lock_guard<std::mutex> one(renew);
 	QString p, currentRefresh;
 	{
 		std::lock_guard<std::mutex> lock(mutex);

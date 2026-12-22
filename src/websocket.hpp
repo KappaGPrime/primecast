@@ -110,20 +110,12 @@ public:
 
 	bool send(const std::string &text)
 	{
-		std::lock_guard<std::mutex> lock(mutex);
-		if (!socket || aborted)
-			return false;
-		return WinHttpWebSocketSend(socket, WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE, (PVOID)text.data(),
-					    (DWORD)text.size()) == NO_ERROR;
+		return sendAs(WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE, text.data(), text.size());
 	}
 
 	bool sendBinary(const void *data, size_t len)
 	{
-		std::lock_guard<std::mutex> lock(mutex);
-		if (!socket || aborted)
-			return false;
-		return WinHttpWebSocketSend(socket, WINHTTP_WEB_SOCKET_BINARY_MESSAGE_BUFFER_TYPE, (PVOID)data, (DWORD)len) ==
-		       NO_ERROR;
+		return sendAs(WINHTTP_WEB_SOCKET_BINARY_MESSAGE_BUFFER_TYPE, data, len);
 	}
 
 	// Bloccante: un messaggio di testo intero. False se il collegamento si è chiuso.
@@ -173,6 +165,19 @@ public:
 	}
 
 private:
+	// Un invio alla volta (sendMutex); «mutex» si tiene solo un attimo, così abort() può annullare un invio
+	// bloccato dalla rete invece di aspettarlo
+	bool sendAs(WINHTTP_WEB_SOCKET_BUFFER_TYPE type, const void *data, size_t len)
+	{
+		std::lock_guard<std::mutex> one(sendMutex);
+		HINTERNET s;
+		{
+			std::lock_guard<std::mutex> lock(mutex);
+			s = aborted ? nullptr : socket;
+		}
+		return s && WinHttpWebSocketSend(s, type, (PVOID)data, (DWORD)len) == NO_ERROR;
+	}
+
 	bool keep(HINTERNET &slot, HINTERNET h)
 	{
 		std::lock_guard<std::mutex> lock(mutex);
@@ -207,6 +212,7 @@ private:
 	HINTERNET socket = nullptr;
 	bool aborted = false;
 	std::mutex mutex;
+	std::mutex sendMutex;
 };
 #else
 class WebSocket {

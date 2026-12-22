@@ -41,7 +41,6 @@ public:
 	void passToPhone(const QString &id); // il telefono parte e poi chiude OBS da solo
 	void sendRaw(const QJsonObject &o);
 	void announceIntercom(bool force);
-	void sendBinary(const QByteArray &data);
 
 signals:
 	void statusChanged();

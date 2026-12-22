@@ -1,4 +1,5 @@
 #include "i18n.hpp"
+#include "safe_file.hpp"
 #include "vod_cloud.hpp"
 
 #include "auth.hpp"
@@ -93,9 +94,7 @@ QJsonObject loadAll()
 }
 void saveAll(const QJsonObject &o)
 {
-	QFile f(file());
-	if (f.open(QIODevice::WriteOnly | QIODevice::Truncate))
-		f.write(crypt(QJsonDocument(o).toJson(QJsonDocument::Compact), true));
+	pbSaveFile(file(), crypt(QJsonDocument(o).toJson(QJsonDocument::Compact), true));
 }
 
 bool isGoogle(const QString &s)
@@ -200,9 +199,7 @@ void resumeSet(const QString &path, const QJsonObject &v)
 		all.remove(path);
 	else
 		all[path] = v;
-	QFile f(resumeFile());
-	if (f.open(QIODevice::WriteOnly | QIODevice::Truncate))
-		f.write(crypt(QJsonDocument(all).toJson(QJsonDocument::Compact), true));
+	pbSaveFile(resumeFile(), crypt(QJsonDocument(all).toJson(QJsonDocument::Compact), true));
 }
 
 

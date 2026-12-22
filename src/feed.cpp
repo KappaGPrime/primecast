@@ -1,4 +1,5 @@
 #include "i18n.hpp"
+#include "safe_file.hpp"
 #include <QMap>
 #include <QRegularExpression>
 #include "feed.hpp"
@@ -245,14 +246,11 @@ void Feed::save()
 	o["events"] = arr;
 	o["v"] = 4;
 	o["owner"] = owner;
-	QFile f(configFile("feed.json"));
-	if (f.open(QIODevice::WriteOnly | QIODevice::Truncate))
-		f.write(QJsonDocument(o).toJson(QJsonDocument::Compact));
-	QFile t(configFile("se.dat"));
+	pbSaveFile(configFile("feed.json"), QJsonDocument(o).toJson(QJsonDocument::Compact));
 	if (cfg.seToken.isEmpty())
-		t.remove();
-	else if (t.open(QIODevice::WriteOnly | QIODevice::Truncate))
-		t.write(protect(cfg.seToken.toUtf8()));
+		QFile::remove(configFile("se.dat"));
+	else
+		pbSaveFile(configFile("se.dat"), protect(cfg.seToken.toUtf8()));
 }
 
 // Il collegamento a StreamElements è salvato anche nell'account (server nostro), così su ogni PC
@@ -335,8 +333,6 @@ void Feed::syncSeToken()
 					pushSeToken(cfg.seToken);
 				return;
 			}
-			if (remote == cfg.seToken)
-				return;
 			if (remote == cfg.seToken)
 				return;
 			FeedSettings s = cfg;

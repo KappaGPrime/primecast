@@ -21,7 +21,6 @@ import android.webkit.WebView
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 import okhttp3.WebSocket
@@ -175,6 +174,12 @@ object Cassa {
                 val todo = ArrayList(pending)
                 pending.clear()
                 if (ttsReady) todo.forEach { it() }
+                else {
+                    // si riproverà al prossimo avviso; intanto la coda va avanti (i video di YouTube non servono la voce)
+                    try { tts?.shutdown() } catch (_: Exception) {}
+                    tts = null
+                    if (busy && video == null) next()
+                }
             }
         }
     }
@@ -199,7 +204,8 @@ object Cassa {
         val v = try { t.voices?.firstOrNull { it.name == voice } } catch (_: Exception) { null }
         if (v != null) t.voice = v else t.language = Locale.getDefault()
         val params = Bundle().apply { putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, volume / 100f) }
-        t.speak(text, TextToSpeech.QUEUE_FLUSH, params, "pb")
+        // se la voce rifiuta il testo non arriva nessun «finito»: si passa avanti, se no la coda si fermava lì
+        if (t.speak(text, TextToSpeech.QUEUE_FLUSH, params, "pb") != TextToSpeech.SUCCESS) main.post { next() }
     }
 
     // «▶ Prova» nelle impostazioni: legge subito, senza passare dalla coda
@@ -320,7 +326,7 @@ object Cassa {
     }
 
     // ---------------------------------------------------------------- collegamenti (attivi durante la diretta)
-    private val client = OkHttpClient.Builder().readTimeout(0, TimeUnit.MILLISECONDS).pingInterval(25, TimeUnit.SECONDS).build()
+    private val client = Http.base.newBuilder().readTimeout(0, TimeUnit.MILLISECONDS).pingInterval(25, TimeUnit.SECONDS).build()
     private var se: SocketIo? = null
     private var sl: SocketIo? = null
     @Volatile var seOnline = false

@@ -1,4 +1,5 @@
 #include "i18n.hpp"
+#include "safe_file.hpp"
 #include "dock.hpp"
 #include "multistream.hpp"
 #include "pc_sync.hpp"
@@ -989,9 +990,7 @@ void PrimeCastDock::saveBackupSettings()
 	QJsonObject o;
 	o["hours"] = backupHours;
 	o["collections"] = backupState;
-	QFile f(backupSettingsPath());
-	if (f.open(QIODevice::WriteOnly | QIODevice::Truncate))
-		f.write(QJsonDocument(o).toJson());
+	pbSaveFile(backupSettingsPath(), QJsonDocument(o).toJson());
 }
 
 // Ogni tot ore carica la raccolta di scene attuale, solo se è cambiata. Mai durante la diretta o la

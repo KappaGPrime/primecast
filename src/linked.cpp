@@ -1,4 +1,5 @@
 #include "i18n.hpp"
+#include "safe_file.hpp"
 #include "linked.hpp"
 
 #include "auth.hpp"
@@ -61,9 +62,7 @@ void saveLocked()
 		QDir().mkpath(QString::fromUtf8(dir));
 		bfree(dir);
 	}
-	QFile f(file());
-	if (f.open(QIODevice::WriteOnly | QIODevice::Truncate))
-		f.write(QJsonDocument(store).toJson(QJsonDocument::Compact));
+	pbSaveFile(file(), QJsonDocument(store).toJson(QJsonDocument::Compact));
 }
 
 bool isMain(const QString &p)

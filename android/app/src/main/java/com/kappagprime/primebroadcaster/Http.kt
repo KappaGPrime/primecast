@@ -15,7 +15,11 @@ class HttpResult(val status: Int, val body: String) {
 // Richieste HTTP semplici e bloccanti: da usare solo fuori dal thread dell'interfaccia.
 // Con OkHttp: il metodo PATCH (titolo e categoria su Twitch) con HttpURLConnection non esiste.
 object Http {
-    private val client = OkHttpClient.Builder()
+    // Base unica: tutti i collegamenti dell'app usano gli stessi thread e la stessa memoria (prima ogni parte
+    // dell'app se ne creava una copia intera)
+    val base = OkHttpClient()
+
+    private val client = base.newBuilder()
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
         .build()

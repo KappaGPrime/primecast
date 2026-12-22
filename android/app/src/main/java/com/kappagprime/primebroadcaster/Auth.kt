@@ -130,7 +130,7 @@ object Auth {
         }
         val code = uri.getQueryParameter("code")
         if (code.isNullOrEmpty()) {
-            return uri.getQueryParameter("error_description") ?: "Accesso annullato."
+            return uri.getQueryParameter("error_description") ?: L.t("Accesso annullato.")
         }
         if (verifier.isEmpty()) return L.t("Accesso scaduto: riprova.")
         val body = JSONObject().put("auth_code", code).put("code_verifier", verifier).toString()
@@ -159,7 +159,11 @@ object Auth {
 
     // Token di Kick o YouTube (per diretta, chat, titolo...), rinnovato dal nostro server se scade.
     // Bloccante. Null se l'account non è Kick/YouTube o se va rifatto l'accesso.
-    fun platformToken(): String? {
+    // Un rinnovo alla volta: Kick cambia il codice di rinnovo ogni volta, e due rinnovi insieme lo bruciavano.
+    private val platformLock = Any()
+    fun platformToken(): String? = synchronized(platformLock) { platformTokenNow() }
+
+    private fun platformTokenNow(): String? {
         synchronized(lock) {
             if (platform == Platform.TWITCH) return null
             val access = prefs.getString("p_access", "").orEmpty()
@@ -208,8 +212,13 @@ object Auth {
             } catch (e: Exception) {
                 return null
             }
+            // Si esce dall'account SOLO se il server dice chiaramente che la sessione non vale più. Troppe
+            // richieste (429), server in pausa e altri errori passeggeri: si riprova dopo (prima si usciva da soli,
+            // anche in piena diretta)
             if (res.status in 400..499) {
-                clear()
+                val gone = res.status in listOf(400, 401, 403) && listOf("refresh_token", "Invalid Refresh Token",
+                    "invalid_grant", "session_not_found", "user_not_found").any { res.body.contains(it) }
+                if (gone) clear()
                 return null
             }
             if (!res.ok || !applyTokenResponse(res.body)) return null

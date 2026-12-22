@@ -34,6 +34,7 @@ const std::pair<const char *, const char *> PERMS[] = {
 	{"scenes", "Scene"},          {"audio", "Audio"},       {"sources", "Fonti"},
 	{"chat", "Chat"},             {"stream", "Avvia e termina diretta"},
 	{"pause", "Pausa e muto"},    {"intercom", "Interfono"}, {"record", "Registra"},
+	{"chatmod", "Sospendere e bannare in chat"}, {"preview", "Anteprima"},
 };
 
 const char *STYLE =

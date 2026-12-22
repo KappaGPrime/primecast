@@ -1,4 +1,5 @@
 #include "i18n.hpp"
+#include "safe_file.hpp"
 #include "discord.hpp"
 #include "discord_tracker.hpp"
 
@@ -71,9 +72,7 @@ void saveConfig(const QJsonObject &cfg)
 		os_mkdirs(dir);
 		bfree(dir);
 	}
-	QFile f(configFile());
-	if (f.open(QIODevice::WriteOnly | QIODevice::Truncate))
-		f.write(QJsonDocument(cfg).toJson());
+	pbSaveFile(configFile(), QJsonDocument(cfg).toJson());
 }
 
 namespace {

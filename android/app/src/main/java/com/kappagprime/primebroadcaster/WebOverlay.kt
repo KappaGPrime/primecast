@@ -627,7 +627,7 @@ class WebLayer(private val context: Context, val source: PcSource) {
         null
     }
 
-    private val frameClient = okhttp3.OkHttpClient()
+    private val frameClient = Http.base
 
     private fun detach() {
         try {
