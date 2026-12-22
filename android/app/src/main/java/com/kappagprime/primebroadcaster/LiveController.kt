@@ -875,11 +875,7 @@ class LiveController(
                 .setTitle(L.t("Diretta in corso"))
                 .setItems(arrayOf(L.t("Termina la diretta"), L.t("Passa la diretta al PC (OBS)"))) { _, which ->
                     if (which == 0) {
-                        AlertDialog.Builder(activity)
-                            .setMessage(L.t("Sei sicuro di voler chiudere la live?"))
-                            .setPositiveButton(L.t("Chiudi la live")) { _, _ -> Live.stopLive() }
-                            .setNegativeButton(L.t("Annulla"), null)
-                            .pop()
+                        Live.stopLive() // la scelta nella finestra è già la conferma
                     } else {
                         toast(L.t("Passo la diretta al PC…"))
                         Live.handoffToPc(activity) { err -> toast(err ?: L.t("Diretta passata a OBS.")) }
@@ -896,7 +892,7 @@ class LiveController(
         setEditing(false)
         // Se OBS è già in diretta si può prendere la diretta dal PC (senza fare due dirette insieme)
         go.isEnabled = false
-        ObsLink.request(null, 2500) { _, st, _ ->
+        ObsLink.request(null, 5000) { _, st, _ ->
             go.isEnabled = true
             if (st?.streaming == true) {
                 AlertDialog.Builder(activity)

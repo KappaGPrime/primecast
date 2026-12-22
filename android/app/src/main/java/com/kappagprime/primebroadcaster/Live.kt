@@ -453,6 +453,22 @@ object Live {
         sps?.let { client.connect(url) }
     }
 
+    // true mentre «Prendi dal PC» fa il passaggio da sé (OBS lo chiude lui)
+    private var handoffInCorso = false
+
+    private fun takeOverFromObs() {
+        if (phase != Phase.LIVE || vps == null) return
+        ObsLink.request(null, 8_000) { _, st, _ ->
+            if (st?.streaming != true || phase != Phase.LIVE || vps == null) return@request
+            status = L.t("OBS era in diretta: lo stacco, la diretta passa al telefono.")
+            notifyChanged()
+            ObsLink.command("handoff_to_phone") { ok, err ->
+                status = if (ok) "" else (err ?: L.t("OBS non ha risposto: chiudi la diretta da OBS."))
+                notifyChanged()
+            }
+        }
+    }
+
     private fun onVpsState(connected: Boolean, where: String?) {
         if (vps == null) return
         if (connected) {
@@ -465,6 +481,10 @@ object Live {
                 if (first) {
                     announceLive(true)
                     Intercom.Listener.start(app)
+                    // OBS in diretta sullo stesso canale tiene occupato Twitch (rifiuta il telefono):
+                    // se nessuno sta già facendo il passaggio, il telefono chiede a OBS di staccarsi
+                    if (handoffInCorso) handoffInCorso = false
+                    else main.postDelayed({ takeOverFromObs() }, 1_500)
                 }
                 status = ""
                 main.removeCallbacks(tick)
@@ -859,6 +879,7 @@ object Live {
     // lui) OBS si stacca. Se anche OBS era sulla VPS non c'è nessun buco.
     fun handoffFromPc(ctx: android.content.Context, startLive: () -> Unit, done: (String?) -> Unit) {
         if (AppConfig.vpsLive) {
+            handoffInCorso = true
             startLive()
             val until = System.currentTimeMillis() + 25_000
             fun waitOnAir() {
@@ -871,8 +892,10 @@ object Live {
                     }, 3_000)
                     return
                 }
-                if (System.currentTimeMillis() > until || phase == Phase.PREVIEW || phase == Phase.OFF)
+                if (System.currentTimeMillis() > until || phase == Phase.PREVIEW || phase == Phase.OFF) {
+                    handoffInCorso = false
                     return done(L.t("Il telefono non è partito: la diretta resta su OBS."))
+                }
                 main.postDelayed({ waitOnAir() }, 500)
             }
             waitOnAir()
