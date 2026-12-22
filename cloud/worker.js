@@ -1,5 +1,5 @@
 import { CHAT_HTML } from './chat.js';
-import { PRIVACY_HTML, DELETE_HTML } from './privacy.js';
+import { PRIVACY_HTML, DELETE_HTML, TERMS_HTML } from './privacy.js';
 import { YT_PLAYER_HTML } from './yt_player.js';
 import { loginRoute, kickRefresh, cleanLogins } from './login.js';
 import { kickRoute, ensureKickSubscriptions, KickRoom } from './kick.js';
@@ -472,6 +472,9 @@ export default {
 		// Come eliminare l'account (pagina pubblica: la chiede il Play Store nella sicurezza dei dati)
 		if (parts[1] === 'elimina-account')
 			return new Response(withI18n(DELETE_HTML), { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+		// Termini di servizio (pagina pubblica, collegata dall'app, dal plugin e dall'informativa)
+		if (parts[1] === 'termini')
+			return new Response(withI18n(TERMS_HTML), { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
 		// Lettore di YouTube per i video mandati con le donazioni («Alert dalla cassa» dell'app).
 		// Il video si vede sempre (regole di YouTube): l'app lo mostra in un riquadro di almeno 200×200.
 		//   GET /v1/yt?v=<id>&t=<secondi>

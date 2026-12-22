@@ -36,6 +36,7 @@ ${STYLE}
 <li><b>File e servizi collegati.</b> I file che carichi (per esempio immagini e video delle scene) restano nel tuo spazio finché non li cancelli. Se colleghi Google Drive, YouTube, Dropbox o StreamElements, conserviamo sul server il codice che serve a rinnovare l’accesso, associato al tuo account, finché non scolleghi il servizio o cancelli l’account.</li>
 <li><b>Segnalazioni dei problemi.</b> Se l’app o il plugin si chiudono per errore, o se un passaggio della diretta non riesce, ci arriva una segnalazione con il dettaglio tecnico, l’ora dei passaggi, la versione, il modello del telefono e la versione di Android; per il plugin anche il registro di OBS, che può contenere percorsi dei file del tuo PC. Servono solo a correggere i problemi.</li>
 <li><b>Dati d’uso tecnici.</b> Registriamo i giorni in cui un account usa l’app o il plugin, la durata e la quantità di dati dei collegamenti alla regia e al ponte, e se sei in diretta in quel momento. Sul server delle dirette restano registri tecnici dei collegamenti (orari e indirizzi IP), senza le chiavi. Servono a far funzionare il servizio, a capire quanto è usato e a prevenire abusi.</li>
+<li><b>Alert dalla cassa (facoltativo).</b> I testi degli avvisi (nome, cifra, messaggio di chi dona) vengono letti a voce dal telefono con le voci installate sul telefono. Il codice di Streamlabs, se lo colleghi, resta solo sul telefono. I video di YouTube mandati con le donazioni si vedono tramite il lettore ufficiale di YouTube, che segue le regole di Google.</li>
 <li><b>Posizione (facoltativo).</b> Solo se metti in una scena il widget della velocità, l’app usa il GPS del telefono per calcolarla. La posizione resta sul telefono e non arriva mai a noi: nella diretta compare solo il numero dei km/h.</li>
 <li><b>Assistente per OBS (facoltativo).</b> Usa la tua chiave di Anthropic, salvata solo sul tuo PC: domande e informazioni sulle impostazioni di OBS vanno direttamente da te ad Anthropic.</li>
 </ul>
@@ -53,7 +54,7 @@ ${STYLE}
 </ul>
 
 <h2>Con chi condividiamo i dati</h2>
-<p>Con nessuno a scopo commerciale. Ci aiutano a far funzionare il servizio questi fornitori, che trattano i dati per nostro conto: Supabase (account e dati di collegamento), Cloudflare (server, ponte e spazio file), GameHosting (server delle dirette IRL e dei passaggi). Le piattaforme che scegli tu (Twitch, Kick, YouTube/Google) e i servizi che colleghi (Google Drive, Dropbox, StreamElements, Anthropic) ricevono i dati necessari secondo le loro informative. Alcuni fornitori possono trattare i dati anche fuori dall’Unione Europea, con le garanzie previste dal GDPR (clausole contrattuali standard).</p>
+<p>Con nessuno a scopo commerciale. Ci aiutano a far funzionare il servizio questi fornitori, che trattano i dati per nostro conto: Supabase (account e dati di collegamento), Cloudflare (server, ponte e spazio file), GameHosting (server delle dirette IRL e dei passaggi). Le piattaforme che scegli tu (Twitch, Kick, YouTube/Google) e i servizi che colleghi (Google Drive, Dropbox, StreamElements, Streamlabs, Anthropic) ricevono i dati necessari secondo le loro informative. Alcuni fornitori possono trattare i dati anche fuori dall’Unione Europea, con le garanzie previste dal GDPR (clausole contrattuali standard).</p>
 
 <h2>Per quanto tempo</h2>
 <ul>
@@ -71,10 +72,16 @@ ${STYLE}
 <p>Puoi chiedere in qualsiasi momento di accedere ai tuoi dati, correggerli, cancellarli, limitarne l’uso, riceverli in un formato leggibile o opporti al trattamento: scrivi a ${contact} e rispondiamo entro 30 giorni. Puoi anche proporre reclamo al <a href="https://www.garanteprivacy.it">Garante per la protezione dei dati personali</a>.</p>
 
 <h2>Minori</h2>
-<p>L’app non è pensata per chi ha meno di 14 anni. Le piattaforme di streaming hanno i loro limiti di età, che valgono anche qui.</p>
+<p>L’app è pensata per chi ha almeno 18 anni e non è rivolta ai minori. Se scopriamo che un account è di un minore senza il consenso di chi ne ha la responsabilità, lo cancelliamo. Le piattaforme di streaming hanno i loro limiti di età, che valgono anche qui.</p>
 
 <h2>Sicurezza</h2>
 <p>Tutte le comunicazioni sono cifrate (HTTPS/WSS; SRT con chiave per le dirette IRL; AES‑GCM tra telefono e PC). I dati di ogni account sono accessibili solo a quell’account; le chiavi di streaming non compaiono nei registri.</p>
+
+<h2>Violazioni dei dati</h2>
+<p>Se dovesse succedere un incidente che mette a rischio i tuoi dati, lo segnaliamo al Garante entro 72 ore come prevede il GDPR e, se il rischio è alto, avvisiamo anche te.</p>
+
+<h2>Termini di servizio</h2>
+<p>L’uso dell’app e del plugin segue anche i <a href="/v1/termini">Termini di servizio</a>.</p>
 
 <h2>Modifiche</h2>
 <p>Se questa informativa cambia, la data in alto viene aggiornata e, per le modifiche importanti, lo segnaliamo nell’app.</p>
@@ -108,4 +115,56 @@ ${STYLE}
 </ul>
 <h2>Cosa resta</h2>
 <p>Niente di collegato a te. Solo i registri tecnici del server delle dirette (senza chiavi) si cancellano da soli entro 14 giorni. I dati che hai sulle piattaforme (Twitch, Kick, YouTube) e sui servizi collegati restano lì: per quelli valgono le loro impostazioni.</p>
+</main></body></html>`;
+
+
+// Termini di servizio (pagina pubblica /v1/termini): regole d'uso, responsabilità, servizi di terzi.
+export const TERMS_HTML = `<!doctype html>
+<html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Prime Broadcaster · Termini di servizio</title>
+${STYLE}
+</head><body><main>
+<h1>Termini di servizio</h1>
+<small>Prime Broadcaster (app per Android e plugin per OBS Studio) · aggiornati il ${UPDATED}</small>
+
+<div class="box"><b>In breve:</b> l’app è gratuita e la usi così com’è. Quello che trasmetti è sotto la tua responsabilità e deve rispettare le leggi e le regole delle piattaforme. Non usare il servizio per fare danni. Puoi smettere di usarlo e cancellare l’account quando vuoi.</div>
+
+<h2>Chi offre il servizio</h2>
+<p>Prime Broadcaster è sviluppato e offerto da ${OWNER}, persona fisica. Contatto: ${contact}. Usando l’app o il plugin accetti questi termini e l’<a href="/v1/privacy">Informativa sulla privacy</a>.</p>
+
+<h2>Chi può usarlo</h2>
+<p>Devi avere almeno 18 anni e un account valido di una piattaforma supportata (Twitch, Kick o YouTube), oppure usare la prova senza account.</p>
+
+<h2>Il servizio</h2>
+<p>Il servizio è gratuito. Permette di andare in diretta dal telefono, inviare video e audio a OBS, gestire la regia, la chat e gli avvisi, e funzioni collegate. Possiamo migliorare, cambiare o togliere funzioni, e sospendere temporaneamente il servizio per manutenzione o problemi tecnici. Se smettiamo di offrire il servizio, lo comunichiamo con un preavviso ragionevole.</p>
+
+<h2>Cosa trasmetti</h2>
+<p>Sei l’unico responsabile di quello che trasmetti, scrivi e carichi (video, audio, musica, immagini, testi). Devi avere i diritti per farlo e rispettare la legge e le regole delle piattaforme che usi, comprese quelle sul diritto d’autore. Le eventuali sanzioni delle piattaforme (avvertimenti, blocchi, ban) dipendono dai loro regolamenti e da quello che trasmetti.</p>
+
+<h2>Cosa non si può fare</h2>
+<ul>
+<li>Usare il servizio per attività illegali, per trasmettere contenuti illeciti o per danneggiare altre persone.</li>
+<li>Sovraccaricare, attaccare o provare a entrare senza permesso nei nostri server o negli account di altri.</li>
+<li>Copiare, modificare, rivendere o distribuire l’app o il servizio, o ricavarne il codice, salvo quanto permesso dalla legge e dalle licenze open source dei singoli componenti.</li>
+<li>Usare la regia, l’interfono o l’accesso dato da un altro streamer oltre i permessi che ti ha dato.</li>
+</ul>
+<p>Se questi termini non vengono rispettati possiamo sospendere o chiudere l’account, avvisandoti quando è possibile.</p>
+
+<h2>Servizi di terzi</h2>
+<p>L’app si collega a servizi di altri (Twitch, Kick, YouTube e Google, StreamElements, Streamlabs, Google Drive, Dropbox, Anthropic). Ognuno ha i suoi termini, che accetti quando li colleghi: per esempio usando le funzioni di YouTube accetti i <a href="https://www.youtube.com/t/terms">Termini di servizio di YouTube</a>. Non siamo responsabili di come funzionano questi servizi, dei loro cambiamenti o delle loro interruzioni.</p>
+
+<h2>Responsabilità</h2>
+<p>Il servizio è offerto gratis e «così com’è». Facciamo il possibile perché funzioni bene, ma le dirette dipendono anche dalla rete, dai dispositivi e dalle piattaforme: non possiamo garantire che non ci siano mai interruzioni, cali di qualità, errori o perdita di file. Tieni sempre una copia dei file importanti. Nei limiti consentiti dalla legge non rispondiamo di danni indiretti, come mancati guadagni o donazioni perse per un’interruzione. Questo non limita la nostra responsabilità nei casi in cui la legge non permette di limitarla (dolo, colpa grave, danni alla persona) né i diritti che la legge riconosce ai consumatori.</p>
+
+<h2>Proprietà</h2>
+<p>Il nome Prime Broadcaster, il logo, l’app e il codice dell’app e dei server appartengono a ${OWNER}. Il plugin per OBS è distribuito con licenza GNU GPL versione 2, come richiesto da OBS Studio. I componenti open source usati sono elencati nell’app, alla voce «Licenze open source». OBS Studio, Twitch, YouTube, Kick, StreamElements e Streamlabs sono marchi dei rispettivi proprietari: Prime Broadcaster non è affiliato a loro né approvato da loro.</p>
+
+<h2>Cancellare l’account</h2>
+<p>Puoi smettere di usare il servizio e cancellare l’account in qualsiasi momento: vedi <a href="/v1/elimina-account">come eliminare l’account</a>.</p>
+
+<h2>Modifiche ai termini</h2>
+<p>Se questi termini cambiano, la data in alto viene aggiornata e, per le modifiche importanti, lo segnaliamo nell’app prima che valgano.</p>
+
+<h2>Legge applicabile</h2>
+<p>Valgono la legge italiana e le norme a tutela dei consumatori. Per qualsiasi problema scrivici prima a ${contact}: cerchiamo sempre di risolverlo insieme. Se sei un consumatore, resta competente il giudice del luogo in cui risiedi.</p>
 </main></body></html>`;

@@ -27,6 +27,9 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include <QMenu>
 #include <QIcon>
 #include <QAction>
+#include <QDesktopServices>
+#include <QUrl>
+#include "config.hpp"
 #include "help.hpp"
 #include "missing_files.hpp"
 #include "vod.hpp"
@@ -377,6 +380,14 @@ bool obs_module_load(void)
 				 [main]() { reports::openDialog(main); });
 		QObject::connect(menu->addAction(TR("Come funziona")), &QAction::triggered,
 				 [main]() { pbhelp::open(main); });
+		// Informativa sulla privacy e termini di servizio (pagine pubbliche)
+		menu->addSeparator();
+		QObject::connect(menu->addAction(TR("Informativa sulla privacy")), &QAction::triggered, []() {
+			QDesktopServices::openUrl(QUrl(PRIMECAST_FILES_URL "/v1/privacy"));
+		});
+		QObject::connect(menu->addAction(TR("Termini di servizio")), &QAction::triggered, []() {
+			QDesktopServices::openUrl(QUrl(PRIMECAST_FILES_URL "/v1/termini"));
+		});
 		action->setMenu(menu);
 		action->setIcon(pbLogoIcon());
 	}

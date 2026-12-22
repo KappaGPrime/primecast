@@ -315,6 +315,13 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.welcomeTwitch).setOnClickListener { startLogin(Platform.TWITCH) }
         findViewById<View>(R.id.welcomeKick).setOnClickListener { startLogin(Platform.KICK) }
         findViewById<View>(R.id.welcomeYoutube).setOnClickListener { startLogin(Platform.YOUTUBE) }
+        // Entrando si accettano Termini di servizio e Informativa sulla privacy (link toccabili)
+        findViewById<TextView>(R.id.welcomeLegal).apply {
+            text = android.text.Html.fromHtml(L.t("Entrando accetti i <a href=\"${Config.FILES_URL}/v1/termini\">Termini di servizio</a> e l'<a href=\"${Config.FILES_URL}/v1/privacy\">Informativa sulla privacy</a>."),
+                android.text.Html.FROM_HTML_MODE_LEGACY)
+            setLinkTextColor(0xFFFFC83D.toInt())
+            movementMethod = android.text.method.LinkMovementMethod.getInstance()
+        }
         // Prova senza account: regia e diretta di esempio, senza Twitch
         findViewById<View>(R.id.welcomeDemo).setOnClickListener {
             Demo.set(this, true)
@@ -441,11 +448,40 @@ class MainActivity : AppCompatActivity() {
             .setItems(arrayOf(
                 colored("Esci dall'account", android.graphics.Color.parseColor("#3CDC8C")),
                 colored("Elimina account", ContextCompat.getColor(this, R.color.pb_live)),
+                L.t("Informativa sulla privacy"),
+                L.t("Termini di servizio"),
+                L.t("Licenze open source"),
             )) { _, i ->
-                if (i == 0) loginButton.performClick() else askAccountDeletion()
+                when (i) {
+                    0 -> loginButton.performClick()
+                    1 -> askAccountDeletion()
+                    2 -> openLink("${Config.FILES_URL}/v1/privacy")
+                    3 -> openLink("${Config.FILES_URL}/v1/termini")
+                    else -> showLicenses()
+                }
             }
             .setNegativeButton(L.t("Chiudi"), null)
             .pop()
+    }
+
+    private fun openLink(url: String) {
+        try { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))) } catch (_: Exception) {}
+    }
+
+    // Licenze dei componenti open source usati dall'app (obbligatorie per Apache, MPL e OFL)
+    private fun showLicenses() {
+        val dlg = androidx.appcompat.app.AppCompatDialog(this, R.style.PB_FullDialog)
+        val web = android.webkit.WebView(this)
+        web.setBackgroundColor(0xFF0A0A0F.toInt())
+        web.webViewClient = object : android.webkit.WebViewClient() {
+            override fun shouldOverrideUrlLoading(v: android.webkit.WebView, r: android.webkit.WebResourceRequest): Boolean {
+                openLink(r.url.toString()); return true
+            }
+        }
+        web.loadUrl("file:///android_asset/licenze.html")
+        dlg.setContentView(web)
+        dlg.setOnDismissListener { web.destroy() }
+        dlg.show()
     }
 
     // Cancellazione dell'account e di tutti i dati, subito, dal server (con conferma).

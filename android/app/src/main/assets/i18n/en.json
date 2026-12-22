@@ -771,5 +771,9 @@
  "1. Premi «Apri Streamlabs» ed entra.\n2. Vai su «API Tokens».\n3. Copia «Your Socket API Token» e incollalo qui sotto.": "1. Tap «Open Streamlabs» and sign in.\n2. Go to «API Tokens».\n3. Copy «Your Socket API Token» and paste it below.",
  "Apri Streamlabs": "Open Streamlabs",
  "Il codice non sembra giusto: copialo tutto.": "The code doesn't look right: copy all of it.",
- "OK": "OK"
+ "OK": "OK",
+ "Informativa sulla privacy": "Privacy policy",
+ "Termini di servizio": "Terms of service",
+ "Licenze open source": "Open source licenses",
+ "Entrando accetti i <a href=\"https://prime-broadcaster-files.killitaly.workers.dev/v1/termini\">Termini di servizio</a> e l'<a href=\"https://prime-broadcaster-files.killitaly.workers.dev/v1/privacy\">Informativa sulla privacy</a>.": "By signing in you accept the <a href=\"https://prime-broadcaster-files.killitaly.workers.dev/v1/termini\">Terms of service</a> and the <a href=\"https://prime-broadcaster-files.killitaly.workers.dev/v1/privacy\">Privacy policy</a>."
 }
