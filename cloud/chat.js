@@ -34,7 +34,7 @@ html,body{margin:0;height:100%;background:#1e2028;color:#e6e7ee;font:12.5px/1.45
 .e{height:28px;vertical-align:middle;margin:-4px 1px}
 .st{display:inline-grid;vertical-align:middle;margin:-4px 1px}
 .st>img{grid-area:1/1;justify-self:center;align-self:center;margin:0}
-.ev{background:#3b2b5c;color:#e3d2ff;margin:6px 12px;padding:7px 10px;border-radius:6px;font-size:12px}.ev:hover{background:#3b2b5c}
+.ev{background:#3a2f14;color:#ffe2a1;margin:6px 12px;padding:7px 10px;border-radius:6px;font-size:12px}.ev:hover{background:#3a2f14}
 .sys{color:#a9abb8;font-style:italic}
 .mention{background:#4a2a2a}
 #more{position:fixed;left:50%;bottom:52px;transform:translateX(-50%);display:none;background:#6d5bd0;color:#fff;border:0;border-radius:16px;padding:6px 14px;font-weight:700;cursor:pointer}

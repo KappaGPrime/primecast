@@ -75,6 +75,14 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
     private val pageScroll: ScrollView? = root.findViewById(R.id.regiaPage)
     private val programBox: android.widget.FrameLayout = root.findViewById(R.id.regiaProgramBox)
     private val previewImage = android.widget.ImageView(activity).apply { scaleType = android.widget.ImageView.ScaleType.FIT_CENTER }
+    // regista senza il permesso «Anteprima»
+    private val noPreview = TextView(activity).apply {
+        text = L.t("Il proprietario non ti ha dato l'anteprima.")
+        textSize = 12.5f
+        setTextColor(0xFFA6A6B5.toInt())
+        gravity = android.view.Gravity.CENTER
+        visibility = View.GONE
+    }
     private var previewAt = 0L
     private var previewAskAt = 0L
 
@@ -255,7 +263,9 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
             renderStatus()
             // anteprima di quello che succede sul PC, anche fuori diretta: si chiede finché la pagina è aperta
             val now = System.currentTimeMillis()
-            if (visible && connected && obsOnline && AppConfig.preview && now - previewAskAt > 4000) {
+            val allowed = channel?.own == true || perms.optBoolean("preview")
+            noPreview.visibility = if (connected && !allowed) View.VISIBLE else View.GONE
+            if (allowed && visible && connected && obsOnline && AppConfig.preview && now - previewAskAt > 4000) {
                 previewAskAt = now
                 socket?.send("{\"t\":\"preview\"}")
             }
@@ -331,6 +341,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         // anteprima del PC sopra il quadro del programma
         programBox.addView(previewImage, 0, android.widget.FrameLayout.LayoutParams(
             android.widget.FrameLayout.LayoutParams.MATCH_PARENT, android.widget.FrameLayout.LayoutParams.MATCH_PARENT))
+        programBox.addView(noPreview, 1, android.widget.FrameLayout.LayoutParams(-1, -1))
         programBox.addView(posOverlay, android.widget.FrameLayout.LayoutParams(
             android.widget.FrameLayout.LayoutParams.MATCH_PARENT, android.widget.FrameLayout.LayoutParams.MATCH_PARENT))
         posOverlay.onPick = { id -> posSelected = id; posOverlay.selected = id; renderPosChips() }
@@ -2223,7 +2234,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
             cb.text = label
             // «Pausa e muto» e «Interfono» mai impostati valgono come «Diretta» (lo stesso fa il server)
             cb.isChecked = when {
-                login == null -> key == "scenes" || key == "chat" || key == "audio"
+                login == null -> key == "scenes" || key == "chat" || key == "audio" || key == "preview"
                 !current.has(key) && (key == "pause" || key == "intercom") -> current.optBoolean("stream")
                 else -> current.optBoolean(key)
             }

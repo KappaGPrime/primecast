@@ -16,6 +16,8 @@ You should have received a copy of the GNU General Public License along
 with this program. If not, see <https://www.gnu.org/licenses/>
 */
 
+#include "settings_window.hpp"
+#include <functional>
 #include "i18n.hpp"
 #include <obs-frontend-api.h>
 #include <obs-module.h>
@@ -348,46 +350,27 @@ bool obs_module_load(void)
 	{
 		auto *action = static_cast<QAction *>(obs_frontend_add_tools_menu_qaction("Prime Broadcaster"));
 		auto *menu = new QMenu(main);
-		QObject::connect(menu->addAction(TR("Apri Prime Broadcaster")), &QAction::triggered, []() {
-			if (dock)
-				dock->showDock();
-		});
-		QObject::connect(menu->addAction(TR("Passaggio telefono / PC")), &QAction::triggered,
-				 [main]() { handoff::settings(main); });
-		// ordine: comunicazione (Discord, Interfono, Assistente), poi strumenti per la live
+		auto item = [menu](const QString &text, std::function<void()> go) {
+			QObject::connect(menu->addAction(text), &QAction::triggered, menu, [go]() { go(); });
+		};
+		// prima quello che si usa in diretta, poi gli extra, in fondo impostazioni e aiuto
+		item(TR("Sono pronto per la diretta?"), [main]() { precheck::showWindow(main); });
+		item(TR("Passaggio telefono ↔ PC"), []() { settingswin::open("passaggio"); });
+		menu->addSeparator();
 #ifdef _WIN32
-		QObject::connect(menu->addAction(TR("Discord (amici in chiamata)")), &QAction::triggered,
-				 [main]() { discord::openPanel(main); });
+		item("Discord", [main]() { discord::openPanel(main); });
 #endif
-		QObject::connect(menu->addAction(TR("Interfono (voce del regista)")), &QAction::triggered,
-				 [main]() { intercom::settings(main); });
-		QObject::connect(menu->addAction(TR("Assistente (aiuto con OBS)")), &QAction::triggered,
-				 [main]() {
-					 QWidget *d = ClaudeDock::window(main);
-					 d->show();
-					 d->raise();
-				 });
-		QObject::connect(menu->addAction(TR("Timer maratona")), &QAction::triggered,
-				 [main]() { Marathon::instance().openWindow(main); });
-		QObject::connect(menu->addAction(TR("Sincronizza webcam e microfono")), &QAction::triggered,
-				 [main]() { pcSyncOpen(main); });
-		QObject::connect(menu->addAction(TR("Controlla se sono pronto per la live")),
-				 &QAction::triggered, [main]() { precheck::showWindow(main); });
-		QObject::connect(menu->addAction(TR("Impostazioni consigliate")), &QAction::triggered,
-				 [main]() { setupwizard::run(main); });
-		menu->addSeparator();
-		QObject::connect(menu->addAction(TR("Segnala un problema")), &QAction::triggered,
-				 [main]() { reports::openDialog(main); });
-		QObject::connect(menu->addAction(TR("Come funziona")), &QAction::triggered,
-				 [main]() { pbhelp::open(main); });
-		// Informativa sulla privacy e termini di servizio (pagine pubbliche)
-		menu->addSeparator();
-		QObject::connect(menu->addAction(TR("Informativa sulla privacy")), &QAction::triggered, []() {
-			QDesktopServices::openUrl(QUrl(PRIMECAST_FILES_URL "/v1/privacy"));
+		item(TR("Timer maratona"), [main]() { Marathon::instance().openWindow(main); });
+		item(TR("Assistente"), [main]() {
+			QWidget *d = ClaudeDock::window(main);
+			d->show();
+			d->raise();
 		});
-		QObject::connect(menu->addAction(TR("Termini di servizio")), &QAction::triggered, []() {
-			QDesktopServices::openUrl(QUrl(PRIMECAST_FILES_URL "/v1/termini"));
-		});
+		item(TR("Sincronizza webcam e microfono"), [main]() { pcSyncOpen(main); });
+		menu->addSeparator();
+		item(TR("Impostazioni…"), []() { settingswin::open(); });
+		item(TR("Come funziona"), [main]() { pbhelp::open(main); });
+		item(TR("Segnala un problema"), [main]() { reports::openDialog(main); });
 		action->setMenu(menu);
 		action->setIcon(pbLogoIcon());
 	}

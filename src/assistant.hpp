@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QJsonArray>
 #include <QObject>
 #include <QString>
 #include <QStringList>
@@ -29,8 +30,10 @@ public:
 	bool gamePopup() const;
 	void setGamePopup(bool on);
 
-	// Controllo delle fonti principali (anche a richiesta dal pannello).
+	// Apre «Sono pronto per la diretta?» (precheck.cpp).
 	void showCheck();
+	// I controlli sulle fonti in onda, per quella finestra e per la regia.
+	QJsonArray sourceChecks();
 
 	// Messaggio breve (es. conferma di un comando vocale).
 	void toast(const QString &text);

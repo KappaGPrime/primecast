@@ -1,3 +1,7 @@
+#include "settings_window.hpp"
+#include <QPointer>
+#include <functional>
+#include <memory>
 #include "i18n.hpp"
 #include "close_button.hpp"
 #include <memory>
@@ -138,7 +142,7 @@ FeedDock::FeedDock(QWidget *parent) : QWidget(parent)
 	setStyleSheet("#pbFeed { background: #1f2129; }"
 		      "#pbFeed QLabel { color: #e6e7ee; }"
 		      "#pbCard { background: transparent; border: 0; border-bottom: 1px solid #262833; }"
-		      "#pbBig { background: #221d33; border: 0; border-bottom: 1px solid #262833; border-left: 3px solid #ffc83d; }"
+		      "#pbBig { background: #2b2614; border: 0; border-bottom: 1px solid #262833; border-left: 3px solid #ffc83d; }"
 		      "#pbStats { background: transparent; } #pbStat { background: transparent; } #pbSep { background: #3a3d4a; }");
 	auto *root = new QVBoxLayout(this);
 	root->setContentsMargins(0, 0, 0, 0);
@@ -321,8 +325,8 @@ FeedDock::FeedDock(QWidget *parent) : QWidget(parent)
 	auto *settings = new QPushButton(L("Feed.Settings"), this);
 	settings->setCursor(Qt::PointingHandCursor);
 	settings->setStyleSheet(
-		"QPushButton { color: #b9a3ff; background: transparent; border: none; font-weight: bold; }"
-		"QPushButton:hover { color: #d6c9ff; }");
+		"QPushButton { color: #FFC83D; background: transparent; border: none; font-weight: bold; }"
+		"QPushButton:hover { color: #FFD666; }");
 	foot->addWidget(footer, 1);
 	foot->addWidget(settings);
 
@@ -614,71 +618,80 @@ bool FeedDock::eventFilter(QObject *obj, QEvent *event)
 	return QWidget::eventFilter(obj, event);
 }
 
-void FeedDock::openSettings()
+QWidget *FeedDock::settingsPage()
 {
 	FeedSettings s = Feed::instance().settings();
-	QDialog dlg(this);
-	dlg.setWindowTitle(L("Feed.Settings"));
-	auto *form = new QFormLayout(&dlg);
+	auto *dlg = new QWidget();
+	dlg->setObjectName("page");
+	auto *form = new QFormLayout(dlg);
+	form->setContentsMargins(0, 0, 0, 0);
+	form->setVerticalSpacing(9);
 	QList<QPair<QString, QCheckBox *>> types;
 	for (const Kind &k : KINDS) {
-		auto *c = new QCheckBox(L(k.label), &dlg);
+		auto *c = new QCheckBox(L(k.label), dlg);
 		c->setChecked(!s.hidden.contains(k.id));
 		types << qMakePair(QString(k.id), c);
 		form->addRow(types.size() == 1 ? L("Feed.Show") : QString(), c);
 	}
-	auto *minBits = new QSpinBox(&dlg);
+	auto *minBits = new QSpinBox(dlg);
 	minBits->setRange(1, 1000000);
 	minBits->setValue(s.minBits);
 	form->addRow(L("Feed.MinBits"), minBits);
-	auto *minRaid = new QSpinBox(&dlg);
+	auto *minRaid = new QSpinBox(dlg);
 	minRaid->setRange(1, 100000);
 	minRaid->setValue(s.minRaid);
 	form->addRow(L("Feed.MinRaid"), minRaid);
-	auto *minTip = new QDoubleSpinBox(&dlg);
+	auto *minTip = new QDoubleSpinBox(dlg);
 	minTip->setRange(0, 100000);
 	minTip->setValue(s.minTip);
 	form->addRow(L("Feed.MinTip"), minTip);
-	auto *highlight = new QDoubleSpinBox(&dlg);
+	auto *highlight = new QDoubleSpinBox(dlg);
 	highlight->setRange(0.5, 100000);
 	highlight->setValue(s.highlight);
 	form->addRow(L("Feed.Highlight"), highlight);
-	auto *bots = new QCheckBox(L("Feed.HideBots"), &dlg);
+	auto *bots = new QCheckBox(L("Feed.HideBots"), dlg);
 	bots->setChecked(s.hideBots);
 	form->addRow(QString(), bots);
-	auto *group = new QCheckBox(L("Feed.GroupGifts"), &dlg);
+	auto *group = new QCheckBox(L("Feed.GroupGifts"), dlg);
 	group->setChecked(s.groupGifts);
 	form->addRow(QString(), group);
-	auto *head = new QCheckBox(L("Feed.ShowHeader"), &dlg);
+	auto *head = new QCheckBox(L("Feed.ShowHeader"), dlg);
 	head->setChecked(s.showHeader);
 	form->addRow(L("Feed.Top"), head);
-	auto *count = new QCheckBox(L("Feed.ShowCounters"), &dlg);
+	auto *count = new QCheckBox(L("Feed.ShowCounters"), dlg);
 	count->setChecked(s.showCounters);
 	form->addRow(QString(), count);
-	auto *phone = new QCheckBox(L("Feed.OnPhone"), &dlg);
+	auto *phone = new QCheckBox(L("Feed.OnPhone"), dlg);
 	phone->setChecked(s.onPhone);
 	form->addRow(QString(), phone);
 
 	// StreamElements: donazioni in euro e avvisi da rimandare
 	auto *seRow = new QHBoxLayout();
-	auto *seState = new QLabel(s.seToken.isEmpty() ? L("Feed.SeOff") : L("Feed.SeOn"), &dlg);
-	auto *seButton = new QPushButton(s.seToken.isEmpty() ? L("Feed.SeConnect") : L("Feed.SeDisconnect"), &dlg);
+	auto *seState = new QLabel(s.seToken.isEmpty() ? L("Feed.SeOff") : L("Feed.SeOn"), dlg);
+	auto *seButton = new QPushButton(s.seToken.isEmpty() ? L("Feed.SeConnect") : L("Feed.SeDisconnect"), dlg);
 	seRow->addWidget(seState, 1);
 	seRow->addWidget(seButton);
 	form->addRow("StreamElements", seRow);
-	QString token = s.seToken;
+	struct Se {
+		QString token;
+		bool fresh = false;
+	};
+	auto se = std::make_shared<Se>();
+	se->token = s.seToken;
+	auto apply = std::make_shared<std::function<void()>>(); // salva tutto (scritto in fondo)
 	// Dopo «Scollega» si esce davvero da StreamElements (e da Twitch nella finestra di OBS), così
 	// «Collega» fa scegliere l'account invece di riprendere da solo quello di prima.
-	bool fresh = token.isEmpty();
-	connect(seButton, &QPushButton::clicked, &dlg, [&]() {
-		if (!token.isEmpty()) {
-			token.clear();
-			fresh = true;
+	se->fresh = se->token.isEmpty();
+	connect(seButton, &QPushButton::clicked, dlg, [dlg, se, seState, seButton, apply]() {
+		if (!se->token.isEmpty()) {
+			se->token.clear();
+			se->fresh = true;
+			(*apply)();
 			seState->setText(L("Feed.SeOff"));
 			seButton->setText(L("Feed.SeConnect"));
 			return;
 		}
-		if (fresh)
+		if (se->fresh)
 			twitchweb::clearCookies({"https://streamelements.com", "https://www.streamelements.com",
 						 "https://api.streamelements.com", "https://www.twitch.tv",
 						 "https://twitch.tv", "https://id.twitch.tv",
@@ -711,7 +724,7 @@ var k=Object.keys(found);if(k.length)document.title='PBTOKEN:'+k.join('|');
 		QString gotName;
 		QEventLoop loop;
 		QString script = QString::fromUtf8(SCRIPT);
-		if (fresh)
+		if (se->fresh)
 			script = QString::fromUtf8(LOGOUT) + script;
 		QDialog *web = twitchweb::openWithScript(
 			"https://streamelements.com/dashboard", "StreamElements", script,
@@ -736,68 +749,84 @@ var k=Object.keys(found);if(k.length)document.title='PBTOKEN:'+k.join('|');
 				return false;
 			},
 			[&loop](bool) { loop.quit(); });
+		QPointer<QWidget> alive(dlg);
 		if (web) {
 			web->setWindowModality(Qt::ApplicationModal);
 			web->show();
 			loop.exec();
 		}
+		if (!alive)
+			return; // la finestra è stata chiusa intanto
 		if (got.isEmpty()) {
 			// Riserva: incollare il codice a mano
-			if (QMessageBox::question(&dlg, "StreamElements", L("Feed.SeAutoFailed")) != QMessageBox::Yes)
+			if (QMessageBox::question(dlg, "StreamElements", L("Feed.SeAutoFailed")) != QMessageBox::Yes)
 				return;
 			twitchweb::open("https://streamelements.com/dashboard/account/channels", "StreamElements",
 					QString());
 			bool ok = false;
-			QString t = QInputDialog::getText(&dlg, "StreamElements", L("Feed.SePaste"),
+			QString t = QInputDialog::getText(dlg, "StreamElements", L("Feed.SePaste"),
 							  QLineEdit::Password, QString(), &ok)
 					    .trimmed();
 			twitchweb::close();
 			if (ok && t.count('.') == 2)
 				got = t;
 			else if (ok)
-				QMessageBox::warning(&dlg, "StreamElements", L("Feed.SeBadToken"));
+				QMessageBox::warning(dlg, "StreamElements", L("Feed.SeBadToken"));
 		}
 		if (!got.isEmpty() && !gotName.isEmpty()) {
 			// Si mostra l'account trovato: se non è quello giusto si ricomincia scegliendone un altro
-			QMessageBox box(&dlg);
+			QMessageBox box(dlg);
 			box.setWindowTitle("StreamElements");
 			box.setText(L("Feed.SeConfirm").arg(gotName));
 			QPushButton *yes = box.addButton(L("Feed.SeUseThis"), QMessageBox::AcceptRole);
 			box.addButton(L("Feed.SeOther"), QMessageBox::RejectRole);
 			box.exec();
 			if (box.clickedButton() != yes) {
-				fresh = true;
+				se->fresh = true;
 				QTimer::singleShot(0, seButton, &QPushButton::click);
 				return;
 			}
 		}
 		if (!got.isEmpty()) {
-			fresh = false;
-			token = got;
+			se->fresh = false;
+			se->token = got;
+			(*apply)();
 			seState->setText(L("Feed.SeOn"));
 			seButton->setText(L("Feed.SeDisconnect"));
 		}
 	});
 
-	auto *buttons = new QDialogButtonBox(QDialogButtonBox::Save | QDialogButtonBox::Cancel, &dlg);
-	form->addRow(buttons);
-	connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
-	connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
-	if (dlg.exec() != QDialog::Accepted)
-		return;
-	s.hidden.clear();
+	*apply = [types, minBits, minRaid, minTip, highlight, bots, group, head, count, phone, se]() {
+		FeedSettings n = Feed::instance().settings();
+		n.hidden.clear();
+		for (const auto &p : types)
+			if (!p.second->isChecked())
+				n.hidden << p.first;
+		n.minBits = minBits->value();
+		n.minRaid = minRaid->value();
+		n.minTip = minTip->value();
+		n.highlight = highlight->value();
+		n.hideBots = bots->isChecked();
+		n.groupGifts = group->isChecked();
+		n.showHeader = head->isChecked();
+		n.showCounters = count->isChecked();
+		n.onPhone = phone->isChecked();
+		n.seToken = se->token;
+		Feed::instance().setSettings(n);
+	};
+	auto now = [apply]() { (*apply)(); };
 	for (const auto &p : types)
-		if (!p.second->isChecked())
-			s.hidden << p.first;
-	s.minBits = minBits->value();
-	s.minRaid = minRaid->value();
-	s.minTip = minTip->value();
-	s.highlight = highlight->value();
-	s.hideBots = bots->isChecked();
-	s.groupGifts = group->isChecked();
-	s.showHeader = head->isChecked();
-	s.showCounters = count->isChecked();
-	s.onPhone = phone->isChecked();
-	s.seToken = token;
-	Feed::instance().setSettings(s);
+		connect(p.second, &QCheckBox::toggled, dlg, now);
+	for (QCheckBox *c : {bots, group, head, count, phone})
+		connect(c, &QCheckBox::toggled, dlg, now);
+	for (QSpinBox *b : {minBits, minRaid})
+		connect(b, &QSpinBox::editingFinished, dlg, now);
+	for (QDoubleSpinBox *b : {minTip, highlight})
+		connect(b, &QDoubleSpinBox::editingFinished, dlg, now);
+	return dlg;
+}
+
+void FeedDock::openSettings()
+{
+	settingswin::open("attivita");
 }

@@ -5,12 +5,14 @@
 #include "auth.hpp"
 #include "claude_dock.hpp"
 #include "extras.hpp"
+#include "twitch.hpp"
 
 #include <obs-frontend-api.h>
 #include <obs-module.h>
 #include <util/config-file.h>
 #include <util/platform.h>
 
+#include <QApplication>
 #include <QDialog>
 #include <QFrame>
 #include <QStringList>
@@ -28,6 +30,7 @@
 
 #include <cstring>
 #include <memory>
+#include <thread>
 
 namespace {
 
@@ -249,6 +252,10 @@ QJsonArray run()
 	add(out, "empty", "Fonti vuote nella scena in onda", scan.empty.isEmpty() ? "green" : "yellow",
 	    scan.empty.isEmpty() ? "Nessuna." : QString("Senza immagine: %1").arg(scan.empty.join(", ")));
 
+	// audio del gioco, microfono muto in Windows, webcam ferma
+	for (const QJsonValue &v : Assistant::instance().sourceChecks())
+		out.append(v);
+
 	// 7) File mancanti in tutte le scene
 	{
 		QStringList missing;
@@ -324,7 +331,7 @@ void showWindow(QWidget *parent)
 	}
 	dlg = new QDialog(parent);
 	dlg->setAttribute(Qt::WA_DeleteOnClose);
-	dlg->setWindowTitle(TR("Pronto per la live? · Prime Broadcaster"));
+	dlg->setWindowTitle(TR("Sono pronto per la diretta?") + QString::fromUtf8(" · Prime Broadcaster"));
 	dlg->setMinimumWidth(520);
 	dlg->setStyleSheet("QDialog { background: #16171D; color: #E6E7EE; }"
 			   "QLabel { color: #E6E7EE; }"
@@ -380,6 +387,25 @@ void showWindow(QWidget *parent)
 					: TR("<h3 style='color:#3CDC8C'>Tutto pronto: puoi andare in live</h3>"));
 	};
 	fill();
+	// Titolo e categoria arrivano da Twitch un attimo dopo
+	QPointer<QDialog> self(dlg);
+	auto channel = [self, items, fill]() {
+		if (!Twitch::instance().linked())
+			return;
+		std::thread([self, items, fill]() {
+			Twitch::Channel ch = Twitch::instance().channel();
+			QMetaObject::invokeMethod(qApp, [self, items, fill, ch]() {
+				if (!self || !ch.ok)
+					return;
+				bool empty = ch.title.trimmed().isEmpty();
+				add(*items, "title", TR("Titolo e categoria"), empty ? "yellow" : "green",
+				    empty ? TR("Titolo della live vuoto")
+					  : QString::fromUtf8("%1 · %2").arg(ch.title, ch.gameName.isEmpty() ? QString::fromUtf8("—") : ch.gameName));
+				fill();
+			});
+		}).detach();
+	};
+	channel();
 
 	auto *buttons = new QHBoxLayout;
 	auto *again = new QPushButton(TR("Ricontrolla"));
@@ -391,9 +417,10 @@ void showWindow(QWidget *parent)
 	buttons->addWidget(claude);
 	buttons->addWidget(close);
 	lay->addLayout(buttons);
-	QObject::connect(again, &QPushButton::clicked, dlg, [items, fill]() {
+	QObject::connect(again, &QPushButton::clicked, dlg, [items, fill, channel]() {
 		*items = run();
 		fill();
+		channel();
 	});
 	QObject::connect(close, &QPushButton::clicked, dlg, &QDialog::close);
 	QObject::connect(claude, &QPushButton::clicked, dlg, [items, parent]() {

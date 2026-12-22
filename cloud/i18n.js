@@ -98,6 +98,8 @@ const EN = {
 	'Schermo intero': 'Full screen',
 	'Prossima ·': 'Next ·',
 	'Anteprima in arrivo…': 'Preview coming…',
+	"Il proprietario non ti ha dato l'anteprima.": "The owner hasn't given you the preview.",
+	'Nome non valido.': 'Invalid name.',
 	'Transizione ➜': 'Transition ➜',
 	'In onda ·': 'On air ·',
 	Interfono: 'Intercom',

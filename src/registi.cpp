@@ -31,22 +31,17 @@ namespace registi {
 namespace {
 
 const std::pair<const char *, const char *> PERMS[] = {
-	{"scenes", "Scene"},          {"audio", "Audio"},       {"sources", "Fonti"},
-	{"chat", "Chat"},             {"stream", "Avvia e termina diretta"},
-	{"pause", "Pausa e muto"},    {"intercom", "Interfono"}, {"record", "Registra"},
-	{"chatmod", "Sospendere e bannare in chat"}, {"preview", "Anteprima"},
+	{"scenes", "Scene"},
+	{"audio", "Audio"},
+	{"sources", "Fonti"},
+	{"chat", "Chat"},
+	{"chatmod", "Bannare in chat"},
+	{"stream", "Diretta"},
+	{"pause", "Pausa e muto"},
+	{"intercom", "Interfono"},
+	{"record", "Registra"},
+	{"preview", "Anteprima"},
 };
-
-const char *STYLE =
-	"QDialog { background: #1E2028; color: #E6E7EE; }"
-	"QLabel#hint { color: #8A8D9A; font-size: 12px; }"
-	"QFrame#card { background: #16171D; border: 1px solid #2E313C; border-radius: 6px; }"
-	"QLineEdit { background: #16171D; border: 1px solid #3A3D4A; border-radius: 6px; padding: 6px 10px; color: #E6E7EE; }"
-	"QPushButton { background: #272A34; border: 1px solid #3A3D4A; border-radius: 6px; padding: 6px 14px; color: #E6E7EE; }"
-	"QPushButton#main { background: #FFC83D; border: 0; color: #14110A; font-weight: 600; }"
-	"QPushButton#remove { background: transparent; border: 1px solid #5A2430; color: #FF8098; padding: 3px 8px; }"
-	"QCheckBox { spacing: 6px; padding: 3px 8px; border-radius: 6px; background: #272A34; }"
-	"QCheckBox:checked { background: #2A2140; color: #E3D2FF; }";
 
 HttpHeaders headers(const QString &token)
 {
@@ -69,50 +64,29 @@ void notifyRoom(const QString &token)
 		     {{"Authorization", "Bearer " + token.toStdString()}}, "{}");
 }
 
-class Dialog : public QDialog {
+int total = -1; // quanti registi ci sono (-1 = non ancora letto)
+
+class Dialog : public QWidget {
 public:
-	explicit Dialog(QWidget *parent) : QDialog(parent)
+	Dialog()
 	{
-		setWindowTitle(TR("Registi · Prime Broadcaster"));
-		setStyleSheet(STYLE);
-		resize(460, 520);
 		auto *lay = new QVBoxLayout(this);
-		auto *hint = new QLabel(TR(
-			"Chi può comandare il tuo OBS dalla Regia dell'app. Gli stessi registi li vedi anche sul telefono."));
-		hint->setObjectName("hint");
-		hint->setWordWrap(true);
-		lay->addWidget(hint);
+		lay->setContentsMargins(0, 0, 0, 0);
 		auto *row = new QHBoxLayout();
 		name = new QLineEdit();
-		name->setPlaceholderText(TR("Nome Twitch del regista"));
+		name->setPlaceholderText(TR("Nome del regista su %1").arg(Auth::platformLabel(Auth::instance().platform())));
 		auto *add = new QPushButton(TR("+ Aggiungi"));
 		add->setObjectName("main");
 		row->addWidget(name, 1);
 		row->addWidget(add);
 		lay->addLayout(row);
-		auto *scroll = new QScrollArea();
-		scroll->setWidgetResizable(true);
-		scroll->setFrameShape(QFrame::NoFrame);
-		auto *box = new QWidget();
-		list = new QVBoxLayout(box);
-		list->setContentsMargins(0, 0, 0, 0);
+		list = new QVBoxLayout();
+		list->setSpacing(8);
 		list->addStretch(1);
-		scroll->setWidget(box);
-		lay->addWidget(scroll, 1);
+		lay->addLayout(list);
 		status = new QLabel();
 		status->setObjectName("hint");
 		lay->addWidget(status);
-		auto *close = new QPushButton(TR("Chiudi"));
-		auto *saveBtn = new QPushButton(TR("Salva"));
-		saveBtn->setObjectName("main");
-		saveBtn->setToolTip(TR("Le modifiche si salvano già da sole a ogni casella"));
-		auto *foot = new QHBoxLayout();
-		foot->addStretch(1);
-		foot->addWidget(close);
-		foot->addWidget(saveBtn);
-		connect(saveBtn, &QPushButton::clicked, this, &QDialog::accept);
-		lay->addLayout(foot);
-		connect(close, &QPushButton::clicked, this, &QDialog::accept);
 		auto doAdd = [this]() {
 			QString login = name->text().trimmed().toLower().remove('@');
 			if (login.isEmpty())
@@ -120,11 +94,19 @@ public:
 			QJsonObject p;
 			p["scenes"] = true;
 			p["chat"] = true;
+			p["preview"] = true;
 			save(login, p);
 			name->clear();
 		};
 		connect(add, &QPushButton::clicked, this, doAdd);
 		connect(name, &QLineEdit::returnPressed, this, doAdd);
+	}
+
+protected:
+	// aprendo la pagina l'elenco si rilegge (possono averlo cambiato dal telefono)
+	void showEvent(QShowEvent *e) override
+	{
+		QWidget::showEvent(e);
 		reload();
 	}
 
@@ -166,6 +148,8 @@ private:
 				it->widget()->deleteLater();
 			delete it;
 		}
+		if (ok)
+			total = (int)rows.size();
 		status->setText(!ok ? TR("Non riesco a leggere i registi (accesso scaduto o rete).")
 				    : rows.isEmpty() ? TR("Nessun regista per ora.")
 						     : QString());
@@ -193,9 +177,10 @@ private:
 			checks->setVerticalSpacing(5);
 			int i = 0;
 			for (const auto &p : PERMS) {
-				auto *cb = new QCheckBox(QString::fromUtf8(p.second));
+				auto *cb = new QCheckBox(TR(p.second));
+				cb->setObjectName("perm");
 				cb->setChecked(shared->value(p.first).toBool());
-				checks->addWidget(cb, i / 4, i % 4);
+				checks->addWidget(cb, i / 5, i % 5);
 				i++;
 				QString key = QString::fromUtf8(p.first);
 				connect(cb, &QCheckBox::toggled, this, [this, login, shared, key](bool on) {
@@ -272,10 +257,40 @@ private:
 
 } // namespace
 
-void open(QWidget *parent)
+QWidget *page()
 {
-	Dialog d(parent);
-	d.exec();
+	return new Dialog();
+}
+
+int count()
+{
+	return total;
+}
+
+void refreshCount(std::function<void()> done)
+{
+	if (!Auth::instance().loggedIn()) {
+		total = -1;
+		return;
+	}
+	std::thread([done]() {
+		QString err;
+		QString token = Auth::instance().accessToken(err);
+		if (token.isEmpty())
+			return;
+		HttpResponse r = http_request("GET",
+					      std::string(PRIMECAST_SUPABASE_URL) +
+						      "/rest/v1/regia_access?select=member_login&owner_id=eq." +
+						      enc(Auth::instance().userId()),
+					      headers(token));
+		if (!r.ok())
+			return;
+		int n = (int)QJsonDocument::fromJson(QByteArray::fromStdString(r.body)).array().size();
+		QMetaObject::invokeMethod(qApp, [n, done]() {
+			total = n;
+			done();
+		});
+	}).detach();
 }
 
 } // namespace registi

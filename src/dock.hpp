@@ -72,7 +72,6 @@ private:
 	QPushButton *stateLogin = nullptr;
 	QLabel *stateAccount = nullptr, *stateRegia = nullptr, *stateCloud = nullptr;
 	QWidget *stateAccountDot = nullptr, *stateRegiaDot = nullptr, *stateCloudDot = nullptr;
-	class QDialog *cloudDialog = nullptr, *settingsDialog = nullptr;
 	QCheckBox *assistCheck;
 	QPushButton *twitchButton;
 	QCheckBox *voiceCheck;

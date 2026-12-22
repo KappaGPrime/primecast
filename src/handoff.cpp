@@ -1,3 +1,5 @@
+#include "settings_window.hpp"
+#include <memory>
 #include "i18n.hpp"
 #include "handoff.hpp"
 #include <QMessageBox>
@@ -155,27 +157,17 @@ QString lastScene; // la scena a cui tornare dopo la maschera
 
 } // namespace
 
-void settings(QWidget *parent)
+QWidget *page()
 {
-	Cfg c = load();
-	QDialog dlg(parent);
-	dlg.setWindowTitle(TR("Passaggio della diretta · Prime Broadcaster"));
-	dlg.setStyleSheet(
-		"QDialog { background: #1E2028; color: #E6E7EE; }"
-		"QLabel#hint { color: #8A8D9A; font-size: 12px; }"
-		"QLabel#sec { color: #8A8D9A; font-size: 11px; font-weight: 600; margin-top: 6px; }"
-		"QFrame#card { background: #16171D; border: 1px solid #2E313C; border-radius: 6px; }"
-		"QFrame#cardOn { background: #221D33; border: 1px solid #FFC83D; border-radius: 6px; }"
-		"QLineEdit, QSpinBox { background: #16171D; border: 1px solid #3A3D4A; border-radius: 6px; padding: 6px 10px; color: #E6E7EE; }"
-		"QPushButton { background: #272A34; border: 1px solid #3A3D4A; border-radius: 6px; padding: 6px 14px; color: #E6E7EE; }");
-	auto *lay = new QVBoxLayout(&dlg);
+	auto cfg = std::make_shared<Cfg>(load());
+	const Cfg &c = *cfg;
+	auto *dlg = new QWidget();
+	dlg->setObjectName("page");
+	auto *lay = new QVBoxLayout(dlg);
+	lay->setContentsMargins(0, 0, 0, 0);
 	lay->setSpacing(8);
-	auto *info = new QLabel(TR("Cosa vede il pubblico mentre la diretta passa da un dispositivo all'altro."));
-	info->setObjectName("hint");
-	info->setWordWrap(true);
-	lay->addWidget(info);
 	auto *s1 = new QLabel(TR("Immagine o video della maschera"));
-	s1->setObjectName("sec");
+	s1->setObjectName("hint");
 	lay->addWidget(s1);
 	auto *row = new QHBoxLayout();
 	auto *edit = new QLineEdit(c.file);
@@ -184,9 +176,9 @@ void settings(QWidget *parent)
 	row->addWidget(edit, 1);
 	row->addWidget(pick);
 	lay->addLayout(row);
-	QObject::connect(pick, &QPushButton::clicked, &dlg, [&]() {
+	QObject::connect(pick, &QPushButton::clicked, dlg, [dlg, edit]() {
 		QString f = QFileDialog::getOpenFileName(
-			&dlg, TR("Immagine o video della maschera"), edit->text(),
+			dlg, TR("Immagine o video della maschera"), edit->text(),
 			TR("Immagini e video (*.png *.jpg *.jpeg *.webp *.gif *.mp4 *.mov *.mkv *.webm)"));
 		if (!f.isEmpty())
 			edit->setText(f);
@@ -201,12 +193,12 @@ void settings(QWidget *parent)
 	secRow->addStretch(1);
 	lay->addLayout(secRow);
 	auto *s3 = new QLabel(TR("Diretta dal server"));
-	s3->setObjectName("sec");
+	s3->setObjectName("hint");
 	lay->addWidget(s3);
 	auto *via = new QCheckBox(TR("Passa dal server (passaggi al telefono senza stacchi)"));
 	via->setChecked(c.viaServer);
 	lay->addWidget(via);
-	auto *viaHint = new QLabel(TR("Quando avvii la diretta da OBS, passa dal nostro server invece di andare dritta a Twitch: "
+	auto *viaHint = new QLabel(TR("Quando avvii la diretta da OBS, passa dal nostro server invece di andare dritta sulla piattaforma: "
 				      "così il telefono può prenderla senza che la live si stacchi. Con questa opzione "
 				      "l'Enhanced Broadcasting di Twitch non si usa e gli spettatori hanno circa un secondo "
 				      "di ritardo in più. Vale per il tasto «Avvia diretta» di OBS."));
@@ -214,22 +206,12 @@ void settings(QWidget *parent)
 	viaHint->setWordWrap(true);
 	lay->addWidget(viaHint);
 	auto *s2 = new QLabel(TR("Passa la diretta a"));
-	s2->setObjectName("sec");
+	s2->setObjectName("hint");
 	lay->addWidget(s2);
-	auto card = [&](const char *title, const char *sub, bool on) {
-		auto *f = new QFrame();
-		f->setObjectName(on ? "cardOn" : "card");
-		auto *v = new QVBoxLayout(f);
-		v->setContentsMargins(12, 9, 12, 9);
-		v->setSpacing(1);
-		v->addWidget(new QLabel(QString::fromUtf8("<b>%1</b>").arg(QString::fromUtf8(title))));
-		auto *l = new QLabel(QString::fromUtf8(sub));
-		l->setObjectName("hint");
-		v->addWidget(l);
-		f->setEnabled(on);
-		lay->addWidget(f);
-	};
-	card("Telefono", "Il passaggio si avvia dall'app, nella pagina Diretta", true);
+	lay->addWidget(settingswin::row(TR("Telefono"),
+					TR("Da qui: premi «Interrompi diretta» in OBS e scegli il telefono. Dal telefono: «Vai in diretta» "
+					   "nella pagina Diretta, e la prende dal PC."),
+					nullptr));
 	// Un altro PC collegato con lo stesso account (es. iFoderi da un'altra città)
 	{
 		auto *f = new QFrame();
@@ -247,7 +229,7 @@ void settings(QWidget *parent)
 		status->setObjectName("hint");
 		status->setWordWrap(true);
 		v->addWidget(status);
-		auto refresh = [listBox, status, &dlg]() {
+		auto refresh = [listBox, status, dlg]() {
 			while (QLayoutItem *it = listBox->takeAt(0)) {
 				delete it->widget();
 				delete it;
@@ -262,8 +244,8 @@ void settings(QWidget *parent)
 			for (const QString &pc : pcs) {
 				auto *b = new QPushButton(TR("Passa la diretta a «%1»").arg(pc));
 				b->setStyleSheet("QPushButton { background: #FFC83D; border: 0; color: #14110A; font-weight: 600; }");
-				QObject::connect(b, &QPushButton::clicked, &dlg, [pc, status, &dlg]() {
-					if (QMessageBox::question(&dlg, QString::fromUtf8("Passaggio"),
+				QObject::connect(b, &QPushButton::clicked, dlg, [pc, status, dlg]() {
+					if (QMessageBox::question(dlg, QString::fromUtf8("Passaggio"),
 								  TR("Passare la diretta a «%1»? Questo PC si stacca e "
 										    "l'altro parte sulla maschera.").arg(pc)) !=
 					    QMessageBox::Yes)
@@ -275,8 +257,8 @@ void settings(QWidget *parent)
 			}
 		};
 		refresh();
-		QObject::connect(&Regia::instance(), &Regia::pcsChanged, &dlg, refresh);
-		QObject::connect(&Regia::instance(), &Regia::passResult, &dlg, [status](bool ok, const QString &err) {
+		QObject::connect(&Regia::instance(), &Regia::pcsChanged, dlg, refresh);
+		QObject::connect(&Regia::instance(), &Regia::passResult, dlg, [status](bool ok, const QString &err) {
 			status->setText(ok ? TR("Fatto: la diretta è passata all'altro PC.")
 					   : TR("Non riuscito: %1").arg(err));
 		});
@@ -284,21 +266,22 @@ void settings(QWidget *parent)
 		lay->addWidget(f);
 	}
 	lay->addStretch(1);
-	auto *box = new QDialogButtonBox(QDialogButtonBox::Save | QDialogButtonBox::Cancel);
-	box->button(QDialogButtonBox::Save)->setText(TR("Salva"));
-	box->button(QDialogButtonBox::Cancel)->setText(TR("Annulla"));
-	lay->addWidget(box);
-	QObject::connect(box, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
-	QObject::connect(box, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
-	dlg.resize(460, 0);
-	if (dlg.exec() != QDialog::Accepted)
-		return;
-	c.file = edit->text().trimmed();
-	c.seconds = sec->value();
-	c.viaServer = via->isChecked();
-	save(c);
-	if (obs_source_t *s = maskScene())
-		obs_source_release(s);
+	// ogni modifica si salva da sola; la scena della maschera si rifà solo se cambia l'immagine
+	auto store = [cfg, edit, sec, via]() {
+		bool file = cfg->file != edit->text().trimmed();
+		cfg->file = edit->text().trimmed();
+		cfg->seconds = sec->value();
+		cfg->viaServer = via->isChecked();
+		save(*cfg);
+		if (file)
+			if (obs_source_t *s = maskScene())
+				obs_source_release(s);
+	};
+	QObject::connect(edit, &QLineEdit::editingFinished, dlg, store);
+	QObject::connect(pick, &QPushButton::clicked, dlg, store); // dopo la scelta del file (collegato per secondo)
+	QObject::connect(sec, &QSpinBox::valueChanged, dlg, store);
+	QObject::connect(via, &QCheckBox::toggled, dlg, store);
+	return dlg;
 }
 
 bool toPc(QString *error)

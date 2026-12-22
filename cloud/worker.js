@@ -1402,6 +1402,9 @@ export class RegiaRoom {
 		if (typeof message !== 'string') {
 			if (info.role === 'obs' && message.byteLength < 512 * 1024 && (await this.isTarget(ws))) {
 				for (const p of this.ctx.getWebSockets('phone')) {
+					// l'anteprima va solo a chi ha il permesso «Anteprima» (e al proprietario)
+					const a = p.deserializeAttachment() || {};
+					if (!a.owner && !(a.perms || {}).preview) continue;
 					try { p.send(message); } catch (e) {}
 				}
 			}
@@ -1528,6 +1531,7 @@ export class RegiaRoom {
 		}
 		// anteprima di OBS: il telefono la chiede finché la guarda
 		if (msg.t === 'preview') {
+			if (!info.owner && !(info.perms || {}).preview) return;
 			const w = Math.max(0, Math.min(1920, Number(msg.w) || 0));
 			this.toObs(w ? { t: 'preview', w } : { t: 'preview' });
 			return;

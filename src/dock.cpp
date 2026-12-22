@@ -18,6 +18,20 @@
 #include <QDockWidget>
 #include <QDialog>
 #include <QGridLayout>
+#include "settings_window.hpp"
+#include "pb_toggle.hpp"
+#include "intercom.hpp"
+#include "marathon.hpp"
+#include "precheck.hpp"
+#include "reports.hpp"
+#include "feed_dock.hpp"
+#ifdef _WIN32
+#include "discord.hpp"
+#endif
+#include <plugin-support.h>
+#include <QDesktopServices>
+#include <QUrl>
+#include <initializer_list>
 #include "registi.hpp"
 #include "help.hpp"
 #include "vod.hpp"
@@ -157,71 +171,95 @@ PrimeCastDock::PrimeCastDock(QWidget *parent) : QWidget(parent)
 	root->addWidget(cloudBox, 1);
 
 	// Regia dal telefono: scene, audio e fonti comandati dall'app (anche dai registi autorizzati)
-	auto *regiaBox = new QGroupBox(T("Regia.Title"), this);
-	auto *regiaLayout = new QVBoxLayout(regiaBox);
-	regiaCheck = new QCheckBox(T("Regia.Enable"), regiaBox);
+	regiaCheck = new PbToggle(this);
 	regiaCheck->setToolTip(T("Regia.Tip"));
-	regiaLabel = new QLabel(regiaBox);
-	regiaLabel->setWordWrap(true);
-	regiaLayout->addWidget(regiaCheck);
-	regiaLayout->addWidget(regiaLabel);
-	root->addWidget(regiaBox);
+	QWidget *regiaRow = settingswin::row(TR("Permetti la regia"), QString(), regiaCheck, &regiaLabel);
 
 	// Aiuto in diretta: avvisi, controllo delle fonti, categoria di Twitch, comandi vocali
-	auto *helpBox = new QGroupBox(T("Help.Title"), this);
-	auto *helpLayout = new QVBoxLayout(helpBox);
-	assistCheck = new QCheckBox(T("Help.Alerts"), helpBox);
-	assistCheck->setToolTip(T("Help.AlertsTip"));
-	twitchButton = new QPushButton(helpBox);
-	twitchButton->setToolTip(T("Help.TwitchTip"));
-	voiceCheck = new QCheckBox(T("Help.Voice"), helpBox);
-	voiceCheck->setToolTip(T("Help.VoiceTip"));
-	voiceLabel = new QLabel(helpBox);
-	voiceLabel->setWordWrap(true);
-	popupCheck = new QCheckBox(T("Help.GamePopup"), helpBox);
-	popupCheck->setToolTip(T("Help.GamePopupTip"));
-	helpLayout->addWidget(assistCheck);
-	helpLayout->addWidget(popupCheck);
-	auto *setupButton = new QPushButton(TR("Impostazioni consigliate"), helpBox);
-	setupButton->setToolTip(TR("Controlla PC e connessione e prepara OBS per la diretta"));
+	assistCheck = new PbToggle(this);
+	popupCheck = new PbToggle(this);
+	voiceCheck = new PbToggle(this);
+	twitchButton = new QPushButton(this);
+	auto *setupButton = new QPushButton(TR("Apri"), this);
 	connect(setupButton, &QPushButton::clicked, this, [this]() { setupwizard::run(this); });
-	helpLayout->addWidget(setupButton);
-	helpLayout->addWidget(twitchButton);
-	helpLayout->addWidget(voiceCheck);
-	helpLayout->addWidget(voiceLabel);
-	root->addWidget(helpBox);
+	QWidget *alertsPage = settingswin::column({
+		settingswin::row(T("Help.Alerts"), T("Help.AlertsTip"), assistCheck),
+		settingswin::row(T("Help.GamePopup"), T("Help.GamePopupTip"), popupCheck),
+		settingswin::row(TR("Categoria e titolo di Twitch"), T("Help.TwitchTip"), twitchButton),
+		settingswin::row(TR("Impostazioni consigliate"), TR("Controlla PC e connessione e prepara OBS per la diretta"), setupButton),
+	});
+	QWidget *voicePage = settingswin::column({
+		settingswin::row(T("Help.Voice"), QString(), voiceCheck, &voiceLabel),
+		settingswin::text(T("Help.VoiceTip")),
+	});
 
-	// --- Come nella bozza: il pannello mostra solo lo Stato; Cloud e Impostazioni sono finestre a parte ---
-	auto makeDialog = [this, root](const QString &title, std::initializer_list<QWidget *> boxes) {
-		auto *dlg = new QDialog(this);
-		dlg->setWindowTitle(title + QString::fromUtf8(" · Prime Broadcaster"));
-		dlg->resize(460, 560);
-		auto *dl = new QVBoxLayout(dlg);
-		dl->setContentsMargins(0, 0, 0, 0);
-		auto *sa = new QScrollArea(dlg);
-		sa->setWidgetResizable(true);
-		sa->setFrameShape(QFrame::NoFrame);
-		auto *inner = new QWidget(sa);
-		auto *il = new QVBoxLayout(inner);
-		for (QWidget *b : boxes) {
-			root->removeWidget(b);
-			b->setParent(inner);
-			il->addWidget(b);
-		}
-		il->addStretch(1);
-		sa->setWidget(inner);
-		dl->addWidget(sa);
-		scrollhint::attach(sa); // freccia che lampeggia se sotto c'è altro
-		return dlg;
-	};
+	// --- Il pannello mostra solo lo Stato; tutto il resto sta nella finestra Impostazioni (voci a sinistra) ---
 	localBox->setTitle(TR("Scene · su questo PC"));
 	cloudBox->setTitle(TR("Scene · nel cloud"));
-	QWidget *vodBox = vod::section(content);
-	root->addWidget(vodBox);
-	cloudDialog = makeDialog(QString::fromUtf8("Cloud"), {localBox, cloudBox, vodBox});
-	QWidget *linkedBox = multistream::section(content);
-	root->addWidget(linkedBox);
-	settingsDialog = makeDialog(QString::fromUtf8("Impostazioni"), {accountBox, linkedBox, regiaBox, helpBox});
+	QWidget *linkedBox = multistream::section(this);
+	for (QWidget *w : std::initializer_list<QWidget *>{accountBox, localBox, cloudBox, linkedBox, regiaRow, alertsPage, voicePage}) {
+		root->removeWidget(w);
+		w->setParent(this);
+		w->hide(); // si vedono solo nella loro pagina
+	}
+	const QString general = TR("Generale"), phone = TR("Con il telefono"), inObs = TR("In OBS"), saves = TR("Salvataggi");
+	auto opener = [](const QString &title, const QString &hint, std::function<void()> go) {
+		auto *b = new QPushButton(TR("Apri"));
+		QObject::connect(b, &QPushButton::clicked, b, go);
+		return settingswin::row(title, hint, b);
+	};
+	auto mainWindow = []() { return static_cast<QWidget *>(obs_frontend_get_main_window()); };
+	settingswin::addPage({"account", general, "user", TR("Account e piattaforme"),
+			      TR("Con chi sei entrato e le altre piattaforme collegate."),
+			      [accountBox, linkedBox]() { return settingswin::column({accountBox, linkedBox}); }, true});
+	settingswin::addPage({"avvisi", general, "bell", TR("Avvisi in diretta"),
+			      TR("OBS ti avvisa quando qualcosa non va, prima che te lo dica la chat."), [alertsPage]() { return alertsPage; }, true});
+	settingswin::addPage({"voce", general, "audio", TR("Comandi vocali"), TR("Comandi OBS parlando, senza toccare niente."),
+			      [voicePage]() { return voicePage; }, true});
+	settingswin::addPage({"regia", phone, "team", TR("Regia e registi"),
+			      TR("Chi può comandare questo OBS dal telefono o dal browser, e cosa può fare."),
+			      [regiaRow]() { return settingswin::column({regiaRow, registi::page()}); }, true});
+	settingswin::addPage({"passaggio", phone, "swap", TR("Passaggio"),
+			      TR("Cosa vede il pubblico mentre la diretta passa da un dispositivo all'altro."), []() { return handoff::page(); }, false});
+	settingswin::addPage({"interfono", phone, "head", TR("Interfono"), TR("La voce del regista nelle tue cuffie, mai in diretta."),
+			      []() { return intercom::page(); }, false});
+	settingswin::addPage({"attivita", inObs, "feed", TR("Attività"), TR("Cosa si vede nel pannello Attività."),
+			      []() { return FeedDock::settingsPage(); }, false});
+#ifdef _WIN32
+	settingswin::addPage({"discord", inObs, "chat", "Discord", TR("Gli amici in chiamata, ognuno nel suo riquadro."),
+			      [opener, mainWindow]() {
+				      return opener(TR("Posti, griglia e condivisioni"),
+						    TR("Si apre in una finestra sua, da tenere accanto a OBS."),
+						    [mainWindow]() { discord::openPanel(mainWindow()); });
+			      },
+			      true});
+#endif
+	settingswin::addPage({"timer", inObs, "timer", TR("Timer maratona"), TR("Il conto alla rovescia che sale con sub, bit e donazioni."),
+			      [opener, mainWindow]() {
+				      return opener(TR("Regole, aspetto e barra obiettivo"), TR("Si apre in una finestra sua, con l'anteprima dal vivo."),
+						    [mainWindow]() { Marathon::instance().openWindow(mainWindow()); });
+			      },
+			      true});
+	settingswin::addPage({"cloud", saves, "cloud", TR("Scene e registrazioni"), TR("Copie delle tue scene e dei VOD, da ritrovare su ogni PC."),
+			      [this, localBox, cloudBox]() { return settingswin::column({localBox, cloudBox, vod::section(this)}); }, true});
+	settingswin::addPage({"info", QString(), "info", TR("Informazioni"), QString("Prime Broadcaster %1").arg(PLUGIN_VERSION),
+			      [this]() {
+				      auto link = [](const QString &title, const QString &label, std::function<void()> go) {
+					      auto *b = new QPushButton(label);
+					      QObject::connect(b, &QPushButton::clicked, b, go);
+					      return settingswin::row(title, QString(), b);
+				      };
+				      auto web = [](const char *path) {
+					      return [path]() { QDesktopServices::openUrl(QUrl(QString(PRIMECAST_FILES_URL) + path)); };
+				      };
+				      return settingswin::column({
+					      link(TR("Come funziona"), TR("Apri"), [this]() { pbhelp::open(this); }),
+					      link(TR("Segnala un problema"), TR("Scrivi"), [this]() { reports::openDialog(this); }),
+					      link(TR("Informativa sulla privacy"), TR("Leggi"), web("/v1/privacy")),
+					      link(TR("Termini di servizio"), TR("Leggi"), web("/v1/termini")),
+				      });
+			      },
+			      true});
 	closeButton->hide();
 
 	{
@@ -247,60 +285,54 @@ PrimeCastDock::PrimeCastDock(QWidget *parent) : QWidget(parent)
 			value->setStyleSheet("color: #8a8d9a;");
 			h->addWidget(value);
 			if (title == QString::fromUtf8("Account")) {
-				// accesso rapido sulla stessa riga: «Accedi» o «Ricollegati»
+				// accesso rapido sulla stessa riga (se non si è entrati)
 				stateLogin = new QPushButton(w);
 				stateLogin->setStyleSheet("QPushButton { background: #FFC83D; color: #14110A; font-weight: 600;"
 							  " border: 0; border-radius: 6px; padding: 3px 10px; }");
 				h->addWidget(stateLogin);
-				connect(stateLogin, &QPushButton::clicked, this, [this]() {
-					if (Auth::instance().loggedIn())
-						Auth::instance().logout(); // si esce e si rientra subito
-					onLoginClicked();
-				});
+				connect(stateLogin, &QPushButton::clicked, this, [this]() { onLoginClicked(); });
 			}
 			root->addWidget(w);
 		};
 		row(QString::fromUtf8("Account"), stateAccount, stateAccountDot);
 		row(QString::fromUtf8("Regia"), stateRegia, stateRegiaDot);
 		row(QString::fromUtf8("Cloud"), stateCloud, stateCloudDot);
+		// un tasto solo per i due controlli di prima (fonti e prova prima della live)
+		auto *readyButton = new QPushButton(TR("Sono pronto per la diretta?"), content);
+		readyButton->setMinimumHeight(36);
+		readyButton->setCursor(Qt::PointingHandCursor);
+		readyButton->setStyleSheet("QPushButton { background: #FFC83D; color: #14110A; font-weight: 600; border: 0; border-radius: 6px; }"
+					   "QPushButton:hover { background: #FFD666; }");
+		readyButton->setToolTip(TR("Prima della live: account, microfono, audio del gioco, webcam, scena, titolo e categoria, PC"));
+		connect(readyButton, &QPushButton::clicked, this,
+			[]() { precheck::showWindow(static_cast<QWidget *>(obs_frontend_get_main_window())); });
+		root->addWidget(readyButton);
 		auto *grid = new QGridLayout();
 		grid->setSpacing(6);
-		grid->setContentsMargins(0, 4, 0, 0);
-		const char *names[] = {"Registi", "Passaggio", "Cloud", "Impostazioni"};
-		auto *howButton = new QPushButton(TR("Come funziona"), content);
-		howButton->setMinimumHeight(30);
-		connect(howButton, &QPushButton::clicked, this, [this]() { pbhelp::open(this); });
-		for (int i = 0; i < 4; ++i) {
-			auto *b = new QPushButton(QString::fromUtf8(names[i]), content);
-			b->setMinimumHeight(30);
-			grid->addWidget(b, i / 2, i % 2);
-			connect(b, &QPushButton::clicked, this, [this, i]() {
-				if (i == 0)
-					registi::open(this);
-				else if (i == 1)
-					handoff::settings(this);
-				else {
-					QDialog *d = i == 2 ? cloudDialog : settingsDialog;
-					d->show();
-					d->raise();
-					d->activateWindow();
-				}
-			});
-		}
-		// «Controlla le fonti» in vista, accanto a «Come funziona» (prima era nascosto nelle Impostazioni)
-		auto *checkButton = new QPushButton(TR("Controlla le fonti"), content);
-		checkButton->setMinimumHeight(30);
-		checkButton->setToolTip(TR("Prima della live: microfono, audio del gioco, camere, scena, titolo e categoria"));
-		connect(checkButton, &QPushButton::clicked, this, []() { Assistant::instance().showCheck(); });
-		grid->addWidget(checkButton, 2, 0);
-		grid->addWidget(howButton, 2, 1);
-		// sincronia di webcam e microfono del PC (lampo e bip col telefono davanti alla webcam)
-		auto *syncButton = new QPushButton(TR("Sincronizza webcam e microfono"), content);
-		syncButton->setMinimumHeight(30);
-		syncButton->setToolTip(TR("Misura quanto il microfono è avanti o indietro rispetto alla webcam e lo corregge"));
-		connect(syncButton, &QPushButton::clicked, this, [this]() { pcSyncOpen(this); });
-		grid->addWidget(syncButton, 3, 0, 1, 2);
+		grid->setContentsMargins(0, 0, 0, 0);
+		auto *passButton = new QPushButton(TR("Passaggio"), content);
+		auto *setButton = new QPushButton(TR("Impostazioni"), content);
+		passButton->setMinimumHeight(30);
+		setButton->setMinimumHeight(30);
+		connect(passButton, &QPushButton::clicked, this, []() { settingswin::open("passaggio"); });
+		connect(setButton, &QPushButton::clicked, this, []() { settingswin::open(); });
+		grid->addWidget(passButton, 0, 0);
+		grid->addWidget(setButton, 0, 1);
 		root->addLayout(grid);
+		auto *links = new QLabel(QString("<a style='color:#A9ABB8; text-decoration:none' href='help'>%1</a> · "
+						 "<a style='color:#A9ABB8; text-decoration:none' href='report'>%2</a>")
+						 .arg(TR("Come funziona"), TR("Segnala un problema")),
+					 content);
+		links->setAlignment(Qt::AlignCenter);
+		links->setWordWrap(true);
+		links->setStyleSheet("color: #A9ABB8; font-size: 12px;");
+		connect(links, &QLabel::linkActivated, this, [this](const QString &l) {
+			if (l == "help")
+				pbhelp::open(this);
+			else
+				reports::openDialog(this);
+		});
+		root->addWidget(links);
 		root->addStretch(1);
 		root->addWidget(makeCloseButton(this));
 		root->setSpacing(8);
@@ -327,7 +359,7 @@ PrimeCastDock::PrimeCastDock(QWidget *parent) : QWidget(parent)
 	progressBar->setMinimumHeight(20);
 	progressBar->setStyleSheet("QProgressBar { border: 1px solid #3a3a3a; border-radius: 5px; background: #1f1f23;"
 				   " color: white; text-align: center; font-weight: bold; }"
-				   "QProgressBar::chunk { background-color: #00c853; border-radius: 4px; }");
+				   "QProgressBar::chunk { background-color: #3cdc8c; border-radius: 4px; }");
 	progressBar->hide();
 	outer->insertWidget(1, progressBar);
 
@@ -382,6 +414,8 @@ PrimeCastDock::PrimeCastDock(QWidget *parent) : QWidget(parent)
 	connect(&Regia::instance(), &Regia::statusChanged, this, [this]() { refreshRegia(); });
 	connect(&Auth::instance(), &Auth::changed, this, [this]() { refreshRegia(); });
 	refreshRegia();
+	registi::refreshCount([]() {});
+	connect(&Auth::instance(), &Auth::changed, this, []() { registi::refreshCount([]() {}); });
 
 	refreshAccount();
 	refreshState();
@@ -948,7 +982,7 @@ void PrimeCastDock::refreshRegia()
 	else if (!Auth::instance().loggedIn())
 		regiaLabel->setText(T("Regia.NeedLogin"));
 	else if (Regia::instance().connected())
-		regiaLabel->setText(T("Regia.On"));
+			regiaLabel->setText("<span style='color:#3CDC8C'>" + TR("● Collegata") + "</span>");
 	else
 		regiaLabel->setText(T("Regia.Connecting"));
 }
@@ -1245,22 +1279,26 @@ void PrimeCastDock::refreshState()
 	};
 	bool logged = Auth::instance().loggedIn();
 	stateAccount->setText(logged ? (Twitch::instance().login().isEmpty() ? Auth::instance().displayName()
-									    : Twitch::instance().login())
-				     : TR("non collegato"));
+									    : Twitch::instance().login()) +
+						QString::fromUtf8(" · ") + Auth::platformLabel(Auth::instance().platform())
+			     : TR("non collegato"));
 	dot(stateAccountDot, logged ? "#3cdc8c" : "#5c5f6b");
-	if (stateLogin)
-	{
-		// «Aggiorna accesso»: rinnova il collegamento (prima diceva «Ricollegati» e sembrava che fossi scollegato)
-		stateLogin->setText(logged ? QString::fromUtf8("↻ Aggiorna accesso") : QString::fromUtf8("Accedi"));
-		stateLogin->setToolTip(logged ? TR("Sei collegato. Se qualcosa non va con l'account, rinnova l'accesso da qui.")
-					      : QString());
+	if (stateLogin) {
+		stateLogin->setText(TR("Accedi"));
+		stateLogin->setVisible(!logged);
 	}
 	bool on = Regia::instance().enabled(), conn = Regia::instance().connected();
-	stateRegia->setText(!on ? QString::fromUtf8("spenta") : conn ? TR("OBS pronto per i telefoni") : TR("mi collego…"));
+	int team = registi::count();
+	stateRegia->setText(!on       ? TR("spenta")
+			    : !conn   ? TR("mi collego…")
+			    : team > 1 ? TR("%1 registi").arg(team)
+			    : team == 1 ? TR("1 regista")
+					: TR("collegata"));
 	dot(stateRegiaDot, !on ? "#5c5f6b" : conn ? "#3cdc8c" : "#ffc94a");
 	bool working = progressBar && progressBar->isVisible();
-	stateCloud->setText(working ? QString::fromUtf8("sto lavorando…")
-			    : !logged ? QString::fromUtf8("—")
-				      : QString::fromUtf8("%1 salvataggi").arg((int)cloudItems.size()));
+	stateCloud->setText(working              ? TR("sto lavorando…")
+			    : !logged            ? QString::fromUtf8("—")
+			    : cloudItems.empty() ? TR("nessun salvataggio")
+						 : TR("aggiornato"));
 	dot(stateCloudDot, working ? "#ffc94a" : logged ? "#3cdc8c" : "#5c5f6b");
 }

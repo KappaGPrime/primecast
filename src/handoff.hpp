@@ -9,7 +9,7 @@ class QWidget;
 namespace handoff {
 
 // Finestra per scegliere l'immagine o il video della maschera e quanto resta a schermo.
-void settings(QWidget *parent);
+QWidget *page(); // pagina «Passaggio» della finestra Impostazioni
 
 // Dal telefono al PC: OBS parte sulla maschera e dopo qualche secondo torna alla scena di prima.
 bool toPc(QString *error);

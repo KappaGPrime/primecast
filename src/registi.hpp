@@ -1,7 +1,11 @@
 #pragma once
+
+#include <functional>
+
 class QWidget;
-// Finestra «Registi»: chi può comandare il tuo OBS dalla Regia dell'app, con i suoi permessi.
-// È lo stesso elenco che si vede (e si cambia) dall'app del telefono.
+
 namespace registi {
-void open(QWidget *parent);
+QWidget *page();                                // elenco dei registi, per la finestra Impostazioni
+int count();                                    // quanti sono (-1 = non ancora letto)
+void refreshCount(std::function<void()> done);  // lo rilegge dal database
 }

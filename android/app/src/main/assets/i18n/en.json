@@ -861,5 +861,6 @@
  "Altro": "More",
  "{} · voce 1": "{} · voice 1",
  "{} · voce {}": "{} · voice {}",
- "Il video che ha mandato {}": "The video {} sent"
+ "Il video che ha mandato {}": "The video {} sent",
+ "Il proprietario non ti ha dato l'anteprima.": "The owner hasn't given you the preview."
 }

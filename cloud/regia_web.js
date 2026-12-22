@@ -316,6 +316,7 @@ function logout() { saveSession(null); if (ws) ws.close(); location.href = '/reg
 let channels = [], channel = null, ws = null, perms = {}, st = null, obsOnline = false, connected = false;
 let layouts = {}, previewUrl = null, previewAt = 0, previewOn = true, backoff = 1000, gen = 0, pending = new Map(), chatReq = new Set(), reqId = 0;
 const can = (p) => !!perms[p];
+const pvText = () => (can('preview') ? 'Anteprima in arrivo…' : "Il proprietario non ti ha dato l'anteprima.");
 
 async function loadChannels() {
 	const t = await token();
@@ -489,7 +490,7 @@ function icPlay(m) {
 // anteprima: si chiede ogni 4 s finché la pagina è aperta e visibile; ping per tenere vivo il collegamento
 setInterval(() => {
 	if (ws && ws.readyState === 1 && document.visibilityState === 'visible') {
-		if ((previewOn || fsMode) && obsOnline && can('preview') !== false) ws.send(JSON.stringify({ t: 'preview', w: pvW }));
+		if ((previewOn || fsMode) && obsOnline && can('preview')) ws.send(JSON.stringify({ t: 'preview', w: pvW }));
 		ws.send('{"t":"ping"}');
 	}
 	if (previewAt && Date.now() - previewAt > 8000) { pvImg.style.display = 'none'; previewAt = 0; }
@@ -771,7 +772,7 @@ function editMember(login, cur) {
 	dialog(h, (d) => {
 		$('#tmsave', d).onclick = async () => {
 			const l = $('#tmname', d).value.trim().replace('@', '').toLowerCase();
-			if (!/^[a-z0-9_]{2,25}$/.test(l)) return toast('Nome Twitch non valido.');
+			if (!/^[a-z0-9_.-]{2,40}$/.test(l)) return toast('Nome non valido.');
 			if (channels[0] && l === String(channels[0].login || '').toLowerCase()) return toast('Il tuo canale lo comandi già tu.');
 			const p = {};
 			d.querySelectorAll('[data-tp]').forEach((c) => (p[c.dataset.tp] = c.checked));
@@ -857,10 +858,10 @@ function render() {
 	const tbar = can('stream') ? '<button id="mch" class="tbar"><span class="tt"><b>' + esc(chTitle ? (chTitle.title || 'Senza titolo') : 'Titolo della live…') + '</b><span>' + esc(chTitle ? (chTitle.game || 'Nessuna categoria') : '') + '</span></span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#FFC83D" stroke-width="2"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg></button>' : '';
 	let cOnda = '<div class="card">' + tbar + '<h3 class="ondah"><span>In onda</span>' + '<span></span>' + '<span class="ondar"><button id="pvq" title="Qualità dell\\'anteprima">⚙</button><button id="pvt">' + (previewOn ? 'Nascondi anteprima' : 'Mostra anteprima') + '</button><button id="fs">Schermo intero</button></span></h3>';
 	if (previewOn && isStudio())
-		cOnda += '<div class="studio2"><div><div class="small dim" style="margin-bottom:4px">Prossima · <b style="color:var(--green)">' + esc(st.previewScene) + '</b></div><div class="preview" id="pvslot"><span>Anteprima in arrivo…</span></div></div>' +
+		cOnda += '<div class="studio2"><div><div class="small dim" style="margin-bottom:4px">Prossima · <b style="color:var(--green)">' + esc(st.previewScene) + '</b></div><div class="preview" id="pvslot"><span>' + pvText() + '</span></div></div>' +
 			'<div class="trcol"><button id="trans" class="main">Transizione ➜</button></div>' +
-			'<div><div class="small dim" style="margin-bottom:4px">In onda · <b style="color:var(--red)">' + esc(st.current) + '</b></div><div class="preview" id="pgslot"><span>Anteprima in arrivo…</span></div></div></div>';
-	else if (previewOn) cOnda += '<div class="preview" id="pvslot"><span>Anteprima in arrivo…</span></div>';
+			'<div><div class="small dim" style="margin-bottom:4px">In onda · <b style="color:var(--red)">' + esc(st.current) + '</b></div><div class="preview" id="pgslot"><span>' + pvText() + '</span></div></div></div>';
+	else if (previewOn) cOnda += '<div class="preview" id="pvslot"><span>' + pvText() + '</span></div>';
 	if (posMode && previewOn) cOnda += posTools();
 	cOnda += controlsRow();
 	cOnda += '</div>';
@@ -955,7 +956,7 @@ function render() {
 
 	if (fsMode) {
 		// schermo intero: anteprima grande, tasti rapidi intorno che spariscono quando non muovi il mouse
-		h = '<div id="fsv" class="fsv' + (fsIdle ? ' idle' : '') + '"><div class="preview" id="pvslot"><span>Anteprima in arrivo…</span></div>' +
+		h = '<div id="fsv" class="fsv' + (fsIdle ? ' idle' : '') + '"><div class="preview" id="pvslot"><span>' + pvText() + '</span></div>' +
 			'<div class="ov fstop"><b>' + esc(channel ? channel.name : '') + '</b>' + (live ? '<span class="badge live">LIVE</span>' : '') + (rec ? '<span class="badge rec">REC</span>' : '') + (st.emergency ? '<span class="badge warn">PAUSA</span>' : '') +
 			'<span class="sp"></span><button id="pvq" title="Qualità dell\\'anteprima">⚙</button><button id="fsx">✕ Esci dallo schermo intero</button></div>';
 		if (can('sources') && (st.items || []).length) h += '<div class="ov fsside"><div class="dim small" style="margin-bottom:6px;display:flex;align-items:center;gap:8px">Fonti · ' + esc(st.current) + '<span style="flex:1"></span>' + posButton() + '</div><div class="list">' + sourceToggles() + '</div></div>';

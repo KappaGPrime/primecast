@@ -80,6 +80,7 @@ target_sources(
     src/regia.cpp
     src/handoff.cpp
     src/registi.cpp
+    src/settings_window.cpp
     src/help.cpp
     src/vod.cpp
     src/vod_cloud.cpp

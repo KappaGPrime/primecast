@@ -320,16 +320,13 @@ void stop()
 #endif
 }
 
-void settings(QWidget *parent)
+QWidget *page()
 {
-	auto *dlg = new QDialog(parent);
-	dlg->setAttribute(Qt::WA_DeleteOnClose);
-	dlg->setWindowTitle(TR("Interfono · Prime Broadcaster"));
-	dlg->setStyleSheet("QDialog { background: #16171D; color: #E6E7EE; } QLabel { color: #E6E7EE; }"
-			   "QComboBox { background: #1E2028; color: #E6E7EE; border: 1px solid #3A3D4A; border-radius: 6px; padding: 6px; }"
-			   "QPushButton { background: #272A34; border: 1px solid #3A3D4A; border-radius: 6px; padding: 7px 14px; color: #E6E7EE; }"
-			   "QPushButton#main { background: #FFC83D; border: 0; color: #14110A; font-weight: 600; }");
+	auto *dlg = new QWidget();
+	dlg->setObjectName("page");
 	auto *lay = new QVBoxLayout(dlg);
+	lay->setContentsMargins(0, 0, 0, 0);
+	lay->setSpacing(10);
 	auto *intro = new QLabel(TR(
 		"Il regista ti parla dalla regia (telefono o browser) e la voce esce solo dall'uscita che scegli qui: "
 		"per esempio un secondo paio di cuffie o un auricolare.<br><br>"
@@ -360,15 +357,7 @@ void settings(QWidget *parent)
 		setChosen(combo->currentData().toString());
 		refresh();
 	});
-	auto *row = new QHBoxLayout;
-	row->addStretch(1);
-	auto *close = new QPushButton(TR("Fatto"));
-	close->setObjectName("main");
-	row->addWidget(close);
-	lay->addLayout(row);
-	QObject::connect(close, &QPushButton::clicked, dlg, &QDialog::close);
-	dlg->resize(520, 260);
-	dlg->show();
+	return dlg;
 }
 
 void onChanged(std::function<void()> fn)

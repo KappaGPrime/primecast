@@ -1,7 +1,8 @@
 #include "i18n.hpp"
 #include "safe_file.hpp"
 #include "assistant.hpp"
-#include <QDialog>
+#include "precheck.hpp"
+#include <QJsonArray>
 #include "twitch.hpp"
 #include "micdevice.hpp"
 
@@ -448,13 +449,15 @@ static void showCard(const QString &key, const QString &text, bool alert, const 
 	}
 	auto *frame = new QFrame(d->overlay);
 	frame->setObjectName("card");
-	frame->setStyleSheet(QString("#card { background: %1; border-radius: 8px; }"
+	// rosso = problema; il resto grigio con la riga gialla (il viola resta solo per il marchio di Twitch)
+	frame->setStyleSheet(QString("#card { background: %1; border-radius: 8px; %4 }"
 				     "QLabel { color: white; font-weight: bold; font-size: 13px; }"
-				     "QPushButton { background: rgba(255,255,255,0.18); color: white; border: none;"
+				     "QPushButton { background: %2; color: %3; border: none;"
 				     " border-radius: 5px; padding: 5px 10px; font-weight: bold; }"
-				     "QPushButton:hover { background: rgba(255,255,255,0.32); }"
+				     "QPushButton#main { background: #FFC83D; color: #14110A; }"
 				     "QToolButton { color: white; border: none; font-weight: bold; }")
-				     .arg(alert ? "#d32f2f" : "#6a3fc8"));
+				     .arg(alert ? "#d32f2f" : "#1E2028", alert ? "#ffffff" : "#2E313C", alert ? "#B3261E" : "#E6E7EE",
+					  alert ? "" : "border: 1px solid #3A3D4A; border-left: 3px solid #FFC83D;"));
 	auto *v = new QVBoxLayout(frame);
 	v->setContentsMargins(12, 8, 8, 10);
 	auto *top = new QHBoxLayout();
@@ -477,8 +480,12 @@ static void showCard(const QString &key, const QString &text, bool alert, const 
 	if (!buttons.empty()) {
 		auto *row = new QHBoxLayout();
 		row->addStretch(1);
-		for (const auto &b : buttons) {
+		// il primo è il principale: sta a destra, giallo
+		for (size_t i = buttons.size(); i-- > 0;) {
+			const CardButton &b = buttons[i];
 			auto *btn = new QPushButton(b.text, frame);
+			if (!alert && i == 0 && buttons.size() > 1 && buttons.size() < 4)
+				btn->setObjectName("main");
 			btn->setCursor(Qt::PointingHandCursor);
 			auto action = b.action;
 			QObject::connect(btn, &QPushButton::clicked, frame, [action]() { action(); });
@@ -501,10 +508,10 @@ static bool snoozed(const QString &key)
 }
 
 // Avviso rosso che compare/sparisce da solo seguendo la condizione.
-static void alertIf(const QString &key, bool condition, const QString &text)
+static void alertIf(const QString &key, bool condition, const QString &text, const std::vector<CardButton> &buttons = {})
 {
 	if (condition && d->enabled && !snoozed(key)) {
-		showCard(key, text, true);
+		showCard(key, text, true, buttons);
 	} else if (!condition) {
 		// La X vale 15 minuti anche se intanto il problema sparisce e si ripresenta
 		removeCard(key);
@@ -816,125 +823,17 @@ static void categoryCheck()
 
 // --- controllo delle fonti ---------------------------------------------------------------------------
 
-// Finestra del controllo: una riga per cosa, con un pallino colorato.
-// rosso = problema da sistemare, giallo = da guardare ma la live funziona, verde = a posto, i = informazione
-namespace {
-enum class CheckLevel { Bad, Warn, Ok, Info };
-struct CheckLine {
-	CheckLevel level;
-	QString text;
-};
-
-class CheckDialog : public QDialog {
-public:
-	explicit CheckDialog(QWidget *parent) : QDialog(parent)
-	{
-		setAttribute(Qt::WA_DeleteOnClose);
-		setWindowTitle(L("Check.Title"));
-		setMinimumWidth(460);
-		setStyleSheet("QDialog{background:#15161c} QLabel{color:#e6e7ee}"
-			      "QPushButton#pbClose{background:#FFC83D;color:#14110A;font-weight:600;border:0;"
-			      "border-radius:8px;padding:8px 22px} QPushButton#pbClose:hover{background:#ffd666}");
-		auto *lay = new QVBoxLayout(this);
-		lay->setContentsMargins(18, 16, 18, 16);
-		lay->setSpacing(10);
-		auto *head = new QLabel(L("Check.Title"), this);
-		head->setStyleSheet("font-size:17px;font-weight:700;color:#FFC83D");
-		lay->addWidget(head);
-		summary = new QLabel(this);
-		summary->setWordWrap(true);
-		summary->setStyleSheet("color:#9a9db0");
-		lay->addWidget(summary);
-		list = new QVBoxLayout();
-		list->setSpacing(6);
-		lay->addLayout(list);
-		auto *legend = new QLabel(TR(
-			"<span style='color:#ff5a5f'>●</span> da sistemare &nbsp; <span style='color:#FFC83D'>●</span> da "
-			"guardare, la live funziona &nbsp; <span style='color:#3ddc84'>●</span> a posto"), this);
-		legend->setStyleSheet("color:#7c7f92;font-size:11px");
-		lay->addWidget(legend);
-		auto *row = new QHBoxLayout();
-		row->addStretch();
-		auto *close = new QPushButton(TR("Chiudi"), this);
-		close->setObjectName("pbClose");
-		close->setCursor(Qt::PointingHandCursor);
-		connect(close, &QPushButton::clicked, this, &QDialog::close);
-		row->addWidget(close);
-		lay->addLayout(row);
-	}
-
-	void setLines(const QList<CheckLine> &lines)
-	{
-		while (QLayoutItem *it = list->takeAt(0)) {
-			delete it->widget();
-			delete it;
-		}
-		int bad = 0, warn = 0;
-		for (const CheckLine &l : lines) {
-			QString color, mark;
-			switch (l.level) {
-			case CheckLevel::Bad:
-				color = "#ff5a5f";
-				mark = QString::fromUtf8("✖");
-				bad++;
-				break;
-			case CheckLevel::Warn:
-				color = "#FFC83D";
-				mark = "!";
-				warn++;
-				break;
-			case CheckLevel::Ok:
-				color = "#3ddc84";
-				mark = QString::fromUtf8("✔");
-				break;
-			default:
-				color = "#7aa7ff";
-				mark = "i";
-				break;
-			}
-			auto *w = new QWidget(this);
-			w->setStyleSheet(QString("QWidget{background:#1e2028;border-radius:8px}"));
-			auto *h = new QHBoxLayout(w);
-			h->setContentsMargins(10, 7, 10, 7);
-			h->setSpacing(10);
-			auto *dot = new QLabel(mark, w);
-			dot->setFixedSize(22, 22);
-			dot->setAlignment(Qt::AlignCenter);
-			dot->setStyleSheet(QString("background:%1;color:#14110A;border-radius:11px;font-weight:800;font-size:12px")
-						   .arg(color));
-			auto *txt = new QLabel(l.text, w);
-			txt->setWordWrap(true);
-			txt->setStyleSheet(QString("background:transparent;color:%1;font-size:13px")
-						   .arg(l.level == CheckLevel::Info ? QString("#c9cbd6") : color));
-			h->addWidget(dot, 0, Qt::AlignTop);
-			h->addWidget(txt, 1);
-			list->addWidget(w);
-		}
-		if (bad)
-			summary->setText(TR("%1 cose da sistemare prima di andare in live.").arg(bad));
-		else if (warn)
-			summary->setText(TR("Puoi andare in live: c'è solo qualcosa da guardare."));
-		else
-			summary->setText(TR("Tutto a posto: puoi andare in live."));
-		adjustSize();
-	}
-
-private:
-	QLabel *summary = nullptr;
-	QVBoxLayout *list = nullptr;
-};
-
-QPointer<CheckDialog> g_checkDialog;
-} // namespace
-
-void Assistant::showCheck()
+// Controlli sulle fonti in onda, per «Sono pronto per la diretta?» (precheck.cpp)
+QJsonArray Assistant::sourceChecks()
 {
+	QJsonArray out;
 	if (!d)
-		return;
-	QList<CheckLine> lines;
+		return out;
+	auto add = [&](const char *id, const QString &label, const char *status, const QString &detail) {
+		out.append(QJsonObject{{"id", id}, {"label", label}, {"status", status}, {"detail", detail}});
+	};
 	double t = nowSec();
-
-	int mics = 0, games = 0;
+	int games = 0;
 	for (auto &[src, m] : d->meters) {
 		obs_source_t *s = obs_weak_source_get_source(m->weak);
 		if (!s)
@@ -943,76 +842,37 @@ void Assistant::showCheck()
 		if ((k == Kind::Mic || k == Kind::Game) && obs_source_active(s)) {
 			QString n = nameOf(s);
 			bool muted = obs_source_muted(s) || obs_source_get_volume(s) < 0.001f;
-			bool heard = t - m->loudAt < 15;
 			if (k == Kind::Mic) {
-				mics++;
+				// (il microfono mutato in OBS lo dice già la voce «Microfono»)
 				MicDeviceState dev = micDeviceState(settingString(s, "device_id").toStdString());
-				if (muted)
-					lines << CheckLine{CheckLevel::Bad, L("Check.MicMuted").arg(n)};
-				else if (dev.known && (dev.muted || dev.volumeZero))
-					lines << CheckLine{CheckLevel::Bad, L("Check.MicWinMuted").arg(n)};
-				else if (m->zeroSince > 0 && t - m->zeroSince > 5)
-					lines << CheckLine{CheckLevel::Bad, L("Check.MicSilent").arg(n)};
-				else
-					lines << CheckLine{CheckLevel::Ok, L("Check.MicOk").arg(n)};
+				if (dev.known && (dev.muted || dev.volumeZero))
+					add("mic_win", TR("Microfono in Windows"), "red", L("Check.MicWinMuted").arg(n));
+				else if (!muted && m->zeroSince > 0 && t - m->zeroSince > 5)
+					add("mic_silent", TR("Suono del microfono"), "red", L("Check.MicSilent").arg(n));
 			} else {
 				games++;
-				if (muted)
-					lines << CheckLine{CheckLevel::Bad, L("Check.AudioMuted").arg(n)};
-				else
-					lines << (heard ? CheckLine{CheckLevel::Ok, L("Check.AudioOk").arg(n)}
-							: CheckLine{CheckLevel::Warn, L("Check.AudioQuiet").arg(n)});
+				bool heard = t - m->loudAt < 15;
+				add("game_audio", TR("Audio del gioco"), muted ? "red" : heard ? "green" : "yellow",
+				    (muted ? L("Check.AudioMuted") : heard ? L("Check.AudioOk") : L("Check.AudioQuiet")).arg(n));
 			}
 		}
 		obs_source_release(s);
 	}
-	if (mics == 0)
-		lines << CheckLine{CheckLevel::Bad, L("Check.NoMic")};
 	if (games == 0)
-		lines << CheckLine{CheckLevel::Warn, L("Check.NoDesktop")};
-
+		add("game_audio", TR("Audio del gioco"), "yellow", L("Check.NoDesktop"));
 	SceneScan scan = scanProgram();
 	for (obs_source_t *c : scan.cameras) {
 		QString n = nameOf(c);
-		lines << (d->frozenNow.contains(n) ? CheckLine{CheckLevel::Bad, L("Check.CamFrozen").arg(n)}
-						   : CheckLine{CheckLevel::Ok, L("Check.CamOk").arg(n)});
+		if (d->frozenNow.contains(n))
+			add("cam_frozen", TR("Immagine della webcam"), "red", L("Check.CamFrozen").arg(n));
 		obs_source_release(c);
 	}
-	if (scan.gameHooked)
-		lines << CheckLine{CheckLevel::Ok, L("Check.Game").arg(cleanTitle(scan.gameTitle, scan.gameExe))};
+	return out;
+}
 
-	obs_source_t *scene = obs_frontend_get_current_scene();
-	if (scene) {
-		lines << CheckLine{CheckLevel::Info, L("Check.Scene").arg(nameOf(scene))};
-		obs_source_release(scene);
-	}
-	if (!Twitch::instance().linked())
-		lines << CheckLine{CheckLevel::Info, L("Check.TwitchHint")};
-
-	// finestra (una sola: se è già aperta si aggiorna)
-	if (!g_checkDialog)
-		g_checkDialog = new CheckDialog(static_cast<QWidget *>(obs_frontend_get_main_window()));
-	g_checkDialog->setLines(lines);
-	g_checkDialog->show();
-	g_checkDialog->raise();
-	g_checkDialog->activateWindow();
-
-	// Titolo e categoria da Twitch (arrivano un attimo dopo)
-	if (Twitch::instance().linked()) {
-		std::thread([lines]() {
-			Twitch::Channel ch = Twitch::instance().channel();
-			QMetaObject::invokeMethod(&Assistant::instance(), [lines, ch]() {
-				if (!g_checkDialog || !ch.ok)
-					return;
-				QList<CheckLine> l = lines;
-				l << CheckLine{CheckLevel::Info, L("Check.Category").arg(ch.gameName)};
-				l << CheckLine{ch.title.trimmed().isEmpty() ? CheckLevel::Warn : CheckLevel::Info,
-					       ch.title.trimmed().isEmpty() ? TR("Titolo della live vuoto")
-									    : L("Check.StreamTitle").arg(ch.title)};
-				g_checkDialog->setLines(l);
-			});
-		}).detach();
-	}
+void Assistant::showCheck()
+{
+	precheck::showWindow(static_cast<QWidget *>(obs_frontend_get_main_window()));
 }
 
 // --- controllo continuo (una volta al secondo) -----------------------------------------------------
@@ -1138,7 +998,17 @@ void Assistant::tick()
 		obs_source_release(s);
 	}
 
-	alertIf("mic-muted", !mutedTalking.isEmpty(), L("Assist.MicMutedTalking").arg(mutedTalking.join(", ")));
+	alertIf("mic-muted", !mutedTalking.isEmpty(), L("Assist.MicMutedTalking").arg(mutedTalking.join(", ")),
+		{{TR("Riattiva"), [mutedTalking]() {
+			  for (const QString &n : mutedTalking)
+				  if (obs_source_t *s = obs_get_source_by_name(n.toUtf8().constData())) {
+					  obs_source_set_muted(s, false);
+					  if (obs_source_get_volume(s) < 0.001f)
+						  obs_source_set_volume(s, 1.0f);
+					  obs_source_release(s);
+				  }
+			  removeCard("mic-muted");
+		  }}});
 	alertIf("mic-win-muted", !winMuted.isEmpty(), L("Assist.MicWinMuted").arg(winMuted.join(", ")));
 	alertIf("mic-silent", !silentMics.isEmpty(), L("Assist.MicSilent").arg(silentMics.join(", ")));
 	alertIf("media-muted", !mutedMedia.isEmpty(), L("Assist.MediaMuted").arg(mutedMedia.join(", ")));

@@ -13,6 +13,7 @@ class FeedDock : public QWidget {
 
 public:
 	explicit FeedDock(QWidget *parent = nullptr);
+	static QWidget *settingsPage(); // pagina «Attività» della finestra Impostazioni
 
 protected:
 	void showEvent(class QShowEvent *event) override;
