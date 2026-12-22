@@ -918,6 +918,26 @@ class LiveController(
         }
     }
 
+    // Il PC passa la diretta al telefono (dal plugin, quando in OBS premi «Interrompi diretta»):
+    // si apre la fotocamera, il telefono va in onda e poi chiude OBS da solo, come con «Prendi dal PC».
+    fun takeFromPc(pc: String) {
+        if (isLive() || Demo.on) return
+        if (editing) setEditing(false)
+        toast(if (pc.isNotEmpty()) L.t("«$pc» ti passa la diretta…") else L.t("Il PC ti passa la diretta…"))
+        val until = System.currentTimeMillis() + 15_000
+        fun whenReady() {
+            if (Live.phase == Live.Phase.PREVIEW) {
+                Live.handoffFromPc(activity, { proceedGo() }) { err -> if (err != null) toast(err) }
+                return
+            }
+            if (System.currentTimeMillis() > until)
+                return toast(L.t("La fotocamera non è partita: la diretta resta su OBS."))
+            startPreviewIfReady()
+            main.postDelayed({ whenReady() }, 400)
+        }
+        whenReady()
+    }
+
     private fun proceedGo() {
         if (Live.phase != Live.Phase.PREVIEW) return
         // le chat non fanno suoni: per quelle non serve chiedere niente ad Android

@@ -1,5 +1,8 @@
 #pragma once
 
+#include <QList>
+#include <QPair>
+
 #include <QByteArray>
 #include <QJsonObject>
 #include <QJsonValue>
@@ -33,6 +36,9 @@ public:
 	QStringList otherPcs() const;   // PC collegati diversi da questo
 	QString pcName() const;         // nome di questo PC
 	void passToPc(const QString &pc); // maschera, stacca la diretta e la fa partire sull'altro PC
+	// Telefoni con l'app aperta (pronti a prendere la diretta): coppie id → nome
+	QList<QPair<QString, QString>> readyPhones() const;
+	void passToPhone(const QString &id); // il telefono parte e poi chiude OBS da solo
 	void sendRaw(const QJsonObject &o);
 	void announceIntercom(bool force);
 	void sendBinary(const QByteArray &data);
@@ -41,10 +47,13 @@ signals:
 	void statusChanged();
 	void pcsChanged();
 	void passResult(bool ok, const QString &error);
+	void phonesChanged();
+	void phoneResult(bool ok, const QString &error);
 
 private:
 	Regia() = default;
 	QStringList pcList;
+	QList<QPair<QString, QString>> phoneList;
 	void runCommand(const QString &json);
 	void sendProps(obs_source_t *src, const QJsonValue &id);
 	void applyProp(obs_source_t *src, const QJsonObject &m);

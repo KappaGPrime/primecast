@@ -1222,7 +1222,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         renderIntercom()
     }
 
-    private fun icOthers() = (0 until icDevices.length()).mapNotNull { icDevices.optJSONObject(it) }.filter { it.optString("id") != icMe }
+    private fun icOthers() = (0 until icDevices.length()).mapNotNull { icDevices.optJSONObject(it) }.filter { it.optString("id") != icMe && it.optString("kind") != "pronto" }
 
     private fun chooseIcTarget() {
         val others = icOthers()

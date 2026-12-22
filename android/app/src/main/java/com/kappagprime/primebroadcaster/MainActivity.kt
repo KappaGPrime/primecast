@@ -394,6 +394,12 @@ class MainActivity : AppCompatActivity() {
         refresh()
         regia.onStart()
         live.onStart()
+        // App aperta: il plugin in OBS vede il telefono e gli può passare la diretta
+        Pronto.start(this) { pc ->
+            if (!started) return@start
+            findViewById<NavigationBarView>(R.id.bottomNav).selectedItemId = R.id.navLive
+            live.takeFromPc(pc)
+        }
         if (prefs.getString("page", "home") == "home") home.setVisible(true)
         AppConfig.refresh { checkSwitches() }
         Updater.check(this) // versione di prova più nuova?
@@ -510,6 +516,7 @@ class MainActivity : AppCompatActivity() {
         home.onStop()
         live.onStop()
         regia.onStop()
+        Pronto.stop()
         StreamState.unlisten(stateListener)
         super.onStop()
     }

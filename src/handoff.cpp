@@ -2,6 +2,7 @@
 #include "handoff.hpp"
 #include <QMessageBox>
 #include "regia.hpp"
+#include "assistant.hpp"
 
 #include <obs-frontend-api.h>
 #include <obs-module.h>
@@ -22,6 +23,11 @@
 #include <QPushButton>
 #include <QSpinBox>
 #include <QTimer>
+#include <QAbstractButton>
+#include <QKeyEvent>
+#include <QMainWindow>
+#include <QMouseEvent>
+#include <QPointer>
 #include <QVBoxLayout>
 #include <util/config-file.h>
 #include <util/platform.h>
@@ -432,4 +438,211 @@ bool toPcVps(const QString &srtUrl, QString *error)
 	return true;
 }
 
+namespace {
+
+// Sta sopra il tasto di OBS: in diretta un clic (o spazio/invio) non chiude subito, apre la scelta
+class StopGuard : public QObject {
+public:
+	using QObject::QObject;
+
+protected:
+	bool eventFilter(QObject *o, QEvent *e) override
+	{
+		auto *b = qobject_cast<QAbstractButton *>(o);
+		if (!b)
+			return false;
+		const QEvent::Type ty = e->type();
+		if (ty != QEvent::MouseButtonPress && ty != QEvent::MouseButtonDblClick &&
+		    ty != QEvent::MouseButtonRelease && ty != QEvent::KeyPress && ty != QEvent::KeyRelease)
+			return false;
+		if (!obs_frontend_streaming_active()) {
+			pressed = false;
+			return false;
+		}
+		if (ty == QEvent::KeyPress || ty == QEvent::KeyRelease) {
+			auto *k = static_cast<QKeyEvent *>(e);
+			if (k->key() != Qt::Key_Space && k->key() != Qt::Key_Return && k->key() != Qt::Key_Enter &&
+			    k->key() != Qt::Key_Select)
+				return false;
+			if (ty == QEvent::KeyRelease && !k->isAutoRepeat())
+				open(b);
+			return true;
+		}
+		auto *m = static_cast<QMouseEvent *>(e);
+		if (m->button() != Qt::LeftButton)
+			return false;
+		if (ty == QEvent::MouseButtonRelease) {
+			if (pressed && b->rect().contains(m->position().toPoint()))
+				open(b);
+			pressed = false;
+		} else {
+			pressed = true;
+		}
+		return true;
+	}
+
+private:
+	bool pressed = false;
+	void open(QAbstractButton *b)
+	{
+		QPointer<QAbstractButton> p(b);
+		QTimer::singleShot(0, b, [p]() {
+			if (p && obs_frontend_streaming_active())
+				stopDialog(p->window());
+		});
+	}
+};
+
+} // namespace
+
+void guardStopButton()
+{
+	static int tries = 0;
+	auto *main = static_cast<QMainWindow *>(obs_frontend_get_main_window());
+	QAbstractButton *b = main ? main->findChild<QAbstractButton *>("streamButton") : nullptr;
+	if (!b) {
+		if (++tries < 20)
+			QTimer::singleShot(1000, []() { guardStopButton(); });
+		return;
+	}
+	if (b->property("pbGuard").toBool())
+		return;
+	b->setProperty("pbGuard", true);
+	b->installEventFilter(new StopGuard(b));
+}
+
+void stopDialog(QWidget *parent)
+{
+	static QPointer<QDialog> open;
+	if (open) {
+		open->raise();
+		open->activateWindow();
+		return;
+	}
+	auto *dlg = new QDialog(parent);
+	open = dlg;
+	dlg->setAttribute(Qt::WA_DeleteOnClose);
+	dlg->setWindowTitle(TR("Diretta in corso · Prime Broadcaster"));
+	dlg->setStyleSheet(
+		"QDialog { background: #1E2028; color: #E6E7EE; }"
+		"QLabel { color: #E6E7EE; }"
+		"QLabel#title { font-size: 15px; font-weight: 700; }"
+		"QLabel#hint { color: #8A8D9A; font-size: 12px; }"
+		"QLabel#sec { color: #8A8D9A; font-size: 11px; font-weight: 600; margin-top: 6px; }"
+		"QPushButton { background: #272A34; border: 1px solid #3A3D4A; border-radius: 6px; padding: 8px 14px; color: #E6E7EE; }"
+		"QPushButton:hover { background: #303440; }"
+		"QPushButton#end { background: #E5484D; border: 0; color: #FFFFFF; font-weight: 700; }"
+		"QPushButton#end:hover { background: #F05A5F; }"
+		"QPushButton#pass { background: #FFC83D; border: 0; color: #14110A; font-weight: 700; }"
+		"QPushButton#pass:hover { background: #FFD666; }"
+		"QPushButton:disabled { background: #22242C; color: #5C5F6B; border: 1px solid #2E313C; }");
+	auto *lay = new QVBoxLayout(dlg);
+	lay->setContentsMargins(18, 16, 18, 16);
+	lay->setSpacing(8);
+	auto *title = new QLabel(TR("Cosa vuoi fare con la diretta?"));
+	title->setObjectName("title");
+	lay->addWidget(title);
+
+	auto *end = new QPushButton(TR("Termina la diretta"));
+	end->setObjectName("end");
+	end->setCursor(Qt::PointingHandCursor);
+	lay->addWidget(end);
+	QObject::connect(end, &QPushButton::clicked, dlg, [dlg]() {
+		dlg->close();
+		if (obs_frontend_streaming_active())
+			obs_frontend_streaming_stop();
+	});
+
+	auto *sec = new QLabel(TR("Passa la diretta a"));
+	sec->setObjectName("sec");
+	lay->addWidget(sec);
+	auto *listBox = new QVBoxLayout();
+	listBox->setSpacing(6);
+	lay->addLayout(listBox);
+	auto *status = new QLabel();
+	status->setObjectName("hint");
+	status->setWordWrap(true);
+	lay->addWidget(status);
+
+	auto busy = std::make_shared<bool>(false);
+	auto refresh = [dlg, listBox, status, busy]() {
+		while (QLayoutItem *it = listBox->takeAt(0)) {
+			delete it->widget();
+			delete it;
+		}
+		const auto phones = Regia::instance().readyPhones();
+		const QStringList pcs = Regia::instance().connected() ? Regia::instance().otherPcs() : QStringList();
+		for (const auto &ph : phones) {
+			const QString id = ph.first;
+			auto *b = new QPushButton(TR("📱  Telefono «%1»").arg(ph.second));
+			b->setObjectName("pass");
+			b->setCursor(Qt::PointingHandCursor);
+			b->setEnabled(!*busy);
+			QObject::connect(b, &QPushButton::clicked, dlg, [dlg, id, status, busy]() {
+				*busy = true;
+				for (QPushButton *x : dlg->findChildren<QPushButton *>())
+					if (x->objectName() == "pass")
+						x->setEnabled(false);
+				status->setText(TR("Il telefono sta partendo: appena è in onda OBS si chiude da solo."));
+				Regia::instance().passToPhone(id);
+			});
+			listBox->addWidget(b);
+		}
+		for (const QString &pc : pcs) {
+			auto *b = new QPushButton(TR("🖥  PC «%1»").arg(pc));
+			b->setObjectName("pass");
+			b->setCursor(Qt::PointingHandCursor);
+			b->setEnabled(!*busy);
+			QObject::connect(b, &QPushButton::clicked, dlg, [dlg, pc, status, busy]() {
+				*busy = true;
+				status->setText(TR("Passo la diretta all'altro PC…"));
+				Regia::instance().passToPc(pc);
+				QTimer::singleShot(1200, dlg, [dlg]() { dlg->close(); });
+			});
+			listBox->addWidget(b);
+		}
+		if (*busy)
+			return;
+		if (!Regia::instance().connected())
+			status->setText(TR("Per passarla al telefono serve la regia collegata: entra con il tuo account nel plugin."));
+		else if (phones.isEmpty())
+			status->setText(TR("Nessun telefono pronto: apri l'app Prime Broadcaster sul telefono e il tasto compare qui in pochi secondi."));
+		else
+			status->clear();
+	};
+	refresh();
+	QObject::connect(&Regia::instance(), &Regia::phonesChanged, dlg, refresh);
+	QObject::connect(&Regia::instance(), &Regia::pcsChanged, dlg, refresh);
+	QObject::connect(&Regia::instance(), &Regia::phoneResult, dlg, [dlg, status, busy, refresh](bool ok, const QString &err) {
+		if (!*busy)
+			return;
+		if (!ok) {
+			*busy = false;
+			refresh();
+			status->setText(TR("Non riuscito: %1. La diretta resta su OBS.").arg(err));
+			return;
+		}
+		// il telefono ha ricevuto: la finestra si chiude, OBS si stacca quando il telefono è in onda
+		QTimer::singleShot(1500, dlg, [dlg]() { dlg->close(); });
+		QTimer::singleShot(45000, []() {
+			if (obs_frontend_streaming_active())
+				Assistant::instance().toast(TR("Il telefono non ha preso la diretta: resta su OBS."));
+		});
+	});
+	Regia::instance().sendRaw(QJsonObject{{"t", "pcs"}});
+	Regia::instance().sendRaw(QJsonObject{{"t", "ic_devices"}});
+
+	auto *cancel = new QPushButton(TR("Annulla"));
+	cancel->setCursor(Qt::PointingHandCursor);
+	QObject::connect(cancel, &QPushButton::clicked, dlg, &QDialog::close);
+	auto *row = new QHBoxLayout();
+	row->addStretch(1);
+	row->addWidget(cancel);
+	lay->addLayout(row);
+	dlg->resize(400, 0);
+	dlg->setModal(true);
+	dlg->show();
+}
+
 } // namespace handoff
+

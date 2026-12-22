@@ -480,5 +480,16 @@
 "Controlla il tuo PC e la connessione e imposta OBS da solo (encoder, bitrate, risoluzione, FPS).": "Checks your PC and the connection and sets up OBS by itself (encoder, bitrate, resolution, FPS).",
 "Se qualcosa non va, Strumenti → Segnala un problema: scrivi cosa stavi facendo e ci arriva insieme al log di OBS. Se OBS crasha, la segnalazione parte da sola al riavvio.": "If something's wrong, Tools → Report a problem: write what you were doing and it reaches us together with the OBS log. If OBS crashes, the report goes out by itself on restart.",
 "Consiglio": "Tip",
-"Scarica l'app <b>Prime Broadcaster</b> sul telefono: con lo stesso account hai regia, diretta dal telefono e invio al PC.": "Download the <b>Prime Broadcaster</b> app on your phone: with the same account you get remote control, streaming from the phone and sending to the PC."
+"Scarica l'app <b>Prime Broadcaster</b> sul telefono: con lo stesso account hai regia, diretta dal telefono e invio al PC.": "Download the <b>Prime Broadcaster</b> app on your phone: with the same account you get remote control, streaming from the phone and sending to the PC.",
+"Diretta in corso · Prime Broadcaster": "Live in progress · Prime Broadcaster",
+"Cosa vuoi fare con la diretta?": "What do you want to do with the stream?",
+"Termina la diretta": "End the stream",
+"📱  Telefono «%1»": "📱  Phone «%1»",
+"🖥  PC «%1»": "🖥  PC «%1»",
+"Il telefono sta partendo: appena è in onda OBS si chiude da solo.": "The phone is starting: as soon as it's on air OBS stops by itself.",
+"Passo la diretta all'altro PC…": "Handing the stream over to the other PC…",
+"Per passarla al telefono serve la regia collegata: entra con il tuo account nel plugin.": "To hand it to the phone the control room must be connected: sign in to the plugin.",
+"Nessun telefono pronto: apri l'app Prime Broadcaster sul telefono e il tasto compare qui in pochi secondi.": "No phone ready: open the Prime Broadcaster app on your phone and the button shows up here in a few seconds.",
+"Non riuscito: %1. La diretta resta su OBS.": "Didn't work: %1. The stream stays on OBS.",
+"Il telefono non ha preso la diretta: resta su OBS.": "The phone didn't take the stream: it stays on OBS."
 }

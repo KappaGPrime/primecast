@@ -238,6 +238,7 @@ static void on_frontend_event(enum obs_frontend_event event, void *)
 		break;
 	case OBS_FRONTEND_EVENT_FINISHED_LOADING:
 		handoff::restoreService(); // OBS chiuso male durante una diretta dalla VPS
+		handoff::guardStopButton(); // «Interrompi diretta»: chiudere o passarla al telefono
 		vod::cleanup();
 		if (dock) {
 			dock->installControlsButton();

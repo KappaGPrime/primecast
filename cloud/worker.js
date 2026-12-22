@@ -1301,6 +1301,21 @@ export class RegiaRoom {
 		}
 		if (msg.t === 'ic_ready' || msg.t === 'ic' || msg.t === 'ic_devices') return this.intercom(ws, info, msg);
 		if (info.role === 'obs') {
+			// Passaggio della diretta al telefono: il PC chiede a un telefono con l'app aperta di partire
+			// (il telefono va in onda e poi chiude OBS da solo, come con «Prendi dal PC»)
+			if (msg.t === 'take_live' && typeof msg.to === 'string') {
+				const phone = this.ctx.getWebSockets('ic').find((w) => {
+					const a = w.deserializeAttachment() || {};
+					return a.kind === 'pronto' && a.id === msg.to;
+				});
+				if (!phone) {
+					ws.send(JSON.stringify({ t: 'take_live_result', ok: false, error: "il telefono non ha l'app aperta" }));
+					return;
+				}
+				phone.send(JSON.stringify({ t: 'take_live', from: info.pc }));
+				ws.send(JSON.stringify({ t: 'take_live_result', ok: true }));
+				return;
+			}
 			// Passaggio della diretta a un altro PC dello stesso account
 			if (msg.t === 'handoff_pc' && typeof msg.to === 'string') {
 				const target = this.ctx.getWebSockets('obs').find((w) => (w.deserializeAttachment() || {}).pc === msg.to);

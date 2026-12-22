@@ -1,0 +1,83 @@
+package com.kappagprime.primebroadcaster
+
+import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
+import org.json.JSONObject
+import java.net.URLEncoder
+import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
+
+// Telefono «pronto»: mentre l'app è aperta resta collegato alla stanza della regia, così il plugin
+// in OBS lo vede e, quando premi «Interrompi diretta», può passargli la diretta (arriva «take_live»).
+object Pronto {
+    private val client = OkHttpClient.Builder().pingInterval(20, TimeUnit.SECONDS).build()
+    private val main = Handler(Looper.getMainLooper())
+    private var on = false
+    private var socket: WebSocket? = null
+    private var backoff = 2_000L
+    private var ctx: Context? = null
+    private var onTake: ((String) -> Unit)? = null
+
+    fun start(context: Context, take: (pc: String) -> Unit) {
+        onTake = take
+        if (on || Demo.on || Auth.userId.isEmpty()) return
+        on = true
+        ctx = context.applicationContext
+        backoff = 2_000
+        connect()
+    }
+
+    fun stop() {
+        if (!on) return
+        on = false
+        main.removeCallbacksAndMessages(null)
+        socket?.close(1000, "app chiusa")
+        socket = null
+    }
+
+    private fun connect() {
+        if (!on) return
+        val c = ctx ?: return
+        thread(name = "pb-pronto") {
+            val token = Auth.accessToken()
+            main.post {
+                if (!on) return@post
+                if (token == null) { main.postDelayed({ connect() }, 10_000); return@post }
+                val dev = URLEncoder.encode(Presence.deviceName(c), "UTF-8")
+                val req = Request.Builder()
+                    .url("${Config.REGIA_URL}?role=ic&kind=pronto&dev=$dev&owner=${URLEncoder.encode(Auth.userId, "UTF-8")}")
+                    .header("Authorization", "Bearer $token").build()
+                socket = client.newWebSocket(req, object : WebSocketListener() {
+                    override fun onOpen(webSocket: WebSocket, response: okhttp3.Response) {
+                        backoff = 2_000
+                    }
+
+                    override fun onMessage(webSocket: WebSocket, text: String) {
+                        val m = try { JSONObject(text) } catch (_: Exception) { return }
+                        if (m.optString("t") == "take_live") {
+                            val pc = m.optString("from")
+                            main.post { if (on) onTake?.invoke(pc) }
+                        }
+                    }
+
+                    override fun onClosed(webSocket: WebSocket, code: Int, reason: String) = retry(webSocket)
+                    override fun onFailure(webSocket: WebSocket, t: Throwable, response: okhttp3.Response?) = retry(webSocket)
+                })
+            }
+        }
+    }
+
+    private fun retry(ws: WebSocket) {
+        main.post {
+            if (!on || socket !== ws) return@post
+            socket = null
+            main.postDelayed({ connect() }, backoff)
+            backoff = minOf(backoff * 2, 30_000)
+        }
+    }
+}

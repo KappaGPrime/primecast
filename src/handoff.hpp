@@ -22,6 +22,11 @@ bool toPhone(QString *error);
 // Le impostazioni di diretta di OBS si cambiano solo per questa diretta e tornano come prima quando finisce.
 bool toPcVps(const QString &srtUrl, QString *error);
 
+// Il tasto «Interrompi diretta» di OBS apre la nostra scelta: chiudere la diretta o passarla al telefono
+// (o a un altro PC). Da chiamare quando OBS ha finito di caricare.
+void guardStopButton();
+void stopDialog(QWidget *parent);
+
 // Da chiamare all'avvio e quando una diretta di OBS finisce: rimette il servizio di diretta di prima.
 void restoreService();
 

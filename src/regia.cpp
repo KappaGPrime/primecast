@@ -994,8 +994,24 @@ void Regia::runCommand(const QString &json)
 			Assistant::instance().toast(TR("🎧 %1 ti parla").arg(m.value("from").toString()));
 		return;
 	}
-	if (t == "ic_devices")
+	if (t == "ic_devices") {
+		// i telefoni con l'app aperta: a loro si può passare la diretta da «Interrompi diretta»
+		QList<QPair<QString, QString>> list;
+		for (const QJsonValue &v : m.value("list").toArray()) {
+			QJsonObject o = v.toObject();
+			if (o.value("kind").toString() == "pronto")
+				list.append({o.value("id").toString(), o.value("label").toString()});
+		}
+		if (list != phoneList) {
+			phoneList = list;
+			emit phonesChanged();
+		}
 		return;
+	}
+	if (t == "take_live_result") {
+		emit phoneResult(m.value("ok").toBool(), m.value("error").toString());
+		return;
+	}
 	if (t == "need_state") {
 		d->musicArtKey = 0; // un telefono nuovo: si rimanda anche la copertina
 		publish(true);
@@ -1397,6 +1413,16 @@ QString Regia::pcName() const
 QStringList Regia::otherPcs() const
 {
 	return pcList;
+}
+
+QList<QPair<QString, QString>> Regia::readyPhones() const
+{
+	return connected() ? phoneList : QList<QPair<QString, QString>>();
+}
+
+void Regia::passToPhone(const QString &id)
+{
+	sendRaw(QJsonObject{{"t", "take_live"}, {"to", id}});
 }
 
 void Regia::sendBinary(const QByteArray &data)
