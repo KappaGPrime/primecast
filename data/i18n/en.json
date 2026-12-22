@@ -491,5 +491,10 @@
 "Per passarla al telefono serve la regia collegata: entra con il tuo account nel plugin.": "To hand it to the phone the control room must be connected: sign in to the plugin.",
 "Nessun telefono pronto: apri l'app Prime Broadcaster sul telefono e il tasto compare qui in pochi secondi.": "No phone ready: open the Prime Broadcaster app on your phone and the button shows up here in a few seconds.",
 "Non riuscito: %1. La diretta resta su OBS.": "Didn't work: %1. The stream stays on OBS.",
-"Il telefono non ha preso la diretta: resta su OBS.": "The phone didn't take the stream: it stays on OBS."
+"Il telefono non ha preso la diretta: resta su OBS.": "The phone didn't take the stream: it stays on OBS.",
+"Diretta dal server": "Stream through the server",
+"Passa dal server (passaggi al telefono senza stacchi)": "Go through the server (hand-offs to the phone without drops)",
+"Quando avvii la diretta da OBS, passa dal nostro server invece di andare dritta a Twitch: così il telefono può prenderla senza che la live si stacchi. Con questa opzione l'Enhanced Broadcasting di Twitch non si usa e gli spettatori hanno circa un secondo di ritardo in più. Vale per il tasto «Avvia diretta» di OBS.": "When you start streaming from OBS, it goes through our server instead of straight to Twitch, so the phone can take it over without the stream dropping. With this option Twitch Enhanced Broadcasting isn't used and viewers get about one more second of delay. Applies to OBS's «Start Streaming» button.",
+"Avvio la diretta passando dal server…": "Starting the stream through the server…",
+"Server non raggiungibile: la diretta parte dritta a Twitch.": "Server unreachable: the stream goes straight to Twitch."
 }

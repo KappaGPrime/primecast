@@ -3,6 +3,12 @@
 #include <QMessageBox>
 #include "regia.hpp"
 #include "assistant.hpp"
+#include "auth.hpp"
+#include "http.hpp"
+#include "config.hpp"
+#include <thread>
+#include <QApplication>
+#include <QUrl>
 
 #include <obs-frontend-api.h>
 #include <obs-module.h>
@@ -44,6 +50,7 @@ const char *MEDIA = "Maschera del passaggio";
 struct Cfg {
 	QString file;
 	int seconds = 5;
+	bool viaServer = false; // la diretta di OBS passa sempre dalla VPS: passaggi al telefono senza stacchi
 };
 
 QString cfgPath()
@@ -62,6 +69,7 @@ Cfg load()
 		QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();
 		c.file = o.value("file").toString();
 		c.seconds = o.value("seconds").toInt(5);
+		c.viaServer = o.value("via_server").toBool(false);
 	}
 	return c;
 }
@@ -76,6 +84,7 @@ void save(const Cfg &c)
 		QJsonObject o;
 		o["file"] = c.file;
 		o["seconds"] = c.seconds;
+		o["via_server"] = c.viaServer;
 		f.write(QJsonDocument(o).toJson());
 	}
 }
@@ -191,6 +200,19 @@ void settings(QWidget *parent)
 	secRow->addWidget(sec);
 	secRow->addStretch(1);
 	lay->addLayout(secRow);
+	auto *s3 = new QLabel(TR("Diretta dal server"));
+	s3->setObjectName("sec");
+	lay->addWidget(s3);
+	auto *via = new QCheckBox(TR("Passa dal server (passaggi al telefono senza stacchi)"));
+	via->setChecked(c.viaServer);
+	lay->addWidget(via);
+	auto *viaHint = new QLabel(TR("Quando avvii la diretta da OBS, passa dal nostro server invece di andare dritta a Twitch: "
+				      "così il telefono può prenderla senza che la live si stacchi. Con questa opzione "
+				      "l'Enhanced Broadcasting di Twitch non si usa e gli spettatori hanno circa un secondo "
+				      "di ritardo in più. Vale per il tasto «Avvia diretta» di OBS."));
+	viaHint->setObjectName("hint");
+	viaHint->setWordWrap(true);
+	lay->addWidget(viaHint);
 	auto *s2 = new QLabel(TR("Passa la diretta a"));
 	s2->setObjectName("sec");
 	lay->addWidget(s2);
@@ -273,6 +295,7 @@ void settings(QWidget *parent)
 		return;
 	c.file = edit->text().trimmed();
 	c.seconds = sec->value();
+	c.viaServer = via->isChecked();
 	save(c);
 	if (obs_source_t *s = maskScene())
 		obs_source_release(s);
@@ -389,7 +412,7 @@ void restoreService()
 	QFile::remove(backupPath());
 }
 
-bool toPcVps(const QString &srtUrl, QString *error)
+bool toPcVps(const QString &srtUrl, QString *error, const char *why)
 {
 	if (obs_frontend_streaming_active()) {
 		*error = TR("OBS è già in diretta");
@@ -434,8 +457,99 @@ bool toPcVps(const QString &srtUrl, QString *error)
 		}
 	}
 	obs_frontend_streaming_start();
-	obs_log(LOG_INFO, "passaggio: dal telefono al PC passando dalla VPS");
+	obs_log(LOG_INFO, "%s", why ? why : "passaggio: dal telefono al PC passando dalla VPS");
 	return true;
+}
+
+bool viaServerOn()
+{
+	return load().viaServer;
+}
+
+namespace {
+// Dove la VPS deve mandare la diretta: il servizio di OBS di prima (Twitch, YouTube, Kick...) con la chiave
+QString platformTarget()
+{
+	QString type, server, key, service;
+	QFile f(backupPath());
+	if (f.open(QIODevice::ReadOnly)) { // OBS è ancora impostato verso la VPS (diretta di prima finita male)
+		QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();
+		QJsonObject st = o.value("settings").toObject();
+		type = o.value("type").toString();
+		server = st.value("server").toString();
+		key = st.value("key").toString();
+		service = st.value("service").toString();
+	} else if (obs_service_t *svc = obs_frontend_get_streaming_service()) {
+		obs_data_t *st = obs_service_get_settings(svc);
+		type = QString::fromUtf8(obs_service_get_type(svc));
+		server = QString::fromUtf8(obs_data_get_string(st, "server"));
+		key = QString::fromUtf8(obs_data_get_string(st, "key"));
+		service = QString::fromUtf8(obs_data_get_string(st, "service"));
+		const char *url = obs_service_get_connect_info(svc, OBS_SERVICE_CONNECT_INFO_SERVER_URL);
+		if (url && *url)
+			server = QString::fromUtf8(url);
+		const char *k = obs_service_get_connect_info(svc, OBS_SERVICE_CONNECT_INFO_STREAM_KEY);
+		if (k && *k)
+			key = QString::fromUtf8(k);
+		obs_data_release(st);
+	}
+	if (key.isEmpty())
+		return QString();
+	if (service.compare("Twitch", Qt::CaseInsensitive) == 0 || server.contains("twitch.tv") || server.contains("live-video.net") ||
+	    server == "auto")
+		return "rtmps://ingest.global-contribute.live-video.net:443/app/" + key;
+	if (!server.startsWith("rtmp"))
+		return QString();
+	return server.endsWith('/') ? server + key : server + "/" + key;
+}
+} // namespace
+
+void startViaServer()
+{
+	if (obs_frontend_streaming_active())
+		return;
+	QString target = platformTarget();
+	if (target.isEmpty()) {
+		obs_log(LOG_WARNING, "diretta dal server: servizio di OBS senza chiave, parto normale");
+		obs_frontend_streaming_start();
+		return;
+	}
+	Assistant::instance().toast(TR("Avvio la diretta passando dal server…"));
+	std::thread([target]() {
+		QString terr;
+		QString token = Auth::instance().accessToken(terr);
+		QString url;
+		if (!token.isEmpty()) {
+			HttpResponse res = http_request("GET", std::string(PRIMECAST_FILES_URL) + "/v1/irl",
+							{{"Authorization", "Bearer " + token.toStdString()}}, "");
+			QJsonObject o = res.ok() ? QJsonDocument::fromJson(QByteArray::fromStdString(res.body)).object() : QJsonObject();
+			QByteArray body = QJsonDocument(QJsonObject{{"url", target}}).toJson(QJsonDocument::Compact);
+			HttpResponse out = o.value("ready").toBool()
+						   ? http_request("POST", std::string(PRIMECAST_FILES_URL) + "/v1/irl/out",
+								  {{"Authorization", "Bearer " + token.toStdString()},
+								   {"Content-Type", "application/json"}},
+								  body.toStdString())
+						   : HttpResponse();
+			if (out.ok())
+				url = QString("srt://%1:%2?streamid=publish:pc/%3&passphrase=%4&pbkeylen=16&latency=800000")
+					      .arg(o.value("host").toString())
+					      .arg(o.value("srt_port").toInt(9001))
+					      .arg(o.value("key").toString())
+					      .arg(QString::fromUtf8(QUrl::toPercentEncoding(o.value("pass").toString())));
+		}
+		QMetaObject::invokeMethod(qApp, [url]() {
+			if (obs_frontend_streaming_active())
+				return;
+			QString err;
+			if (url.isEmpty() || !toPcVps(url, &err, "diretta di OBS passando dalla VPS")) {
+				// il server non risponde: la diretta parte lo stesso, dritta come sempre
+				obs_log(LOG_WARNING, "diretta dal server non disponibile (%s): parto dritto", err.toUtf8().constData());
+				Assistant::instance().toast(TR("Server non raggiungibile: la diretta parte dritta a Twitch."));
+				restoreService();
+				obs_frontend_streaming_start();
+			}
+		});
+	}).detach();
 }
 
 namespace {
@@ -455,7 +569,8 @@ protected:
 		if (ty != QEvent::MouseButtonPress && ty != QEvent::MouseButtonDblClick &&
 		    ty != QEvent::MouseButtonRelease && ty != QEvent::KeyPress && ty != QEvent::KeyRelease)
 			return false;
-		if (!obs_frontend_streaming_active()) {
+		const bool live = obs_frontend_streaming_active();
+		if (!live && !viaServerOn()) {
 			pressed = false;
 			return false;
 		}
@@ -487,8 +602,12 @@ private:
 	{
 		QPointer<QAbstractButton> p(b);
 		QTimer::singleShot(0, b, [p]() {
-			if (p && obs_frontend_streaming_active())
+			if (!p)
+				return;
+			if (obs_frontend_streaming_active())
 				stopDialog(p->window());
+			else if (viaServerOn())
+				startViaServer(); // «Avvia diretta» con «Passa dal server» acceso
 		});
 	}
 };
