@@ -907,7 +907,14 @@ class LiveController(
                     }
                     .setNegativeButton(L.t("Annulla"), null)
                     .pop()
-            } else proceedGo()
+            } else {
+                // un tocco per sbaglio non deve far partire la diretta
+                AlertDialog.Builder(activity)
+                    .setMessage(L.t("Sei sicuro di voler andare in diretta?"))
+                    .setPositiveButton(L.t("Vai in diretta")) { _, _ -> proceedGo() }
+                    .setNegativeButton(L.t("Annulla"), null)
+                    .pop()
+            }
         }
     }
 
