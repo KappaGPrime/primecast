@@ -714,5 +714,10 @@
  "Tocca per aprire la versione nuova.": "Tap to open the new version.",
  "OBS era in diretta: lo stacco, la diretta passa al telefono.": "OBS was live: disconnecting it, the stream moves to the phone.",
  "OBS non ha risposto in tempo.": "OBS didn't answer in time.",
- "«$pc» ti passa la diretta…": "«$pc» is handing you the stream…"
+ "«$pc» ti passa la diretta…": "«$pc» is handing you the stream…",
+ "Elimina per sempre": "Delete forever",
+ "Elimino l'account…": "Deleting the account…",
+ "Account eliminato. Tutti i tuoi dati sono stati cancellati.": "Account deleted. All your data has been erased.",
+ "Non riesco a eliminare l'account adesso (controlla la connessione). Puoi riprovare, oppure mandare la richiesta all'assistenza: lo cancelliamo entro 30 giorni.": "I can't delete the account right now (check your connection). You can try again, or send the request to support: we delete it within 30 days.",
+ "Scrivi all'assistenza": "Write to support"
 }

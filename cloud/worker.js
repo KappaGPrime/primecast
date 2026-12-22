@@ -1,5 +1,5 @@
 import { CHAT_HTML } from './chat.js';
-import { PRIVACY_HTML } from './privacy.js';
+import { PRIVACY_HTML, DELETE_HTML } from './privacy.js';
 import { loginRoute, kickRefresh, cleanLogins } from './login.js';
 import { kickRoute, ensureKickSubscriptions, KickRoom } from './kick.js';
 import { KICK_CHAT_HTML, YT_CHAT_HTML } from './kick_chat.js';
@@ -161,6 +161,72 @@ async function totalUsed(env) {
 	return total;
 }
 
+// Cancella tutti i dati di un account: file, chiavi e collegamenti salvati, segnalazioni, statistiche,
+// stanza della regia, file su Supabase e infine l'account stesso (le tabelle si cancellano a cascata).
+async function deleteAccount(env, uid) {
+	const done = { files: 0, secrets: 0, reports: 0, stats: 0, supabase_files: 0, account: false };
+	const delPrefix = async (prefix, filter) => {
+		let n = 0;
+		let cursor;
+		do {
+			const page = await env.FILES.list({ prefix, cursor, limit: 1000 });
+			const keys = page.objects.map((o) => o.key).filter((k) => !filter || filter(k));
+			if (keys.length) await env.FILES.delete(keys);
+			n += keys.length;
+			cursor = page.truncated ? page.cursor : undefined;
+		} while (cursor);
+		return n;
+	};
+	// chiave della diretta IRL: prima il collegamento chiave -> account
+	const irl = await env.FILES.get(`_secret/${uid}/irl`);
+	if (irl) {
+		const key = (await irl.text()).trim();
+		if (/^[a-z0-9]{16,40}$/.test(key)) await env.FILES.delete(`_irl/${key}`);
+	}
+	done.files = await delPrefix(`${uid}/`);
+	done.secrets = await delPrefix(`_secret/${uid}/`);
+	await env.FILES.delete(`_usage/${uid}.json`).catch(() => {});
+	await delPrefix(`_live/${uid}.`);
+	done.reports = await delPrefix('_reports/', (k) => k.includes(`_${uid}_`));
+	done.stats += await delPrefix('_seen/', (k) => k.endsWith(`/${uid}`));
+	for (const kind of ['relay', 'regia']) {
+		let cursor;
+		do {
+			const page = await env.FILES.list({ prefix: `_stats/${kind}/`, cursor, limit: 1000 });
+			const mine = [];
+			for (const o of page.objects) {
+				const t = await env.FILES.get(o.key).then((x) => (x ? x.text() : '')).catch(() => '');
+				if (t.includes(`"${uid}"`)) mine.push(o.key);
+			}
+			if (mine.length) await env.FILES.delete(mine);
+			done.stats += mine.length;
+			cursor = page.truncated ? page.cursor : undefined;
+		} while (cursor);
+	}
+	// stanza della regia (disposizioni salvate, PC attivo)
+	try {
+		await env.REGIA.get(env.REGIA.idFromName(uid)).fetch('https://regia/wipe', { headers: { 'x-pb-wipe': '1' } });
+	} catch (e) {}
+	if (env.SUPABASE_SECRET_KEY) {
+		const H = { apikey: env.SUPABASE_SECRET_KEY, authorization: `Bearer ${env.SUPABASE_SECRET_KEY}`, 'content-type': 'application/json' };
+		// file vecchi nello spazio di Supabase (cartella dell'account)
+		try {
+			for (let round = 0; round < 50; round++) {
+				const r = await fetch(`${env.SUPABASE_URL}/storage/v1/object/list/files`, { method: 'POST', headers: H,
+					body: JSON.stringify({ prefix: uid, limit: 1000 }) });
+				const items = r.ok ? await r.json() : [];
+				const names = items.map((i) => `${uid}/${i.name}`);
+				if (!names.length) break;
+				await fetch(`${env.SUPABASE_URL}/storage/v1/object/files`, { method: 'DELETE', headers: H, body: JSON.stringify({ prefixes: names }) });
+				done.supabase_files += names.length;
+			}
+		} catch (e) {}
+		const r = await fetch(`${env.SUPABASE_URL}/auth/v1/admin/users/${uid}`, { method: 'DELETE', headers: H });
+		done.account = r.ok;
+	}
+	return { ok: done.account, deleted: done };
+}
+
 async function userUsed(env, uid) {
 	let total = 0;
 	let cursor;
@@ -273,6 +339,19 @@ export default {
 		ctx.waitUntil(recountUsage(env).catch(() => {}));
 		// dati del pannello admin: chi è entrato (60 giorni) e dirette rimaste accese per errore
 		ctx.waitUntil(cleanAdminData(env).catch(() => {}));
+		// statistiche d'uso (collegamenti alla regia e al ponte) più vecchie di 90 giorni: si cancellano
+		ctx.waitUntil((async () => {
+			const limit = new Date(Date.now() - 90 * 24 * 3600 * 1000).toISOString().slice(0, 10);
+			for (const kind of ['relay', 'regia']) {
+				let cursor;
+				do {
+					const page = await env.FILES.list({ prefix: `_stats/${kind}/`, cursor, limit: 1000 });
+					const old = page.objects.filter((o) => o.key.split('/')[2] < limit).map((o) => o.key);
+					if (old.length) await env.FILES.delete(old);
+					cursor = page.truncated ? page.cursor : undefined;
+				} while (cursor);
+			}
+		})().catch(() => {}));
 		// segnalazioni dei problemi più vecchie di 90 giorni: si cancellano (come scritto nella privacy)
 		ctx.waitUntil((async () => {
 			const limit = Date.now() - 90 * 24 * 3600 * 1000;
@@ -389,6 +468,9 @@ export default {
 			}
 		}
 		// Informativa sulla privacy (pagina pubblica, serve al Play Store)
+		// Come eliminare l'account (pagina pubblica: la chiede il Play Store nella sicurezza dei dati)
+		if (parts[1] === 'elimina-account')
+			return new Response(withI18n(DELETE_HTML), { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
 		if (parts[1] === 'privacy')
 			return new Response(withI18n(PRIVACY_HTML), { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
 		// Segnalazioni dei crash: anche senza accesso (l'app può chiudersi prima del login)
@@ -479,6 +561,11 @@ export default {
 		const me = await userInfo(request, env);
 		if (!me) return error(401, 'accesso non valido');
 		const uid = me.uid;
+
+		// Cancellazione dell'account, chiesta dall'utente (app o plugin): tutto quello che è suo, subito.
+		//   DELETE /v1/account  ->  { ok, deleted: {...} }
+		if (parts[1] === 'account' && !parts[2] && request.method === 'DELETE')
+			return json(await deleteAccount(env, uid));
 
 		// Pannello admin: solo gli account in ADMIN_UIDS (variabile del Worker)
 		if (parts[1] === 'admin')
@@ -1137,6 +1224,14 @@ export class RegiaRoom {
 	}
 
 	async fetch(request) {
+		if (request.headers.get('x-pb-wipe') === '1') {
+			for (const ws of this.ctx.getWebSockets()) {
+				try { ws.close(4003, 'account eliminato'); } catch (e) {}
+			}
+			await this.ctx.storage.deleteAll();
+			this.state = null;
+			return json({ ok: true });
+		}
 		if (request.headers.get('x-pb-http') === '1') return this.httpCmd(request);
 		if (request.headers.get('x-pb-refresh') === '1') {
 			await this.refreshPerms();

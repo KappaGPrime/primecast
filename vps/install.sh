@@ -126,6 +126,11 @@ systemctl daemon-reload
 systemctl enable -q --now pb-portinaio pb-relay pb-srtla pb-ponte
 systemctl restart pb-portinaio pb-relay pb-srtla pb-ponte
 sleep 2
+# registri tecnici (orari e indirizzi dei collegamenti): si tengono al massimo 14 giorni, come scritto nella privacy
+mkdir -p /etc/systemd/journald.conf.d
+printf '[Journal]\nMaxRetentionSec=14day\nSystemMaxUse=500M\n' > /etc/systemd/journald.conf.d/primebroadcaster.conf
+systemctl restart systemd-journald
+journalctl --vacuum-time=14d >/dev/null 2>&1 || true
 systemctl --no-pager --quiet is-active pb-portinaio pb-relay pb-srtla pb-ponte && echo "TUTTO ATTIVO"
 echo "IRL_SECRET=$IRL_SECRET"
 echo "IRL_PASS=$IRL_PASS"

@@ -436,7 +436,7 @@ class MainActivity : AppCompatActivity() {
     private fun accountMenu() {
         AlertDialog.Builder(this)
             .setTitle(Auth.displayName)
-            // Esci in verde; Elimina in rosso, separato e sempre con conferma (non si cancella niente subito)
+            // Esci in verde; Elimina in rosso, separato e sempre con conferma
             .setItems(arrayOf(
                 colored("Esci dall'account", android.graphics.Color.parseColor("#3CDC8C")),
                 colored("Elimina account", ContextCompat.getColor(this, R.color.pb_live)),
@@ -447,24 +447,62 @@ class MainActivity : AppCompatActivity() {
             .pop()
     }
 
-    // Cancellazione dell'account e di tutti i dati: si manda la richiesta all'assistenza (entro 30 giorni)
+    // Cancellazione dell'account e di tutti i dati, subito, dal server (con conferma).
+    // Se il server non risponde resta la richiesta via mail all'assistenza.
     private fun askAccountDeletion() {
         AlertDialog.Builder(this)
             .setTitle(L.t("Eliminare l'account?"))
-            .setMessage(L.t("Cancelliamo il tuo account Prime Broadcaster e tutti i dati collegati (file caricati, collegamenti, impostazioni) entro 30 giorni. Si apre una mail già pronta da inviare all'assistenza."))
-            .setPositiveButton(L.t("Prepara la mail")) { _, _ ->
-                val body = L.t("Chiedo la cancellazione del mio account Prime Broadcaster e di tutti i dati collegati.\n\nAccount ${Auth.platformLabel}: ${Auth.login}\nID: ${Auth.userId}")
-                val i = Intent(Intent.ACTION_SENDTO, android.net.Uri.parse("mailto:")).apply {
-                    putExtra(Intent.EXTRA_EMAIL, arrayOf(Config.SUPPORT_EMAIL))
-                    putExtra(Intent.EXTRA_SUBJECT, L.t("Cancellazione account Prime Broadcaster"))
-                    putExtra(Intent.EXTRA_TEXT, body)
-                }
-                try { startActivity(i) } catch (_: Exception) {
-                    statusText.text = L.t("Scrivi a ${Config.SUPPORT_EMAIL} per chiedere la cancellazione.")
-                }
-            }
+            .setMessage(L.t("Cancelliamo subito il tuo account Prime Broadcaster e tutti i dati collegati: file caricati, chiavi di streaming, collegamenti a Drive e StreamElements, regia e segnalazioni. Non si può annullare. Il tuo account ${Auth.platformLabel} non viene toccato."))
+            .setPositiveButton(L.t("Elimina per sempre")) { _, _ -> deleteAccountNow() }
             .setNegativeButton(L.t("Annulla"), null)
             .pop()
+    }
+
+    private fun deleteAccountNow() {
+        statusText.text = L.t("Elimino l'account…")
+        Thread {
+            val ok = try {
+                val token = Auth.accessToken()
+                token != null && Http.request("DELETE", "${Config.FILES_URL}/v1/account",
+                    mapOf("Authorization" to "Bearer $token"), null).let { it.ok && it.body.contains("\"ok\":true") }
+            } catch (_: Exception) { false }
+            runOnUiThread {
+                if (ok) {
+                    if (StreamState.running) StreamService.stop(this)
+                    Live.stopAll()
+                    Pronto.stop()
+                    Auth.logout()
+                    refresh()
+                    regia.accountChanged()
+                    home.accountChanged()
+                    statusText.text = ""
+                    AlertDialog.Builder(this)
+                        .setMessage(L.t("Account eliminato. Tutti i tuoi dati sono stati cancellati."))
+                        .setPositiveButton("OK", null)
+                        .pop()
+                } else {
+                    statusText.text = ""
+                    AlertDialog.Builder(this)
+                        .setMessage(L.t("Non riesco a eliminare l'account adesso (controlla la connessione). Puoi riprovare, oppure mandare la richiesta all'assistenza: lo cancelliamo entro 30 giorni."))
+                        .setPositiveButton(L.t("Riprova")) { _, _ -> deleteAccountNow() }
+                        .setNeutralButton(L.t("Scrivi all'assistenza")) { _, _ -> mailAccountDeletion() }
+                        .setNegativeButton(L.t("Annulla"), null)
+                        .pop()
+                }
+            }
+        }.start()
+    }
+
+    private fun mailAccountDeletion() {
+        val body = L.t("Chiedo la cancellazione del mio account Prime Broadcaster e di tutti i dati collegati.\n\nAccount ${Auth.platformLabel}: ${Auth.login}\nID: ${Auth.userId}")
+        val i = Intent(Intent.ACTION_SENDTO, android.net.Uri.parse("mailto:")).apply {
+            putExtra(Intent.EXTRA_EMAIL, arrayOf(Config.SUPPORT_EMAIL))
+            putExtra(Intent.EXTRA_SUBJECT, L.t("Cancellazione account Prime Broadcaster"))
+            putExtra(Intent.EXTRA_TEXT, body)
+        }
+        try { startActivity(i) } catch (_: Exception) {
+            statusText.text = L.t("Scrivi a ${Config.SUPPORT_EMAIL} per chiedere la cancellazione.")
+        }
     }
 
     // Interruttori del server: aggiornamento obbligatorio e avvisi per tutti

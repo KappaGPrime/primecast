@@ -27,7 +27,7 @@ export const PLATFORMS = {
 		name: 'YouTube',
 		authorize: 'https://accounts.google.com/o/oauth2/v2/auth',
 		token: 'https://oauth2.googleapis.com/token',
-		scope: 'openid email profile https://www.googleapis.com/auth/youtube.force-ssl',
+		scope: 'https://www.googleapis.com/auth/youtube.force-ssl', // solo YouTube: niente email né profilo Google (non servono)
 		// client Google di tipo «Applicazione web» (quello «Desktop» del plugin non accetta questo ritorno)
 		id: (env) => env.YOUTUBE_CLIENT_ID,
 		secret: (env) => env.YOUTUBE_CLIENT_SECRET,
