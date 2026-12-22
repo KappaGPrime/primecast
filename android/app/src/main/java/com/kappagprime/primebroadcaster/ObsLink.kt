@@ -25,7 +25,7 @@ object ObsLink {
         // prima il collegamento già aperto del telefono «pronto»; se non c'è o non risponde, la richiesta normale
         val t0 = System.currentTimeMillis()
         Diag.step("comando $cmd")
-        val sent = Pronto.command(cmd, 14_000) { ok, err ->
+        val sent = Pronto.command(cmd, 25_000) { ok, err ->
             Diag.step("comando $cmd (collegamento aperto): ${if (ok) "ok" else err} in ${System.currentTimeMillis() - t0} ms")
             // niente secondo tentativo: OBS potrebbe averlo già eseguito in ritardo (due passaggi insieme)
             done(ok, if (err == "OBS non è collegato") L.t("Il server non vede OBS collegato alla regia.") else err)
@@ -54,7 +54,7 @@ object ObsLink {
                     .header("Authorization", "Bearer $token")
                     .post(okhttp3.RequestBody.create(null, JSONObject().put("cmd", cmd).toString()))
                     .build()
-                client.newBuilder().callTimeout(20, TimeUnit.SECONDS).build().newCall(req).execute().use { r ->
+                client.newBuilder().callTimeout(30, TimeUnit.SECONDS).build().newCall(req).execute().use { r ->
                     val body = try { JSONObject(r.body?.string().orEmpty()) } catch (_: Exception) { JSONObject() }
                     ok = r.isSuccessful && body.optBoolean("ok")
                     if (!ok) err = body.optString("error").ifEmpty { L.t("errore del server (${r.code})") }

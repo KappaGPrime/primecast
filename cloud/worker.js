@@ -1220,7 +1220,7 @@ export class RegiaRoom {
 			this.pending.set(id, resolve);
 			setTimeout(() => {
 				if (this.pending.delete(id)) resolve({ ok: false, error: 'OBS non ha risposto' });
-			}, 10000);
+			}, 20000);
 		});
 		this.toObs({ t: 'cmd', cmd: String(msg.cmd || ''), id, by: request.headers.get('x-pb-user') || '' });
 		return json(await result);
@@ -1375,7 +1375,7 @@ export class RegiaRoom {
 				this.pending.set(id, resolve);
 				setTimeout(() => {
 					if (this.pending.delete(id)) resolve({ ok: false, error: 'OBS non ha risposto' });
-				}, 12000);
+				}, 20000);
 			});
 			await this.toObs({ t: 'cmd', cmd: msg.cmd, id, by: info.user });
 			reply(await result);

@@ -892,6 +892,13 @@ object Live {
             startLive()
             val until = System.currentTimeMillis() + 25_000
             fun waitOnAir() {
+                // senza VPS (non pronta, o non ha risposto in 15 s) Twitch non accetta il telefono finché OBS è
+                // collegato: OBS si stacca subito e il telefono entra al tentativo dopo (come prima della VPS)
+                if (phase == Phase.STARTING && vps == null && rtmp != null && !viaVps) {
+                    handoffInCorso = false
+                    Diag.step("telefono senza VPS: OBS si stacca prima")
+                    return handoffFromPcOld(ctx, done)
+                }
                 if (phase == Phase.LIVE) {
                     Diag.step("telefono in onda (${if (vps != null) "VPS" else "diretto"})")
                     if (vps == null) return handoffFromPcOld(ctx, done) // la VPS non ha risposto: come prima
@@ -979,6 +986,7 @@ object Live {
     }
 
     private fun endLive(final: Boolean = true) {
+        handoffInCorso = false
         announceLive(false)
         main.removeCallbacks(tick)
         Intercom.Listener.stop()

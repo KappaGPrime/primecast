@@ -711,5 +711,8 @@
  "Stai usando la versione nuova di Prime Broadcaster.": "You're using the new version of Prime Broadcaster.",
  "Aggiornamenti": "Updates",
  "Prime Broadcaster aggiornata": "Prime Broadcaster updated",
- "Tocca per aprire la versione nuova.": "Tap to open the new version."
+ "Tocca per aprire la versione nuova.": "Tap to open the new version.",
+ "OBS era in diretta: lo stacco, la diretta passa al telefono.": "OBS was live: disconnecting it, the stream moves to the phone.",
+ "OBS non ha risposto in tempo.": "OBS didn't answer in time.",
+ "«$pc» ti passa la diretta…": "«$pc» is handing you the stream…"
 }
