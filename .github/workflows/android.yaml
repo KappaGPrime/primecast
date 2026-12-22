@@ -76,7 +76,14 @@ jobs:
 
       - name: Compila 🧱
         working-directory: android
-        run: gradle assembleRelease bundleRelease --no-daemon --stacktrace
+        run: |
+          gradle assembleRelease bundleRelease --no-daemon --stacktrace
+          # versione per il Play Store: senza aggiornamento automatico dell'app (non permesso su Google Play)
+          cp app/build/outputs/bundle/release/*.aab /tmp/github.aab
+          gradle bundleRelease -Pplay=true --no-daemon --stacktrace
+          mkdir -p /tmp/play && cp app/build/outputs/bundle/release/*.aab /tmp/play/PrimeBroadcaster-PlayStore.aab
+          # l'.aab normale resta quello di prima (con l'aggiornamento automatico, per chi lo usa fuori dal Play Store)
+          for f in app/build/outputs/bundle/release/*.aab; do cp /tmp/github.aab "$f"; done
 
       - name: Prepara APK
         run: |
@@ -133,6 +140,8 @@ jobs:
             gh release delete-asset prova "$old" -y || true
           done
           gh release upload prova "$DATED" --clobber
+          # file da caricare sulla Play Console (test chiuso)
+          gh release upload prova /tmp/play/PrimeBroadcaster-PlayStore.aab --clobber
           # per il controllo degli aggiornamenti dell'app: quale commit c'è dentro l'APK
           printf '{"sha":"%s","url":"https://github.com/%s/releases/download/prova/%s"}' \
             "${GITHUB_SHA}" "${GITHUB_REPOSITORY}" "${DATED}" > app-prova.json

@@ -7,6 +7,9 @@ val appVersion: String = run {
     val spec = rootProject.file("../buildspec.json").readText()
     Regex("\"version\"\\s*:\\s*\"(\\d+\\.\\d+\\.\\d+)\"\\s*,\\s*\"author\"").find(spec)?.groupValues?.get(1) ?: "0.0.1"
 }
+// Versione per il Play Store (gradle bundleRelease -Pplay=true): niente aggiornamento automatico dell'app,
+// che su Google Play non è permesso (gli aggiornamenti arrivano dal Play Store).
+val playBuild: Boolean = (findProperty("play") as String?) == "true"
 val appVersionCode: Int = appVersion.split(".").map { it.toInt() }.let { it[0] * 10000 + it[1] * 100 + it[2] }
 
 android {
@@ -21,6 +24,7 @@ android {
         versionName = appVersion
         // Aggiornamenti: commit compilato e canale («prova» dai rami di lavoro, «ultima» da main)
         buildConfigField("String", "COMMIT", "\"${System.getenv("GITHUB_SHA") ?: ""}\"")
+        buildConfigField("boolean", "PLAY", playBuild.toString())
         buildConfigField("String", "CHANNEL", "\"${if (System.getenv("GITHUB_REF_NAME") == "main") "ultima" else "prova"}\"")
         ndk {
             // Per ora solo i telefoni a 64 bit (Pixel compresi): APK più leggero.
@@ -46,6 +50,13 @@ android {
             signingConfig = if (System.getenv("PB_KEYSTORE_FILE").isNullOrEmpty())
                 signingConfigs.getByName("debug") else signingConfigs.getByName("release")
         }
+    }
+
+    // aggiornamento automatico (permesso, ricevitore, condivisione del file) solo fuori dal Play Store
+    if (!playBuild) {
+        sourceSets.getByName("main").manifest.srcFile("src/main/AndroidManifest.xml")
+        sourceSets.getByName("release").manifest.srcFile("src/github/AndroidManifest.xml")
+        sourceSets.getByName("debug").manifest.srcFile("src/github/AndroidManifest.xml")
     }
 
     compileOptions {

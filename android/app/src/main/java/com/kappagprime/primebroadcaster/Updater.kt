@@ -47,6 +47,7 @@ object Updater {
         .build()
 
     fun check(activity: Activity) {
+        if (BuildConfig.PLAY) return // versione del Play Store: gli aggiornamenti li fa Google Play
         if (checking || BuildConfig.COMMIT.isEmpty()) return
         val fromPlay = try {
             @Suppress("DEPRECATION")
