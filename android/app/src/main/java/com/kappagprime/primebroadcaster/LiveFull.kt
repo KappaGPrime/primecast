@@ -154,6 +154,9 @@ class LiveFull(private val activity: AppCompatActivity, container: ViewGroup, pr
 
     // La barra dell'app (Home, Invia al PC, Diretta, Regia) sta sopra all'immagine: i tasti restano fuori
     fun setNavSpace(bottom: Int, end: Int) {
+        // Fuori diretta, quando i tasti si nascondono sparisce anche la barra dell'app: lo spazio però resta
+        // com'era, così Vai in diretta, Registra e gli altri tasti non si spostano sotto il dito
+        if (!keysShown && !isLive() && bottom <= navBottom && end <= navEnd) return
         navBottom = bottom
         navEnd = end
         applyPad()
