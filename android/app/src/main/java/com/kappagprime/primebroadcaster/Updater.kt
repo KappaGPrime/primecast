@@ -35,6 +35,11 @@ object Updater {
     @Volatile private var checking = false
     private var skippedSha: String? = null
     private var screen: View? = null
+    // Dopo «Installa»: se si torna nell'app e questa è ancora la versione vecchia, l'installazione non c'è stata
+    // (quando Android aggiorna l'app chiude per forza quella vecchia, quindi qui non si tornerebbe).
+    private var installAt = 0L
+    private var msgView: TextView? = null
+    private var goView: TextView? = null
 
     private val http = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
@@ -156,6 +161,8 @@ object Updater {
             isClickable = true
         }
         box.addView(skip, LinearLayout.LayoutParams(-1, -2))
+        msgView = msg
+        goView = go
         root.addView(box, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER).apply { leftMargin = px(24f); rightMargin = px(24f) })
         (activity.window.decorView as ViewGroup).addView(root, ViewGroup.LayoutParams(-1, -1))
         screen = root
@@ -280,11 +287,80 @@ object Updater {
                 .pop()
             return
         }
+        installAt = System.currentTimeMillis()
+        activity.getSharedPreferences("updater", Activity.MODE_PRIVATE).edit().putLong("install_at", installAt).apply()
         val uri = FileProvider.getUriForFile(activity, "${activity.packageName}.updates", apk)
         val i = Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(uri, "application/vnd.android.package-archive")
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         activity.startActivity(i)
+    }
+
+    // All'apertura (anche al ritorno dalla finestra di installazione di Android):
+    // - versione vecchia ancora aperta dopo «Installa» → l'installazione non è avvenuta: si dice chiaro;
+    // - prima apertura di una versione nuova → «App aggiornata», così si vede che l'aggiornamento è andato.
+    fun onStart(activity: Activity) {
+        val prefs = activity.getSharedPreferences("updater", Activity.MODE_PRIVATE)
+        if (installAt > 0 && screen?.isAttachedToWindow == true && System.currentTimeMillis() - installAt > 1500) {
+            installAt = 0
+            msgView?.text = L.t("L'aggiornamento non è stato installato. Premi «Installa» e nella finestra di Android premi «Aggiorna».")
+            goView?.text = L.t("Installa")
+        }
+        UpdatedReceiver.clearNotice(activity)
+        val last = prefs.getString("last_commit", "") ?: ""
+        val now = BuildConfig.COMMIT
+        if (now.isEmpty() || last == now) return
+        prefs.edit().putString("last_commit", now).remove("install_at").apply()
+        if (last.isEmpty()) return // primo avvio in assoluto: niente da dire
+        showUpdated(activity)
+    }
+
+    private fun showUpdated(activity: Activity) {
+        val d = activity.resources.displayMetrics.density
+        val root = FrameLayout(activity).apply {
+            setBackgroundColor(0xF20A0A0F.toInt())
+            isClickable = true
+            elevation = 100 * d
+        }
+        val box = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding((28 * d).toInt(), (28 * d).toInt(), (28 * d).toInt(), (26 * d).toInt())
+            background = GradientDrawable().apply { cornerRadius = 28 * d; setColor(0xFF14141B.toInt()); setStroke((1 * d).toInt(), 0x1AFFFFFF) }
+        }
+        box.addView(TextView(activity).apply {
+            text = "✓"
+            textSize = 28f
+            setTextColor(0xFF0A1A10.toInt())
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0xFF3DDC84.toInt()) }
+        }, LinearLayout.LayoutParams((64 * d).toInt(), (64 * d).toInt()))
+        box.addView(TextView(activity).apply {
+            text = L.t("App aggiornata")
+            textSize = 22f
+            typeface = ResourcesCompat.getFont(activity, R.font.space_grotesk_semibold)
+            setTextColor(0xFFF4F4F7.toInt())
+            gravity = Gravity.CENTER
+        }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = (18 * d).toInt() })
+        box.addView(TextView(activity).apply {
+            text = L.t("Stai usando la versione nuova di Prime Broadcaster.")
+            textSize = 14f
+            typeface = ResourcesCompat.getFont(activity, R.font.inter_regular)
+            setTextColor(0xFFA6A6B5.toInt())
+            gravity = Gravity.CENTER
+        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = (8 * d).toInt() })
+        root.addView(box, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER).apply { leftMargin = (24 * d).toInt(); rightMargin = (24 * d).toInt() })
+        (activity.window.decorView as ViewGroup).addView(root, ViewGroup.LayoutParams(-1, -1))
+        root.alpha = 0f
+        root.animate().alpha(1f).setDuration(220).start()
+        box.scaleX = 0.9f; box.scaleY = 0.9f
+        box.animate().scaleX(1f).scaleY(1f).setDuration(420).setInterpolator(android.view.animation.OvershootInterpolator(1.6f)).start()
+        fun close() {
+            if (root.parent == null) return
+            root.animate().alpha(0f).setDuration(200).withEndAction { (root.parent as? ViewGroup)?.removeView(root) }.start()
+        }
+        root.setOnClickListener { close() }
+        root.postDelayed({ close() }, 2200)
     }
 }

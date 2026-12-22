@@ -402,6 +402,7 @@ class MainActivity : AppCompatActivity() {
         }
         if (prefs.getString("page", "home") == "home") home.setVisible(true)
         AppConfig.refresh { checkSwitches() }
+        Updater.onStart(this) // «App aggiornata», oppure installazione non avvenuta
         Updater.check(this) // versione di prova più nuova?
     }
 

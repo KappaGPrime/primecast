@@ -705,5 +705,11 @@
  "Per installare l'aggiornamento Android chiede di permettere a Prime Broadcaster di installare app. Accendi l'interruttore, torna indietro e premi «Installa».": "To install the update Android asks you to allow Prime Broadcaster to install apps. Turn on the switch, go back and press «Install».",
  "Sei sicuro di voler andare in diretta?": "Are you sure you want to go live?",
  "Il PC ti passa la diretta…": "The PC is handing you the stream…",
- "La fotocamera non è partita: la diretta resta su OBS.": "The camera didn't start: the stream stays on OBS."
+ "La fotocamera non è partita: la diretta resta su OBS.": "The camera didn't start: the stream stays on OBS.",
+ "L'aggiornamento non è stato installato. Premi «Installa» e nella finestra di Android premi «Aggiorna».": "The update wasn't installed. Press «Install» and in Android's window press «Update».",
+ "App aggiornata": "App updated",
+ "Stai usando la versione nuova di Prime Broadcaster.": "You're using the new version of Prime Broadcaster.",
+ "Aggiornamenti": "Updates",
+ "Prime Broadcaster aggiornata": "Prime Broadcaster updated",
+ "Tocca per aprire la versione nuova.": "Tap to open the new version."
 }
