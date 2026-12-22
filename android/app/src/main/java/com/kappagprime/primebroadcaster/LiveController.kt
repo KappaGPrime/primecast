@@ -890,28 +890,36 @@ class LiveController(
             return
         }
         setEditing(false)
-        // Se OBS è già in diretta si può prendere la diretta dal PC (senza fare due dirette insieme)
-        go.isEnabled = false
+        // La conferma esce subito (un tocco per sbaglio non deve far partire la diretta) e una sola volta:
+        // intanto si guarda se OBS è già in diretta; se sì, la finestra diventa «Prendi dal PC».
+        if (askingGo) return
+        askingGo = true
+        var obsAnswered = false
+        val confirm = AlertDialog.Builder(activity)
+            .setMessage(L.t("Sei sicuro di voler andare in diretta?"))
+            .setPositiveButton(L.t("Vai in diretta")) { _, _ -> proceedGo() }
+            .setNegativeButton(L.t("Annulla"), null)
+            .pop()
+        confirm.setOnDismissListener { if (!obsAnswered) askingGo = false }
         ObsLink.request(null, 5000) { _, st, _ ->
-            go.isEnabled = true
-            if (st?.streaming == true) {
-                AlertDialog.Builder(activity)
-                    .setMessage(L.t("OBS sul PC è in diretta. Vuoi prendere la diretta dal PC e continuarla col telefono?"))
-                    .setPositiveButton(L.t("Prendi dal PC")) { _, _ ->
-                        toast(L.t("Prendo la diretta dal PC…"))
-                        Diag.start("dal PC al telefono, «Prendi dal PC»")
-                        Live.handoffFromPc(activity, { proceedGo() }) { err -> if (err != null) toast(err) }
-                    }
-                    .setNegativeButton(L.t("Annulla"), null)
-                    .pop()
-            } else {
-                // un tocco per sbaglio non deve far partire la diretta
-                AlertDialog.Builder(activity)
-                    .setMessage(L.t("Sei sicuro di voler andare in diretta?"))
-                    .setPositiveButton(L.t("Vai in diretta")) { _, _ -> proceedGo() }
-                    .setNegativeButton(L.t("Annulla"), null)
-                    .pop()
+            obsAnswered = true
+            if (st?.streaming != true || !confirm.isShowing) {
+                if (!confirm.isShowing) askingGo = false
+                else confirm.setOnDismissListener { askingGo = false }
+                return@request
             }
+            confirm.setOnDismissListener(null)
+            confirm.dismiss()
+            AlertDialog.Builder(activity)
+                .setMessage(L.t("OBS sul PC è in diretta. Vuoi prendere la diretta dal PC e continuarla col telefono?"))
+                .setPositiveButton(L.t("Prendi dal PC")) { _, _ ->
+                    toast(L.t("Prendo la diretta dal PC…"))
+                    Diag.start("dal PC al telefono, «Prendi dal PC»")
+                    Live.handoffFromPc(activity, { proceedGo() }) { err -> if (err != null) toast(err) }
+                }
+                .setNegativeButton(L.t("Annulla"), null)
+                .pop()
+                .setOnDismissListener { askingGo = false }
         }
     }
 
@@ -937,6 +945,8 @@ class LiveController(
         }
         whenReady()
     }
+
+    private var askingGo = false
 
     private fun proceedGo() {
         if (Live.phase != Live.Phase.PREVIEW) return
