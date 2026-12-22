@@ -1362,6 +1362,25 @@ export class RegiaRoom {
 			if (msg.t === 'state' || msg.t === 'event' || msg.t === 'result' || msg.t === 'props' || msg.t === 'thumb') this.broadcast(message);
 			return;
 		}
+		// Telefono «pronto» (app aperta): comandi del passaggio della diretta sul collegamento già aperto,
+		// senza una richiesta nuova (mentre il telefono trasmette, una richiesta nuova può non passare in tempo)
+		if (info.role === 'ic' && info.kind === 'pronto' && msg.t === 'cmd') {
+			const allowed = ['handoff_to_phone', 'handoff_to_pc', 'handoff_to_pc_vps'];
+			const reply = (r) => ws.send(JSON.stringify({ t: 'result', id: msg.id, ok: !!r.ok, error: r.error || null }));
+			if (!info.owner || !allowed.includes(msg.cmd)) return reply({ ok: false, error: 'comando non permesso' });
+			if (this.ctx.getWebSockets('obs').length === 0) return reply({ ok: false, error: 'OBS non è collegato' });
+			const id = 'ws-' + crypto.randomUUID();
+			this.pending = this.pending || new Map();
+			const result = new Promise((resolve) => {
+				this.pending.set(id, resolve);
+				setTimeout(() => {
+					if (this.pending.delete(id)) resolve({ ok: false, error: 'OBS non ha risposto' });
+				}, 12000);
+			});
+			await this.toObs({ t: 'cmd', cmd: msg.cmd, id, by: info.user });
+			reply(await result);
+			return;
+		}
 		// telefono
 		// Disposizione della regia (ordine, scene e fonti nascoste, colori, grandezza), una per raccolta
 		// di scene di OBS e uguale per tutti i registi: la cambia il proprietario o chi può cambiare scena.

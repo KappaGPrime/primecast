@@ -899,6 +899,7 @@ class LiveController(
                     .setMessage(L.t("OBS sul PC è in diretta. Vuoi prendere la diretta dal PC e continuarla col telefono?"))
                     .setPositiveButton(L.t("Prendi dal PC")) { _, _ ->
                         toast(L.t("Prendo la diretta dal PC…"))
+                        Diag.start("dal PC al telefono, «Prendi dal PC»")
                         Live.handoffFromPc(activity, { proceedGo() }) { err -> if (err != null) toast(err) }
                     }
                     .setNegativeButton(L.t("Annulla"), null)
@@ -920,14 +921,17 @@ class LiveController(
         if (isLive() || Demo.on) return
         if (editing) setEditing(false)
         toast(if (pc.isNotEmpty()) L.t("«$pc» ti passa la diretta…") else L.t("Il PC ti passa la diretta…"))
+        Diag.start("dal PC al telefono, chiesto da OBS")
         val until = System.currentTimeMillis() + 15_000
         fun whenReady() {
             if (Live.phase == Live.Phase.PREVIEW) {
                 Live.handoffFromPc(activity, { proceedGo() }) { err -> if (err != null) toast(err) }
                 return
             }
-            if (System.currentTimeMillis() > until)
+            if (System.currentTimeMillis() > until) {
+                Diag.fail("fotocamera non partita (fase ${Live.phase})")
                 return toast(L.t("La fotocamera non è partita: la diretta resta su OBS."))
+            }
             startPreviewIfReady()
             main.postDelayed({ whenReady() }, 400)
         }

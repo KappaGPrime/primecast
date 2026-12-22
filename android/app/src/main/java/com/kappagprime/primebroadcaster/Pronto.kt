@@ -22,6 +22,25 @@ object Pronto {
     private var backoff = 2_000L
     private var ctx: Context? = null
     private var onTake: ((String) -> Unit)? = null
+    @Volatile private var open = false
+    private var nextId = 1
+    private val waiting = HashMap<String, (Boolean, String?) -> Unit>()
+
+    val ready get() = on && open
+
+    // Comando a OBS sul collegamento già aperto (risposta sul thread principale; null se non collegato)
+    fun command(cmd: String, timeoutMs: Long, done: (ok: Boolean, error: String?) -> Unit): Boolean {
+        val ws = socket
+        if (!ready || ws == null) return false
+        val id = "p" + (nextId++)
+        waiting[id] = done
+        if (!ws.send(JSONObject().put("t", "cmd").put("cmd", cmd).put("id", id).toString())) {
+            waiting.remove(id)
+            return false
+        }
+        main.postDelayed({ waiting.remove(id)?.invoke(false, L.t("OBS non ha risposto in tempo.")) }, timeoutMs)
+        return true
+    }
 
     fun start(context: Context, take: (pc: String) -> Unit) {
         onTake = take
@@ -38,6 +57,7 @@ object Pronto {
         main.removeCallbacksAndMessages(null)
         socket?.close(1000, "app chiusa")
         socket = null
+        open = false
     }
 
     private fun connect() {
@@ -55,10 +75,18 @@ object Pronto {
                 socket = client.newWebSocket(req, object : WebSocketListener() {
                     override fun onOpen(webSocket: WebSocket, response: okhttp3.Response) {
                         backoff = 2_000
+                        open = true
                     }
 
                     override fun onMessage(webSocket: WebSocket, text: String) {
                         val m = try { JSONObject(text) } catch (_: Exception) { return }
+                        if (m.optString("t") == "result" && m.optString("id").startsWith("p")) {
+                            val id = m.optString("id")
+                            val ok = m.optBoolean("ok")
+                            val err = m.optString("error").ifEmpty { null }.takeIf { it != "null" }
+                            main.post { waiting.remove(id)?.invoke(ok, err) }
+                            return
+                        }
                         if (m.optString("t") == "take_live") {
                             val pc = m.optString("from")
                             main.post { if (on) onTake?.invoke(pc) }
@@ -74,6 +102,7 @@ object Pronto {
 
     private fun retry(ws: WebSocket) {
         main.post {
+            if (socket === ws) open = false
             if (!on || socket !== ws) return@post
             socket = null
             main.postDelayed({ connect() }, backoff)

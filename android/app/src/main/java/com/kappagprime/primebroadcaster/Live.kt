@@ -345,6 +345,7 @@ object Live {
                 null
             }
             val useVps = key != null && vpsReady(key)
+            Diag.step("partenza: chiave ${if (key != null) "ok" else "mancante"}, VPS ${if (useVps) "sì" else "no"}")
             main.post {
                 if (phase != Phase.STARTING) return@post
                 if (key == null) {
@@ -446,6 +447,7 @@ object Live {
     private val vpsFallback = Runnable {
         if (vps == null || phase != Phase.STARTING) return@Runnable
         Log.w(TAG, "VPS non raggiungibile: diretta dritta a ${Auth.platformLabel}")
+        Diag.step("VPS non raggiungibile in 15 s: diretta dritta")
         vps?.stop()
         vps = null
         viaVps = false
@@ -458,12 +460,15 @@ object Live {
 
     private fun takeOverFromObs() {
         if (phase != Phase.LIVE || vps == null) return
-        ObsLink.request(null, 8_000) { _, st, _ ->
+        ObsLink.request(null, 8_000) { _, st, err ->
+            if (st == null) Diag.step("stato di OBS non arrivato: $err")
             if (st?.streaming != true || phase != Phase.LIVE || vps == null) return@request
+            Diag.start("OBS in diretta mentre parte il telefono")
             status = L.t("OBS era in diretta: lo stacco, la diretta passa al telefono.")
             notifyChanged()
             ObsLink.command("handoff_to_phone") { ok, err ->
                 status = if (ok) "" else (err ?: L.t("OBS non ha risposto: chiudi la diretta da OBS."))
+                if (!ok) Diag.fail(err ?: "OBS non ha risposto")
                 notifyChanged()
             }
         }
@@ -472,6 +477,7 @@ object Live {
     private fun onVpsState(connected: Boolean, where: String?) {
         if (vps == null) return
         if (connected) {
+            if (phase == Phase.STARTING) Diag.step("collegato alla VPS ($where)")
             main.removeCallbacks(vpsFallback)
             vpsWhere = where
             if (phase == Phase.STARTING || phase == Phase.RECONNECTING) {
@@ -829,6 +835,7 @@ object Live {
     // Dal telefono al PC: maschera, si chiude la diretta del telefono e OBS parte sulla sua maschera.
     fun handoffToPc(ctx: android.content.Context, done: (String?) -> Unit) {
         if (phase != Phase.LIVE) return done(L.t("Il telefono non è in diretta."))
+        Diag.start("dal telefono al PC" + if (vps != null) " (VPS)" else "")
         if (vps != null) {
             // dalla VPS: OBS manda alla VPS, la VPS passa a OBS senza staccarsi da Twitch, poi il telefono esce
             status = L.t("Passo la diretta al PC…")
@@ -837,6 +844,7 @@ object Live {
                 if (!ok) {
                     status = ""
                     notifyChanged()
+                    Diag.fail(e ?: "OBS non ha risposto")
                     return@command done((e ?: L.t("OBS non ha risposto.")) + L.t(" La diretta resta sul telefono."))
                 }
                 // OBS è partito: la VPS passa a lui al primo fotogramma intero (al massimo un paio di secondi)
@@ -879,14 +887,17 @@ object Live {
     // lui) OBS si stacca. Se anche OBS era sulla VPS non c'è nessun buco.
     fun handoffFromPc(ctx: android.content.Context, startLive: () -> Unit, done: (String?) -> Unit) {
         if (AppConfig.vpsLive) {
+            Diag.step("passaggio con la VPS")
             handoffInCorso = true
             startLive()
             val until = System.currentTimeMillis() + 25_000
             fun waitOnAir() {
                 if (phase == Phase.LIVE) {
+                    Diag.step("telefono in onda (${if (vps != null) "VPS" else "diretto"})")
                     if (vps == null) return handoffFromPcOld(ctx, done) // la VPS non ha risposto: come prima
                     main.postDelayed({
                         ObsLink.command("handoff_to_phone") { ok, err ->
+                            if (!ok) Diag.fail(err ?: "OBS non ha risposto")
                             done(if (ok) null else (err ?: L.t("OBS non ha risposto: chiudi la diretta da OBS.")))
                         }
                     }, 3_000)
@@ -894,6 +905,7 @@ object Live {
                 }
                 if (System.currentTimeMillis() > until || phase == Phase.PREVIEW || phase == Phase.OFF) {
                     handoffInCorso = false
+                    Diag.fail("telefono non in onda (fase $phase, ${if (vps != null) "VPS" else "senza VPS"}, $status)")
                     return done(L.t("Il telefono non è partito: la diretta resta su OBS."))
                 }
                 main.postDelayed({ waitOnAir() }, 500)

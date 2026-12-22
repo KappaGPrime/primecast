@@ -22,6 +22,26 @@ object ObsLink {
     // Comando a OBS con una richiesta normale (più affidabile del collegamento continuo mentre si è in
     // diretta): il server risponde quando OBS l'ha eseguito. done arriva sul thread principale.
     fun command(cmd: String, done: (ok: Boolean, error: String?) -> Unit) {
+        // prima il collegamento già aperto del telefono «pronto»; se non c'è o non risponde, la richiesta normale
+        val t0 = System.currentTimeMillis()
+        Diag.step("comando $cmd")
+        val sent = Pronto.command(cmd, 14_000) { ok, err ->
+            Diag.step("comando $cmd (collegamento aperto): ${if (ok) "ok" else err} in ${System.currentTimeMillis() - t0} ms")
+            if (ok || err == "OBS non è collegato") done(ok, err) else commandHttp(cmd, done)
+        }
+        if (!sent) commandHttp(cmd, done)
+    }
+
+    private fun commandHttp(cmd: String, done: (ok: Boolean, error: String?) -> Unit) {
+        val t0 = System.currentTimeMillis()
+        val finish: (Boolean, String?) -> Unit = { ok, err ->
+            Diag.step("comando $cmd (richiesta): ${if (ok) "ok" else err} in ${System.currentTimeMillis() - t0} ms")
+            done(ok, err)
+        }
+        commandHttpRaw(cmd, finish)
+    }
+
+    private fun commandHttpRaw(cmd: String, done: (ok: Boolean, error: String?) -> Unit) {
         Thread {
             var ok = false
             var err: String? = null
