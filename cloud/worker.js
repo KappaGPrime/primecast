@@ -1,5 +1,6 @@
 import { CHAT_HTML } from './chat.js';
 import { PRIVACY_HTML, DELETE_HTML } from './privacy.js';
+import { YT_PLAYER_HTML } from './yt_player.js';
 import { loginRoute, kickRefresh, cleanLogins } from './login.js';
 import { kickRoute, ensureKickSubscriptions, KickRoom } from './kick.js';
 import { KICK_CHAT_HTML, YT_CHAT_HTML } from './kick_chat.js';
@@ -471,6 +472,16 @@ export default {
 		// Come eliminare l'account (pagina pubblica: la chiede il Play Store nella sicurezza dei dati)
 		if (parts[1] === 'elimina-account')
 			return new Response(withI18n(DELETE_HTML), { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+		// Lettore di YouTube per i video mandati con le donazioni («Alert dalla cassa» dell'app).
+		// Il video si vede sempre (regole di YouTube): l'app lo mostra in un riquadro di almeno 200×200.
+		//   GET /v1/yt?v=<id>&t=<secondi>
+		if (parts[1] === 'yt' && request.method === 'GET') {
+			const v = url.searchParams.get('v') || '';
+			const t = Math.max(0, parseInt(url.searchParams.get('t') || '0', 10) || 0);
+			if (!/^[A-Za-z0-9_-]{11}$/.test(v)) return error(400, 'video non valido');
+			return new Response(YT_PLAYER_HTML.replace('__V__', v).replace('__T__', String(t)), {
+				headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } });
+		}
 		if (parts[1] === 'privacy')
 			return new Response(withI18n(PRIVACY_HTML), { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
 		// Segnalazioni dei crash: anche senza accesso (l'app può chiudersi prima del login)

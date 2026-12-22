@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Altoparlante della pagina «Alert dalla cassa» (come la bozza) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="16dp" android:height="16dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:pathData="M4,9v6h4l5,4V5L8,9z" android:strokeColor="#C9C9D3" android:strokeWidth="2"
+        android:strokeLineJoin="round" android:fillColor="#00000000" />
+    <path android:pathData="M16.5,8.5a5,5 0,0 1,0 7" android:strokeColor="#C9C9D3" android:strokeWidth="2"
+        android:strokeLineCap="round" android:fillColor="#00000000" />
+</vector>

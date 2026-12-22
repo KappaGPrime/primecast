@@ -185,7 +185,8 @@ class KickChat(
                 main.post { if (gen == generation) onLine(line) }
             }
             "event" -> {
-                val a = LiveAlert(o.optString("kind"), o.optString("name"), o.optString("title"), o.optString("message"))
+                val a = LiveAlert(o.optString("kind"), o.optString("name"), o.optString("title"), o.optString("message"),
+                    o.optDouble("amount", 0.0), o.optString("currency"), o.optInt("count", o.optInt("months", 0)))
                 main.post { if (gen == generation) onAlert(a) }
             }
         }

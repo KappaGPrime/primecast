@@ -285,17 +285,19 @@ object Live {
     }
 
     private fun startChatAndEvents() {
+        // Alert dalla cassa: donazioni di StreamElements/Streamlabs e voce per gli eventi del canale
+        if (::app.isInitialized) Cassa.start(app)
         // Kick: chat e avvisi insieme, dal nostro server (webhook di Kick)
         if (Auth.loggedIn && Auth.platform == Platform.KICK) {
             val ov = overlay ?: return
-            kickChat = KickChat({ ov.addChat(it) }, { ov.pushAlert(it) }, { ok -> eventsConnected = ok; notifyChanged() })
+            kickChat = KickChat({ ov.addChat(it) }, { ov.pushAlert(it); Cassa.onAlert(it) }, { ok -> eventsConnected = ok; notifyChanged() })
                 .also { it.start(Auth.platformChannelId) }
             return
         }
         // YouTube: chat ed eventi dal nostro server (letti una volta per canale)
         if (Auth.loggedIn && Auth.platform == Platform.YOUTUBE) {
             val ov = overlay ?: return
-            ytChat = YouTubeChat({ ov.addChat(it) }, { ov.pushAlert(it) }, { ok -> eventsConnected = ok; notifyChanged() })
+            ytChat = YouTubeChat({ ov.addChat(it) }, { ov.pushAlert(it); Cassa.onAlert(it) }, { ok -> eventsConnected = ok; notifyChanged() })
                 .also { it.start(Auth.platformChannelId) }
             return
         }
@@ -305,12 +307,12 @@ object Live {
         chat = TwitchChat({ line ->
             ov.addChat(line)
             // Senza EventSub (permesso mancante) gli eventi arrivano dalla chat
-            if (!eventsConnected && line.event != null) chatEventToAlert(line)?.let { ov.pushAlert(it) }
+            if (!eventsConnected && line.event != null) chatEventToAlert(line)?.let { ov.pushAlert(it); Cassa.onAlert(it) }
         }, { }).also {
             if (login.isNotEmpty()) it.start(login)
             else Thread { if (TwitchApi.ensureUser()) main.post { chat?.start(TwitchApi.login) } }.start()
         }
-        events = TwitchEvents({ ov.pushAlert(it) }, { ok -> eventsConnected = ok; notifyChanged() }).also {
+        events = TwitchEvents({ ov.pushAlert(it); Cassa.onAlert(it) }, { ok -> eventsConnected = ok; notifyChanged() }).also {
             if (TwitchApi.hasTokens) it.start()
         }
     }
@@ -1130,6 +1132,7 @@ object Live {
         ytChat = null
         events?.stop()
         events = null
+        Cassa.stop()
         val cam = camera
         val ov = overlay
         camera = null

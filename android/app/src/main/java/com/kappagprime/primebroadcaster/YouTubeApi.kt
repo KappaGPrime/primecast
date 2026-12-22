@@ -330,7 +330,9 @@ class YouTubeChat(
                     "gift" -> "subgift"
                     else -> o.optString("kind")
                 }
-                val a = LiveAlert(kind, o.optString("name"), o.optString("title"), o.optString("message"))
+                // Super Chat: la cifra e la valuta servono agli alert dalla cassa (contano come donazioni)
+                val a = LiveAlert(kind, o.optString("name"), o.optString("title"), o.optString("message"),
+                    o.optDouble("amount", 0.0), o.optString("currency"), o.optInt("count", 0))
                 main.post { if (gen == generation) onAlert(a) }
             }
         }

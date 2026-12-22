@@ -34,7 +34,9 @@ import java.nio.FloatBuffer
 import java.util.concurrent.ConcurrentHashMap
 
 // Un evento da mostrare a schermo (follow, sub, bit, raid...).
-class LiveAlert(val kind: String, val name: String, val title: String, val message: String = "")
+// amount: cifra donata (o bit/KICKs), count: spettatori del raid, sub regalate o mesi di abbonamento
+class LiveAlert(val kind: String, val name: String, val title: String, val message: String = "",
+                val amount: Double = 0.0, val currency: String = "", val count: Int = 0)
 
 // Un messaggio della chat a schermo.
 class LiveChatEntry(val line: ChatLine, val timeMs: Long = System.currentTimeMillis())

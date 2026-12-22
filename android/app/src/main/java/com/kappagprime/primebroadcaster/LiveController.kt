@@ -1220,6 +1220,12 @@ class LiveController(
             switchRow(L.t("Bip sul telefono per gli avvisi"), L.t("Solo per te: suona quando arriva un follow, un abbonamento…"), chime),
         )
 
+        // Alert dalla cassa: voce per donazioni, bit, sub... e video di YouTube dalle donazioni
+        Cassa.load(activity)
+        section(L.t("Alert dalla cassa"))
+        card(chevronRow(L.t("Alert dalla cassa"), L.t("Il telefono legge a voce donazioni, bit, sub e raid, e fa partire i video di YouTube delle donazioni."),
+            if (Cassa.on) L.t("Accesi") else L.t("Spenti")) { CassaPage(activity).open() })
+
         // Chat e avvisi a schermo
         val scale = ov?.textScale ?: 1f
         var size = if (scale < 0.9f) 0 else if (scale > 1.15f) 2 else 1

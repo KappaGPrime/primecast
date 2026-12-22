@@ -394,6 +394,7 @@ class MainActivity : AppCompatActivity() {
         refresh()
         regia.onStart()
         live.onStart()
+        Cassa.attach(this) // il video delle donazioni si vede sopra la schermata
         // App aperta: il plugin in OBS vede il telefono e gli può passare la diretta
         Pronto.start(this) { pc ->
             if (!started) return@start
@@ -555,6 +556,7 @@ class MainActivity : AppCompatActivity() {
         home.onStop()
         live.onStop()
         regia.onStop()
+        Cassa.detach(this)
         Pronto.stop()
         StreamState.unlisten(stateListener)
         super.onStop()

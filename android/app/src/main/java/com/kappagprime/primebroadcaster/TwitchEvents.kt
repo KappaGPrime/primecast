@@ -136,26 +136,26 @@ class TwitchEvents(private val onAlert: (LiveAlert) -> Unit, private val onState
             "channel.follow" -> LiveAlert("follow", user, "Nuovo follower")
             "channel.subscribe" -> {
                 if (e.optBoolean("is_gift")) null // arriva già con le sub regalate
-                else LiveAlert("sub", user, "Nuovo abbonato" + tier(e.optString("tier")))
+                else LiveAlert("sub", user, "Nuovo abbonato" + tier(e.optString("tier")), count = 1)
             }
             "channel.subscription.message" -> {
                 val months = e.optInt("cumulative_months", 0)
                 val msg = e.optJSONObject("message")?.optString("text").orEmpty()
-                LiveAlert("resub", user, L.t("Abbonato da $months mesi") + tier(e.optString("tier")), msg)
+                LiveAlert("resub", user, L.t("Abbonato da $months mesi") + tier(e.optString("tier")), msg, count = months)
             }
             "channel.subscription.gift" -> {
                 val n = e.optInt("total", 1)
                 val who = if (e.optBoolean("is_anonymous")) "Anonimo" else user
-                LiveAlert("subgift", who, if (n == 1) L.t("Ha regalato una sub") else L.t("Ha regalato $n sub"))
+                LiveAlert("subgift", who, if (n == 1) L.t("Ha regalato una sub") else L.t("Ha regalato $n sub"), count = n)
             }
             "channel.cheer" -> {
                 val who = if (e.optBoolean("is_anonymous")) "Anonimo" else user
                 val bits = e.optInt("bits", 0)
-                LiveAlert("bits", who, "$bits bit", e.optString("message"))
+                LiveAlert("bits", who, "$bits bit", e.optString("message"), amount = bits.toDouble())
             }
             "channel.raid" -> {
                 val n = e.optInt("viewers", 0)
-                LiveAlert("raid", e.optString("from_broadcaster_user_name"), L.t("Raid con $n spettatori"))
+                LiveAlert("raid", e.optString("from_broadcaster_user_name"), L.t("Raid con $n spettatori"), count = n)
             }
             else -> null
         }
