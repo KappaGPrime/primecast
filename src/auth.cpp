@@ -395,6 +395,8 @@ void Auth::logout()
 		token = access;
 	}
 	clear();
+	// il collegamento a Twitch (titolo, categoria, feed) è dell'account che esce: via anche quello
+	Twitch::instance().unlink();
 	emit changed();
 
 	if (!token.isEmpty()) {

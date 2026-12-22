@@ -270,6 +270,15 @@ void Twitch::useLoginTokens(const QString &acc, const QString &ref)
 		bool canEdit = vo.value("scopes").toArray().contains(QJsonValue(QString(EDIT_SCOPE)));
 		if (!canEdit) {
 			obs_log(LOG_INFO, "twitch: l'accesso non include il permesso per la categoria");
+			// collegato a un altro canale (account cambiato): si scollega, se no titolo e categoria
+			// restano quelli del canale di prima
+			bool other;
+			{
+				std::lock_guard<std::mutex> lock(mutex);
+				other = !userId.isEmpty() && userId != vo.value("user_id").toString();
+			}
+			if (other)
+				QMetaObject::invokeMethod(this, [this]() { unlink(); });
 			return;
 		}
 		{
