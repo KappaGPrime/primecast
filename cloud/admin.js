@@ -132,22 +132,76 @@ async function liveNow(env, names) {
 	});
 }
 
+// Statistiche d'uso (una per collegamento alla regia o al ponte). I numeri stanno anche nell'etichetta del file,
+// così si leggono con l'elenco (1000 alla volta) invece di aprirli uno per uno: Cloudflare limita le letture
+// di una richiesta. Le vecchie senza etichetta si aprono, al massimo maxReads.
+export function statMeta(uid, seconds, bytes, msgs) {
+	return { u: String(uid || ''), s: String(seconds || 0), b: String(Math.round(bytes || 0)), m: String(msgs || 0) };
+}
+
+async function readStat(env, key) {
+	try {
+		const o = await env.FILES.get(key);
+		return o ? JSON.parse(await o.text()) : null;
+	} catch (e) {
+		return null;
+	}
+}
+
+export async function listStats(env, kind, from, maxReads = 300) {
+	const out = [];
+	const old = [];
+	let cursor;
+	do {
+		const page = await env.FILES.list({ prefix: `_stats/${kind}/`, include: ['customMetadata'], cursor, limit: 1000 });
+		for (const o of page.objects) {
+			const day = o.key.split('/')[2];
+			if (from && day < from) continue;
+			const m = o.customMetadata || {};
+			if (m.u !== undefined) out.push({ key: o.key, day, uid: m.u, seconds: Number(m.s) || 0, bytes: Number(m.b) || 0, msgs: Number(m.m) || 0 });
+			else old.push({ key: o.key, day });
+		}
+		cursor = page.truncated ? page.cursor : undefined;
+	} while (cursor);
+	const read = old.slice(-maxReads);
+	for (let i = 0; i < read.length; i += 25) {
+		const part = read.slice(i, i + 25);
+		(await Promise.all(part.map((x) => readStat(env, x.key)))).forEach((r, n) => {
+			if (r) out.push({ ...part[n], uid: r.uid || '', seconds: r.seconds || 0, bytes: r.bytes || 0, msgs: r.msgs || 0 });
+		});
+	}
+	return out;
+}
+
+// Ogni notte: un po' di statistiche vecchie riscritte con l'etichetta
+export async function labelOldStats(env, max = 150) {
+	let left = max;
+	for (const kind of ['relay', 'regia']) {
+		let cursor;
+		do {
+			const page = await env.FILES.list({ prefix: `_stats/${kind}/`, include: ['customMetadata'], cursor, limit: 1000 });
+			for (const o of page.objects) {
+				if (left <= 0) return;
+				if ((o.customMetadata || {}).u !== undefined) continue;
+				const r = await readStat(env, o.key);
+				if (!r) continue;
+				left--;
+				await env.FILES.put(o.key, JSON.stringify(r), { customMetadata: statMeta(r.uid, r.seconds, r.bytes, r.msgs) });
+			}
+			cursor = page.truncated ? page.cursor : undefined;
+		} while (cursor);
+	}
+}
+
 export async function statsByDay(env, kind, days) {
 	const from = new Date(Date.now() - days * DAY).toISOString().slice(0, 10);
 	const byDay = {};
-	const objs = await listAll(env, `_stats/${kind}/`);
-	for (const o of objs) {
-		const day = o.key.split('/')[2];
-		if (day < from) continue;
-		const body = await env.FILES.get(o.key);
-		if (!body) continue;
-		let r;
-		try { r = JSON.parse(await body.text()); } catch (e) { continue; }
-		const d = (byDay[day] = byDay[day] || { collegamenti: 0, ore: 0, gb: 0, messaggi: 0, utenti: new Set() });
+	for (const r of await listStats(env, kind, from)) {
+		const d = (byDay[r.day] = byDay[r.day] || { collegamenti: 0, ore: 0, gb: 0, messaggi: 0, utenti: new Set() });
 		d.collegamenti++;
-		d.ore += (r.seconds || 0) / 3600;
-		d.gb += (r.bytes || 0) / 1e9;
-		d.messaggi += r.msgs || 0;
+		d.ore += r.seconds / 3600;
+		d.gb += r.bytes / 1e9;
+		d.messaggi += r.msgs;
 		d.utenti.add(r.uid);
 	}
 	return Object.entries(byDay)

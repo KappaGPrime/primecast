@@ -138,11 +138,13 @@ async function supabaseSession(env, platform, profile) {
 		avatar_url: profile.avatar || '',
 		channel_id: profile.channelId || '',
 	};
+	// questi li scrive solo il server (l'utente non può cambiarli): servono per riconoscere i registi
+	const appMeta = { platform, platform_login: String(profile.login || '').toLowerCase(), platform_id: String(profile.id) };
 	// 1) crea l'utente (se c'è già, va bene così)
 	const created = await fetch(`${env.SUPABASE_URL}/auth/v1/admin/users`, {
 		method: 'POST',
 		headers: adminHeaders(env),
-		body: JSON.stringify({ email, email_confirm: true, user_metadata: meta, app_metadata: { platform } }),
+		body: JSON.stringify({ email, email_confirm: true, user_metadata: meta, app_metadata: appMeta }),
 	});
 	if (!created.ok && created.status !== 422) throw new Error('creazione utente: ' + (await created.text()).slice(0, 200));
 	// 2) collegamento monouso per entrare
@@ -161,7 +163,7 @@ async function supabaseSession(env, platform, profile) {
 		await fetch(`${env.SUPABASE_URL}/auth/v1/admin/users/${uid}`, {
 			method: 'PUT',
 			headers: adminHeaders(env),
-			body: JSON.stringify({ user_metadata: meta, app_metadata: { platform } }),
+			body: JSON.stringify({ user_metadata: meta, app_metadata: appMeta }),
 		}).catch(() => {});
 	}
 	// 4) sessione vera (access + refresh token), come dopo l'accesso con Twitch
@@ -287,8 +289,12 @@ export async function loginRoute(request, env, url, parts, deps) {
 			const profile = platform === 'kick' ? await kickProfile(tj.access_token) : await youtubeProfile(tj.access_token);
 			const session = st.link ? null : await supabaseSession(env, platform, profile);
 			// Kick: iscrizione subito a chat ed eventi del canale (se non va, si riprova quando si apre la chat)
-			if (platform === 'kick')
+			if (platform === 'kick') {
+				// canale conosciuto: solo per questi la chat iscrive da sola gli eventi di Kick
+				const uid = (session && session.user && session.user.id) || '';
+				await env.FILES.put(`_kick/${profile.channelId}`, '1', { customMetadata: { u: uid } }).catch(() => {});
 				await ensureKickSubscriptions(env, profile.channelId).catch(() => {});
+			}
 			const pbcode = randomString(32);
 			await env.FILES.put(
 				`_login/${pbcode}.json`,

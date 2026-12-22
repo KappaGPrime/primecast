@@ -65,17 +65,20 @@ async def handler(ws, path=None):
     if not uid:
         return await close(ws, 4003, "accesso non valido")
     key = uid + ":" + dev
-    room = rooms.setdefault(key, {})
-    if len(rooms) > MAX_PAIRS:
-        rooms.pop(key, None)
+    if key not in rooms and len(rooms) >= MAX_PAIRS:
         return await close(ws, 1013, "ponte pieno")
-    # un solo telefono e un solo PC alla volta: il nuovo prende il posto del vecchio
+    room = rooms.setdefault(key, {})
+    # un solo telefono e un solo PC alla volta: il nuovo prende il posto del vecchio. Prima ci si mette al suo
+    # posto e poi lo si chiude: al contrario, il vecchio uscendo cancellava la stanza e il telefono appena
+    # ricollegato restava in una stanza che il PC non trovava più
     old = room.get(role)
+    room[role] = ws
     if old is not None:
         await close(old, 1000, "sostituito")
     if role == "phone" and room.get("pc") is not None:
         await close(room["pc"], 1000, "telefono ricollegato")
-    room[role] = ws
+    if room.get(role) is not ws:
+        return  # intanto ne è arrivato uno ancora più nuovo
     if role == "pc":
         ph = room.get("phone")
         if ph is None:

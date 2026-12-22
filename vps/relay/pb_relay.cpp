@@ -374,6 +374,7 @@ struct Out {
 	int64_t goneAt = 0;  // quando è andata via l'ultima sorgente (0 = c'è)
 	std::string goneSrc;
 	bool hevc = false;
+	int64_t killAt = 0;  // fermato: se per quest'ora è ancora vivo si chiude a forza
 };
 static std::map<std::string, std::unique_ptr<Out>> outs;
 
@@ -384,6 +385,8 @@ static void outStop(Out &o, const char *why)
 	o.fd = -1;
 	if (o.pid > 0) {
 		kill(o.pid, SIGINT);
+		if (!o.killAt)
+			o.killAt = nowMs() + 5000;
 		logf("%s: diretta verso Twitch chiusa (%s)", hidden("out/" + o.acct).c_str(), why);
 	}
 	// il processo si raccoglie nel giro di controllo (waitpid)
@@ -398,7 +401,8 @@ static bool outStart(Out &o)
 	if (o.target.empty())
 		return false;
 	int pf[2];
-	if (pipe(pf) != 0)
+	// O_CLOEXEC: le dirette degli altri non devono restare aperte dentro questo processo
+	if (pipe2(pf, O_CLOEXEC) != 0)
 		return false;
 	pid_t pid = fork();
 	if (pid < 0) {
@@ -413,6 +417,7 @@ static bool outStart(Out &o)
 		int nul = open("/dev/null", O_WRONLY);
 		if (nul >= 0)
 			dup2(nul, 1);
+		close_range(3, ~0U, 0);
 		execlp("ffmpeg", "ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error", "-fflags", "+genpts+nobuffer",
 		       "-analyzeduration", "2000000", "-probesize", "2000000", "-f", "mpegts", "-i", "pipe:0", "-map", "0:v?",
 		       "-map", "0:a?", "-c", "copy", "-f", "flv", "-flvflags", "no_duration_filesize", o.target.c_str(),
@@ -425,6 +430,7 @@ static bool outStart(Out &o)
 	o.fd = pf[1];
 	o.pid = pid;
 	o.startAt = nowMs();
+	o.killAt = 0;
 	o.needKey = true;
 	o.sincePsi = 1000;
 	logf("%s: diretta verso Twitch aperta", hidden("out/" + o.acct).c_str());
@@ -680,6 +686,7 @@ static void outSweep()
 			int st;
 			if (waitpid(o.pid, &st, WNOHANG) == o.pid) {
 				o.pid = -1;
+				o.killAt = 0;
 				if (o.fd >= 0) {
 					close(o.fd);
 					o.fd = -1;
@@ -688,6 +695,11 @@ static void outSweep()
 					o.needKey = true;
 					logf("%s: collegamento con Twitch caduto, lo riapro", hidden("out/" + o.acct).c_str());
 				}
+			} else if (o.killAt && nowMs() > o.killAt) {
+				// bloccato (es. Twitch non risponde): a forza, se no l'account non poteva più andare in diretta
+				kill(o.pid, SIGKILL);
+				o.killAt = nowMs() + 5000;
+				logf("%s: uscita bloccata, chiusa a forza", hidden("out/" + o.acct).c_str());
 			}
 		}
 		// sorgenti andate via: OBS dopo 8 s, il telefono dopo 45 s (rete persa, si sta ricollegando)

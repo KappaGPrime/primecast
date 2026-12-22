@@ -133,10 +133,18 @@ grant execute on function public.my_phones() to authenticated;
 -- Il proprietario aggiunge un regista con il suo nome Twitch; il regista vede la riga solo se
 -- è il suo nome (quello con cui ha fatto l'accesso con Twitch).
 
+-- Il nome si legge solo da dati che l'utente non può cambiarsi: l'identità confermata da Twitch, oppure (Kick e
+-- YouTube) quello scritto dal nostro server all'accesso. Mai da user_metadata, che ognuno può riscrivere.
 create or replace function public.my_twitch_login() returns text
-language sql stable set search_path = '' as $$
-  select lower(coalesce(auth.jwt() -> 'user_metadata' ->> 'name', ''));
+language sql stable security definer set search_path = '' as $$
+  select lower(coalesce(
+    (select i.identity_data ->> 'name' from auth.identities i
+      where i.user_id = auth.uid() and i.provider = 'twitch' limit 1),
+    auth.jwt() -> 'app_metadata' ->> 'platform_login',
+    ''));
 $$;
+revoke all on function public.my_twitch_login() from public, anon;
+grant execute on function public.my_twitch_login() to authenticated;
 
 create table if not exists public.regia_access (
   owner_id     uuid        not null default auth.uid() references auth.users (id) on delete cascade,

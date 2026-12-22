@@ -13,7 +13,9 @@ apt-get update -qq
 apt-get install -y -qq curl git build-essential python3 python3-websockets ufw ca-certificates >/dev/null
 
 # chiavi (fatte una volta sola)
+NUOVE=0
 if [ ! -f "$ENVF" ]; then
+  NUOVE=1
   echo "IRL_SECRET=$(head -c 32 /dev/urandom | base64 | tr -dc 'a-zA-Z0-9' | head -c 40)" > "$ENVF"
   echo "IRL_PASS=$(head -c 32 /dev/urandom | base64 | tr -dc 'a-zA-Z0-9' | head -c 32)" >> "$ENVF"
   echo "MAX_LIVES=25" >> "$ENVF"
@@ -62,6 +64,10 @@ After=network-online.target pb-portinaio.service
 EnvironmentFile=$ENVF
 Environment=SRT_PORT=9001
 ExecStart=$DIR/pb-relay
+NoNewPrivileges=yes
+ProtectSystem=full
+ProtectHome=yes
+PrivateTmp=yes
 Restart=always
 RestartSec=1
 LimitNOFILE=65536
@@ -74,6 +80,10 @@ Description=Prime Broadcaster - srtla_rec (bonding)
 After=pb-relay.service
 [Service]
 ExecStart=$DIR/srtla_rec $SRTLA_ARGS
+NoNewPrivileges=yes
+ProtectSystem=full
+ProtectHome=yes
+PrivateTmp=yes
 Restart=always
 RestartSec=2
 [Install]
@@ -86,6 +96,10 @@ After=network-online.target
 [Service]
 EnvironmentFile=$ENVF
 ExecStart=/usr/bin/python3 $DIR/portinaio.py
+NoNewPrivileges=yes
+ProtectSystem=full
+ProtectHome=yes
+PrivateTmp=yes
 Restart=always
 RestartSec=2
 [Install]
@@ -101,6 +115,10 @@ After=network-online.target
 [Service]
 EnvironmentFile=$ENVF
 ExecStart=/usr/bin/python3 $DIR/ponte.py
+NoNewPrivileges=yes
+ProtectSystem=full
+ProtectHome=yes
+PrivateTmp=yes
 Restart=always
 RestartSec=2
 [Install]
@@ -131,6 +149,21 @@ mkdir -p /etc/systemd/journald.conf.d
 printf '[Journal]\nMaxRetentionSec=14day\nSystemMaxUse=500M\n' > /etc/systemd/journald.conf.d/primebroadcaster.conf
 systemctl restart systemd-journald
 journalctl --vacuum-time=14d >/dev/null 2>&1 || true
-systemctl --no-pager --quiet is-active pb-portinaio pb-relay pb-srtla pb-ponte && echo "TUTTO ATTIVO"
-echo "IRL_SECRET=$IRL_SECRET"
-echo "IRL_PASS=$IRL_PASS"
+# ogni programma controllato da solo (prima bastava che ne funzionasse uno per leggere «TUTTO ATTIVO»)
+FERMI=""
+for S in pb-portinaio pb-relay pb-srtla pb-ponte; do
+  systemctl --quiet is-active "$S" || FERMI="$FERMI $S"
+done
+if [ -z "$FERMI" ]; then
+  echo "TUTTO ATTIVO"
+else
+  echo "NON PARTITI:$FERMI"
+  for S in $FERMI; do journalctl -u "$S" -n 15 --no-pager; done
+  exit 1
+fi
+# le chiavi si mostrano solo la prima volta (servono per Cloudflare); poi restano nel file, così non finiscono
+# negli screenshot
+if [ "$NUOVE" = 1 ]; then
+  echo "IRL_SECRET=$IRL_SECRET"
+  echo "IRL_PASS=$IRL_PASS"
+fi

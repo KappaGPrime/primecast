@@ -2,7 +2,7 @@ import { CHAT_HTML } from './chat.js';
 import { PRIVACY_HTML, DELETE_HTML, TERMS_HTML } from './privacy.js';
 import { YT_PLAYER_HTML } from './yt_player.js';
 import { loginRoute, kickRefresh, cleanLogins } from './login.js';
-import { kickRoute, ensureKickSubscriptions, KickRoom } from './kick.js';
+import { kickRoute, KickRoom } from './kick.js';
 import { KICK_CHAT_HTML, YT_CHAT_HTML } from './kick_chat.js';
 import { youtubeRoute, YtRoom } from './youtube.js';
 import { UNIFIED_CHAT_HTML } from './unified_chat.js';
@@ -10,7 +10,7 @@ import { i18nScript } from './i18n.js';
 // Pagine nella lingua del browser (traduttore in fondo alla pagina; vedi i18n.js)
 const withI18n = (html, skip = '') => html.replace(/<\/body>(?![\s\S]*<\/body>)/, () => i18nScript(skip) + '</body>');
 import { regiaWeb } from './regia_web.js';
-import { adminRoute, adminPage, markSeen, isBlocked, setLive, cleanAdminData } from './admin.js';
+import { adminRoute, adminPage, markSeen, isBlocked, setLive, cleanAdminData, statMeta, listStats, statsByDay, labelOldStats } from './admin.js';
 // App Dropbox di Prime Broadcaster (chiave pubblica: con PKCE non serve il segreto)
 const DROPBOX_KEY = 'e9g5yi03yyhduj3';
 export { KickRoom, YtRoom };
@@ -96,7 +96,38 @@ function wsToken(request) {
 	return p[0] === 'pb' && p[1] ? p[1] : '';
 }
 
-// Chi fa la richiesta: { uid, name, provider } (null se l'accesso non vale o l'account è bloccato)
+// Nome dell'account sulla sua piattaforma, preso solo da dati che l'utente NON può cambiarsi da solo:
+// Twitch = identità confermata da Twitch; Kick/YouTube = dati scritti dal nostro server all'accesso.
+// (user_metadata invece ognuno se lo può riscrivere: con quello chiunque poteva spacciarsi per un regista)
+function verifiedAccount(user) {
+	const am = user.app_metadata || {};
+	const tw = (user.identities || []).find((i) => i.provider === 'twitch');
+	if (tw && (!am.platform || am.platform === 'twitch'))
+		return { platform: 'twitch', login: String((tw.identity_data || {}).name || '').toLowerCase() };
+	return { platform: String(am.platform || am.provider || ''), login: String(am.platform_login || '').toLowerCase() };
+}
+
+// Piattaforma del proprietario di una regia (un «mario» di Kick non è il «mario» di Twitch)
+const platformCache = new Map();
+async function platformOf(env, uid) {
+	const c = platformCache.get(uid);
+	if (c && c.until > Date.now()) return c.platform;
+	if (!env.SUPABASE_SECRET_KEY) return '';
+	try {
+		const r = await fetch(`${env.SUPABASE_URL}/auth/v1/admin/users/${uid}`, {
+			headers: { apikey: env.SUPABASE_SECRET_KEY, authorization: `Bearer ${env.SUPABASE_SECRET_KEY}` },
+		});
+		if (!r.ok) return '';
+		const platform = verifiedAccount(await r.json()).platform;
+		if (platformCache.size > 1000) platformCache.clear();
+		platformCache.set(uid, { platform, until: Date.now() + 3600_000 });
+		return platform;
+	} catch (e) {
+		return '';
+	}
+}
+
+// Chi fa la richiesta: { uid, name, provider, platform, login } (null se l'accesso non vale o l'account è bloccato)
 async function userInfo(request, env) {
 	const auth = request.headers.get('authorization') || '';
 	const token = auth.startsWith('Bearer ') ? auth.slice(7) : wsToken(request);
@@ -116,6 +147,7 @@ async function userInfo(request, env) {
 			uid: user.id,
 			name: m.full_name || m.name || m.preferred_username || m.nickname || m.user_name || '',
 			provider: (user.app_metadata || {}).provider || m.platform || '',
+			...verifiedAccount(user),
 			until: Date.now() + 5 * 60 * 1000,
 		};
 		if (tokenCache.size > 500) tokenCache.clear();
@@ -189,25 +221,12 @@ async function deleteAccount(env, uid) {
 	await env.FILES.delete(`_usage/${uid}.json`).catch(() => {});
 	await delPrefix(`_live/${uid}.`);
 	done.reports = await delPrefix('_reports/', (k) => k.includes(`_${uid}_`));
-	done.stats += await delPrefix('_seen/', (k) => k.endsWith(`/${uid}`));
-	for (const kind of ['relay', 'regia']) {
-		let cursor;
-		do {
-			const page = await env.FILES.list({ prefix: `_stats/${kind}/`, cursor, limit: 1000 });
-			const mine = [];
-			for (const o of page.objects) {
-				const t = await env.FILES.get(o.key).then((x) => (x ? x.text() : '')).catch(() => '');
-				if (t.includes(`"${uid}"`)) mine.push(o.key);
-			}
-			if (mine.length) await env.FILES.delete(mine);
-			done.stats += mine.length;
-			cursor = page.truncated ? page.cursor : undefined;
-		} while (cursor);
-	}
 	// stanza della regia (disposizioni salvate, PC attivo)
 	try {
 		await env.REGIA.get(env.REGIA.idFromName(uid)).fetch('https://regia/wipe', { headers: { 'x-pb-wipe': '1' } });
 	} catch (e) {}
+	// Prima l'account e i suoi file, poi le statistiche: Cloudflare limita le operazioni di una richiesta, e
+	// con tante statistiche la cancellazione si poteva fermare prima di arrivare all'account
 	if (env.SUPABASE_SECRET_KEY) {
 		const H = { apikey: env.SUPABASE_SECRET_KEY, authorization: `Bearer ${env.SUPABASE_SECRET_KEY}`, 'content-type': 'application/json' };
 		// file vecchi nello spazio di Supabase (cartella dell'account)
@@ -223,8 +242,24 @@ async function deleteAccount(env, uid) {
 			}
 		} catch (e) {}
 		const r = await fetch(`${env.SUPABASE_URL}/auth/v1/admin/users/${uid}`, { method: 'DELETE', headers: H });
-		done.account = r.ok;
+		// 404 = già cancellato (es. seconda prova dopo una risposta persa)
+		done.account = r.ok || r.status === 404;
 	}
+	try {
+		done.stats += await delPrefix('_seen/', (k) => k.endsWith(`/${uid}`));
+		for (const kind of ['relay', 'regia']) {
+			const mine = (await listStats(env, kind, '', 300)).filter((x) => x.uid === uid).map((x) => x.key);
+			for (let i = 0; i < mine.length; i += 1000) await env.FILES.delete(mine.slice(i, i + 1000));
+			done.stats += mine.length;
+		}
+		let cursor;
+		do {
+			const page = await env.FILES.list({ prefix: '_kick/', include: ['customMetadata'], cursor, limit: 1000 });
+			const mine = page.objects.filter((o) => (o.customMetadata || {}).u === uid).map((o) => o.key);
+			if (mine.length) await env.FILES.delete(mine);
+			cursor = page.truncated ? page.cursor : undefined;
+		} while (cursor);
+	} catch (e) {}
 	return { ok: done.account, deleted: done };
 }
 
@@ -353,6 +388,8 @@ export default {
 				} while (cursor);
 			}
 		})().catch(() => {}));
+		// statistiche vecchie senza etichetta: se ne sistemano un po' ogni notte (poi si leggono dall'elenco)
+		ctx.waitUntil(labelOldStats(env).catch(() => {}));
 		// segnalazioni dei problemi più vecchie di 90 giorni: si cancellano (come scritto nella privacy)
 		ctx.waitUntil((async () => {
 			const limit = Date.now() - 90 * 24 * 3600 * 1000;
@@ -425,38 +462,7 @@ export default {
 			if (!env.REPORTS_KEY || request.headers.get('x-admin') !== env.REPORTS_KEY) return error(403, 'vietato');
 			const days = Math.min(Number(url.searchParams.get('days') || 30), 90);
 			const kind = url.searchParams.get('kind') === 'regia' ? 'regia' : 'relay';
-			const from = new Date(Date.now() - days * 86400000).toISOString().slice(0, 10);
-			const byDay = {};
-			let cursor;
-			do {
-				const page = await env.FILES.list({ prefix: `_stats/${kind}/`, cursor, limit: 1000 });
-				for (const o of page.objects) {
-					const day = o.key.split('/')[2];
-					if (day < from) continue;
-					const body = await env.FILES.get(o.key);
-					if (!body) continue;
-					const r = JSON.parse(await body.text());
-					const d = (byDay[day] = byDay[day] || { collegamenti: 0, ore: 0, gb: 0, messaggi: 0, utenti: new Set() });
-					d.collegamenti++;
-					d.ore += r.seconds / 3600;
-					d.gb += r.bytes / 1e9;
-					d.messaggi += r.msgs;
-					d.utenti.add(r.uid);
-				}
-				cursor = page.truncated ? page.cursor : undefined;
-			} while (cursor);
-			const out = Object.entries(byDay)
-				.sort()
-				.map(([giorno, d]) => ({
-					giorno,
-					collegamenti: d.collegamenti,
-					utenti: d.utenti.size,
-					ore: +d.ore.toFixed(2),
-					gb: +d.gb.toFixed(2),
-					messaggi: d.messaggi,
-					// richieste contate da Cloudflare: 1 per collegamento + 1 ogni 20 messaggi in arrivo
-					richieste_stimate: d.collegamenti + Math.ceil(d.messaggi / 20),
-				}));
+			const out = await statsByDay(env, kind, days);
 			return json(out);
 		}
 		// Controllo che il servizio sia acceso (per il monitor esterno): prova anche lo spazio file
@@ -966,8 +972,9 @@ async function regiaConnect(request, env, url) {
 	if (!/^[0-9a-f-]{36}$/.test(owner)) return error(400, 'proprietario non valido');
 
 	const auth = request.headers.get('authorization') || (wsToken(request) ? `Bearer ${wsToken(request)}` : '');
-	const uid = await userId(request, env);
-	if (!uid) return error(401, 'accesso non valido');
+	const me = await userInfo(request, env);
+	if (!me) return error(401, 'accesso non valido');
+	const uid = me.uid;
 
 	let perms = null;
 	let member = '';
@@ -981,8 +988,13 @@ async function regiaConnect(request, env, url) {
 		);
 		const rows = res.ok ? await res.json() : [];
 		if (!rows.length) return error(403, 'non sei regista di questo canale');
-		perms = fullPerms(rows[0].perms);
 		member = String(rows[0].member_login || '').toLowerCase();
+		// il nome deve essere quello vero dell'account, e della stessa piattaforma del proprietario
+		if (!me.login) return error(403, "esci dall'account e rientra una volta: serve per confermare il tuo nome");
+		if (me.login !== member) return error(403, 'non sei regista di questo canale');
+		const ownerPlatform = await platformOf(env, owner);
+		if (ownerPlatform && ownerPlatform !== me.platform) return error(403, `per questa regia entra con ${ownerPlatform}`);
+		perms = fullPerms(rows[0].perms);
 	}
 	if (!perms) return error(403, 'solo il proprietario collega OBS');
 
@@ -1038,7 +1050,8 @@ export class PhonePipe {
 		const day = new Date(s.start).toISOString().slice(0, 10);
 		const key = `_stats/relay/${day}/${s.start}_${Math.random().toString(36).slice(2, 8)}.json`;
 		try {
-			await this.env.FILES.put(key, JSON.stringify({ uid: s.uid, start: s.start, seconds, bytes: s.bytes, msgs: s.msgs }));
+			await this.env.FILES.put(key, JSON.stringify({ uid: s.uid, start: s.start, seconds, bytes: s.bytes, msgs: s.msgs }),
+				{ customMetadata: statMeta(s.uid, seconds, s.bytes, s.msgs) });
 		} catch (e) {}
 	}
 
@@ -1136,7 +1149,8 @@ export class RegiaRoom {
 		const day = new Date(info.start).toISOString().slice(0, 10);
 		const key = `_stats/regia/${day}/${info.start}_${Math.random().toString(36).slice(2, 8)}.json`;
 		try {
-			await this.env.FILES.put(key, JSON.stringify({ uid: info.room || '', who: info.role, start: info.start, seconds, bytes: 0, msgs: info.msgs || 0 }));
+			await this.env.FILES.put(key, JSON.stringify({ uid: info.room || '', who: info.role, start: info.start, seconds, bytes: 0, msgs: info.msgs || 0 }),
+				{ customMetadata: statMeta(info.room || '', seconds, 0, info.msgs || 0) });
 		} catch (e) {}
 	}
 

@@ -96,6 +96,20 @@ export async function ensureKickSubscriptions(env, broadcasterId) {
 	return { ok: true, added: missing.length };
 }
 
+// Un canale mai entrato in Prime Broadcaster può iscriversi solo entro un tetto al giorno: altrimenti chiunque,
+// chiedendo tanti canali a caso, consumava le iscrizioni di Kick di tutti
+const UNKNOWN_PER_DAY = 40;
+async function maySubscribe(env, ch) {
+	if (await env.FILES.head(`_kick/${ch}`)) return true;
+	const day = new Date().toISOString().slice(0, 10);
+	let c = {};
+	try { c = JSON.parse(await (await env.FILES.get('_kick/_oggi.json')).text()); } catch (e) {}
+	const n = c.day === day ? Number(c.n) || 0 : 0;
+	if (n >= UNKNOWN_PER_DAY) return false;
+	await env.FILES.put('_kick/_oggi.json', JSON.stringify({ day, n: n + 1 }));
+	return true;
+}
+
 // --- da evento di Kick a messaggio semplice per app e plugin ---------------------------------------
 
 function who(u) {
@@ -266,7 +280,11 @@ export class KickRoom {
 		const last = (await this.ctx.storage.get('subs_at')) || 0;
 		if (ch && Date.now() - last > RESUBSCRIBE_MS && this.env.KICK_CLIENT_ID && this.env.KICK_CLIENT_SECRET) {
 			this.ctx.waitUntil(
-				ensureKickSubscriptions(this.env, ch)
+				maySubscribe(this.env, ch)
+					.then((ok) => {
+						if (!ok) throw new Error('troppi canali nuovi oggi: entra con Kick per attivare la chat');
+						return ensureKickSubscriptions(this.env, ch);
+					})
 					.then(() => this.ctx.storage.put('subs_at', Date.now()))
 					.catch((e) => {
 						try {

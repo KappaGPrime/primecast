@@ -25,8 +25,14 @@ recent = {}  # chiave -> ultima volta vista mandare
 
 
 def key_ok(key):
+    # forma sbagliata: non è una chiave nostra, inutile chiederlo al cloud
+    if not re.fullmatch(r"[a-z0-9]{16,40}", key or ""):
+        return False
     now = time.time()
     with lock:
+        if len(keys) > 5000:  # chiavi inventate a raffica: la memoria non deve crescere
+            for old in [x for x, v in keys.items() if v[1] < now or not v[0]]:
+                del keys[old]
         k = keys.get(key)
         if k and k[1] > now:
             return k[0]
