@@ -362,6 +362,12 @@ struct Out {
 	bool needKey = true;
 	bool dropAudio = false;
 	std::map<int, int> cc;
+	std::map<int, int> ccIn;  // contatori della sorgente: un salto = pacchetti persi per strada
+	uint64_t lostFrames = 0;
+	// il fotogramma video in corso resta da parte finché non è arrivato tutto: se ne manca un pezzo
+	// si butta intero (un fotogramma rotto a Twitch fa andare in errore i browser di chi guarda)
+	std::string vbuf;
+	bool vbad = false;
 	int sincePsi = 1000;
 	std::string obuf;
 	int64_t lastData = 0, startAt = 0, restartAt = 0;
@@ -382,6 +388,8 @@ static void outStop(Out &o, const char *why)
 	}
 	// il processo si raccoglie nel giro di controllo (waitpid)
 	o.obuf.clear();
+	o.vbuf.clear();
+	o.vbad = false;
 	o.needKey = true;
 }
 
@@ -444,17 +452,31 @@ static void outFlush(Out &o)
 	}
 }
 
-static void outPacket(Out &o, int pid, const uint8_t *p)
+static void outPacket(Out &o, int pid, const uint8_t *p, std::string *to = nullptr)
 {
 	uint8_t q[188];
 	memcpy(q, p, 188);
 	q[1] = (q[1] & 0xE0) | (pid >> 8);
 	q[2] = pid & 0xFF;
+	if (to) { // il contatore si mette quando il fotogramma va davvero fuori
+		to->append((const char *)q, 188);
+		return;
+	}
 	int &c = o.cc[pid];
 	if (((q[3] >> 4) & 1) != 0)  // con dati: il contatore avanza
 		c = (c + 1) & 0x0F;
 	q[3] = (q[3] & 0xF0) | c;
 	o.obuf.append((const char *)q, 188);
+}
+
+// fotogramma video arrivato tutto intero: fuori
+static void commitVideo(Out &o)
+{
+	if (!o.vbad)
+		for (size_t i = 0; i + 188 <= o.vbuf.size(); i += 188)
+			outPacket(o, 0x100, (const uint8_t *)o.vbuf.data() + i);
+	o.vbuf.clear();
+	o.vbad = false;
 }
 
 static void outPsi(Out &o)
@@ -519,6 +541,9 @@ static void outFeed(Out &o, const std::string &src, const TsWatch &ts, const uin
 		o.haveOffset = false;
 		o.needKey = false;
 		o.sincePsi = 1000;
+		o.ccIn.clear();
+		o.vbuf.clear();
+		o.vbad = false;
 	}
 	if (o.active.empty() && key) {
 		o.active = src;
@@ -538,7 +563,6 @@ static void outFeed(Out &o, const std::string &src, const TsWatch &ts, const uin
 	if (o.needKey) {
 		if (!key)
 			return;
-		o.needKey = false;
 		o.sincePsi = 1000;
 	}
 	for (size_t off = 0; off + 188 <= len; off += 188) {
@@ -554,6 +578,43 @@ static void outFeed(Out &o, const std::string &src, const TsWatch &ts, const uin
 			outPid = 0x101;
 		else
 			continue;  // tabelle e altro: le tabelle le rifà l'uscita
+		// Pacchetti persi dalla rete del telefono (oltre il margine di SRT): il video rotto NON va a Twitch,
+		// perché i browser di chi guarda si bloccano («errore #3000»). Si salta fino al prossimo fotogramma
+		// intero (un attimo fermo invece dell'errore); l'audio salta solo il pezzo rotto.
+		if ((p[3] >> 4) & 1) {
+			int c = p[3] & 0x0F;
+			auto ci = o.ccIn.find(pid);
+			if (ci != o.ccIn.end()) {
+				if (c == ci->second)
+					continue;  // doppione
+				if (c != ((ci->second + 1) & 0x0F)) {
+					if (getenv("PB_DEBUG"))
+						logf("debug: salto pid %d atteso %d arrivato %d", pid, (ci->second + 1) & 15, c);
+					if (outPid == 0x100) {
+						if (!o.needKey)
+							o.lostFrames++;
+						o.needKey = true;
+						o.vbad = true; // il fotogramma in corso è rotto: non esce
+					} else if (!pusi) {
+						o.dropAudio = true;
+					}
+				}
+			}
+			o.ccIn[pid] = c;
+		}
+		if (outPid == 0x100 && pusi)
+			commitVideo(o); // il fotogramma prima è finito
+		if (outPid == 0x100 && o.needKey) {
+			// si riparte solo dall'inizio di un fotogramma intero
+			if (!(pusi && key))
+				continue;
+			const uint8_t *pl0 = p + (((p[3] >> 4) & 2) ? 5 + p[4] : 4);
+			size_t pn0 = 188 - (pl0 - p);
+			if (!(pn0 > 9 && pl0[0] == 0 && pl0[1] == 0 && pl0[2] == 1 &&
+			      TsWatch::nalIsKey(pl0 + 9 + pl0[8], pn0 - 9 - pl0[8], ts.hevc)))
+				continue;
+			o.needKey = false;
+		}
 		if (outPid == 0x101 && o.dropAudio && !pusi)
 			continue;
 		if (o.sincePsi++ >= 40)
@@ -600,7 +661,7 @@ static void outFeed(Out &o, const std::string &src, const TsWatch &ts, const uin
 		} else if (!o.haveOffset) {
 			continue;  // pezzi prima del primo inizio con i tempi
 		}
-		outPacket(o, outPid, q);
+		outPacket(o, outPid, q, outPid == 0x100 ? &o.vbuf : nullptr);
 	}
 	outFlush(o);
 }

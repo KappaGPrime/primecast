@@ -343,7 +343,10 @@ class SrtLink(
         while (!b.registered && running && System.currentTimeMillis() < until) {
             try { Thread.sleep(100) } catch (_: InterruptedException) { break }
         }
-        return Target("127.0.0.1", b.localPort, "publish:$path/$key", pass, o.optInt("latency", 800), "VPS IRL", vps = true)
+        return Target("127.0.0.1", b.localPort, "publish:$path/$key", pass,
+            // verso Twitch qualche secondo in più non si nota (Twitch ne aggiunge già) e dà a SRT il tempo di
+            // rimandare i pezzi persi sul 5G: niente fotogrammi rotti che fanno andare in errore chi guarda
+            if (path == "tel") o.optInt("out_latency", 2500) else o.optInt("latency", 800), "VPS IRL", vps = true)
     }
 
     private fun waitMs(ms: Long) {
