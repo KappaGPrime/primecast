@@ -620,9 +620,23 @@ class LiveFull(private val activity: AppCompatActivity, container: ViewGroup, pr
             host.fsGo()
             return
         }
+        // come nella schermata di prima: chiudere, oppure passare la diretta a OBS sul PC
         AlertDialog.Builder(activity)
-            .setMessage(L.t("Sei sicuro di voler chiudere la live?"))
-            .setPositiveButton(L.t("Chiudi la live")) { _, _ -> Live.stopLive() }
+            .setTitle(L.t("Diretta in corso"))
+            .setItems(arrayOf(L.t("Termina la diretta"), L.t("Passa la diretta al PC (OBS)"))) { _, which ->
+                if (which == 0) {
+                    AlertDialog.Builder(activity)
+                        .setMessage(L.t("Sei sicuro di voler chiudere la live?"))
+                        .setPositiveButton(L.t("Chiudi la live")) { _, _ -> Live.stopLive() }
+                        .setNegativeButton(L.t("Annulla"), null)
+                        .pop()
+                } else {
+                    android.widget.Toast.makeText(activity, L.t("Passo la diretta al PC…"), android.widget.Toast.LENGTH_SHORT).show()
+                    Live.handoffToPc(activity) { err ->
+                        android.widget.Toast.makeText(activity, err ?: L.t("Diretta passata a OBS."), android.widget.Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
             .setNegativeButton(L.t("Annulla"), null)
             .pop()
     }
