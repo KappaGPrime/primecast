@@ -314,6 +314,19 @@ void Feed::syncSeToken()
 			return;
 		}
 		QString remote = QJsonDocument::fromJson(QByteArray::fromStdString(r.body)).object().value("value").toString();
+		// StreamElements salvato nell'account ma di un altro canale (prima un errore lo copiava dall'account
+		// usato prima su questo PC): si toglie, così non arrivano gli eventi di un altro canale
+		QString twitchId = Twitch::instance().broadcasterId();
+		if (!remote.isEmpty() && !twitchId.isEmpty()) {
+			HttpResponse me = http_request("GET", "https://api.streamelements.com/kappa/v2/channels/me",
+						       {{"Authorization", "Bearer " + remote.toStdString()}});
+			QString provider = QJsonDocument::fromJson(QByteArray::fromStdString(me.body)).object().value("providerId").toString();
+			if (me.ok() && !provider.isEmpty() && provider != twitchId) {
+				obs_log(LOG_INFO, "feed: StreamElements salvato nell'account è di un altro canale, lo tolgo");
+				pushSeToken("");
+				remote.clear();
+			}
+		}
 		QMetaObject::invokeMethod(this, [this, remote]() {
 			seSynced = true;
 			if (remote.isEmpty()) {
@@ -322,6 +335,8 @@ void Feed::syncSeToken()
 					pushSeToken(cfg.seToken);
 				return;
 			}
+			if (remote == cfg.seToken)
+				return;
 			if (remote == cfg.seToken)
 				return;
 			FeedSettings s = cfg;
