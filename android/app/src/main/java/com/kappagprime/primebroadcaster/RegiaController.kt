@@ -2150,7 +2150,21 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
 
     // --- registi (solo per il proprio canale) ------------------------------------------------------
 
-    private fun openTeam() {
+    // Quanti registi ci sono (per la pagina Impostazioni)
+    fun teamCount(done: (Int?) -> Unit) {
+        Thread {
+            val n = try {
+                Auth.accessToken()?.let { t ->
+                    val r = Http.request("GET", "${Config.SUPABASE_URL}/rest/v1/regia_access?select=member_login&owner_id=eq.${enc(Auth.userId)}",
+                        Http.supabaseHeaders(t))
+                    if (r.ok) JSONArray(r.body).length() else null
+                }
+            } catch (_: Exception) { null }
+            main.post { done(n) }
+        }.start()
+    }
+
+    fun openTeam() {
         Thread {
             var rows: JSONArray? = null
             try {

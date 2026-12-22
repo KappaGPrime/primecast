@@ -66,7 +66,7 @@ class CassaPage(private val activity: AppCompatActivity) {
         Cassa.refreshSources()
     }
 
-    fun open() {
+    fun open(closed: () -> Unit = {}) {
         Cassa.load(activity)
         val dialog = androidx.appcompat.app.AppCompatDialog(activity, R.style.PB_FullDialog)
         val page = LinearLayout(activity).apply {
@@ -92,7 +92,7 @@ class CassaPage(private val activity: AppCompatActivity) {
         scroll.addView(body)
         page.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         dialog.setContentView(page)
-        dialog.setOnDismissListener { Cassa.onStatus = null }
+        dialog.setOnDismissListener { Cassa.onStatus = null; closed() }
         dialog.show()
 
         render()

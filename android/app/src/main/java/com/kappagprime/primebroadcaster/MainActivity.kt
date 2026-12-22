@@ -76,6 +76,22 @@ class MainActivity : AppCompatActivity() {
     private lateinit var regia: RegiaController
     private lateinit var live: LiveController
     private lateinit var home: HomeController
+    // Impostazioni, tutte in una pagina: dal nome dell'account e dalla rotellina della Diretta
+    private val settings by lazy {
+        SettingsPage(this, object : SettingsPage.Host {
+            override fun isLive() = live.live()
+            override fun signOut() { loginButton.performClick() }
+            override fun deleteAccount() = askAccountDeletion()
+            override fun demoMenu() = this@MainActivity.demoMenu()
+            override fun openTeam() = regia.openTeam()
+            override fun teamCount(done: (Int?) -> Unit) = regia.teamCount(done)
+            override fun pickMask() = live.pickMask()
+            override fun styleMenu() = live.styleMenu()
+            override fun qualityChanged() = live.qualityChanged()
+            override fun openLink(url: String) = this@MainActivity.openLink(url)
+            override fun licenses() = showLicenses()
+        })
+    }
     private var onAir = false
     private var fullScreen = false
     private var navOver = false
@@ -217,6 +233,8 @@ class MainActivity : AppCompatActivity() {
             nav.visibility = if (air) View.GONE else View.VISIBLE
             if (!fullScreen) pages.setPadding(pages.paddingLeft, pages.paddingTop, pages.paddingRight, if (air) navInset else 0)
         }
+        live.openSettings = { settings.open() }
+        live.onMaskChanged = { settings.maskChanged() }
         // Diretta a tutto schermo: via la barra in basso e le barre di Android (si riaprono scorrendo dal bordo)
         // Diretta: barre di Android sempre nascoste (tornano scorrendo dal bordo);
         // la barra dell'app sparisce solo in diretta
@@ -439,34 +457,7 @@ class MainActivity : AppCompatActivity() {
             .pop()
     }
 
-    private fun colored(text: String, color: Int): CharSequence =
-        android.text.SpannableString(text).apply {
-            setSpan(android.text.style.ForegroundColorSpan(color), 0, text.length, 0)
-            setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), 0, text.length, 0)
-        }
-
-    private fun accountMenu() {
-        AlertDialog.Builder(this)
-            .setTitle(Auth.displayName)
-            // Esci in verde; Elimina in rosso, separato e sempre con conferma
-            .setItems(arrayOf(
-                colored(L.t("Esci dall'account"), android.graphics.Color.parseColor("#3CDC8C")),
-                colored(L.t("Elimina account"), ContextCompat.getColor(this, R.color.pb_live)),
-                L.t("Informativa sulla privacy"),
-                L.t("Termini di servizio"),
-                L.t("Licenze open source"),
-            )) { _, i ->
-                when (i) {
-                    0 -> loginButton.performClick()
-                    1 -> askAccountDeletion()
-                    2 -> openLink("${Config.FILES_URL}/v1/privacy")
-                    3 -> openLink("${Config.FILES_URL}/v1/termini")
-                    else -> showLicenses()
-                }
-            }
-            .setNegativeButton(L.t("Chiudi"), null)
-            .pop()
-    }
+    private fun accountMenu() = settings.open()
 
     private fun openLink(url: String) {
         try { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))) } catch (_: Exception) {}

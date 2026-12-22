@@ -177,8 +177,8 @@ class ReadyScene(private val activity: AppCompatActivity, private val host: Host
         fun paint(sel: Int) {
             for ((i, v) in views.withIndex()) {
                 val a = i == sel
-                v.background = if (a) round(0xFFFFC83D.toInt(), 10f) else null
-                v.setTextColor(if (a) 0xFF14110A.toInt() else 0xFFD6D6DE.toInt())
+                v.background = if (a) round(0xFFF4F4F7.toInt(), 10f) else null
+                v.setTextColor(if (a) 0xFF0A0A0F.toInt() else 0xFFD6D6DE.toInt())
                 v.typeface = if (a) bold else regular
             }
         }

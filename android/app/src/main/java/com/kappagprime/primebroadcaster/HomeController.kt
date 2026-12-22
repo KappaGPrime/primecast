@@ -95,7 +95,7 @@ class HomeController(
             else -> L.t("Non collegato")
         }
         root.findViewById<TextView>(R.id.homePlatform).text =
-            if (demo) L.t("Stai provando l'app senza account") else L.t("Collegato con ${Platform.label(p)} · tocca per l'account")
+            if (demo) L.t("Stai provando l'app senza account") else L.t("Collegato con ${Platform.label(p)} · tocca per le impostazioni")
         root.findViewById<TextView>(R.id.homeAvatar).apply {
             background = ContextCompat.getDrawable(activity, R.drawable.avatar)
             text = if (demo) "P" else Auth.displayName.take(1).uppercase().ifEmpty { "?" }

@@ -972,6 +972,7 @@ class LiveController(
             activity.contentResolver.openInputStream(uri)?.use { input ->
                 java.io.File(activity.filesDir, "handoff_mask.img").outputStream().use { input.copyTo(it) }
             }
+            onMaskChanged()
             toast(L.t("Immagine del passaggio salvata."))
         } catch (e: Exception) {
             toast(L.t("Non riesco a leggere l'immagine."))
@@ -1057,262 +1058,15 @@ class LiveController(
 
     // ---------------------------------------------------------------- impostazioni
 
-    // ---------------------------------------------------------------- Impostazioni diretta (riordinate, come la bozza)
-    // Restano solo le cose che non ci sono da nessun'altra parte: titolo e categoria si cambiano toccando il titolo,
-    // il verso girando il telefono, chat/avvisi/sfondo nello stile della scena, le fonti dal tasto Fonti.
-    private fun openSettings() {
-        val d = activity.resources.displayMetrics.density
-        fun px(v: Float) = (v * d).toInt()
-        val inter = androidx.core.content.res.ResourcesCompat.getFont(activity, R.font.inter_regular)
-        val interMed = androidx.core.content.res.ResourcesCompat.getFont(activity, R.font.inter_semibold)
-        val interBold = androidx.core.content.res.ResourcesCompat.getFont(activity, R.font.inter_bold)
-        val grotesk = androidx.core.content.res.ResourcesCompat.getFont(activity, R.font.space_grotesk_semibold)
-        fun round(color: Int, r: Float, stroke: Int = 0) = android.graphics.drawable.GradientDrawable().apply {
-            cornerRadius = r * d
-            setColor(color)
-            if (stroke != 0) setStroke(px(1f), stroke)
-        }
-        fun tv(t: String, sp: Float, color: Int, face: android.graphics.Typeface? = inter) = TextView(activity).apply {
-            text = t
-            textSize = sp
-            setTextColor(color)
-            typeface = face
-            includeFontPadding = false
-        }
-        val live = isLive()
-        val ov = Live.overlay
-
-        val dialog = androidx.appcompat.app.AppCompatDialog(activity, R.style.PB_FullDialog)
-        val page = LinearLayout(activity).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(0xFF0A0A0F.toInt())
-        }
-        // testata
-        val head = LinearLayout(activity).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = android.view.Gravity.CENTER_VERTICAL
-            setPadding(px(18f), px(18f), px(18f), px(6f))
-        }
-        head.addView(tv("‹", 22f, 0xFFF4F4F7.toInt()).apply {
-            gravity = android.view.Gravity.CENTER
-            background = round(0x0DFFFFFF, 14f, 0x14FFFFFF)
-            setOnClickListener { dialog.dismiss() }
-            contentDescription = L.t("Indietro")
-        }, LinearLayout.LayoutParams(px(40f), px(40f)))
-        head.addView(tv(L.t("Impostazioni diretta"), 22f, 0xFFF4F4F7.toInt(), grotesk),
-            LinearLayout.LayoutParams(-2, -2).apply { marginStart = px(10f) })
-        page.addView(head)
-
-        val scroll = ScrollView(activity).apply { isVerticalScrollBarEnabled = false }
-        val body = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; setPadding(0, 0, 0, px(8f)) }
-        scroll.addView(body)
-        page.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
-
-        fun section(t: String) = body.addView(tv(t.uppercase(), 12f, 0xFFA6A6B5.toInt(), interMed).apply {
-            letterSpacing = 0.06f
-            setPadding(px(18f), px(14f), px(18f), px(6f))
-        })
-        fun card(vararg rows: View) {
-            val c = LinearLayout(activity).apply {
-                orientation = LinearLayout.VERTICAL
-                background = round(0x0AFFFFFF, 20f, 0x14FFFFFF)
-            }
-            for ((i, r) in rows.withIndex()) {
-                if (i > 0) c.addView(View(activity).apply { setBackgroundColor(0x0FFFFFFF) },
-                    LinearLayout.LayoutParams(-1, px(1f)).apply { marginStart = px(16f); marginEnd = px(16f) })
-                c.addView(r)
-            }
-            body.addView(c, LinearLayout.LayoutParams(-1, -2).apply { marginStart = px(14f); marginEnd = px(14f) })
-        }
-        fun texts(title: String, sub: String?) = LinearLayout(activity).apply {
-            orientation = LinearLayout.VERTICAL
-            addView(tv(title, 14f, 0xFFF4F4F7.toInt(), interMed))
-            if (sub != null) addView(tv(sub, 12f, 0xFF9C9CAC.toInt()).apply { setLineSpacing(0f, 1.35f) },
-                LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(2f) })
-        }
-        // interruttore giallo come nella bozza
-        class Toggle(on: Boolean) {
-            var on = on
-            val view = android.widget.FrameLayout(activity)
-            private val knob = View(activity)
-            init {
-                view.addView(knob, android.widget.FrameLayout.LayoutParams(px(20f), px(20f)))
-                paint()
-            }
-            fun paint() {
-                view.background = round(if (on) 0xFFFFC83D.toInt() else 0x2EFFFFFF, 999f)
-                knob.background = round(if (on) 0xFF14110A.toInt() else Color.WHITE, 999f)
-                (knob.layoutParams as android.widget.FrameLayout.LayoutParams).apply {
-                    gravity = (if (on) android.view.Gravity.END else android.view.Gravity.START) or android.view.Gravity.CENTER_VERTICAL
-                    leftMargin = px(3f); rightMargin = px(3f)
-                }
-                knob.requestLayout()
-            }
-        }
-        fun switchRow(title: String, sub: String, t: Toggle, enabled: Boolean = true) = LinearLayout(activity).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = android.view.Gravity.CENTER_VERTICAL
-            setPadding(px(16f), px(11f), px(16f), px(11f))
-            addView(texts(title, sub), LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = px(12f) })
-            addView(t.view, LinearLayout.LayoutParams(px(44f), px(26f)))
-            alpha = if (enabled) 1f else 0.45f
-            setOnClickListener { if (enabled) { t.on = !t.on; t.paint() } }
-        }
-        fun chevronRow(title: String, sub: String?, value: String?, click: () -> Unit) = LinearLayout(activity).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = android.view.Gravity.CENTER_VERTICAL
-            setPadding(px(16f), px(12f), px(16f), px(12f))
-            addView(texts(title, sub), LinearLayout.LayoutParams(0, -2, 1f))
-            if (value != null) addView(tv(value, 13f, 0xFF9C9CAC.toInt()), LinearLayout.LayoutParams(-2, -2).apply { marginStart = px(8f) })
-            addView(tv("›", 16f, 0xFF6E6E80.toInt()), LinearLayout.LayoutParams(-2, -2).apply { marginStart = px(8f) })
-            setOnClickListener { click() }
-        }
-        fun seg(opts: List<String>, sel: Int, note: String, enabled: Boolean, pick: (Int) -> Unit): View {
-            val wrap = LinearLayout(activity).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(px(12f), px(10f), px(12f), px(12f))
-            }
-            val row = LinearLayout(activity).apply {
-                orientation = LinearLayout.HORIZONTAL
-                background = round(0x0DFFFFFF, 15f)
-                setPadding(px(4f), px(4f), px(4f), px(4f))
-                alpha = if (enabled) 1f else 0.45f
-            }
-            val views = ArrayList<TextView>()
-            fun paint(s: Int) {
-                for ((i, v) in views.withIndex()) {
-                    v.background = if (i == s) round(0xFFFFC83D.toInt(), 11f) else null
-                    v.setTextColor(if (i == s) 0xFF14110A.toInt() else 0xFFB4B4C2.toInt())
-                    v.typeface = if (i == s) interBold else inter
-                }
-            }
-            for ((i, o) in opts.withIndex()) {
-                val v = tv(o, 13f, 0xFFB4B4C2.toInt()).apply {
-                    gravity = android.view.Gravity.CENTER
-                    setOnClickListener { if (enabled) { paint(i); pick(i) } }
-                }
-                views += v
-                row.addView(v, LinearLayout.LayoutParams(0, px(36f), 1f).apply { if (i > 0) marginStart = px(4f) })
-            }
-            paint(sel)
-            wrap.addView(row)
-            wrap.addView(tv(note, 12f, 0xFF9C9CAC.toInt()).apply { setLineSpacing(0f, 1.35f) },
-                LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(8f) })
-            return wrap
-        }
-
-        // Qualità della diretta
-        val qKeys = listOf("high", "medium", "low")
-        var q = qKeys.indexOf(prefs.getString("quality", "medium")).coerceAtLeast(0)
-        section(L.t("Qualità della diretta"))
-        card(seg(listOf("1080p", "720p", "480p"), q,
-            L.t("1080p con un buon Wi-Fi o il 5G, 720p va bene quasi ovunque, 480p quando la rete è debole. Se la rete peggiora, la qualità scende da sola.") + "\n" +
-                L.t("Si sceglie prima di andare in diretta: durante la live non si può cambiare."), !live) { q = it })
-
-        // Audio
-        val noise = Toggle(!prefs.getBoolean("natural", true))
-        val webSound = Toggle(prefs.getBoolean("web_sound", true))
-        val chime = Toggle(prefs.getBoolean("chime", true))
-        section(L.t("Audio"))
-        card(
-            switchRow(L.t("Riduzione del rumore"), L.t("Toglie il rumore di fondo dal microfono (vento, traffico)."), noise, !live),
-            switchRow(L.t("Suoni degli overlay in diretta"), L.t("Fa sentire in live i suoni degli avvisi del tuo bot (es. StreamElements)."), webSound),
-            switchRow(L.t("Bip sul telefono per gli avvisi"), L.t("Solo per te: suona quando arriva un follow, un abbonamento…"), chime),
-        )
-
-        // Alert dalla cassa: voce per donazioni, bit, sub... e video di YouTube dalle donazioni
-        Cassa.load(activity)
-        section(L.t("Alert dalla cassa"))
-        card(chevronRow(L.t("Alert dalla cassa"), L.t("Il telefono legge a voce donazioni, bit, sub e raid, e fa partire i video di YouTube delle donazioni."),
-            if (Cassa.on) L.t("Accesi") else L.t("Spenti")) { CassaPage(activity).open() })
-
-        // Chat e avvisi a schermo
-        val scale = ov?.textScale ?: 1f
-        var size = if (scale < 0.9f) 0 else if (scale > 1.15f) 2 else 1
-        val fade = Toggle(ov?.chatFade ?: false)
-        section(L.t("Chat e avvisi a schermo"))
-        card(
-            seg(listOf(L.t("Piccolo"), L.t("Medio"), L.t("Grande")), size, L.t("Grandezza del testo di chat e avvisi."), true) { size = it },
-            switchRow(L.t("I messaggi spariscono dopo 30 secondi"), L.t("Se è spento, restano gli ultimi messaggi."), fade),
-            chevronRow(L.t("Prova un avviso"), L.t("Per vedere come appare in diretta."), null) { Live.testAlert() },
-            chevronRow(L.t("Rimetti chat e avvisi al posto iniziale"), null, null) {
-                Live.overlay?.resetPositions()
-                edit.invalidate()
-                toast(L.t("Chat e avvisi rimessi al posto iniziale."))
-            },
-        )
-
-        // Passaggio telefono ↔ PC
-        val hasMask = java.io.File(activity.filesDir, "handoff_mask.img").isFile
-        section(L.t("Passaggio telefono ↔ PC"))
-        card(chevronRow(L.t("Immagine del passaggio"), L.t("La vedono gli spettatori mentre la diretta passa dal telefono al PC."),
-            if (hasMask) L.t("Scelta") else L.t("Nessuna")) { maskLauncher.launch("image/*") })
-
-        // Overlay da OBS
-        section(L.t("Overlay da OBS"))
-        card(chevronRow(L.t("Ricarica gli overlay"), L.t("Se un overlay di OBS non si aggiorna."), null) {
-            Live.overlay?.reloadWeb()
-            toast(L.t("Overlay ricaricati."))
-        })
-
-        // Annulla / Salva
-        val bottom = LinearLayout(activity).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(px(14f), px(10f), px(14f), px(18f))
-        }
-        bottom.addView(tv(L.t("Annulla"), 14f, 0xFFF4F4F7.toInt()).apply {
-            gravity = android.view.Gravity.CENTER
-            background = round(0x0AFFFFFF, 18f, 0x14FFFFFF)
-            setOnClickListener { dialog.dismiss() }
-        }, LinearLayout.LayoutParams(0, px(50f), 1f))
-        bottom.addView(tv(L.t("Salva"), 14f, 0xFF14110A.toInt(), interBold).apply {
-            gravity = android.view.Gravity.CENTER
-            background = round(0xFFFFC83D.toInt(), 18f)
-            setOnClickListener {
-                Live.overlay?.let { o ->
-                    o.chatFade = fade.on
-                    o.textScale = when (size) { 0 -> 0.8f; 2 -> 1.3f; else -> 1f }
-                }
-                Live.chimeOn = chime.on
-                val qs = qKeys[q]
-                val changed = qs != prefs.getString("quality", "medium") || !noise.on != prefs.getBoolean("natural", true)
-                prefs.edit().putString("quality", qs).putBoolean("natural", !noise.on)
-                    .putBoolean("chime", chime.on).putBoolean("web_sound", webSound.on).apply()
-                dialog.dismiss()
-                if (changed && !isLive()) restartPreview()
-                render()
-            }
-        }, LinearLayout.LayoutParams(0, px(50f), 1f).apply { marginStart = px(8f) })
-        page.addView(bottom)
-
-        dialog.setContentView(page)
-        dialog.window?.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT)
-        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(page) { view, insets ->
-            val bars = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars() or androidx.core.view.WindowInsetsCompat.Type.displayCutout())
-            view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
-            insets
-        }
-        dialog.pop()
-    }
-
-    // Mostra/nasconde gli overlay al volo (anche in diretta): utile per outro, intro, schermate.
-    private fun toggleOverlays() {
-        val ov = Live.overlay
-        val layers = ov?.webLayers.orEmpty()
-        if (ov == null || layers.isEmpty()) {
-            toast(L.t("Nessuna fonte in questa scena: aggiungile da «Fonti»."))
-            return
-        }
-        val names = layers.map { it.source.label }.toTypedArray()
-        val checked = BooleanArray(layers.size) { layers[it].visible }
-        AlertDialog.Builder(activity)
-            .setTitle(L.t("Overlay visibili"))
-            .setMultiChoiceItems(names, checked) { _, i, on ->
-                ov.setWebVisible(layers[i].source.key, on)
-                edit.invalidate()
-            }
-            .setPositiveButton(L.t("Chiudi"), null)
-            .pop()
+    // ---------------------------------------------------------------- impostazioni (pagina unica: SettingsPage)
+    var openSettings: () -> Unit = {}
+    var onMaskChanged: () -> Unit = {}
+    fun pickMask() = maskLauncher.launch("image/*")
+    fun styleMenu() = lookMenu()
+    fun live() = isLive()
+    fun qualityChanged() {
+        if (!isLive() && visible) restartPreview()
+        render()
     }
 
     private fun pickWebSources(current: List<PcSource>, onPick: (List<PcSource>) -> Unit) {
@@ -1790,101 +1544,130 @@ class LiveController(
             Toast.makeText(activity, L.t("Crea prima una scena col tasto + nella riga delle scene"), Toast.LENGTH_LONG).show()
             return
         }
-        val items = arrayOf(
-            L.t("Cattura dello schermo (giochi e app)"),
-            "Fotocamera posteriore",
-            "Fotocamera frontale",
-            L.t("Immagine o GIF dal telefono"),
-            L.t("Testo"),
-            L.t("Timer maratona (dal PC)"),
-            L.t("Fonti da OBS"),
-            L.t("Accendi o spegni le fonti della scena"),
-            L.t("Ordine e nomi delle fonti"),
-            L.t("Editor (sposta, ridimensiona, trasparenza)"),
-            L.t("Tempo di live"),
-            L.t("Conto alla rovescia"),
-            L.t("Ora"),
-            L.t("Obiettivo abbonati"),
-            L.t("Ultimo follower e abbonato"),
-            L.t("Velocità (IRL)"),
-            L.t("Pagina web (link)"),
-            L.t("Stile della chat e degli avvisi"),
-        )
-        AlertDialog.Builder(activity)
-            .setTitle(L.t("Aggiungi alla scena «${PhoneScenes.current(prefs)?.name ?: ""}»"))
-            .setItems(items) { _, i ->
-                when (i) {
-                    0 -> addToScene(PcSource(L.t("Schermo"), "screen", null, "telefono", w = Live.screenSize().first, h = Live.screenSize().second))
-                    1 -> setSceneCamera("back")
-                    2 -> setSceneCamera("front")
-                    3 -> imagePicker.launch("image/*")
-                    4 -> askText()
-                    5 -> {
-                        // il timer vive sul PC: qui si mostra il tempo che arriva con la Regia
-                        val item = org.json.JSONObject().put("t", "text").put("timer", true).put("text", "--:--:--")
-                            .put("face", "sans-serif").put("size", (Live.outH * 0.09).toInt()).put("bold", true)
-                            .put("color", "#ffffff").put("outline", true).put("ow", 4).put("oc", "#000").put("shadow", true)
-                            .put("x", Live.outW / 2.0).put("y", Live.outH * 0.15).put("al", 0)
-                        addToScene(PcSource(L.t("Timer maratona"), "text", phoneSpec(item), "telefono", url = "timer-" + System.currentTimeMillis()))
-                    }
-                    6 -> pickWebSources(PhoneScenes.current(prefs)?.sources.orEmpty()) { chosen ->
-                        val sc = PhoneScenes.current(prefs) ?: return@pickWebSources
-                        val phone = sc.sources.filter { it.collection == "telefono" }
-                        saveSceneSources(phone + chosen)
-                    }
-                    7 -> toggleOverlays()
-                    8 -> sourcesOrder()
-                    9 -> setEditing(true)
-                    10 -> addToScene(Widgets.liveTime())
-                    11 -> askNumber(L.t("Conto alla rovescia"), L.t("Minuti"), 10) { addToScene(Widgets.countdown(it)) }
-                    12 -> addToScene(Widgets.clock())
-                    13 -> askGoal()
-                    14 -> addToScene(Widgets.lastFollowSub())
-                    15 -> {
-                        askLocationPermission()
-                        addToScene(Widgets.speed())
-                    }
-                    16 -> askWebLink()
-                    17 -> lookMenu()
-                }
-            }
-            .pop()
+        SourcesSheet(activity, sourcesHost).open()
     }
 
-    // Elenco delle fonti della scena: avanti/indietro (chi sta sopra), rinomina, togli
-    private fun sourcesOrder() {
-        val sc = PhoneScenes.current(prefs) ?: return
-        val list = sc.sources.toMutableList()
-        if (list.isEmpty()) { toast(L.t("La scena non ha fonti.")); return }
-        val names = list.mapIndexed { i, s -> "${i + 1}. ${s.name}" }.toTypedArray()
-        AlertDialog.Builder(activity)
-            .setTitle(L.t("Fonti di «${sc.name}» (l'ultima sta sopra)"))
-            .setItems(names) { _, i ->
-                val src = list[i]
-                AlertDialog.Builder(activity)
-                    .setTitle(src.name)
-                    .setItems(arrayOf(L.t("Porta più sopra"), L.t("Porta più sotto"), L.t("Rinomina"), L.t("Togli dalla scena"))) { _, a ->
-                        when (a) {
-                            0 -> if (i < list.size - 1) { list.add(i + 1, list.removeAt(i)); saveSceneSources(list) }
-                            1 -> if (i > 0) { list.add(i - 1, list.removeAt(i)); saveSceneSources(list) }
-                            2 -> {
-                                val input = EditText(activity).apply { setText(src.name); setSingleLine(); selectAll() }
-                                val box = LinearLayout(activity).apply { setPadding(dp(20), dp(8), dp(20), 0); addView(input) }
-                                AlertDialog.Builder(activity).setTitle(L.t("Nome della fonte")).setView(box)
-                                    .setPositiveButton("OK") { _, _ ->
-                                        val n = input.text.toString().trim()
-                                        if (n.isNotEmpty()) {
-                                            list[i] = PcSource(n, src.kind, src.spec, src.collection, url = src.url, w = src.width, h = src.height, scope = src.scope)
-                                            saveSceneSources(list)
-                                        }
-                                    }.setNegativeButton(L.t("Annulla"), null).pop()
-                            }
-                            else -> { list.removeAt(i); saveSceneSources(list) }
-                        }
-                    }.pop()
+    private val sourcesHost = object : SourcesSheet.Host {
+        override fun sceneName() = PhoneScenes.current(prefs)?.name.orEmpty()
+
+        override fun add(what: SourcesSheet.Add) = when (what) {
+            SourcesSheet.Add.CAMERA -> AlertDialog.Builder(activity).setTitle(L.t("Fotocamera"))
+                .setItems(arrayOf(L.t("Fotocamera posteriore"), L.t("Fotocamera frontale"))) { _, i -> setSceneCamera(if (i == 0) "back" else "front") }
+                .pop().let { }
+            SourcesSheet.Add.SCREEN -> addToScene(PcSource(L.t("Schermo"), "screen", null, "telefono", w = Live.screenSize().first, h = Live.screenSize().second))
+            SourcesSheet.Add.IMAGE -> imagePicker.launch("image/*")
+            SourcesSheet.Add.TEXT -> askText()
+            SourcesSheet.Add.WEB -> askWebLink()
+            SourcesSheet.Add.OBS -> pickWebSources(PhoneScenes.current(prefs)?.sources.orEmpty()) { chosen ->
+                val sc = PhoneScenes.current(prefs) ?: return@pickWebSources
+                val phone = sc.sources.filter { it.collection == "telefono" }
+                saveSceneSources(phone + chosen)
             }
-            .setNegativeButton(L.t("Chiudi"), null)
-            .pop()
+            SourcesSheet.Add.MARATHON -> {
+                // il timer vive sul PC: qui si mostra il tempo che arriva con la Regia
+                val item = org.json.JSONObject().put("t", "text").put("timer", true).put("text", "--:--:--")
+                    .put("face", "sans-serif").put("size", (Live.outH * 0.09).toInt()).put("bold", true)
+                    .put("color", "#ffffff").put("outline", true).put("ow", 4).put("oc", "#000").put("shadow", true)
+                    .put("x", Live.outW / 2.0).put("y", Live.outH * 0.15).put("al", 0)
+                addToScene(PcSource(L.t("Timer maratona"), "text", phoneSpec(item), "telefono", url = "timer-" + System.currentTimeMillis()))
+            }
+            SourcesSheet.Add.LAST -> addToScene(Widgets.lastFollowSub())
+            SourcesSheet.Add.GOAL -> askGoal()
+            SourcesSheet.Add.SPEED -> {
+                askLocationPermission()
+                addToScene(Widgets.speed())
+            }
+            SourcesSheet.Add.CLOCK -> addToScene(Widgets.clock())
+            SourcesSheet.Add.LIVE_TIME -> addToScene(Widgets.liveTime())
+            SourcesSheet.Add.COUNTDOWN -> askNumber(L.t("Conto alla rovescia"), L.t("Minuti"), 10) { addToScene(Widgets.countdown(it)) }
+        }
+
+        // Dall'alto al basso, come si vedono: avvisi e chat stanno sempre sopra, la fotocamera sempre sotto
+        override fun items(): List<SourcesSheet.Item> {
+            val sc = PhoneScenes.current(prefs) ?: return emptyList()
+            val ov = Live.overlay
+            val out = ArrayList<SourcesSheet.Item>()
+            out += SourcesSheet.Item("alert", L.t("Alert dell'app"), L.t("Avvisi"), ov?.showAlerts ?: prefs.getBoolean("showAlerts", true), false)
+            out += SourcesSheet.Item("chat", L.t("Chat"), L.t("Chat a schermo"), ov?.showChat ?: prefs.getBoolean("showChat", true), false)
+            for (i in sc.sources.indices.reversed()) {
+                val src = sc.sources[i]
+                val key = src.scoped(sc.id).key
+                val on = ov?.web(key)?.visible ?: prefs.getBoolean("vis_$key", true)
+                out += SourcesSheet.Item(key, src.name, when (src.kind) {
+                    "screen" -> L.t("Schermo del telefono")
+                    "image" -> L.t("Immagine")
+                    "text" -> L.t("Testo")
+                    "scene" -> L.t("Scena di OBS")
+                    "browser", "web" -> L.t("Pagina web")
+                    else -> if (src.collection == "telefono") L.t("Riquadro") else L.t("Fonte di OBS")
+                }, on, true, i)
+            }
+            out += SourcesSheet.Item("camera", L.t("Fotocamera"),
+                if (sc.camera == "front") L.t("Frontale") else if (sc.camera == "back") L.t("Posteriore") else L.t("Spenta"), sc.camera != "none", false)
+            return out
+        }
+
+        override fun setOn(item: SourcesSheet.Item, on: Boolean): Boolean {
+            when (item.key) {
+                "chat" -> Live.overlay?.let { it.showChat = on } ?: return false
+                "alert" -> Live.overlay?.let { it.showAlerts = on } ?: return false
+                "camera" -> {
+                    if (!on && PhoneScenes.isBase(PhoneScenes.current(prefs))) {
+                        setSceneCamera("none") // spiega perché nella scena base resta sempre
+                        return false
+                    }
+                    setSceneCamera(if (!on) "none" else if (prefs.getBoolean("front", false)) "front" else "back")
+                }
+                else -> Live.overlay?.setWebVisible(item.key, on) ?: return false
+            }
+            edit.invalidate()
+            return true
+        }
+
+        override fun reorder(order: List<Int>) {
+            val sc = PhoneScenes.current(prefs) ?: return
+            if (order.size != sc.sources.size || order.toSet().size != order.size) return
+            saveSceneSources(order.reversed().map { sc.sources[it] })
+        }
+
+        override fun more(item: SourcesSheet.Item, changed: () -> Unit) {
+            val sc = PhoneScenes.current(prefs) ?: return
+            when (item.key) {
+                "chat", "alert" -> lookMenu()
+                "camera" -> AlertDialog.Builder(activity).setTitle(item.name)
+                    .setItems(arrayOf(L.t("Fotocamera posteriore"), L.t("Fotocamera frontale"))) { _, i ->
+                        setSceneCamera(if (i == 0) "back" else "front")
+                        changed()
+                    }.pop()
+                else -> {
+                    val list = sc.sources.toMutableList()
+                    val src = list.getOrNull(item.index) ?: return
+                    AlertDialog.Builder(activity).setTitle(src.name)
+                        .setItems(arrayOf(L.t("Rinomina"), L.t("Togli dalla scena"))) { _, a ->
+                            if (a == 1) {
+                                list.removeAt(item.index)
+                                saveSceneSources(list)
+                                changed()
+                                return@setItems
+                            }
+                            val input = EditText(activity).apply { setText(src.name); setSingleLine(); selectAll() }
+                            val box = LinearLayout(activity).apply { setPadding(dp(20), dp(8), dp(20), 0); addView(input) }
+                            AlertDialog.Builder(activity).setTitle(L.t("Nome della fonte")).setView(box)
+                                .setPositiveButton("OK") { _, _ ->
+                                    val n = input.text.toString().trim()
+                                    if (n.isNotEmpty()) {
+                                        list[item.index] = PcSource(n, src.kind, src.spec, src.collection, url = src.url, w = src.width, h = src.height, scope = src.scope)
+                                        saveSceneSources(list)
+                                        changed()
+                                    }
+                                }.setNegativeButton(L.t("Annulla"), null).pop()
+                        }.pop()
+                }
+            }
+        }
+
+        override fun editor() = setEditing(true)
+        override fun style() = lookMenu()
     }
 
     private fun saveSceneSources(list: List<PcSource>) {
