@@ -49,6 +49,9 @@ const char *STYLE =
 	"#pbSettings QPushButton#main:hover { background: #FFD666; }"
 	"#pbSettings QPushButton#remove { background: transparent; border: 1px solid #5A2430; color: #FF8098; padding: 3px 8px; font-size: 11px; }"
 	"#pbSettings QCheckBox { color: #E6E7EE; spacing: 7px; }"
+	"#pbSettings QCheckBox::indicator { width: 14px; height: 14px; border: 1px solid #6B6E7B; border-radius: 4px; background: transparent; }"
+	"#pbSettings QCheckBox::indicator:checked { background: #FFC83D; border: 1px solid #FFC83D; image: none; }"
+	"#pbSettings QCheckBox#perm::indicator { width: 10px; height: 10px; border-radius: 3px; }"
 	"#pbSettings QCheckBox#perm { spacing: 6px; padding: 4px 8px; border-radius: 6px; background: #272A34; color: #A9ABB8; font-size: 12px; }"
 	"#pbSettings QCheckBox#perm:checked { background: rgba(255,200,61,36); color: #FFD666; }";
 
