@@ -233,6 +233,11 @@ async function streamlabsProfile(token) {
 	const h = { authorization: `Bearer ${token}`, accept: 'application/json', 'x-requested-with': 'XMLHttpRequest' };
 	const s = await fetch('https://streamlabs.com/api/v2.0/socket/token', { headers: h });
 	const sj = await s.json().catch(() => ({}));
+	// finché Streamlabs non approva l'app per tutti, risponde 401/403 a chi non è tra gli utenti autorizzati (massimo 10)
+	if (s.status === 401 || s.status === 403) {
+		console.log('streamlabs socket/token', s.status, JSON.stringify(sj).slice(0, 300));
+		throw new Error('SL_NOT_ALLOWED');
+	}
 	if (!s.ok || !sj.socket_token) throw new Error('codice delle donazioni: ' + s.status);
 	let u = {};
 	try {
@@ -350,6 +355,8 @@ export async function loginRoute(request, env, url, parts, deps) {
 			const msg = String(e.message || e);
 			if (msg === 'NO_CHANNEL')
 				return back({ error_description: 'Questo account Google non ha un canale YouTube: crealo su youtube.com e riprova.' });
+			if (msg === 'SL_NOT_ALLOWED')
+				return back({ error_description: 'Streamlabs non permette ancora il collegamento a questo account. Per ora premi di nuovo «Collega» e scegli «Non funziona: incollo il codice».' });
 			return back({ error_description: `Accesso con ${p.name} non riuscito (${msg.slice(0, 160)})` });
 		}
 	}
