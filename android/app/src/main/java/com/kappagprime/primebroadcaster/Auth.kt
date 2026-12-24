@@ -107,6 +107,7 @@ object Auth {
             val body = JSONObject().put("code", pbcode).put("verifier", verifier).toString()
             return try {
                 val res = Http.request("POST", "${Config.FILES_URL}/v1/login/finish", mapOf("Content-Type" to "application/json"), body)
+                if (res.ok) forgetPrevious()
                 if (!res.ok) serverMessage(res.body)
                 else if (!applyTokenResponse(res.body)) L.t("Risposta del server non valida.")
                 else {
@@ -138,6 +139,7 @@ object Auth {
             val res = Http.request(
                 "POST", "${Config.SUPABASE_URL}/auth/v1/token?grant_type=pkce", Http.supabaseHeaders(), body
             )
+            if (res.ok) forgetPrevious()
             if (!res.ok) serverMessage(res.body)
             else if (!applyTokenResponse(res.body)) L.t("Risposta del server non valida.")
             else {
@@ -237,6 +239,12 @@ object Auth {
                 }
             }.start()
         }
+    }
+
+    // È entrato un altro account senza passare da «Esci»: via i permessi di quello di prima (Twitch, Kick, YouTube),
+    // così non si mescolano, e la sua sessione si chiude anche sul server
+    private fun forgetPrevious() {
+        if (loggedIn) logout()
     }
 
     private fun clear() {

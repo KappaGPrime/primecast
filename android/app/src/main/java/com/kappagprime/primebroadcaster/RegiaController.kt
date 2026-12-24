@@ -545,20 +545,20 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         }.start()
     }
 
-    // Tocco sul canale: scegli il canale da comandare, oppure esci per entrare con un altro account Twitch
+    // Tocco sul canale: scegli il canale da comandare, oppure cambia account
     private fun pickChannel() {
-        val logout = { activity.findViewById<View>(R.id.loginButton)?.performClick(); Unit }
+        val change = { (activity as? MainActivity)?.chooseLogin(); Unit }
         if (!Auth.loggedIn) {
-            logout() // da disconnessi (anche nella prova) lo stesso tasto fa entrare con Twitch
+            change() // da disconnessi (anche nella prova) si sceglie con quale piattaforma entrare
             return
         }
         loadChannels {
             val names = channels.map { if (it.own) L.t("${it.name} (il mio canale)") else it.name }.toMutableList()
-            names += L.t("Esci e accedi con un altro account")
+            names += L.t("Cambia account (Twitch, Kick o YouTube)")
             AlertDialog.Builder(activity)
                 .setTitle(L.t("Account: ${Auth.displayName}"))
                 .setItems(names.toTypedArray()) { _, which ->
-                    if (which == channels.size) logout() else selectChannel(channels[which])
+                    if (which == channels.size) change() else selectChannel(channels[which])
                 }
                 .pop()
         }
@@ -590,7 +590,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
                 if (gen != generation) return@post
                 connecting = false
                 if (token == null) {
-                    statusText.text = L.t("Accesso scaduto: rientra con Twitch.")
+                    statusText.text = L.t("Accesso scaduto: esci e rientra.")
                     // Il rinnovo dell'accesso a volte arriva un attimo dopo: si riprova da soli
                     main.postDelayed({ if (gen == generation && started && visible) connect() }, 5_000)
                     return@post
@@ -1522,7 +1522,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
         val c = channel
         channelButton.text = when {
             Demo.on -> L.t("Canale di prova ▾")
-            !Auth.loggedIn -> L.t("Accedi con Twitch")
+            !Auth.loggedIn -> L.t("Accedi")
             c == null -> L.t("Canale")
             c.own -> "${c.name} ▾"
             else -> "${c.name} ▾"
@@ -1616,7 +1616,7 @@ class RegiaController(private val activity: AppCompatActivity, private val root:
     private fun renderStatus() {
         val st = state
         if (!Demo.usable) {
-            statusText.text = L.t("Accedi con Twitch per usare la regia.")
+            statusText.text = L.t("Accedi per usare la regia.")
             return
         }
         if (channel == null) return

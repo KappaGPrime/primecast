@@ -362,9 +362,10 @@ class MainActivity : AppCompatActivity() {
                         regia.accountChanged()
                         home.accountChanged()
                     }
+                    .setNeutralButton(L.t("Cambia account")) { _, _ -> chooseLogin() }
                     .setNegativeButton(L.t("Annulla"), null)
                     .pop()
-            } else startLogin(Platform.TWITCH)
+            } else chooseLogin()
         }
 
         startButton.setOnClickListener {
@@ -571,6 +572,24 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    // Entrare o cambiare account: si chiede sempre con quale piattaforma. L'account di adesso resta finché non è
+    // entrato quello nuovo, così chi ci ripensa non resta fuori.
+    fun chooseLogin() {
+        if (live.live() || StreamState.running) {
+            Toast.makeText(this, L.t("Prima termina la diretta o l'invio al PC, poi cambi account."), Toast.LENGTH_LONG).show()
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle(L.t("Con quale account vuoi entrare?"))
+            .setItems(Platform.ALL.map { p ->
+                android.text.SpannableString("●  " + Platform.label(p)).apply {
+                    setSpan(android.text.style.ForegroundColorSpan(Platform.color(p)), 0, 1, 0)
+                }
+            }.toTypedArray<CharSequence>()) { _, i -> startLogin(Platform.ALL[i]) }
+            .setNegativeButton(L.t("Annulla"), null)
+            .pop()
+    }
+
     // Apre il browser per entrare con la piattaforma scelta; si torna qui da soli
     private fun startLogin(platform: String) {
         try {
@@ -609,6 +628,7 @@ class MainActivity : AppCompatActivity() {
                 refresh()
                 regia.accountChanged()
                 home.accountChanged()
+                if (error == null) live.accountChanged()
             }
         }.start()
     }

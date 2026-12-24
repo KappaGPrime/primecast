@@ -545,6 +545,14 @@ class LiveController(
         if (!activity.isChangingConfigurations) Live.closePreview()
     }
 
+    // Account cambiato: chat, avvisi, titolo e categoria devono essere quelli del canale nuovo
+    fun accountChanged() {
+        if (isLive()) return
+        Live.closePreview()
+        if (visible) { startPreviewIfReady(); loadChannel() }
+        render()
+    }
+
     fun setVisible(v: Boolean) {
         if (visible == v) return
         visible = v
@@ -606,7 +614,7 @@ class LiveController(
         if (!visible || !started) return
         if (!Demo.usable) {
             statusText.visibility = View.VISIBLE
-            statusText.text = L.t("Prima accedi con Twitch (pagina «Invia al PC»).")
+            statusText.text = L.t("Prima accedi con il tuo account.")
             return
         }
         if (StreamState.running) {
@@ -864,8 +872,8 @@ class LiveController(
         if (Demo.on && !isLive()) {
             AlertDialog.Builder(activity)
                 .setTitle(L.t("Stai provando l'app"))
-                .setMessage(L.t("Nella prova non si va in diretta. Entra con Twitch per andare in diretta sul tuo canale."))
-                .setPositiveButton(L.t("Accedi con Twitch")) { _, _ -> activity.findViewById<View>(R.id.loginButton)?.performClick() }
+                .setMessage(L.t("Nella prova non si va in diretta. Entra con Twitch, Kick o YouTube per andare in diretta sul tuo canale."))
+                .setPositiveButton(L.t("Accedi")) { _, _ -> activity.findViewById<View>(R.id.loginButton)?.performClick() }
                 .setNegativeButton(L.t("Chiudi"), null)
                 .pop()
             return
@@ -1132,7 +1140,7 @@ class LiveController(
                     }
                     main.post {
                         if (err != null) {
-                            toast(L.t("Ricerca non riuscita ($err). Se continua, esci e rientra con Twitch."))
+                            toast(L.t("Ricerca non riuscita ($err). Se continua, esci e rientra."))
                             return@post
                         }
                         if (list.isEmpty()) {

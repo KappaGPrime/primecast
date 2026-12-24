@@ -100,7 +100,7 @@ class Presence(private val context: Context) {
     private fun send(streaming: Boolean) {
         val token = Auth.accessToken()
         if (token == null) {
-            lastError = L.t("Accesso scaduto: rientra con Twitch.")
+            lastError = L.t("Accesso scaduto: esci e rientra.")
             return
         }
         val body = JSONObject()

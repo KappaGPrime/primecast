@@ -168,7 +168,7 @@ object Demo {
                 if (axis != "y") it.x = (1920 - it.w) / 2
                 if (axis != "x") it.y = (1080 - it.h) / 2
             }
-            else -> return L.t("Nella prova questa funzione non è attiva: entra con Twitch e collega OBS per usarla.")
+            else -> return L.t("Nella prova questa funzione non è attiva: entra col tuo account e collega OBS per usarla.")
         }
         return null
     }

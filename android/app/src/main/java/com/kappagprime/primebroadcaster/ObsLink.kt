@@ -46,7 +46,7 @@ object ObsLink {
             var ok = false
             var err: String? = null
             try {
-                val token = Auth.accessToken() ?: throw Exception(L.t("Accesso scaduto: rientra con Twitch."))
+                val token = Auth.accessToken() ?: throw Exception(L.t("Accesso scaduto: esci e rientra."))
                 val url = Config.REGIA_URL.replace("wss://", "https://").replace("/connect", "/cmd") +
                     "?owner=" + URLEncoder.encode(Auth.userId, "UTF-8")
                 val req = Request.Builder().url(url)
@@ -71,7 +71,7 @@ object ObsLink {
         Thread {
             val token = Auth.accessToken()
             if (token == null) {
-                main.post { done(false, null, L.t("Accesso scaduto: rientra con Twitch.")) }
+                main.post { done(false, null, L.t("Accesso scaduto: esci e rientra.")) }
                 return@Thread
             }
             var finished = false
