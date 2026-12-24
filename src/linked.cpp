@@ -6,6 +6,7 @@
 #include "config.hpp"
 #include "http.hpp"
 #include "twitch.hpp"
+#include "twitch_web.hpp"
 
 #include <obs-module.h>
 
@@ -75,6 +76,11 @@ QPointer<QTcpServer> server;
 const char *PAGE = "<!doctype html><html lang=\"it\"><meta charset=\"utf-8\"><title>Prime Broadcaster</title>"
 		   "<body style=\"background:#14151a;color:#eee;font:16px system-ui;display:grid;place-items:center;"
 		   "height:100vh;margin:0\"><div>Fatto: puoi chiudere questa scheda e tornare su OBS.</div></body></html>";
+
+// Streamlabs: in OBS resta da dire se l'account trovato è quello giusto
+const char *PAGE_CONFIRM = "<!doctype html><html lang=\"it\"><meta charset=\"utf-8\"><title>Prime Broadcaster</title>"
+			   "<body style=\"background:#14151a;color:#eee;font:16px system-ui;display:grid;place-items:center;"
+			   "height:100vh;margin:0\"><div>Torna su OBS e conferma l'account. Questa scheda la puoi chiudere.</div></body></html>";
 
 const char *PAGE_ERR = "<!doctype html><html lang=\"it\"><meta charset=\"utf-8\"><title>Prime Broadcaster</title>"
 		       "<body style=\"background:#14151a;color:#eee;font:16px system-ui;display:grid;place-items:center;"
@@ -170,7 +176,8 @@ QString token(const QString &p)
 }
 
 // Accesso a una piattaforma nel browser del PC, passando dal nostro server: torna la risposta con i suoi token
-static void webLogin(const QString &p, std::function<void(bool, QString, QJsonObject)> done)
+// inObs: in una finestra di OBS con cookie suoi (per scegliere un altro account) invece che nel browser del PC
+static void webLogin(const QString &p, std::function<void(bool, QString, QJsonObject)> done, bool inObs = false)
 {
 	if (server) {
 		server->close();
@@ -201,17 +208,18 @@ static void webLogin(const QString &p, std::function<void(bool, QString, QJsonOb
 			done(ok, err, reply);
 	};
 	QTimer::singleShot(5 * 60 * 1000, srv, [finish]() { finish(false, TR("tempo scaduto: riprova"), QJsonObject()); });
-	QObject::connect(srv, &QTcpServer::newConnection, srv, [srv, verifier, finish]() {
+	QObject::connect(srv, &QTcpServer::newConnection, srv, [srv, p, verifier, finish]() {
 		while (srv->hasPendingConnections()) {
 			QTcpSocket *sock = srv->nextPendingConnection();
-			QObject::connect(sock, &QTcpSocket::readyRead, sock, [sock, verifier, finish]() {
+			QObject::connect(sock, &QTcpSocket::readyRead, sock, [sock, p, verifier, finish]() {
 				QByteArray buf = sock->property("buf").toByteArray() + sock->readAll();
 				sock->setProperty("buf", buf);
 				if (!buf.contains("\r\n\r\n"))
 					return;
 				QList<QByteArray> parts = buf.left(buf.indexOf("\r\n")).split(' ');
 				QUrl url(QString::fromUtf8(parts.size() > 1 ? parts[1] : QByteArray("/")));
-				QByteArray page(url.path() != "/callback" || QUrlQuery(url).hasQueryItem("pbcode") ? PAGE : PAGE_ERR);
+				bool good = url.path() != "/callback" || QUrlQuery(url).hasQueryItem("pbcode");
+				QByteArray page(!good ? PAGE_ERR : p == "streamlabs" ? PAGE_CONFIRM : PAGE);
 				sock->write("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nConnection: close\r\n"
 					    "Content-Length: " +
 					    QByteArray::number(page.size()) + "\r\n\r\n" + page);
@@ -245,7 +253,19 @@ static void webLogin(const QString &p, std::function<void(bool, QString, QJsonOb
 	sq.addQueryItem("redirect", QString("http://127.0.0.1:%1/callback").arg(PORT));
 	sq.addQueryItem("link", "1");
 	start.setQuery(sq);
-	QDesktopServices::openUrl(start);
+	if (!inObs) {
+		QDesktopServices::openUrl(start);
+		return;
+	}
+	QDialog *web = twitchweb::open(start.toString(QUrl::FullyEncoded), "Streamlabs",
+				       QString("http://127.0.0.1:%1/callback").arg(PORT), [finish](bool reached) {
+					       if (!reached) // finestra chiusa prima di entrare
+						       finish(false, QString(), QJsonObject());
+				       });
+	if (web) {
+		web->setWindowModality(Qt::ApplicationModal);
+		web->show();
+	}
 }
 
 void cancelLink()
@@ -290,7 +310,7 @@ void link(const QString &p, std::function<void(bool, QString)> done)
 }
 
 // Streamlabs (donazioni): non si salva qui, il codice va nel feed e nell'account
-void linkStreamlabs(std::function<void(bool, QString, QJsonObject)> done)
+void linkStreamlabs(bool another, std::function<void(bool, QString, QJsonObject)> done)
 {
 	webLogin("streamlabs", [done](bool ok, const QString &error, const QJsonObject &o) {
 		QJsonObject t = o.value("platform_tokens").toObject();
@@ -302,8 +322,8 @@ void linkStreamlabs(std::function<void(bool, QString, QJsonObject)> done)
 		l["refresh"] = t.value("refresh_token").toString();
 		l["exp"] = t.value("expires_at").toDouble();
 		ok = ok && !l.value("socket").toString().isEmpty();
-		done(ok, ok || !error.isEmpty() ? error : TR("collegamento non riuscito"), l);
-	});
+		done(ok, error, l);
+	}, another);
 }
 
 void unlink(const QString &p)

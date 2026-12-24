@@ -253,6 +253,58 @@ var k=Object.keys(found);if(k.length)document.title='PBTOKEN:'+k.join('|');
 		saveStreamlabs(QJsonObject{{"socket", edit->text().trimmed()}, {"name", ""}});
 }
 
+// Si mostra l'account trovato, come per StreamElements: si collega solo dopo il «sì»
+bool confirmStreamlabs(QWidget *parent, const QString &name)
+{
+	if (name.isEmpty())
+		return true;
+	QMessageBox box(parent);
+	box.setWindowTitle("Streamlabs");
+	box.setText(TR("Ho trovato l'account Streamlabs di <b>%1</b>. È quello giusto?").arg(name.toHtmlEscaped()));
+	QPushButton *yes = box.addButton(L("Feed.SeUseThis"), QMessageBox::AcceptRole);
+	box.addButton(L("Feed.SeOther"), QMessageBox::RejectRole);
+	box.setDefaultButton(yes);
+	QTimer::singleShot(0, &box, [&box]() { // si arriva dal browser: OBS torna davanti
+		box.raise();
+		box.activateWindow();
+	});
+	box.exec();
+	return box.clickedButton() == yes;
+}
+
+void anotherStreamlabs(QWidget *parent);
+
+void gotStreamlabs(QWidget *parent, const QJsonObject &link)
+{
+	QPointer<QWidget> alive(parent);
+	bool yes = confirmStreamlabs(parent, link.value("name").toString());
+	if (yes)
+		saveStreamlabs(link);
+	else if (alive)
+		anotherStreamlabs(parent);
+}
+
+// Un altro account: finestra di OBS senza nessuno già dentro, così il browser del PC non si tocca
+void anotherStreamlabs(QWidget *parent)
+{
+	twitchweb::clearCookies({"https://streamlabs.com", "https://www.streamlabs.com", "https://id.streamlabs.com",
+				 "https://www.twitch.tv", "https://twitch.tv", "https://id.twitch.tv",
+				 "https://passport.twitch.tv", "https://accounts.google.com", "https://www.youtube.com"});
+	QPointer<QWidget> alive(parent);
+	linked::linkStreamlabs(true, [alive](bool ok, const QString &error, const QJsonObject &link) {
+		if (!alive)
+			return;
+		if (ok) {
+			gotStreamlabs(alive, link);
+			return;
+		}
+		QMessageBox::information(alive, "Streamlabs",
+					 (error.isEmpty() ? QString() : TR("Streamlabs non si è collegato: %1").arg(error) + "\n\n") +
+						 TR("Nessun account è stato cambiato. Se nella finestra non riesci a entrare (con Google può "
+						    "succedere), esci da Streamlabs nel browser del PC e premi di nuovo «Collega»."));
+	});
+}
+
 void connectStreamlabs(QWidget *parent)
 {
 	// L'accesso nel browser c'è solo quando il nostro server ha le chiavi di Streamlabs
@@ -270,26 +322,32 @@ void connectStreamlabs(QWidget *parent)
 			QMessageBox wait(alive);
 			wait.setWindowTitle("Streamlabs");
 			wait.setText(TR("Si è aperta la pagina di Streamlabs nel browser: entra, conferma e torna qui."));
+			QPushButton *other = wait.addButton(TR("Usa un altro account"), QMessageBox::ActionRole);
 			QPushButton *paste = wait.addButton(TR("Non funziona: incollo il codice"), QMessageBox::ActionRole);
 			wait.addButton(TR("Annulla"), QMessageBox::RejectRole);
 			QPointer<QMessageBox> w(&wait);
-			auto done = std::make_shared<bool>(false);
-			linked::linkStreamlabs([w, done](bool ok, const QString &error, const QJsonObject &link) {
+			auto found = std::make_shared<QJsonObject>();
+			linked::linkStreamlabs(false, [w, found](bool ok, const QString &error, const QJsonObject &link) {
 				if (!w)
 					return;
 				if (ok) {
-					*done = true;
-					saveStreamlabs(link);
+					*found = link;
 					w->done(0);
 				} else {
-					w->setText(TR("Streamlabs non si è collegato: %1").arg(error));
+					w->setText(TR("Streamlabs non si è collegato: %1").arg(error.isEmpty() ? TR("collegamento non riuscito") : error));
 				}
 			});
 			wait.exec();
-			if (*done)
+			if (!alive)
 				return;
+			if (!found->isEmpty()) {
+				gotStreamlabs(alive, *found);
+				return;
+			}
 			linked::cancelLink();
-			if (alive && wait.clickedButton() == paste)
+			if (wait.clickedButton() == other)
+				anotherStreamlabs(alive);
+			else if (wait.clickedButton() == paste)
 				pasteStreamlabs(alive);
 		});
 	}).detach();

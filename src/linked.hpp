@@ -24,8 +24,9 @@ QString token(const QString &platform);
 void link(const QString &platform, std::function<void(bool ok, QString error)> done);
 void unlink(const QString &platform);
 void cancelLink(); // l'utente ha rinunciato: non si aspetta più la risposta del browser
-// Streamlabs (donazioni nel feed): torna { socket, name, access, refresh, exp }
-void linkStreamlabs(std::function<void(bool ok, QString error, QJsonObject link)> done);
+// Streamlabs (donazioni nel feed): torna { socket, name, access, refresh, exp }. another = finestra di OBS, per
+// entrare con un account diverso da quello aperto nel browser. Errore vuoto = finestra chiusa dall'utente
+void linkStreamlabs(bool another, std::function<void(bool ok, QString error, QJsonObject link)> done);
 
 // Multistream: mandare la diretta anche su questa piattaforma
 bool multistream(const QString &platform);
