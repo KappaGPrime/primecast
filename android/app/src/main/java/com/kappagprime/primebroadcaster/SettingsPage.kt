@@ -61,6 +61,7 @@ class SettingsPage(private val activity: AppCompatActivity, private val host: Ho
         body.addView(k.section(L.t("Diretta dal telefono")))
         body.addView(k.card(listOf(
             k.row(R.drawable.st_video, L.t("Qualità"), L.t("Quanto è nitida la diretta"), quality) { openQuality { quality.text = qualityName() } },
+            k.row(R.drawable.st_mirror, L.t("Fotocamera davanti"), L.t("Specchiata o dritta")) { openMirror() },
             k.row(R.drawable.st_audio, L.t("Audio"), L.t("Riduzione del rumore, suoni degli overlay")) { openAudio() },
             k.row(R.drawable.st_chat, L.t("Chat e avvisi a schermo"), L.t("Grandezza, stile, durata")) { openChat() },
             k.row(R.drawable.st_cassa, L.t("Alert dalla cassa"), L.t("Voce e video delle donazioni"), cassa) { CassaPage(activity).open { cassaText() } },
@@ -153,6 +154,24 @@ class SettingsPage(private val activity: AppCompatActivity, private val host: Ho
                     L.t("Si sceglie prima di andare in diretta: durante la live non si può cambiare."), !host.isLive()) {
                 prefs.edit().putString("quality", keys[it]).apply()
             })))
+        }
+    }
+
+    // Specchio della fotocamera davanti: quello che vedi tu e quello che vede il pubblico si scelgono a parte
+    private fun openMirror() {
+        k.page(L.t("Fotocamera davanti"), {}) { b, _ ->
+            b.addView(k.card(listOf(
+                k.switchRow(L.t("Specchia quello che vedi tu"), L.t("Accesa ti vedi come allo specchio. Spenta ti vedi come ti vedono gli altri."),
+                    prefs.getBoolean("mirror_preview", true)) {
+                    prefs.edit().putBoolean("mirror_preview", it).apply()
+                    CameraCapture.mirrorPreview = it
+                },
+                k.switchRow(L.t("Specchia quello che vede il pubblico"), L.t("Vale in diretta e verso OBS. Attenzione: le scritte (magliette, cartelli) si leggono al contrario."),
+                    prefs.getBoolean("mirror_output", false)) {
+                    prefs.edit().putBoolean("mirror_output", it).apply()
+                    CameraCapture.mirrorOutput = it
+                },
+            )))
         }
     }
 

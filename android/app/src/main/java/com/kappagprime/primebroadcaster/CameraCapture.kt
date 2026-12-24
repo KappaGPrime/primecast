@@ -56,6 +56,17 @@ class CameraCapture(
         private const val TAG = "PB-Camera"
         private const val EGL_RECORDABLE_ANDROID = 0x3142
 
+        // Fotocamera davanti: come in uno specchio, oppure come ti vedono gli altri (Impostazioni → Fotocamera davanti).
+        // Si può cambiare anche in diretta: vale dal fotogramma dopo.
+        @Volatile var mirrorPreview = true  // quello che vedi tu sul telefono
+        @Volatile var mirrorOutput = false  // quello che va in diretta e a OBS (dritto: le scritte si leggono)
+
+        fun loadMirror(ctx: Context) {
+            val p = ctx.getSharedPreferences("live", Context.MODE_PRIVATE)
+            mirrorPreview = p.getBoolean("mirror_preview", true)
+            mirrorOutput = p.getBoolean("mirror_output", false)
+        }
+
         private const val VERTEX = """
             attribute vec4 aPosition;
             attribute vec4 aTexCoord;
@@ -77,6 +88,8 @@ class CameraCapture(
             }
         """
     }
+
+    init { loadMirror(context) }
 
     @Volatile var front = front
         private set
@@ -536,8 +549,8 @@ class CameraCapture(
 
         if (encoderSurface != EGL14.EGL_NO_SURFACE) {
             EGL14.eglMakeCurrent(eglDisplay, encoderSurface, encoderSurface, eglContext)
-            // Verso OBS la frontale non è specchiata (le scritte si leggono dritte).
-            drawCamera(0, 0, encoderW, encoderH, rotMatrix(rotation, unmirror = front), ov)
+            // In diretta e verso OBS la frontale va dritta (le scritte si leggono), se non si è scelto lo specchio.
+            drawCamera(0, 0, encoderW, encoderH, rotMatrix(rotation, unmirror = front && !mirrorOutput), ov)
             ov?.glDraw(0, 0, encoderW, encoderH, false)
             EGLExt.eglPresentationTimeANDROID(eglDisplay, encoderSurface, now)
             EGL14.eglSwapBuffers(eglDisplay, encoderSurface)
@@ -555,7 +568,7 @@ class CameraCapture(
             else minOf(previewW.toFloat() / outW, previewH.toFloat() / outH)
             val w = (outW * scale).toInt()
             val h = (outH * scale).toInt()
-            drawCamera((previewW - w) / 2, (previewH - h) / 2, w, h, rotMatrix(rotation, unmirror = false), if (raw) null else ov)
+            drawCamera((previewW - w) / 2, (previewH - h) / 2, w, h, rotMatrix(rotation, unmirror = front && !mirrorPreview), if (raw) null else ov)
             if (!raw) ov?.glDraw((previewW - w) / 2, (previewH - h) / 2, w, h, true)
             EGL14.eglSwapBuffers(eglDisplay, previewSurface)
         }

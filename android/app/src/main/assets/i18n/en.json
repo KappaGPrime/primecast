@@ -865,5 +865,11 @@
  "{} · voce 1": "{} · voice 1",
  "{} · voce {}": "{} · voice {}",
  "Il video che ha mandato {}": "The video {} sent",
- "Il proprietario non ti ha dato l'anteprima.": "The owner hasn't given you the preview."
+ "Il proprietario non ti ha dato l'anteprima.": "The owner hasn't given you the preview.",
+ "Fotocamera davanti": "Front camera",
+ "Specchiata o dritta": "Mirrored or not",
+ "Specchia quello che vedi tu": "Mirror what you see",
+ "Accesa ti vedi come allo specchio. Spenta ti vedi come ti vedono gli altri.": "On: you see yourself as in a mirror. Off: you see yourself as others see you.",
+ "Specchia quello che vede il pubblico": "Mirror what viewers see",
+ "Vale in diretta e verso OBS. Attenzione: le scritte (magliette, cartelli) si leggono al contrario.": "Applies to the stream and to OBS. Note: text (shirts, signs) will read backwards."
 }
