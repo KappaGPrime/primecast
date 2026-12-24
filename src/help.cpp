@@ -59,6 +59,11 @@ void open(QWidget *parent)
 	html += s("Attività",
 		  "Follow, sub, gift, bit, raid, donazioni, punti canale e il resto, degli ultimi 30 giorni. Filtri a colori, "
 		  "pausa e muto degli avvisi di StreamElements, e il tasto ⟳ per ripetere un avviso in diretta.");
+	html += s("Donazioni",
+		  "Follow, sub, bit e raid arrivano da Twitch con l'accesso a Prime Broadcaster. Le donazioni in euro arrivano da "
+		  "StreamElements o Streamlabs: si collegano dalla riga «Donazioni» del pannello Stato o da Impostazioni → «Account e "
+		  "piattaforme», una volta sola per tutti i tuoi PC. Se la riga è rossa l'accesso è scaduto: premi «Rientra». Nightbot, "
+		  "Fossabot e gli altri bot della chat non ricevono donazioni e non vanno collegati.");
 	html += s("Chat",
 		  "La chat del canale dentro OBS, con le emote (anche 7TV, BTTV, FFZ), la lista degli utenti e i comandi "
 		  "come /mod, /ban, /annuncio che si eseguono senza finire in chat.");
@@ -79,7 +84,7 @@ void open(QWidget *parent)
 		  "clessidra, fucile…) con traguardi intermedi a tacche, ed effetti (bolle, tifosi, monete, stelle cadenti, fuochi d'artificio, cuoricini, numeri volanti). I mod lo comandano in chat con !timer +10m, !timer -30s, "
 		  "!timer pausa, !timer riprendi.");
 	html += s("Account collegati, chat unificata e multistream",
-		  "In Impostazioni → «Account collegati» colleghi anche le altre piattaforme (Twitch, Kick, YouTube) col loro "
+		  "In Impostazioni → «Account e piattaforme» colleghi anche le altre piattaforme (Twitch, Kick, YouTube) col loro "
 		  "login. Il pannello «Chat unificata» mostra le loro chat insieme (con i filtri per piattaforma) e ci scrivi "
 		  "su una o su tutte. Con «Manda la diretta anche qui», quando avvii la diretta in OBS parte anche su quelle "
 		  "piattaforme, con la stessa codifica (al PC non pesa di più, serve solo più connessione in uscita).");

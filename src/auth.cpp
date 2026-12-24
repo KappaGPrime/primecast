@@ -415,6 +415,7 @@ void Auth::startLogin(const QString &platformName, std::function<void(bool, QStr
 	cancelLogin();
 	loginDone = std::move(done);
 	loginPlatform = platformName;
+	switching = loggedIn();
 
 	server = new QTcpServer(this);
 	if (!server->listen(QHostAddress::LocalHost, PRIMECAST_OAUTH_PORT)) {
@@ -513,8 +514,23 @@ void Auth::startLogin(const QString &platformName, std::function<void(bool, QStr
 								self->finishLogin(false, serverMessage(res.body));
 							else if (!self->applyTokenResponse(res.body, error))
 								self->finishLogin(false, error);
-							else
+							else {
+								// cambio di account senza uscire prima: via quello che era della piattaforma di prima
+								if (self->loginPlatform == "twitch") {
+									{
+										std::lock_guard<std::mutex> lock(self->mutex);
+										self->plat = "twitch";
+										self->pAccess.clear();
+										self->pRefresh.clear();
+										self->pExpiresAt = 0;
+										self->pChannel.clear();
+									}
+									self->save();
+								} else if (self->switching) {
+									Twitch::instance().unlink();
+								}
 								self->finishLogin(true, QString());
+							}
 						},
 						Qt::QueuedConnection);
 				}).detach();

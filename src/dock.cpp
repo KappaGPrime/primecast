@@ -58,6 +58,7 @@
 #include <QPushButton>
 #include <QIcon>
 #include <QSizePolicy>
+#include <QSignalBlocker>
 #include <QFontMetrics>
 #include <QPolygonF>
 #include <QPixmap>
@@ -79,6 +80,9 @@
 #include "regia.hpp"
 #include "assistant.hpp"
 #include "twitch.hpp"
+#include "donations.hpp"
+#include "feed.hpp"
+#include "linked.hpp"
 #include "voice.hpp"
 
 #include <memory>
@@ -128,14 +132,14 @@ PrimeCastDock::PrimeCastDock(QWidget *parent) : QWidget(parent)
 			dock->hide();
 	});
 
-	auto *accountBox = new QGroupBox(T("Account.Title"), this);
-	auto *accountLayout = new QVBoxLayout(accountBox);
-	account = new QLabel(accountBox);
-	account->setWordWrap(true);
-	loginButton = new QPushButton(accountBox);
-	accountLayout->addWidget(account);
-	accountLayout->addWidget(loginButton);
-	root->addWidget(accountBox);
+	// «Il tuo canale»: con chi si è entrati (Impostazioni → Account e piattaforme)
+	settingswin::Card accountCard = settingswin::card(QString(), QString(), true, true);
+	accountTitle = accountCard.title;
+	account = accountCard.hint;
+	accountDot = accountCard.dot;
+	loginButton = accountCard.button;
+	accountColumn = accountCard.column;
+	QWidget *accountBox = accountCard.frame;
 
 	auto *localBox = new QGroupBox(T("Local.Title"), this);
 	auto *localLayout = new QVBoxLayout(localBox);
@@ -179,13 +183,11 @@ PrimeCastDock::PrimeCastDock(QWidget *parent) : QWidget(parent)
 	assistCheck = new PbToggle(this);
 	popupCheck = new PbToggle(this);
 	voiceCheck = new PbToggle(this);
-	twitchButton = new QPushButton(this);
 	auto *setupButton = new QPushButton(TR("Apri"), this);
 	connect(setupButton, &QPushButton::clicked, this, [this]() { setupwizard::run(this); });
 	QWidget *alertsPage = settingswin::column({
 		settingswin::row(T("Help.Alerts"), T("Help.AlertsTip"), assistCheck),
 		settingswin::row(T("Help.GamePopup"), T("Help.GamePopupTip"), popupCheck),
-		settingswin::row(TR("Categoria e titolo di Twitch"), T("Help.TwitchTip"), twitchButton),
 		settingswin::row(TR("Impostazioni consigliate"), TR("Controlla PC e connessione e prepara OBS per la diretta"), setupButton),
 	});
 	QWidget *voicePage = settingswin::column({
@@ -196,8 +198,7 @@ PrimeCastDock::PrimeCastDock(QWidget *parent) : QWidget(parent)
 	// --- Il pannello mostra solo lo Stato; tutto il resto sta nella finestra Impostazioni (voci a sinistra) ---
 	localBox->setTitle(TR("Scene · su questo PC"));
 	cloudBox->setTitle(TR("Scene · nel cloud"));
-	QWidget *linkedBox = multistream::section(this);
-	for (QWidget *w : std::initializer_list<QWidget *>{accountBox, localBox, cloudBox, linkedBox, regiaRow, alertsPage, voicePage}) {
+	for (QWidget *w : std::initializer_list<QWidget *>{accountBox, localBox, cloudBox, regiaRow, alertsPage, voicePage}) {
 		root->removeWidget(w);
 		w->setParent(this);
 		w->hide(); // si vedono solo nella loro pagina
@@ -210,8 +211,12 @@ PrimeCastDock::PrimeCastDock(QWidget *parent) : QWidget(parent)
 	};
 	auto mainWindow = []() { return static_cast<QWidget *>(obs_frontend_get_main_window()); };
 	settingswin::addPage({"account", general, "user", TR("Account e piattaforme"),
-			      TR("Con chi sei entrato e le altre piattaforme collegate."),
-			      [accountBox, linkedBox]() { return settingswin::column({accountBox, linkedBox}); }, true});
+			      TR("Tutti gli accessi del plugin sono qui, in un posto solo."),
+			      [accountBox]() {
+				      return settingswin::column({settingswin::section(TR("Il tuo canale")), accountBox, donations::cards(),
+								  multistream::section()});
+			      },
+			      true});
 	settingswin::addPage({"avvisi", general, "bell", TR("Avvisi in diretta"),
 			      TR("OBS ti avvisa quando qualcosa non va, prima che te lo dica la chat."), [alertsPage]() { return alertsPage; }, true});
 	settingswin::addPage({"voce", general, "audio", TR("Comandi vocali"), TR("Comandi OBS parlando, senza toccare niente."),
@@ -274,7 +279,8 @@ PrimeCastDock::PrimeCastDock(QWidget *parent) : QWidget(parent)
 			w->setAttribute(Qt::WA_StyledBackground);
 			w->setStyleSheet("#pbRow { background: #272a34; border-radius: 6px; }");
 			auto *h = new QHBoxLayout(w);
-			h->setContentsMargins(10, 9, 10, 9);
+			h->setContentsMargins(10, 6, 10, 6); // le righe col tasto sono alte come le altre
+			w->setMinimumHeight(36);
 			h->setSpacing(8);
 			dot = new QWidget(w);
 			dot->setFixedSize(8, 8);
@@ -282,19 +288,28 @@ PrimeCastDock::PrimeCastDock(QWidget *parent) : QWidget(parent)
 			h->addWidget(new QLabel(title, w));
 			h->addStretch(1);
 			value = new QLabel(w);
-			value->setStyleSheet("color: #8a8d9a;");
+			value->setStyleSheet("color: #A9ABB8;");
 			h->addWidget(value);
-			if (title == QString::fromUtf8("Account")) {
-				// accesso rapido sulla stessa riga (se non si è entrati)
-				stateLogin = new QPushButton(w);
-				stateLogin->setStyleSheet("QPushButton { background: #FFC83D; color: #14110A; font-weight: 600;"
-							  " border: 0; border-radius: 6px; padding: 3px 10px; }");
-				h->addWidget(stateLogin);
-				connect(stateLogin, &QPushButton::clicked, this, [this]() { onLoginClicked(); });
-			}
 			root->addWidget(w);
+			return w;
 		};
-		row(QString::fromUtf8("Account"), stateAccount, stateAccountDot);
+		// tasto giallo sulla stessa riga: entrare, o collegare le donazioni
+		auto quick = [](QWidget *w) {
+			auto *b = new QPushButton(w);
+			b->setCursor(Qt::PointingHandCursor);
+			b->setStyleSheet("QPushButton { background: #FFC83D; color: #14110A; font-size: 12px; font-weight: 600;"
+					 " border: 0; border-radius: 6px; padding: 0 10px; min-height: 24px; max-height: 24px; }"
+					 "QPushButton:hover { background: #FFD666; }");
+			w->layout()->addWidget(b);
+			return b;
+		};
+		stateLogin = quick(row(QString::fromUtf8("Account"), stateAccount, stateAccountDot));
+		connect(stateLogin, &QPushButton::clicked, this, [this]() { onLoginClicked(); });
+		stateDonationsRow = row(TR("Donazioni"), stateDonations, stateDonationsDot);
+		stateDonationsButton = quick(stateDonationsRow);
+		connect(stateDonationsButton, &QPushButton::clicked, this,
+			[]() { donations::reconnect(static_cast<QWidget *>(obs_frontend_get_main_window())); });
+		connect(&Feed::instance(), &Feed::changed, this, [this]() { refreshDonations(); });
 		row(QString::fromUtf8("Regia"), stateRegia, stateRegiaDot);
 		row(QString::fromUtf8("Cloud"), stateCloud, stateCloudDot);
 		// un tasto solo per i due controlli di prima (fonti e prova prima della live)
@@ -393,16 +408,10 @@ PrimeCastDock::PrimeCastDock(QWidget *parent) : QWidget(parent)
 	connect(backupTimer, &QTimer::timeout, this, [this]() { autoBackup(); });
 	backupTimer->start(5 * 60 * 1000);
 	connect(assistCheck, &QCheckBox::toggled, this, [](bool on) { Assistant::instance().setEnabled(on); });
-	connect(twitchButton, &QPushButton::clicked, this, [this]() {
-		if (Twitch::instance().linked()) {
-			if (QMessageBox::question(this, T("Dock.Title"), T("Help.TwitchUnlinkAsk")) == QMessageBox::Yes)
-				Twitch::instance().unlink();
-		} else {
-			Twitch::instance().startLink();
-			setStatus(T("Help.TwitchLinking"), false);
-		}
-	});
-	connect(&Twitch::instance(), &Twitch::changed, this, [this]() { refreshHelp(); });
+	connect(&Twitch::instance(), &Twitch::changed, this, [this]() { refreshAccount(); });
+	accountAlso = multistream::alsoHere(Auth::instance().platform(), accountBox);
+	accountAlso->hide();
+	accountColumn->addWidget(accountAlso);
 	connect(&Twitch::instance(), &Twitch::message, this, [this](const QString &m) { setStatus(m, true); });
 	voiceCheck->setChecked(Voice::instance().enabled());
 	connect(voiceCheck, &QCheckBox::toggled, this, [](bool on) { Voice::instance().setEnabled(on); });
@@ -555,17 +564,60 @@ QString PrimeCastDock::selectedName() const
 void PrimeCastDock::refreshAccount()
 {
 	Auth &auth = Auth::instance();
+	const bool logged = auth.loggedIn();
+	const QString platform = auth.platform();
+	const QString label = Auth::platformLabel(platform);
+	accountRelink = false;
+	accountTitle->setText(logged ? auth.displayName() : T("Account.NotLogged"));
 	if (loggingIn) {
 		account->setText(T("Account.Waiting"));
 		loginButton->setText(T("Account.Cancel"));
-	} else if (auth.loggedIn()) {
-		account->setText(T("Account.Logged").arg(auth.displayName()) + " · " + Auth::platformLabel(auth.platform()));
-		loginButton->setText(T("Account.Logout"));
-	} else {
-		account->setText(T("Account.NotLogged"));
+	} else if (!logged) {
+		account->setText(TR("Entra con Twitch, Kick o YouTube: è l’unico accesso che serve per usare il plugin"));
 		loginButton->setText(T("Account.Login"));
+	} else if (platform == "twitch" && !Twitch::instance().linked()) {
+		// il permesso di Twitch è scaduto o è stato tolto: si rimette da qui
+		accountRelink = true;
+		account->setText(TR("Twitch · permesso scaduto: senza non arrivano follow e sub, e titolo e categoria non si cambiano"));
+		loginButton->setText(Twitch::instance().linking() ? TR("In attesa…") : TR("Ricollega"));
+	} else {
+		account->setText(label + QString::fromUtf8(" · ") +
+				 (platform == "twitch" ? TR("follow, sub, bit, raid, chat, titolo e categoria") : TR("chat e diretta")));
+		loginButton->setText(TR("Cambia account"));
 	}
+	settingswin::setDot(accountDot, !logged ? "#5C5F6B" : accountRelink ? "#FFC83D" : "#3CDC8C");
+	settingswin::setMain(loginButton, !loggingIn && (!logged || accountRelink));
+	// OBS manda la diretta altrove: si può mandarla anche al canale con cui si è entrati
+	if (accountAlso) {
+		QSignalBlocker quiet(accountAlso);
+		if (accountAlso->property("p").toString() != platform) {
+			auto *fresh = multistream::alsoHere(platform, accountAlso->parentWidget());
+			fresh->setProperty("p", platform);
+			accountColumn->replaceWidget(accountAlso, fresh);
+			quiet.unblock();
+			accountAlso->deleteLater();
+			accountAlso = fresh;
+		}
+		accountAlso->setVisible(logged && linked::has(platform) && multistream::obsStreamsElsewhere(platform));
+	}
+	refreshDonations();
 	setBusy(busy);
+}
+
+// Riga «Donazioni» del pannello Stato: si vede che manca il collegamento, o che è scaduto
+void PrimeCastDock::refreshDonations()
+{
+	if (!stateDonationsRow)
+		return;
+	donations::State st = donations::state();
+	bool none = st == donations::State::None, expired = st == donations::State::Expired;
+	bool wait = none && !Feed::instance().seSynced; // all'avvio: non si sa ancora se nell'account c'è già
+	stateDonationsRow->setVisible(Auth::instance().loggedIn() && !(none && donations::notWanted()));
+	stateDonations->setText(wait ? QString::fromUtf8("…") : expired ? TR("scaduto") : donations::summary());
+	stateDonations->setVisible(!none || wait);
+	stateDonationsButton->setText(expired ? TR("Rientra") : TR("Collega"));
+	stateDonationsButton->setVisible(expired || (none && !wait));
+	settingswin::setDot(stateDonationsDot, expired ? "#FF5A6E" : wait ? "#5C5F6B" : none ? "#FFC83D" : "#3CDC8C");
 }
 
 void PrimeCastDock::refreshLocal()
@@ -616,26 +668,39 @@ void PrimeCastDock::onLoginClicked()
 		setStatus(QString());
 		return;
 	}
-	if (auth.loggedIn()) {
-		auth.logout();
-		// Anche il collegamento per categoria e titolo va via: il prossimo account avrà il suo
-		Twitch::instance().unlink();
-		setStatus(QString());
+	if (accountRelink) {
+		if (!Twitch::instance().linking()) {
+			Twitch::instance().startLink();
+			setStatus(T("Help.TwitchLinking"), false);
+			refreshAccount();
+		}
+		return;
+	}
+	const bool change = auth.loggedIn();
+	if (change && obs_frontend_streaming_active()) {
+		QMessageBox::information(this, T("Dock.Title"), TR("Sei in diretta: l’account si cambia a live finita."));
 		return;
 	}
 
 	// Si sceglie la piattaforma con cui si fanno le dirette (Twitch, Kick o YouTube)
 	QMessageBox choose(this);
 	choose.setWindowTitle(T("Dock.Title"));
-	choose.setText(T("Account.Choose"));
+	choose.setText(change ? TR("Con quale account vuoi entrare?") : T("Account.Choose"));
 	QPushButton *bTwitch = choose.addButton("Twitch", QMessageBox::AcceptRole);
 	QPushButton *bKick = choose.addButton("Kick", QMessageBox::AcceptRole);
 	QPushButton *bYoutube = choose.addButton("YouTube", QMessageBox::AcceptRole);
+	QPushButton *bOut = change ? choose.addButton(T("Account.Logout"), QMessageBox::DestructiveRole) : nullptr;
 	choose.addButton(T("Account.ChooseCancel"), QMessageBox::RejectRole);
 	bTwitch->setStyleSheet("QPushButton{background:#9146FF;color:white;font-weight:bold;padding:6px 14px;}");
 	bKick->setStyleSheet("QPushButton{background:#53FC18;color:#0B0B0B;font-weight:bold;padding:6px 14px;}");
 	bYoutube->setStyleSheet("QPushButton{background:#FF0033;color:white;font-weight:bold;padding:6px 14px;}");
 	choose.exec();
+	if (bOut && choose.clickedButton() == bOut) {
+		// via anche il collegamento per categoria e titolo: il prossimo account avrà il suo
+		auth.logout();
+		setStatus(QString());
+		return;
+	}
 	QString platform;
 	if (choose.clickedButton() == bTwitch)
 		platform = "twitch";
@@ -657,7 +722,8 @@ void PrimeCastDock::onLoginClicked()
 		self->refreshAccount();
 		if (ok) {
 			self->setStatus(T("Done.Login"));
-			// Il permesso per categoria e titolo arriva già insieme all'accesso
+			// Il permesso per categoria e titolo arriva già insieme all'accesso; restano solo le donazioni
+			donations::askAfterLogin(static_cast<QWidget *>(obs_frontend_get_main_window()));
 		} else {
 			self->setStatus(error, true);
 		}
@@ -1015,13 +1081,6 @@ void PrimeCastDock::refreshRegia()
 
 void PrimeCastDock::refreshHelp()
 {
-	if (Twitch::instance().linking())
-		twitchButton->setText(T("Help.TwitchWaiting"));
-	else if (Twitch::instance().linked())
-		twitchButton->setText(T("Help.TwitchUnlink").arg(Twitch::instance().login()));
-	else
-		twitchButton->setText(T("Help.TwitchLink"));
-	twitchButton->setEnabled(!Twitch::instance().linking());
 	voiceLabel->setText(Voice::instance().enabled() ? Voice::instance().status() : T("Help.VoiceHint"));
 }
 
@@ -1313,6 +1372,7 @@ void PrimeCastDock::refreshState()
 		stateLogin->setText(TR("Accedi"));
 		stateLogin->setVisible(!logged);
 	}
+	refreshDonations();
 	bool on = Regia::instance().enabled(), conn = Regia::instance().connected();
 	int team = registi::count();
 	stateRegia->setText(!on       ? TR("spenta")

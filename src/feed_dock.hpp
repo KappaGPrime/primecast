@@ -25,7 +25,6 @@ private:
 	bool dirty = false; // eventi arrivati mentre il pannello era nascosto
 	void refreshStats();
 	void openSettings();
-	void askStreamElements();
 	void applyZoom();
 	void setZoom(double z);
 

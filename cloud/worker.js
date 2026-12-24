@@ -1,7 +1,7 @@
 import { CHAT_HTML } from './chat.js';
 import { PRIVACY_HTML, DELETE_HTML, TERMS_HTML } from './privacy.js';
 import { YT_PLAYER_HTML } from './yt_player.js';
-import { loginRoute, kickRefresh, cleanLogins } from './login.js';
+import { loginRoute, kickRefresh, cleanLogins, streamlabsDonations } from './login.js';
 import { kickRoute, KickRoom } from './kick.js';
 import { KICK_CHAT_HTML, YT_CHAT_HTML } from './kick_chat.js';
 import { youtubeRoute, YtRoom } from './youtube.js';
@@ -676,8 +676,8 @@ export default {
 		}
 		// Segnalazione dal plugin: crash di OBS (inviati da soli) o problema scritto dallo streamer
 		//   POST /v1/report  { kind, text, log, crash, version, pc, login }
-		// Impostazioni private dell'account, uguali su tutti i PC (per ora: il collegamento a StreamElements).
-		//   GET/PUT/DELETE /v1/secret/<se>   corpo: { value }
+		// Impostazioni private dell'account, uguali su tutti i PC (collegamenti a StreamElements e Streamlabs).
+		//   GET/PUT/DELETE /v1/secret/<se|sl|drive>   corpo: { value }
 		// Drive collegato all'account (Google Drive o Dropbox) per le scene e i VOD: il token d'accesso lo
 		// rinnova il server (il segreto di Google sta qui), così vale su ogni PC e sul telefono.
 		//   GET /v1/drive/token  ->  { service, access_token, expires_in }
@@ -701,7 +701,8 @@ export default {
 			if (!r.ok || !j.access_token) return error(502, 'il Drive non ha rinnovato l\'accesso: ricollegalo dal plugin');
 			return json({ service: link.service, access_token: j.access_token, expires_in: j.expires_in || 3600 });
 		}
-		if (parts[1] === 'secret' && ['se', 'drive'].includes(parts[2])) {
+		if (parts[1] === 'streamlabs' && parts[2] === 'donations' && request.method === 'GET') return streamlabsDonations(env, uid, { json, error });
+		if (parts[1] === 'secret' && ['se', 'sl', 'drive'].includes(parts[2])) {
 			const key = `_secret/${uid}/${parts[2]}`;
 			if (request.method === 'GET') {
 				const o = await env.FILES.get(key);

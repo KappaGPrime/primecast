@@ -23,6 +23,9 @@ QString token(const QString &platform);
 // Dal thread dell'interfaccia: apre il browser per collegare (Kick/YouTube) o il collegamento di Twitch.
 void link(const QString &platform, std::function<void(bool ok, QString error)> done);
 void unlink(const QString &platform);
+void cancelLink(); // l'utente ha rinunciato: non si aspetta più la risposta del browser
+// Streamlabs (donazioni nel feed): torna { socket, name, access, refresh, exp }
+void linkStreamlabs(std::function<void(bool ok, QString error, QJsonObject link)> done);
 
 // Multistream: mandare la diretta anche su questa piattaforma
 bool multistream(const QString &platform);

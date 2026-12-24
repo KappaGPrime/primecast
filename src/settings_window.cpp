@@ -16,6 +16,7 @@
 #include <QPushButton>
 #include <QScrollArea>
 #include <QStackedWidget>
+#include <QStyle>
 #include <QVBoxLayout>
 
 #include <vector>
@@ -30,6 +31,14 @@ const char *STYLE =
 	"#pbSettings QLabel#title { font-size: 17px; font-weight: 700; }"
 	"#pbSettings QLabel#group { color: #8A8D9A; font-size: 10px; font-weight: 600; padding: 8px 10px 2px 10px; }"
 	"#pbSettings QLabel#rowTitle { font-weight: 600; }"
+	"#pbSettings QLabel#cardTitle { font-size: 13px; font-weight: 600; }"
+	"#pbSettings QLabel#cardTitle:disabled { color: #A9ABB8; }"
+	"#pbSettings QLabel#cardHint { color: #9A9DAA; font-size: 12px; }"
+	"#pbSettings QLabel#section { color: #A9ABB8; font-size: 12px; font-weight: 600; }"
+	"#pbSettings QPushButton#cardButton, #pbSettings QPushButton#cardMain { font-size: 12px; padding: 0 14px; min-height: 26px; max-height: 26px; }"
+	"#pbSettings QPushButton#cardMain { background: #FFC83D; border: 1px solid #FFC83D; color: #14110A; font-weight: 600; }"
+	"#pbSettings QPushButton#cardMain:hover { background: #FFD666; border-color: #FFD666; }"
+	"#pbSettings QPushButton#cardMain:disabled { background: #3A3D4A; border-color: #3A3D4A; color: #A9ABB8; }"
 	"#pbSettings QWidget#nav { background: #191B22; border-right: 1px solid #2E313C; }"
 	"#pbSettings QWidget#foot { background: #1E2028; border-top: 1px solid #2E313C; }"
 	"#pbSettings QPushButton#navItem { text-align: left; padding: 0 10px; border: 0; border-radius: 6px; background: transparent;"
@@ -261,6 +270,70 @@ QWidget *row(const QString &title, const QString &hint, QWidget *control, QLabel
 	if (control)
 		h->addWidget(control, 0, Qt::AlignVCenter);
 	return f;
+}
+
+QLabel *section(const QString &t)
+{
+	auto *l = new QLabel(t);
+	l->setObjectName("section");
+	l->setContentsMargins(0, 4, 0, 0);
+	return l;
+}
+
+Card card(const QString &title, const QString &hint, bool withDot, bool withButton)
+{
+	Card c;
+	c.frame = new QFrame();
+	c.frame->setObjectName("card");
+	auto *h = new QHBoxLayout(c.frame);
+	h->setContentsMargins(12, 10, 12, 10);
+	h->setSpacing(12);
+	if (withDot) {
+		c.dot = new QWidget();
+		c.dot->setFixedSize(8, 8);
+		c.dot->setAttribute(Qt::WA_StyledBackground);
+		h->addWidget(c.dot, 0, Qt::AlignVCenter);
+	}
+	c.column = new QVBoxLayout();
+	c.column->setSpacing(2);
+	c.title = new QLabel(title);
+	c.title->setObjectName("cardTitle");
+	c.title->setTextFormat(Qt::PlainText);
+	c.hint = new QLabel(hint);
+	c.hint->setObjectName("cardHint");
+	c.hint->setWordWrap(true);
+	c.hint->setTextFormat(Qt::PlainText);
+	c.column->addWidget(c.title);
+	c.column->addWidget(c.hint);
+	h->addLayout(c.column, 1);
+	if (withButton) {
+		c.button = new QPushButton();
+		c.button->setObjectName("cardButton");
+		c.button->setCursor(Qt::PointingHandCursor);
+		h->addWidget(c.button, 0, Qt::AlignVCenter);
+	}
+	return c;
+}
+
+void setDot(QWidget *dot, const char *color)
+{
+	dot->setStyleSheet(QString("background: %1; border-radius: 4px;").arg(color));
+}
+
+void setMain(QPushButton *b, bool yellow)
+{
+	const char *name = yellow ? "cardMain" : "cardButton";
+	if (b->objectName() == name)
+		return;
+	b->setObjectName(name);
+	b->style()->unpolish(b);
+	b->style()->polish(b);
+}
+
+void dress(QDialog *d)
+{
+	d->setObjectName("pbSettings");
+	d->setStyleSheet(STYLE);
 }
 
 QWidget *column(std::initializer_list<QWidget *> widgets)

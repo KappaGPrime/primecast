@@ -71,10 +71,18 @@ private:
 	void refreshState();
 	class QVBoxLayout *stateAlerts = nullptr;
 	QPushButton *stateLogin = nullptr;
+	QWidget *stateDonationsRow = nullptr, *stateDonationsDot = nullptr;
+	QLabel *stateDonations = nullptr;
+	QPushButton *stateDonationsButton = nullptr;
+	QLabel *accountTitle = nullptr;
+	QWidget *accountDot = nullptr;
+	class QVBoxLayout *accountColumn = nullptr;
+	class QCheckBox *accountAlso = nullptr;
+	bool accountRelink = false; // il tasto dell'account rimette il permesso di Twitch
+	void refreshDonations();
 	QLabel *stateAccount = nullptr, *stateRegia = nullptr, *stateCloud = nullptr;
 	QWidget *stateAccountDot = nullptr, *stateRegiaDot = nullptr, *stateCloudDot = nullptr;
 	QCheckBox *assistCheck;
-	QPushButton *twitchButton;
 	QCheckBox *voiceCheck;
 	QLabel *voiceLabel;
 	void refreshHelp();

@@ -4,6 +4,7 @@
 #include "auth.hpp"
 #include "http.hpp"
 #include "linked.hpp"
+#include "settings_window.hpp"
 #include "twitch.hpp"
 
 #include <obs-frontend-api.h>
@@ -13,8 +14,6 @@
 #include <QCheckBox>
 #include <QCoreApplication>
 #include <QDateTime>
-#include <QGroupBox>
-#include <QHBoxLayout>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -302,77 +301,73 @@ QString statusText()
 	return QString::fromUtf8("Multistream: ") + parts.join(" · ");
 }
 
-QWidget *section(QWidget *parent)
+QCheckBox *alsoHere(const QString &p, QWidget *parent)
 {
-	auto *box = new QGroupBox(TR("Account collegati (chat unificata e multistream)"), parent);
+	auto *c = new QCheckBox(TR("Manda la diretta anche qui"), parent);
+	c->setChecked(linked::multistream(p));
+	c->setToolTip(TR("Quando avvii la diretta in OBS parte anche lì, con la stessa codifica: al PC non pesa di più, serve solo più "
+			 "connessione in uscita."));
+	QObject::connect(c, &QCheckBox::toggled, c, [p](bool on) { linked::setMultistream(p, on); });
+	return c;
+}
+
+bool obsStreamsElsewhere(const QString &p)
+{
+	QString m = mainTarget();
+	return m != p && (!m.isEmpty() || linked::multistream(p));
+}
+
+QWidget *section()
+{
+	auto *box = new QWidget();
+	box->setObjectName("page");
 	auto *v = new QVBoxLayout(box);
-	auto *intro = new QLabel(TR(
-		"Collega le altre piattaforme: le loro chat finiscono nel pannello «Chat unificata» e, con la spunta, "
-		"quando avvii la diretta in OBS parte anche lì (stessa codifica: al PC non pesa di più, serve solo più "
-		"connessione in uscita). L'account con cui sei entrato non cambia."),
-				 box);
-	intro->setWordWrap(true);
-	intro->setStyleSheet("color: gray;");
-	v->addWidget(intro);
+	v->setContentsMargins(0, 0, 0, 0);
+	v->setSpacing(8);
+	v->addWidget(settingswin::section(TR("Altre piattaforme")));
 	struct Row {
 		QString p;
-		QLabel *state;
-		QPushButton *btn;
+		settingswin::Card card;
 		QCheckBox *multi;
 	};
 	auto rows = std::make_shared<std::vector<Row>>();
 	for (const char *pc : PLATFORMS) {
 		QString p = pc;
-		auto *h = new QHBoxLayout();
-		auto *state = new QLabel(box);
-		state->setMinimumWidth(180);
-		auto *btn = new QPushButton(box);
-		auto *multi = new QCheckBox(TR("Manda la diretta anche qui"), box);
-		multi->setChecked(linked::multistream(p));
-		QObject::connect(multi, &QCheckBox::toggled, box, [p](bool on) { linked::setMultistream(p, on); });
+		settingswin::Card card = settingswin::card(label(p), QString(), true, true);
+		QCheckBox *multi = alsoHere(p, card.frame);
+		card.column->addWidget(multi);
 		QPointer<QWidget> self(box);
-		QObject::connect(btn, &QPushButton::clicked, box, [p, self]() {
-			bool main = Auth::instance().loggedIn() && Auth::instance().platform() == p && p != "twitch";
-			if (main)
-				return;
-			if (linked::has(p) && p != "twitch") {
-				if (QMessageBox::question(self, QString::fromUtf8("Account collegati"),
-							  QString::fromUtf8("Scollegare %1?").arg(label(p))) == QMessageBox::Yes)
+		QObject::connect(card.button, &QPushButton::clicked, box, [p, self]() {
+			if (linked::has(p)) {
+				if (QMessageBox::question(self, label(p), TR("Scollegare %1?").arg(label(p))) == QMessageBox::Yes)
 					linked::unlink(p);
 				return;
 			}
 			linked::link(p, [self, p](bool ok, const QString &err) {
 				if (!ok && self)
-					QMessageBox::warning(self, QString::fromUtf8("Account collegati"),
-							     QString::fromUtf8("%1: %2").arg(label(p), err));
+					QMessageBox::warning(self, label(p), QString("%1: %2").arg(label(p), err));
 			});
 		});
-		h->addWidget(state, 1);
-		h->addWidget(btn);
-		h->addWidget(multi);
-		v->addLayout(h);
-		rows->push_back({p, state, btn, multi});
+		v->addWidget(card.frame);
+		rows->push_back({p, card, multi});
 	}
-	auto *status = new QLabel(box);
-	status->setWordWrap(true);
+	auto *status = settingswin::text(QString());
 	v->addWidget(status);
+	v->addWidget(settingswin::text(TR("La diretta parte sempre dall’account messo in OBS, in Impostazioni › Dirette.")));
 	auto refresh = [rows, status]() {
 		QString mainP = mainTarget();
 		for (Row &r : *rows) {
 			bool has = linked::has(r.p);
-			bool main = Auth::instance().loggedIn() && Auth::instance().platform() == r.p && r.p != "twitch";
-			QString n = linked::name(r.p);
-			r.state->setText("<b>" + label(r.p) + "</b>: " +
-					 (has ? n.toHtmlEscaped() + (main ? QString::fromUtf8(" (account principale)") : QString())
-					      : TR("non collegato")));
-			r.btn->setVisible(!main);
-			r.btn->setText(has ? (r.p == "twitch" ? QString::fromUtf8("Ricollega") : QString::fromUtf8("Scollega"))
-					   : QString::fromUtf8("Collega"));
-			r.multi->setEnabled(has && r.p != mainP);
-			r.multi->setToolTip(r.p == mainP ? TR("OBS manda già la diretta qui (Impostazioni → Stream)")
-							 : QString());
+			// quella con cui si è entrati sta già in alto, in «Il tuo canale»
+			r.card.frame->setVisible(!(Auth::instance().loggedIn() && Auth::instance().platform() == r.p));
+			r.card.hint->setText(has ? TR("Collegato come %1").arg(linked::name(r.p))
+						 : TR("Non collegato · chat unificata e diretta anche lì"));
+			settingswin::setDot(r.card.dot, has ? "#3CDC8C" : "#5C5F6B");
+			r.card.button->setText(has ? TR("Scollega") : TR("Collega"));
+			r.multi->setVisible(has && r.p != mainP);
 		}
 		status->setText(statusText());
+		status->setVisible(!status->text().isEmpty());
 	};
 	refresh();
 	auto *timer = new QTimer(box);

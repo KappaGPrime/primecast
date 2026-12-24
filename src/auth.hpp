@@ -62,6 +62,7 @@ private:
 	qint64 pExpiresAt = 0;
 	QString pChannel;
 	QString loginPlatform;
+	bool switching = false; // si entra con un altro account senza essere usciti
 
 	QTcpServer *server = nullptr;
 	QTimer *timeout = nullptr;

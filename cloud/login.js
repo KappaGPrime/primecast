@@ -11,6 +11,7 @@ import { ensureKickSubscriptions } from './kick.js';
 // Il codice vale una volta sola, per 10 minuti, e solo con il verifier giusto (come il PKCE).
 //
 // Impostazioni del Worker (segreti): SUPABASE_SECRET_KEY, KICK_CLIENT_ID, KICK_CLIENT_SECRET,
+// STREAMLABS_CLIENT_ID, STREAMLABS_CLIENT_SECRET (donazioni nel feed del plugin),
 // YOUTUBE_CLIENT_ID, YOUTUBE_CLIENT_SECRET (client Google «Applicazione web», diverso da quello dei VOD).
 
 export const PLATFORMS = {
@@ -33,6 +34,17 @@ export const PLATFORMS = {
 		secret: (env) => env.YOUTUBE_CLIENT_SECRET,
 		// refresh token sempre, e scelta dell'account (anche il canale di un brand)
 		extra: { access_type: 'offline', prompt: 'consent select_account' },
+	},
+	// Donazioni di Streamlabs: non è un accesso, si collega e basta (mai un utente nuovo)
+	streamlabs: {
+		name: 'Streamlabs',
+		authorize: 'https://streamlabs.com/api/v2.0/authorize',
+		token: 'https://streamlabs.com/api/v2.0/token',
+		scope: 'socket.token donations.read',
+		id: (env) => env.STREAMLABS_CLIENT_ID,
+		secret: (env) => env.STREAMLABS_CLIENT_SECRET,
+		extra: {},
+		linkOnly: true,
 	},
 };
 
@@ -216,6 +228,23 @@ async function youtubeProfile(token) {
 	};
 }
 
+// Nome dell'account e codice per ricevere le donazioni in tempo reale
+async function streamlabsProfile(token) {
+	const h = { authorization: `Bearer ${token}`, accept: 'application/json', 'x-requested-with': 'XMLHttpRequest' };
+	const s = await fetch('https://streamlabs.com/api/v2.0/socket/token', { headers: h });
+	const sj = await s.json().catch(() => ({}));
+	if (!s.ok || !sj.socket_token) throw new Error('codice delle donazioni: ' + s.status);
+	let u = {};
+	try {
+		const r = await fetch('https://streamlabs.com/api/v2.0/user', { headers: h });
+		if (r.ok) u = await r.json();
+	} catch (e) {}
+	const own = u.streamlabs || {};
+	const tw = u.twitch || u.youtube || {};
+	const display = String(own.display_name || tw.display_name || tw.title || tw.name || '');
+	return { id: String(own.id || ''), login: display.toLowerCase(), display, avatar: '', channelId: '', socket: sj.socket_token };
+}
+
 // --- passi dell'accesso -----------------------------------------------------------------------------
 
 export async function loginRoute(request, env, url, parts, deps) {
@@ -239,6 +268,9 @@ export async function loginRoute(request, env, url, parts, deps) {
 	const p = PLATFORMS[platform];
 	if (!p) return error(404, 'piattaforma sconosciuta');
 
+	// GET /v1/login/<p>/ready  ->  { ready }: il server ha le chiavi di questa piattaforma?
+	if (parts[3] === 'ready') return json({ ready: !!(p.id(env) && p.secret(env) && env.SUPABASE_SECRET_KEY) });
+
 	// GET /v1/login/<p>/start?challenge=...&redirect=...
 	if (parts[3] === 'start') {
 		if (!p.id(env) || !p.secret(env) || !env.SUPABASE_SECRET_KEY)
@@ -249,7 +281,7 @@ export async function loginRoute(request, env, url, parts, deps) {
 		const verifier = randomString(48);
 		// link=1: solo collegare la piattaforma a un account che c'è già (multistream, chat unificata):
 		// niente utente Prime Broadcaster nuovo, tornano solo i token della piattaforma
-		const link = url.searchParams.get('link') === '1';
+		const link = !!p.linkOnly || url.searchParams.get('link') === '1';
 		const state = await seal(env, { platform, challenge, redirect, verifier, link, t: Date.now() });
 		const auth = new URL(p.authorize);
 		const params = {
@@ -283,10 +315,11 @@ export async function loginRoute(request, env, url, parts, deps) {
 				code,
 				code_verifier: st.verifier,
 			});
-			const tr = await fetch(p.token, { method: 'POST', body: form });
+			const tr = await fetch(p.token, { method: 'POST', body: form, headers: { accept: 'application/json' } });
 			const tj = await tr.json().catch(() => ({}));
 			if (!tr.ok || !tj.access_token) throw new Error(`token ${p.name}: ${tr.status} ${JSON.stringify(tj).slice(0, 200)}`);
-			const profile = platform === 'kick' ? await kickProfile(tj.access_token) : await youtubeProfile(tj.access_token);
+			const profile = platform === 'kick' ? await kickProfile(tj.access_token)
+				: platform === 'streamlabs' ? await streamlabsProfile(tj.access_token) : await youtubeProfile(tj.access_token);
 			const session = st.link ? null : await supabaseSession(env, platform, profile);
 			// Kick: iscrizione subito a chat ed eventi del canale (se non va, si riprova quando si apre la chat)
 			if (platform === 'kick') {
@@ -338,6 +371,47 @@ export async function kickRefresh(request, env, deps) {
 	});
 	const r = await fetch(PLATFORMS.kick.token, { method: 'POST', body: form });
 	return new Response(await r.text(), { status: r.status, headers: { 'Content-Type': 'application/json' } });
+}
+
+// Ultime donazioni di Streamlabs (quelle arrivate con OBS chiuso). Il rinnovo del permesso si fa qui: il segreto
+// resta sul server e il codice nuovo si salva nell'account.
+//   GET /v1/streamlabs/donations  ->  { data: [...] }
+export async function streamlabsDonations(env, uid, deps) {
+	const { json, error } = deps;
+	const key = `_secret/${uid}/sl`;
+	const o = await env.FILES.get(key);
+	let link = null;
+	try { link = o ? JSON.parse(await o.text()) : null; } catch (e) {}
+	if (!link || !link.access) return json({ data: [] }); // collegato incollando il codice: niente storico
+	const now = Math.floor(Date.now() / 1000);
+	if (Number(link.exp || 0) < now + 60 && link.refresh && env.STREAMLABS_CLIENT_ID) {
+		const r = await fetch(PLATFORMS.streamlabs.token, {
+			method: 'POST',
+			headers: { accept: 'application/json' },
+			body: new URLSearchParams({
+				grant_type: 'refresh_token',
+				client_id: env.STREAMLABS_CLIENT_ID,
+				client_secret: env.STREAMLABS_CLIENT_SECRET,
+				redirect_uri: 'https://prime-broadcaster-files.killitaly.workers.dev/v1/login/streamlabs/callback',
+				refresh_token: link.refresh,
+			}),
+		});
+		const j = await r.json().catch(() => ({}));
+		if (r.ok && j.access_token) {
+			link = { ...link, access: j.access_token, refresh: j.refresh_token || link.refresh, exp: now + Number(j.expires_in || 3600) };
+			await env.FILES.put(key, JSON.stringify(link));
+		}
+	}
+	const r = await fetch('https://streamlabs.com/api/v2.0/donations?limit=100', {
+		headers: { authorization: `Bearer ${link.access}`, accept: 'application/json', 'x-requested-with': 'XMLHttpRequest' },
+	});
+	const j = await r.json().catch(() => ({}));
+	if (!r.ok) return error(502, 'Streamlabs: ' + r.status);
+	// solo quello che si vede nel feed: niente email di chi dona
+	const data = (Array.isArray(j.data) ? j.data : []).map((d) => ({
+		id: d.donation_id, name: d.name, amount: d.amount, currency: d.currency, message: d.message, at: d.created_at,
+	}));
+	return json({ data });
 }
 
 // Pulizia dei codici d'accesso non usati (dal cron giornaliero)

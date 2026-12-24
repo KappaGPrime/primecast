@@ -5,10 +5,14 @@
 #include <QString>
 #include <QWidget>
 
+class QCheckBox;
+
 namespace multistream {
 void onStreamingStarted();
 void onStreamingStopping();
 QString statusText(); // es. «In diretta anche su: Kick ✓, YouTube ✗ (motivo)»
-// Riquadro «Account collegati» delle Impostazioni (collega, scollega, multistream)
-QWidget *section(QWidget *parent);
+// «Altre piattaforme» nelle Impostazioni (collega, scollega, multistream)
+QWidget *section();
+QCheckBox *alsoHere(const QString &platform, QWidget *parent); // spunta «Manda la diretta anche qui»
+bool obsStreamsElsewhere(const QString &platform);             // OBS manda la diretta a un'altra piattaforma
 } // namespace multistream

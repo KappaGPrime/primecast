@@ -320,7 +320,7 @@ bool obs_module_load(void)
 	missingfiles::install();
 	QObject::connect(&Auth::instance(), &Auth::changed, [] {
 		phone_sources_poke();
-		Feed::instance().syncSeToken(); // collegamento StreamElements uguale su tutti i PC
+		Feed::instance().syncDonations(); // StreamElements e Streamlabs uguali su tutti i PC
 	});
 	// Sentinella: scrive nel log quando l'interfaccia resta bloccata, così si vede chi la blocca
 	{
@@ -340,7 +340,7 @@ bool obs_module_load(void)
 	QTimer::singleShot(3000, [] { Marathon::instance().start(); });
 	QTimer::singleShot(15000, [] { reports::sendPendingCrash(); }); // crash della volta prima: si manda da solo
 	QTimer::singleShot(4000, [] { qint64 t0 = QDateTime::currentMSecsSinceEpoch(); Feed::instance().start(); blog(LOG_INFO, "[prime-broadcaster] avvio Feed %lld ms", (long long)(QDateTime::currentMSecsSinceEpoch() - t0)); });
-	QTimer::singleShot(7000, [] { Feed::instance().syncSeToken(); });
+	QTimer::singleShot(7000, [] { Feed::instance().syncDonations(); });
 	QTimer::singleShot(10000, [] { qint64 t0 = QDateTime::currentMSecsSinceEpoch(); Voice::instance().start(); blog(LOG_INFO, "[prime-broadcaster] avvio Voice %lld ms", (long long)(QDateTime::currentMSecsSinceEpoch() - t0)); }); // il riconoscimento vocale è il più pesante
 
 	auto *main = static_cast<QMainWindow *>(obs_frontend_get_main_window());

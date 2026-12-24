@@ -124,6 +124,7 @@ target_sources(
     src/feed.cpp
     src/feed.hpp
     src/feed_dock.cpp
+    src/donations.cpp
     src/feed_dock.hpp
     src/i18n.cpp src/linked.cpp src/multistream.cpp src/updater.cpp src/chat_dock.cpp
     src/chat_dock.hpp

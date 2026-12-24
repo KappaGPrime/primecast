@@ -10,6 +10,8 @@
 #include <QPainter>
 #include "feed_dock.hpp"
 #include "feed.hpp"
+#include "auth.hpp"
+#include "donations.hpp"
 #include "twitch_web.hpp"
 #include "http.hpp"
 
@@ -364,36 +366,19 @@ void FeedDock::showEvent(QShowEvent *event)
 		dirty = false;
 		rebuild();
 	}
-	// La prima volta: donazioni in euro di StreamElements? (si può rifiutare)
-	// si chiede solo dopo aver caricato le impostazioni e controllato l'account,
-	// e solo se StreamElements non è collegato da nessuna parte
+	// La prima volta: vuoi vedere anche le donazioni? Si chiede solo dopo aver controllato l'account, e solo se
+	// non c'è già un servizio collegato (di solito la domanda è già arrivata subito dopo l'accesso)
 	if (Feed::instance().settings().seAsked)
 		return;
 	auto *t = new QTimer(this);
 	connect(t, &QTimer::timeout, this, [this, t]() {
-		if (!Feed::instance().seSynced)
+		if (!Feed::instance().seSynced || !Auth::instance().loggedIn())
 			return;
 		t->deleteLater();
-		askStreamElements();
+		if (!Feed::instance().settings().seAsked)
+			donations::askAfterLogin(this);
 	});
 	t->start(1000);
-}
-
-void FeedDock::askStreamElements()
-{
-	FeedSettings s = Feed::instance().settings();
-	if (s.seAsked || !s.seToken.isEmpty())
-		return;
-	s.seAsked = true;
-	Feed::instance().setSettings(s);
-	QMessageBox box(this);
-	box.setWindowTitle(L("Feed.Title"));
-	box.setText(L("Feed.SeAsk"));
-	QPushButton *yes = box.addButton(L("Feed.SeConnect"), QMessageBox::AcceptRole);
-	box.addButton(L("Feed.SeNo"), QMessageBox::RejectRole);
-	box.exec();
-	if (box.clickedButton() == yes)
-		openSettings();
 }
 
 void FeedDock::refreshStats()
@@ -521,7 +506,7 @@ void FeedDock::rebuild()
 		auto *right = new QVBoxLayout();
 		right->setSpacing(0);
 		right->addStretch(1);
-		{
+		if (!e.id.startsWith("sl-")) { // gli avvisi di Streamlabs non si possono ripetere da qui
 			auto *replay = new QToolButton(card);
 			replay->setText(QString::fromUtf8("⟳"));
 			replay->setToolTip(L("Feed.Replay"));
@@ -665,138 +650,8 @@ QWidget *FeedDock::settingsPage()
 	phone->setChecked(s.onPhone);
 	form->addRow(QString(), phone);
 
-	// StreamElements: donazioni in euro e avvisi da rimandare
-	auto *seRow = new QHBoxLayout();
-	auto *seState = new QLabel(s.seToken.isEmpty() ? L("Feed.SeOff") : L("Feed.SeOn"), dlg);
-	auto *seButton = new QPushButton(s.seToken.isEmpty() ? L("Feed.SeConnect") : L("Feed.SeDisconnect"), dlg);
-	seRow->addWidget(seState, 1);
-	seRow->addWidget(seButton);
-	form->addRow("StreamElements", seRow);
-	struct Se {
-		QString token;
-		bool fresh = false;
-	};
-	auto se = std::make_shared<Se>();
-	se->token = s.seToken;
-	auto apply = std::make_shared<std::function<void()>>(); // salva tutto (scritto in fondo)
-	// Dopo «Scollega» si esce davvero da StreamElements (e da Twitch nella finestra di OBS), così
-	// «Collega» fa scegliere l'account invece di riprendere da solo quello di prima.
-	se->fresh = se->token.isEmpty();
-	connect(seButton, &QPushButton::clicked, dlg, [dlg, se, seState, seButton, apply]() {
-		if (!se->token.isEmpty()) {
-			se->token.clear();
-			se->fresh = true;
-			(*apply)();
-			seState->setText(L("Feed.SeOff"));
-			seButton->setText(L("Feed.SeConnect"));
-			return;
-		}
-		if (se->fresh)
-			twitchweb::clearCookies({"https://streamelements.com", "https://www.streamelements.com",
-						 "https://api.streamelements.com", "https://www.twitch.tv",
-						 "https://twitch.tv", "https://id.twitch.tv",
-						 "https://passport.twitch.tv", "https://accounts.google.com",
-						 "https://www.youtube.com"});
-		// Si entra in StreamElements come si vuole (Twitch, Google, ...) nella finestra di OBS; poi il
-		// plugin prende da solo il codice di accesso dell'account e lo prova. Niente da copiare.
-		// Uscita da StreamElements nella pagina (il codice di accesso sta nella memoria del sito)
-		static const char *LOGOUT = R"JS((function(){try{
-if(location.hostname.indexOf('streamelements.com')>=0&&!sessionStorage.getItem('pbOut')){
- sessionStorage.setItem('pbOut','1');try{localStorage.clear();}catch(e){}
- document.cookie.split(';').forEach(function(c){var n=c.split('=')[0].trim();
-  document.cookie=n+'=;expires=Thu, 01 Jan 1970 00:00:00 GMT;path=/';
-  document.cookie=n+'=;expires=Thu, 01 Jan 1970 00:00:00 GMT;path=/;domain=.streamelements.com';});
- location.replace('https://streamelements.com/dashboard');window.__pbStop=1;}
-}catch(e){}})();)JS";
-		static const char *SCRIPT = R"JS((function(){try{if(window.__pbStop)return;
-var re=/eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g, found={};
-function scan(s){if(typeof s!=='string')return;var m=s.match(re);if(m)m.forEach(function(x){found[x]=1;});}
-[localStorage,sessionStorage].forEach(function(st){try{for(var i=0;i<st.length;i++)scan(st.getItem(st.key(i)));}catch(e){}});
-scan(document.cookie);
-if(location.hostname.indexOf('streamelements.com')>=0&&location.pathname.indexOf('/dashboard')===0){
- if(location.pathname.indexOf('/account/channels')<0){var n=+(sessionStorage.getItem('pbTries')||0)+1;sessionStorage.setItem('pbTries',n);
-  if(n>3&&!Object.keys(found).length)location.href='https://streamelements.com/dashboard/account/channels';}
- else{if(!window.__pbShown){var b=[].slice.call(document.querySelectorAll('button,a,span,div')).filter(function(x){return /show secrets|mostra/i.test(x.textContent)&&x.children.length<3;})[0];if(b){window.__pbShown=1;b.click();}}
-  scan(document.body?document.body.innerText:'');[].forEach.call(document.querySelectorAll('input,textarea'),function(i){scan(i.value);});}}
-var k=Object.keys(found);if(k.length)document.title='PBTOKEN:'+k.join('|');
-}catch(e){}})();)JS";
-		QString got;
-		QString gotName;
-		QEventLoop loop;
-		QString script = QString::fromUtf8(SCRIPT);
-		if (se->fresh)
-			script = QString::fromUtf8(LOGOUT) + script;
-		QDialog *web = twitchweb::openWithScript(
-			"https://streamelements.com/dashboard", "StreamElements", script,
-			[&got, &gotName](const QString &title) {
-				if (!title.startsWith("PBTOKEN:"))
-					return false;
-				for (const QString &cand : title.mid(8).split('|', Qt::SkipEmptyParts)) {
-					HttpResponse r = http_request(
-						"GET", "https://api.streamelements.com/kappa/v2/channels/me",
-						{{"Authorization", "Bearer " + cand.toStdString()}});
-					if (r.ok()) {
-						got = cand;
-						QJsonObject me =
-							QJsonDocument::fromJson(QByteArray::fromStdString(r.body))
-								.object();
-						gotName = me.value("displayName").toString();
-						if (gotName.isEmpty())
-							gotName = me.value("username").toString();
-						return true;
-					}
-				}
-				return false;
-			},
-			[&loop](bool) { loop.quit(); });
-		QPointer<QWidget> alive(dlg);
-		if (web) {
-			web->setWindowModality(Qt::ApplicationModal);
-			web->show();
-			loop.exec();
-		}
-		if (!alive)
-			return; // la finestra è stata chiusa intanto
-		if (got.isEmpty()) {
-			// Riserva: incollare il codice a mano
-			if (QMessageBox::question(dlg, "StreamElements", L("Feed.SeAutoFailed")) != QMessageBox::Yes)
-				return;
-			twitchweb::open("https://streamelements.com/dashboard/account/channels", "StreamElements",
-					QString());
-			bool ok = false;
-			QString t = QInputDialog::getText(dlg, "StreamElements", L("Feed.SePaste"),
-							  QLineEdit::Password, QString(), &ok)
-					    .trimmed();
-			twitchweb::close();
-			if (ok && t.count('.') == 2)
-				got = t;
-			else if (ok)
-				QMessageBox::warning(dlg, "StreamElements", L("Feed.SeBadToken"));
-		}
-		if (!got.isEmpty() && !gotName.isEmpty()) {
-			// Si mostra l'account trovato: se non è quello giusto si ricomincia scegliendone un altro
-			QMessageBox box(dlg);
-			box.setWindowTitle("StreamElements");
-			box.setText(L("Feed.SeConfirm").arg(gotName));
-			QPushButton *yes = box.addButton(L("Feed.SeUseThis"), QMessageBox::AcceptRole);
-			box.addButton(L("Feed.SeOther"), QMessageBox::RejectRole);
-			box.exec();
-			if (box.clickedButton() != yes) {
-				se->fresh = true;
-				QTimer::singleShot(0, seButton, &QPushButton::click);
-				return;
-			}
-		}
-		if (!got.isEmpty()) {
-			se->fresh = false;
-			se->token = got;
-			(*apply)();
-			seState->setText(L("Feed.SeOn"));
-			seButton->setText(L("Feed.SeDisconnect"));
-		}
-	});
-
-	*apply = [types, minBits, minRaid, minTip, highlight, bots, group, head, count, phone, se]() {
+	auto apply = std::make_shared<std::function<void()>>(); // salva tutto
+	*apply = [types, minBits, minRaid, minTip, highlight, bots, group, head, count, phone]() {
 		FeedSettings n = Feed::instance().settings();
 		n.hidden.clear();
 		for (const auto &p : types)
@@ -811,7 +666,6 @@ var k=Object.keys(found);if(k.length)document.title='PBTOKEN:'+k.join('|');
 		n.showHeader = head->isChecked();
 		n.showCounters = count->isChecked();
 		n.onPhone = phone->isChecked();
-		n.seToken = se->token;
 		Feed::instance().setSettings(n);
 	};
 	auto now = [apply]() { (*apply)(); };

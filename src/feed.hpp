@@ -8,9 +8,10 @@
 #include <QString>
 #include <QStringList>
 
+#include <functional>
 #include <vector>
 
-// Feed attività: follow, sub, regali, bit, raid (Twitch) e donazioni (StreamElements, se collegato).
+// Feed attività: follow, sub, regali, bit, raid (Twitch) e donazioni (StreamElements o Streamlabs, se collegati).
 // Tiene gli ultimi 7 giorni, i contatori della sessione e gli spettatori; lo mostrano il pannello in
 // OBS e la regia sul telefono.
 struct FeedEvent {
@@ -45,7 +46,11 @@ struct FeedSettings {
 	bool showCounters = true;
 	bool onPhone = true;
 	QString seToken; // JWT di StreamElements (salvato cifrato)
-	bool seAsked = false;
+	QString seName;  // nome dell'account StreamElements collegato
+	QString slToken; // Streamlabs: «Socket API token» (salvato cifrato)
+	QString slName;  // nome dell'account Streamlabs collegato (può mancare)
+	bool seAsked = false; // la domanda sulle donazioni è già stata fatta su questo PC
+	QString noTips;       // account che ha detto «Non ricevo donazioni»
 	double zoom = 1.0; // ingrandimento del pannello
 };
 
@@ -66,7 +71,9 @@ public:
 
 	FeedSettings settings() const { return cfg; }
 	void setSettings(const FeedSettings &s, bool share = true);
-	void syncSeToken(); // prende/salva il collegamento a StreamElements nell'account
+	// Prende/salva nell'account i collegamenti a StreamElements e Streamlabs. done(true) quando si sa cosa c'è
+	void syncDonations(std::function<void(bool ok)> done = {});
+	void linkStreamlabs(const QJsonObject &link); // { socket, name, access, refresh, exp }; vuoto = scollega
 	// Cambiato account: via gli eventi e il collegamento StreamElements di quello vecchio, si carica il nuovo
 	void checkOwner();
 	void toggleType(const QString &type);
@@ -92,6 +99,9 @@ public:
 	void add(FeedEvent e);
 	void setStatus(const QString &s);
 	bool seOnline = false;
+	// Accesso rifiutato (scaduto o tolto): il pannello Stato mostra «Rientra»
+	bool seExpired = false;
+	bool slExpired = false;
 	QString owner; // account (Prime Broadcaster) a cui appartengono eventi e StreamElements salvati
 
 signals:

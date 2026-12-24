@@ -26,6 +26,7 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QTimer>
+#include <QUrl>
 
 #include <algorithm>
 #include <atomic>
@@ -132,12 +133,15 @@ struct Worker {
 	bool stop = false;
 	std::thread eventsub;
 	std::thread se;
+	std::thread sl;
 	std::thread stats;
 	pbws::WebSocket *subWs = nullptr;
 	pbws::WebSocket *seWs = nullptr;
+	pbws::WebSocket *slWs = nullptr;
 	std::atomic<bool> seWanted{false};
 	std::atomic<bool> esActive{false}; // EventSub di Twitch attivo: follow/sub/bit/raid arrivano da lì
 	QString seToken;
+	QString slToken;
 };
 
 Worker *w = nullptr;
@@ -177,6 +181,9 @@ void Feed::load()
 		cfg.showCounters = s.value("showCounters").toBool(true);
 		cfg.onPhone = s.value("onPhone").toBool(true);
 		cfg.seAsked = s.value("seAsked").toBool(false);
+		cfg.noTips = s.value("noTips").toString();
+		cfg.seName = s.value("seName").toString();
+		cfg.slName = s.value("slName").toString();
 		cfg.zoom = s.value("zoom").toDouble(1.0);
 		owner = o.value("owner").toString();
 		qint64 limit = now() - 30 * 24 * 3600;
@@ -206,6 +213,9 @@ void Feed::load()
 	QFile t(configFile("se.dat"));
 	if (t.open(QIODevice::ReadOnly))
 		cfg.seToken = QString::fromUtf8(unprotect(t.readAll()));
+	QFile t2(configFile("sl.dat"));
+	if (t2.open(QIODevice::ReadOnly))
+		cfg.slToken = QString::fromUtf8(unprotect(t2.readAll()));
 }
 
 void Feed::save()
@@ -223,6 +233,9 @@ void Feed::save()
 	s["showCounters"] = cfg.showCounters;
 	s["onPhone"] = cfg.onPhone;
 	s["seAsked"] = cfg.seAsked;
+	s["noTips"] = cfg.noTips;
+	s["seName"] = cfg.seName;
+	s["slName"] = cfg.slName;
 	s["zoom"] = cfg.zoom;
 	QJsonArray arr;
 	for (const FeedEvent &e : list) {
@@ -251,25 +264,37 @@ void Feed::save()
 		QFile::remove(configFile("se.dat"));
 	else
 		pbSaveFile(configFile("se.dat"), protect(cfg.seToken.toUtf8()));
+	if (cfg.slToken.isEmpty())
+		QFile::remove(configFile("sl.dat"));
+	else
+		pbSaveFile(configFile("sl.dat"), protect(cfg.slToken.toUtf8()));
 }
 
-// Il collegamento a StreamElements è salvato anche nell'account (server nostro), così su ogni PC
-// basta entrare con Twitch e il feed funziona senza ricollegare niente.
-static void pushSeToken(const QString &value)
+// I collegamenti a StreamElements («se») e Streamlabs («sl») sono salvati anche nell'account (server nostro),
+// così su ogni PC basta entrare con Prime Broadcaster e il feed funziona senza ricollegare niente.
+static void pushSecret(const char *which, const QString &value)
 {
-	std::thread([value]() {
+	std::string name = which;
+	std::thread([name, value]() {
 		QString err;
 		QString token = Auth::instance().accessToken(err);
 		if (token.isEmpty())
 			return;
 		HttpHeaders h = {{"Authorization", "Bearer " + token.toStdString()}, {"Content-Type", "application/json"}};
-		std::string url = std::string(PRIMECAST_FILES_URL) + "/v1/secret/se";
-		if (value.isEmpty())
-			http_request("DELETE", url, h);
-		else
-			http_request("PUT", url, h,
-				     QJsonDocument(QJsonObject{{"value", value}}).toJson(QJsonDocument::Compact).toStdString());
+		std::string url = std::string(PRIMECAST_FILES_URL) + "/v1/secret/" + name;
+		HttpResponse r = value.isEmpty()
+					 ? http_request("DELETE", url, h)
+					 : http_request("PUT", url, h,
+							QJsonDocument(QJsonObject{{"value", value}}).toJson(QJsonDocument::Compact).toStdString());
+		if (!r.ok())
+			obs_log(LOG_WARNING, "feed: collegamento %s non salvato nell'account (%d)", name.c_str(), r.status);
 	}).detach();
+}
+
+// Quello che si salva nell'account per Streamlabs quando c'è solo il codice (incollato a mano)
+static QString streamlabsSecret(const FeedSettings &s)
+{
+	return QString::fromUtf8(QJsonDocument(QJsonObject{{"socket", s.slToken}, {"name", s.slName}}).toJson(QJsonDocument::Compact));
 }
 
 void Feed::checkOwner()
@@ -286,7 +311,10 @@ void Feed::checkOwner()
 	obs_log(LOG_INFO, "feed: cambiato account, tolgo gli eventi e StreamElements dell'account di prima");
 	list.clear();
 	FeedSettings s = cfg;
-	s.seToken.clear(); // quello giusto (se c'è) arriva dall'account nuovo con syncSeToken
+	s.seToken.clear(); // quelli giusti (se ci sono) arrivano dall'account nuovo con syncDonations
+	s.seName.clear();
+	s.slToken.clear();
+	s.slName.clear();
 	setSettings(s, false);
 	if (w) {
 		std::lock_guard<std::mutex> lock(w->mutex);
@@ -297,21 +325,30 @@ void Feed::checkOwner()
 	reloadHistory();
 }
 
-void Feed::syncSeToken()
+void Feed::syncDonations(std::function<void(bool)> done)
 {
 	checkOwner();
-	std::thread([this]() {
+	std::thread([this, done]() {
 		QString err;
 		QString token = Auth::instance().accessToken(err);
-		HttpResponse r;
-		if (!token.isEmpty())
-			r = http_request("GET", std::string(PRIMECAST_FILES_URL) + "/v1/secret/se",
-					 {{"Authorization", "Bearer " + token.toStdString()}});
+		HttpResponse r, r2;
+		HttpHeaders h{{"Authorization", "Bearer " + token.toStdString()}};
+		if (!token.isEmpty()) {
+			r = http_request("GET", std::string(PRIMECAST_FILES_URL) + "/v1/secret/se", h);
+			r2 = http_request("GET", std::string(PRIMECAST_FILES_URL) + "/v1/secret/sl", h);
+		}
 		if (token.isEmpty() || !r.ok()) {
-			QMetaObject::invokeMethod(this, [this]() { seSynced = true; });
+			QMetaObject::invokeMethod(this, [this, done]() {
+				seSynced = true;
+				if (done)
+					done(false);
+			});
 			return;
 		}
-		QString remote = QJsonDocument::fromJson(QByteArray::fromStdString(r.body)).object().value("value").toString();
+		auto valueOf = [](const HttpResponse &x) {
+			return QJsonDocument::fromJson(QByteArray::fromStdString(x.body)).object().value("value").toString();
+		};
+		QString remote = valueOf(r);
 		// StreamElements salvato nell'account ma di un altro canale (prima un errore lo copiava dall'account
 		// usato prima su questo PC): si toglie, così non arrivano gli eventi di un altro canale
 		QString twitchId = Twitch::instance().broadcasterId();
@@ -321,42 +358,71 @@ void Feed::syncSeToken()
 			QString provider = QJsonDocument::fromJson(QByteArray::fromStdString(me.body)).object().value("providerId").toString();
 			if (me.ok() && !provider.isEmpty() && provider != twitchId) {
 				obs_log(LOG_INFO, "feed: StreamElements salvato nell'account è di un altro canale, lo tolgo");
-				pushSeToken("");
+				pushSecret("se", "");
 				remote.clear();
 			}
 		}
-		QMetaObject::invokeMethod(this, [this, remote]() {
+		bool slKnown = r2.ok();
+		QJsonObject sl = QJsonDocument::fromJson(valueOf(r2).toUtf8()).object();
+		QMetaObject::invokeMethod(this, [this, remote, slKnown, sl, done]() {
 			seSynced = true;
-			if (remote.isEmpty()) {
-				// c'era solo su questo PC: lo salvo anche nell'account (solo se è di questo account)
-				if (!cfg.seToken.isEmpty() && owner == Auth::instance().userId())
-					pushSeToken(cfg.seToken);
-				return;
-			}
-			if (remote == cfg.seToken)
-				return;
 			FeedSettings s = cfg;
-			s.seToken = remote;
-			setSettings(s, false);
-			reloadHistory();
+			bool mine = owner == Auth::instance().userId();
+			// c'era solo su questo PC: lo salvo anche nell'account (solo se è di questo account)
+			if (!remote.isEmpty())
+				s.seToken = remote;
+			else if (!cfg.seToken.isEmpty() && mine)
+				pushSecret("se", cfg.seToken);
+			QString socket = sl.value("socket").toString();
+			if (!socket.isEmpty()) {
+				s.slToken = socket;
+				s.slName = sl.value("name").toString();
+			} else if (slKnown && !cfg.slToken.isEmpty() && mine) {
+				pushSecret("sl", streamlabsSecret(cfg));
+			}
+			if (s.seToken != cfg.seToken || s.slToken != cfg.slToken || s.slName != cfg.slName) {
+				setSettings(s, false);
+				reloadHistory();
+			}
+			if (done)
+				done(true);
 		});
 	}).detach();
+}
+
+void Feed::linkStreamlabs(const QJsonObject &link)
+{
+	FeedSettings s = cfg;
+	s.slToken = link.value("socket").toString();
+	s.slName = link.value("name").toString();
+	pushSecret("sl", s.slToken.isEmpty() ? QString() : QString::fromUtf8(QJsonDocument(link).toJson(QJsonDocument::Compact)));
+	setSettings(s, false);
+	if (!s.slToken.isEmpty() && !link.value("access").toString().isEmpty())
+		QTimer::singleShot(4000, this, [this]() { reloadHistory(); }); // prima si salva nell'account, poi lo storico
 }
 
 void Feed::setSettings(const FeedSettings &s, bool share)
 {
 	bool seChanged = s.seToken != cfg.seToken;
+	bool slChanged = s.slToken != cfg.slToken;
 	if (seChanged && share)
-		pushSeToken(s.seToken);
+		pushSecret("se", s.seToken);
 	cfg = s;
+	if (seChanged)
+		seExpired = false;
+	if (slChanged)
+		slExpired = false;
 	save();
-	if (seChanged && w) {
+	if ((seChanged || slChanged) && w) {
 		std::lock_guard<std::mutex> lock(w->mutex);
 		w->seToken = cfg.seToken;
+		w->slToken = cfg.slToken;
 		w->seWanted = !cfg.seToken.isEmpty();
-		if (w->seWs)
+		if (seChanged && w->seWs)
 			w->seWs->abort();
-		if (w->subWs) // con StreamElements gli eventi arrivano da lì (e si possono rimandare)
+		if (slChanged && w->slWs)
+			w->slWs->abort();
+		if (seChanged && w->subWs) // con StreamElements gli eventi arrivano da lì (e si possono rimandare)
 			w->subWs->abort();
 	}
 	emit changed();
@@ -931,6 +997,7 @@ static void streamElementsLoop()
 								.constData());
 						QMetaObject::invokeMethod(&feed, [&feed]() {
 							feed.seOnline = true;
+							feed.seExpired = false;
 							feed.setStatus(QString());
 						});
 						// Storico: le attività degli ultimi 30 giorni (così il feed non parte vuoto)
@@ -968,6 +1035,7 @@ static void streamElementsLoop()
 					} else if (name == "unauthorized") {
 						QMetaObject::invokeMethod(&feed, [&feed]() {
 							feed.seOnline = false;
+							feed.seExpired = !feed.settings().seToken.isEmpty();
 							feed.setStatus(L("Feed.SeBadToken"));
 						});
 						break;
@@ -1000,6 +1068,174 @@ static void streamElementsLoop()
 			break;
 		backoff = std::min(backoff * 2, 60);
 	}
+}
+
+// --- Streamlabs (socket.io): solo le donazioni, il resto arriva da Twitch ---------------------------------
+
+static FeedEvent fromStreamlabs(const QJsonObject &d, qint64 time)
+{
+	FeedEvent e;
+	auto text = [&](const char *k) { return d.value(k).toVariant().toString(); };
+	e.type = "tip";
+	e.id = "sl-" + (text("id").isEmpty() ? text("_id") : text("id"));
+	e.time = time;
+	e.name = text("from").isEmpty() ? text("name") : text("from");
+	if (e.name.isEmpty())
+		e.name = TR("Anonimo");
+	e.login = e.name.toLower();
+	e.msg = decodeHtml(text("message"));
+	e.value = text("amount").replace(',', '.').toDouble();
+	e.currency = text("currency").isEmpty() ? QString("EUR") : text("currency").toUpper();
+	e.what = QLocale(QLocale::Italian)
+			 .toCurrencyString(e.value, e.currency == "EUR" ? QString::fromUtf8("€") : e.currency);
+	return e;
+}
+
+static void streamlabsLoop()
+{
+	Feed &feed = Feed::instance();
+	int backoff = 3;
+	int refused = 0; // collegamenti chiusi subito, uno dopo l'altro
+	QString last;
+	while (!w->stop) {
+		QString token;
+		{
+			std::lock_guard<std::mutex> lock(w->mutex);
+			token = w->slToken;
+		}
+		if (token != last) {
+			last = token;
+			refused = 0;
+			backoff = 3;
+		}
+		if (token.isEmpty()) {
+			if (waitStop(5))
+				break;
+			continue;
+		}
+		pbws::WebSocket ws;
+		{
+			std::lock_guard<std::mutex> lock(w->mutex);
+			if (w->stop)
+				break;
+			w->slWs = &ws;
+		}
+		std::string err;
+		std::atomic<bool> alive{true};
+		std::thread pinger;
+		bool denied = false, good = false;
+		const qint64 t0 = now();
+		if (ws.open("wss://sockets.streamlabs.com/socket.io/?token=" +
+				    QUrl::toPercentEncoding(token).toStdString() + "&EIO=3&transport=websocket",
+			    "", err)) {
+			pinger = std::thread([&]() {
+				while (alive && !w->stop) {
+					for (int i = 0; i < 20 && alive && !w->stop; i++)
+						std::this_thread::sleep_for(std::chrono::seconds(1));
+					if (alive && !ws.send("2"))
+						break;
+				}
+			});
+			std::string raw;
+			while (ws.receive(raw)) {
+				QString t = QString::fromStdString(raw);
+				if (t.startsWith("44")) { // errore di accesso di socket.io
+					denied = true;
+					break;
+				}
+				if (t.startsWith("40"))
+					obs_log(LOG_INFO, "feed: Streamlabs collegato");
+				if (!good && (t.startsWith("3") || t.startsWith("42"))) { // risponde: l'accesso è buono
+					good = true;
+					backoff = 3;
+					refused = 0;
+					QMetaObject::invokeMethod(&feed, [&feed]() {
+						if (feed.slExpired) {
+							feed.slExpired = false;
+							emit feed.changed();
+						}
+					});
+				}
+				if (!t.startsWith("42"))
+					continue;
+				QJsonArray arr = QJsonDocument::fromJson(t.mid(2).toUtf8()).array();
+				QJsonObject ev = arr.at(1).toObject();
+				if (arr.at(0).toString() != "event" || ev.value("type").toString() != "donation")
+					continue;
+				QJsonArray items = ev.value("message").toArray();
+				if (ev.value("message").isObject())
+					items.append(ev.value("message"));
+				for (const QJsonValue &v : items) {
+					FeedEvent e = fromStreamlabs(v.toObject(), now());
+					obs_log(LOG_INFO, "feed: donazione da %s (Streamlabs)", e.name.toUtf8().constData());
+					QMetaObject::invokeMethod(&feed, [&feed, e]() { feed.add(e); });
+				}
+			}
+		} else if (err == "risposta 400" || err == "risposta 401" || err == "risposta 403") {
+			denied = true;
+		}
+		alive = false;
+		if (pinger.joinable())
+			pinger.join();
+		bool same;
+		{
+			std::lock_guard<std::mutex> lock(w->mutex);
+			w->slWs = nullptr;
+			same = w->slToken == token;
+		}
+		ws.close();
+		if (!err.empty())
+			obs_log(LOG_WARNING, "feed: Streamlabs non si collega (%s)", err.c_str());
+		// Aperto e richiuso subito più volte di seguito: il codice non vale più
+		if (!denied && err.empty() && !good && same && now() - t0 < 10 && ++refused >= 3)
+			denied = true;
+		if (denied && same)
+			QMetaObject::invokeMethod(&feed, [&feed]() {
+				if (!feed.slExpired && !feed.settings().slToken.isEmpty()) {
+					feed.slExpired = true;
+					emit feed.changed();
+				}
+			});
+		if (waitStop(denied ? 60 : backoff))
+			break;
+		backoff = std::min(backoff * 2, 60);
+	}
+}
+
+// Donazioni arrivate con OBS chiuso: le chiede il nostro server a Streamlabs (solo se collegato col suo accesso)
+static void streamlabsHistory(const QString &socket)
+{
+	if (socket.isEmpty())
+		return;
+	QString err;
+	QString token = Auth::instance().accessToken(err);
+	if (token.isEmpty())
+		return;
+	HttpResponse r = http_request("GET", std::string(PRIMECAST_FILES_URL) + "/v1/streamlabs/donations",
+				      {{"Authorization", "Bearer " + token.toStdString()}});
+	std::vector<FeedEvent> past;
+	const qint64 limit = now() - 30 * 24 * 3600;
+	for (const QJsonValue &v : QJsonDocument::fromJson(QByteArray::fromStdString(r.body)).object().value("data").toArray()) {
+		QJsonObject d = v.toObject();
+		qint64 at = d.value("at").toVariant().toLongLong(); // secondi
+		if (at <= 0)
+			at = parseTime(d.value("at").toString());
+		if (at >= limit)
+			past.push_back(fromStreamlabs(d, at));
+	}
+	obs_log(LOG_INFO, "feed: storico Streamlabs %d donazioni (%d)", (int)past.size(), r.status);
+	Feed &f = Feed::instance();
+	QMetaObject::invokeMethod(&f, [&f, past]() {
+		for (const FeedEvent &e : past) {
+			// la stessa donazione può essere già arrivata dal vivo con un altro numero
+			bool known = false;
+			for (const FeedEvent &x : f.events())
+				known = known || (x.type == "tip" && x.id.startsWith("sl-") && x.login == e.login &&
+						  std::abs(x.value - e.value) < 0.005 && std::llabs(x.time - e.time) < 120);
+			if (!known)
+				f.add(e);
+		}
+	});
 }
 
 void Feed::replay(const FeedEvent &e)
@@ -1140,9 +1376,28 @@ static void seHistory(const QString &token)
 	HttpHeaders h{{"Authorization", "Bearer " + token.toStdString()}};
 	HttpResponse me = http_request("GET", "https://api.streamelements.com/kappa/v2/channels/me", h);
 	QString channel = QJsonDocument::fromJson(QByteArray::fromStdString(me.body)).object().value("_id").toString();
+	Feed &feed = Feed::instance();
 	if (channel.isEmpty()) {
 		obs_log(LOG_WARNING, "feed: StreamElements non risponde (%d)", me.status);
+		if (me.status == 401 || me.status == 403)
+			QMetaObject::invokeMethod(&feed, [&feed, token]() {
+				if (feed.settings().seToken == token) {
+					feed.seExpired = true;
+					emit feed.changed();
+				}
+			});
 		return;
+	}
+	{
+		QJsonObject mo = QJsonDocument::fromJson(QByteArray::fromStdString(me.body)).object();
+		QString shown = mo.value("displayName").toString(mo.value("username").toString());
+		QMetaObject::invokeMethod(&feed, [&feed, token, shown]() {
+			FeedSettings s = feed.settings();
+			if (s.seToken != token || s.seName == shown)
+				return;
+			s.seName = shown;
+			feed.setSettings(s, false);
+		});
 	}
 	QString after = QDateTime::currentDateTimeUtc().addDays(-30).toString(Qt::ISODateWithMs);
 	QString before = QDateTime::currentDateTimeUtc().addSecs(60).toString(Qt::ISODateWithMs);
@@ -1222,7 +1477,7 @@ void Feed::reloadHistory()
 {
 	if (loading > 0)
 		return;
-	loading = 2; // due caricamenti in parallelo: follow da Twitch e storico di StreamElements
+	loading = 3; // in parallelo: follow da Twitch, storico di StreamElements e donazioni di Streamlabs
 	emit loadingChanged(true);
 	auto done = [this]() {
 		QMetaObject::invokeMethod(this, [this]() {
@@ -1237,6 +1492,8 @@ void Feed::reloadHistory()
 	std::thread([done]() { followHistory(); done(); }).detach();
 	QString t = cfg.seToken;
 	std::thread([t, done]() { seHistory(t); done(); }).detach();
+	QString sl = cfg.slToken;
+	std::thread([sl, done]() { streamlabsHistory(sl); done(); }).detach();
 }
 
 void Feed::start()
@@ -1248,12 +1505,16 @@ void Feed::start()
 	{
 		QString t = cfg.seToken;
 		std::thread([t]() { seHistory(t); }).detach();
+		QString sl = cfg.slToken;
+		std::thread([sl]() { streamlabsHistory(sl); }).detach();
 	}
 	w = new Worker();
 	w->seToken = cfg.seToken;
+	w->slToken = cfg.slToken;
 	w->seWanted = !cfg.seToken.isEmpty();
 	w->eventsub = std::thread(eventSubLoop);
 	w->se = std::thread(streamElementsLoop);
+	w->sl = std::thread(streamlabsLoop);
 	w->stats = std::thread(statsLoop);
 	connect(&Twitch::instance(), &Twitch::changed, this, [this]() {
 		checkOwner();
@@ -1279,9 +1540,11 @@ void Feed::shutdown()
 			w->subWs->abort();
 		if (w->seWs)
 			w->seWs->abort();
+		if (w->slWs)
+			w->slWs->abort();
 	}
 	w->cv.notify_all();
-	for (std::thread *t : {&w->eventsub, &w->se, &w->stats})
+	for (std::thread *t : {&w->eventsub, &w->se, &w->sl, &w->stats})
 		if (t->joinable())
 			t->join();
 	delete w;
