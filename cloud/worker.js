@@ -1,5 +1,5 @@
 import { CHAT_HTML } from './chat.js';
-import { PRIVACY_HTML, DELETE_HTML, TERMS_HTML } from './privacy.js';
+import { HOME_HTML, PRIVACY_HTML, DELETE_HTML, TERMS_HTML } from './privacy.js';
 import { YT_PLAYER_HTML } from './yt_player.js';
 import { loginRoute, kickRefresh, cleanLogins, streamlabsDonations } from './login.js';
 import { kickRoute, KickRoom } from './kick.js';
@@ -406,6 +406,9 @@ export default {
 		const env = { ...DEFAULTS, ...rawEnv };
 		const url = new URL(request.url);
 		const parts = url.pathname.split('/').filter(Boolean); // v1, files|uploads|usage|regia, ...
+		// Pagina iniziale pubblica: cos'è l'app (la chiede Google per l'accesso con YouTube e Drive)
+		if (!parts.length && (request.method === 'GET' || request.method === 'HEAD'))
+			return new Response(HOME_HTML, { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
 		// Regia dal browser (pagina, icone e manifest per installarla)
 		if (parts[0] === 'regia' && request.method === 'GET') return regiaWeb(url, env);
 		// Lampo e bip sul telefono, da tenere davanti alla webcam (sincronia audio-video di OBS)

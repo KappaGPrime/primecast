@@ -14,6 +14,42 @@ p,li{color:#c9c9d6}small{color:#8a8d9a}a{color:#ffc83d}ul{padding-left:20px}
 .box{background:#15151c;border:1px solid #26262f;border-radius:14px;padding:14px 18px;margin-top:16px}
 </style>`;
 
+// Pagina iniziale (/): la chiede Google per l'accesso con YouTube e Drive (cos'è l'app e perché servono i dati)
+export const HOME_HTML = `<!doctype html>
+<html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Prime Broadcaster</title>
+<meta name="description" content="App per Android e plugin per OBS Studio per chi fa dirette su Twitch, Kick e YouTube.">
+${STYLE}
+</head><body><main>
+<h1>Prime Broadcaster</h1>
+<small>App per Android e plugin per OBS Studio · in fase di test</small>
+
+<p>Prime Broadcaster aiuta chi fa dirette su Twitch, Kick e YouTube: si va in diretta dal telefono, si comanda OBS a distanza e si tengono insieme chat, attività del canale e donazioni.</p>
+
+<h2>Cosa fa</h2>
+<ul>
+<li><b>Diretta dal telefono</b> con fotocamera o schermo, chat e avvisi.</li>
+<li><b>Regia:</b> cambi scene, fonti e audio di OBS dal telefono o dal browser, anche con le persone che scegli tu.</li>
+<li><b>Telefono e PC insieme:</b> usi la fotocamera del telefono in OBS e passi la diretta dall’uno all’altro.</li>
+<li><b>Chat e attività</b> del canale in un pannello dentro OBS.</li>
+<li><b>Copia delle scene e registrazioni</b> sul tuo spazio cloud, se lo colleghi.</li>
+</ul>
+
+<h2>Perché chiediamo l’accesso a Google</h2>
+<p>Solo se scegli tu di entrare con YouTube o di collegare Google Drive o YouTube:</p>
+<ul>
+<li><b>YouTube:</b> per creare e gestire la tua diretta, leggere e scrivere nella sua chat e, se lo chiedi, caricare le tue registrazioni sul tuo canale.</li>
+<li><b>Google Drive:</b> per salvare scene e registrazioni nel tuo Drive. Vediamo solo i file creati da Prime Broadcaster, non gli altri.</li>
+</ul>
+<p>Non vendiamo i dati e non li usiamo per la pubblicità. Puoi togliere l’accesso quando vuoi dal tuo <a href="https://myaccount.google.com/permissions">account Google</a>.</p>
+
+<div class="box"><a href="/v1/privacy">Informativa sulla privacy</a> · <a href="/v1/termini">Termini di servizio</a> · <a href="/v1/elimina-account">Eliminare l’account</a><br>Assistenza: ${contact}</div>
+
+<h2 lang="en">In English</h2>
+<p lang="en">Prime Broadcaster is an Android app and an OBS Studio plugin for people who stream on Twitch, Kick and YouTube. It lets you go live from your phone, control OBS remotely, and see chat and channel activity in one place.</p>
+<p lang="en">Google access is optional. With your permission we use YouTube to create and manage your live broadcast, read and write its chat, and upload your recordings when you ask. We use Google Drive only to store the scenes and recordings created by Prime Broadcaster; we cannot see your other files. We do not sell data or use it for advertising.</p>
+</main></body></html>`;
+
 export const PRIVACY_HTML = `<!doctype html>
 <html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Prime Broadcaster · Informativa sulla privacy</title>
