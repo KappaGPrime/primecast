@@ -14,5 +14,7 @@ QString statusText(); // es. «In diretta anche su: Kick ✓, YouTube ✗ (motiv
 // «Altre piattaforme» nelle Impostazioni (collega, scollega, multistream)
 QWidget *section();
 QCheckBox *alsoHere(const QString &platform, QWidget *parent); // spunta «Manda la diretta anche qui»
+QString mainLabel();       // nome della piattaforma a cui OBS manda la diretta (vuoto se non si capisce)
+bool obsStreamsToTikTok(); // OBS è già impostato direttamente su TikTok
 bool obsStreamsElsewhere(const QString &platform);             // OBS manda la diretta a un'altra piattaforma
 } // namespace multistream

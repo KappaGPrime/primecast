@@ -5,6 +5,7 @@
 #include "http.hpp"
 #include "linked.hpp"
 #include "settings_window.hpp"
+#include "tiktok.hpp"
 #include "twitch.hpp"
 
 #include <obs-frontend-api.h>
@@ -301,6 +302,19 @@ QString statusText()
 	return QString::fromUtf8("Multistream: ") + parts.join(" · ");
 }
 
+QString mainLabel()
+{
+	QString m = mainTarget();
+	return m.isEmpty() ? QString() : label(m);
+}
+
+bool obsStreamsToTikTok()
+{
+	obs_service_t *svc = obs_frontend_get_streaming_service();
+	const char *u = svc ? obs_service_get_connect_info(svc, OBS_SERVICE_CONNECT_INFO_SERVER_URL) : nullptr;
+	return u && QString::fromUtf8(u).contains("tiktok", Qt::CaseInsensitive);
+}
+
 QCheckBox *alsoHere(const QString &p, QWidget *parent)
 {
 	auto *c = new QCheckBox(TR("Manda la diretta anche qui"), parent);
@@ -351,6 +365,7 @@ QWidget *section()
 		v->addWidget(card.frame);
 		rows->push_back({p, card, multi});
 	}
+	v->addWidget(tiktok::row());
 	auto *status = settingswin::text(QString());
 	v->addWidget(status);
 	v->addWidget(settingswin::text(TR("La diretta parte sempre dall’account messo in OBS, in Impostazioni › Dirette.")));

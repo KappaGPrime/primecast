@@ -88,6 +88,11 @@ void open(QWidget *parent)
 		  "login. Il pannello «Chat unificata» mostra le loro chat insieme (con i filtri per piattaforma) e ci scrivi "
 		  "su una o su tutte. Con «Manda la diretta anche qui», quando avvii la diretta in OBS parte anche su quelle "
 		  "piattaforme, con la stessa codifica (al PC non pesa di più, serve solo più connessione in uscita).");
+	html += s("TikTok",
+		  "In Impostazioni → «Account e piattaforme» premi «Imposta» accanto a TikTok. Quando avvii la diretta il plugin ti "
+		  "chiede se vuoi andare anche lì: apri TikTok, copia l'URL del server e la chiave e incollali. TikTok riceve la stessa "
+		  "immagine di OBS. Serve un account abilitato da TikTok alle live da PC con la chiave, e i codici cambiano a ogni live "
+		  "(il plugin non li salva). Puoi chiudere solo TikTok e lasciare accese le altre.");
 	html += s("Assistente",
 		  "Gli scrivi il problema (es. «la webcam è nera») e lui controlla il tuo OBS e ti dice come risolvere, o lo "
 		  "sistema da solo. Usa Claude con una chiave API (si collega dal tasto «Chiave»).");
