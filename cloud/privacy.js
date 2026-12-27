@@ -3,7 +3,7 @@
 // Va tenuta allineata a quello che app, plugin, cloud e VPS fanno davvero.
 const SUPPORT_EMAIL = 'primebroadcaster.app@gmail.com';
 const OWNER = 'Andrea D’Alcamo';
-const UPDATED = '25 dicembre 2026';
+const UPDATED = '27 dicembre 2026';
 
 const contact = `<a href="mailto:${SUPPORT_EMAIL}">${SUPPORT_EMAIL}</a>`;
 const STYLE = `<style>
@@ -90,7 +90,7 @@ ${STYLE}
 </ul>
 
 <h2>Con chi condividiamo i dati</h2>
-<p>Con nessuno a scopo commerciale. Ci aiutano a far funzionare il servizio questi fornitori, che trattano i dati per nostro conto: Supabase (account e dati di collegamento), Cloudflare (server, ponte e spazio file), GameHosting (server delle dirette IRL e dei passaggi). Le piattaforme che scegli tu (Twitch, Kick, YouTube/Google) e i servizi che colleghi (Google Drive, Dropbox, StreamElements, Streamlabs, Anthropic) ricevono i dati necessari secondo le loro informative. Alcuni fornitori possono trattare i dati anche fuori dall’Unione Europea, con le garanzie previste dal GDPR (clausole contrattuali standard).</p>
+<p>Con nessuno a scopo commerciale. Ci aiutano a far funzionare il servizio questi fornitori, che trattano i dati per nostro conto: Supabase (account e dati di collegamento), Cloudflare (server, ponte e spazio file), Servereasy S.r.l., con il marchio GameHosting (server delle dirette IRL e dei passaggi). Le piattaforme che scegli tu (Twitch, Kick, YouTube/Google) e i servizi che colleghi (Google Drive, Dropbox, StreamElements, Streamlabs, Anthropic) ricevono i dati necessari secondo le loro informative. Alcuni fornitori possono trattare i dati anche fuori dall’Unione Europea, con le garanzie previste dal GDPR (clausole contrattuali standard).</p>
 
 <h2>Per quanto tempo</h2>
 <ul>
