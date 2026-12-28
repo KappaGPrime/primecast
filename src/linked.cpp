@@ -37,6 +37,7 @@ const quint16 PORT = 47824;
 std::mutex mtx;
 QJsonObject store; // { kick: {access, refresh, exp, channel, name, login}, youtube: {...}, multi: {twitch: bool, ...} }
 bool loaded = false;
+std::mutex renewMutex; // un rinnovo alla volta: Kick cambia il codice a ogni uso
 
 QString file()
 {
@@ -88,6 +89,26 @@ const char *PAGE_ERR = "<!doctype html><html lang=\"it\"><meta charset=\"utf-8\"
 
 } // namespace
 
+std::mutex &renewing()
+{
+	return renewMutex;
+}
+
+QJsonObject session()
+{
+	std::lock_guard<std::mutex> lk(mtx);
+	loadLocked();
+	return store;
+}
+
+void setSession(const QJsonObject &o)
+{
+	std::lock_guard<std::mutex> lk(mtx);
+	loaded = true;
+	store = o;
+	saveLocked();
+}
+
 bool has(const QString &p)
 {
 	if (p == "twitch")
@@ -136,6 +157,7 @@ QString token(const QString &p)
 		return Twitch::instance().wsToken();
 	if (isMain(p))
 		return Auth::instance().platformAccessToken();
+	std::lock_guard<std::mutex> one(renewMutex);
 	QString refresh;
 	{
 		std::lock_guard<std::mutex> lk(mtx);

@@ -1,4 +1,5 @@
 #include "auth.hpp"
+#include "accounts.hpp"
 #include "safe_file.hpp"
 #include "twitch_web.hpp"
 #include "twitch.hpp"
@@ -136,13 +137,18 @@ void Auth::load()
 	QFile f(configFile("session.dat"));
 	if (!f.open(QIODevice::ReadOnly))
 		return;
-	QJsonObject o = QJsonDocument::fromJson(unprotect(f.readAll())).object();
+	fromJson(QJsonDocument::fromJson(unprotect(f.readAll())).object());
+}
+
+void Auth::fromJson(const QJsonObject &o)
+{
 	std::lock_guard<std::mutex> lock(mutex);
 	access = o.value("access").toString();
 	refresh = o.value("refresh").toString();
 	expiresAt = (qint64)o.value("expires_at").toDouble();
 	uid = o.value("uid").toString();
 	name = o.value("name").toString();
+	pid = o.value("pid").toString();
 	plat = o.value("platform").toString("twitch");
 	pAccess = o.value("p_access").toString();
 	pRefresh = o.value("p_refresh").toString();
@@ -150,23 +156,41 @@ void Auth::load()
 	pChannel = o.value("p_channel").toString();
 }
 
-void Auth::save()
+QJsonObject Auth::session()
 {
 	QJsonObject o;
-	{
-		std::lock_guard<std::mutex> lock(mutex);
-		o["access"] = access;
-		o["refresh"] = refresh;
-		o["expires_at"] = (double)expiresAt;
-		o["uid"] = uid;
-		o["name"] = name;
-		o["platform"] = plat.isEmpty() ? QString("twitch") : plat;
-		o["p_access"] = pAccess;
-		o["p_refresh"] = pRefresh;
-		o["p_expires_at"] = (double)pExpiresAt;
-		o["p_channel"] = pChannel;
-	}
-	pbSaveFile(configFile("session.dat"), protect(QJsonDocument(o).toJson(QJsonDocument::Compact)));
+	std::lock_guard<std::mutex> lock(mutex);
+	if (refresh.isEmpty() || uid.isEmpty())
+		return o;
+	o["access"] = access;
+	o["refresh"] = refresh;
+	o["expires_at"] = (double)expiresAt;
+	o["uid"] = uid;
+	o["name"] = name;
+	o["pid"] = pid;
+	o["platform"] = plat.isEmpty() ? QString("twitch") : plat;
+	o["p_access"] = pAccess;
+	o["p_refresh"] = pRefresh;
+	o["p_expires_at"] = (double)pExpiresAt;
+	o["p_channel"] = pChannel;
+	return o;
+}
+
+void Auth::setSession(const QJsonObject &o)
+{
+	fromJson(o);
+	save();
+}
+
+QString Auth::platformUserId()
+{
+	std::lock_guard<std::mutex> lock(mutex);
+	return pid;
+}
+
+void Auth::save()
+{
+	pbSaveFile(configFile("session.dat"), protect(QJsonDocument(session()).toJson(QJsonDocument::Compact)));
 }
 
 void Auth::clear()
@@ -178,6 +202,7 @@ void Auth::clear()
 		expiresAt = 0;
 		uid.clear();
 		name.clear();
+		pid.clear();
 		plat.clear();
 		pAccess.clear();
 		pRefresh.clear();
@@ -229,8 +254,7 @@ QString Auth::platformChannelId()
 QString Auth::platformAccessToken()
 {
 	// Un rinnovo alla volta: Kick cambia il codice di rinnovo a ogni uso, due insieme lo bruciavano
-	static std::mutex renew;
-	std::lock_guard<std::mutex> one(renew);
+	std::lock_guard<std::mutex> one(platformMutex);
 	QString p, currentRefresh;
 	{
 		std::lock_guard<std::mutex> lock(mutex);
@@ -293,6 +317,10 @@ bool Auth::applyTokenResponse(const std::string &body, QString &error)
 		if (!user.isEmpty()) {
 			uid = user.value("id").toString();
 			name = pickName(user);
+			const QJsonObject meta = user.value("user_metadata").toObject();
+			pid = meta.value("provider_id").toString();
+			if (pid.isEmpty())
+				pid = meta.value("sub").toString();
 		}
 	}
 	save();
@@ -373,8 +401,15 @@ QString Auth::accessToken(QString &error)
 		}
 		obs_log(LOG_WARNING, "accesso: rinnovo rifiutato (%d) %s", res.status, res.body.substr(0, 200).c_str());
 		// sessione scaduta o revocata: bisogna rifare l'accesso
+		const QString who = userId();
 		clear();
-		QMetaObject::invokeMethod(this, [this]() { emit changed(); }, Qt::QueuedConnection);
+		QMetaObject::invokeMethod(
+			this,
+			[this, who]() {
+				emit expired(who);
+				emit changed();
+			},
+			Qt::QueuedConnection);
 		error = obs_module_text("Error.SessionExpired");
 		return QString();
 	}
@@ -512,7 +547,8 @@ void Auth::startLogin(const QString &platformName, std::function<void(bool, QStr
 										  QString::fromStdString(res.error));
 							else if (!res.ok())
 								self->finishLogin(false, serverMessage(res.body));
-							else if (!self->applyTokenResponse(res.body, error))
+							else if (accounts::keepCurrent(); // quello di prima resta pronto per tornarci
+								 !self->applyTokenResponse(res.body, error))
 								self->finishLogin(false, error);
 							else {
 								// cambio di account senza uscire prima: via quello che era della piattaforma di prima

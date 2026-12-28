@@ -9,6 +9,7 @@
 #include <QWidget>
 
 #include <functional>
+#include <mutex>
 
 namespace linked {
 
@@ -31,5 +32,10 @@ void linkStreamlabs(bool another, std::function<void(bool ok, QString error, QJs
 // Multistream: mandare la diretta anche su questa piattaforma
 bool multistream(const QString &platform);
 void setMultistream(const QString &platform, bool on);
+
+// Più account sullo stesso PC (accounts.cpp): ogni account ha i suoi collegamenti
+QJsonObject session();
+void setSession(const QJsonObject &o);
+std::mutex &renewing();
 
 } // namespace linked

@@ -54,6 +54,11 @@ public:
 	QString publicClientId();
 	bool helix(const char *method, const QString &pathAndQuery, const QJsonObject &body, QJsonObject *out);
 
+	// Più account sullo stesso PC (accounts.cpp)
+	QJsonObject session();
+	void setSession(const QJsonObject &o); // non avvisa nessuno: changed() lo manda chi scambia
+	std::mutex &renewing() { return refreshMutex; }
+
 signals:
 	void changed();
 	void message(const QString &text);
@@ -63,6 +68,8 @@ private:
 	QString token();
 	QString clientId();
 	void load();
+	void fromJson(const QJsonObject &o); // con mutex già preso
+	QJsonObject toJson() const;
 	void save();
 	bool refresh();
 

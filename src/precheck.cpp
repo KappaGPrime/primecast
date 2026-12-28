@@ -1,3 +1,4 @@
+#include "accounts.hpp"
 #include "i18n.hpp"
 #include "precheck.hpp"
 
@@ -150,6 +151,10 @@ QJsonArray run()
 			    "Manca il server o la chiave di trasmissione (Impostazioni › Trasmissione).");
 		else
 			add(out, "service", "Servizio di diretta", "green", QString("Server impostato: %1").arg(str(url)));
+		const accounts::Problem wrong = accounts::problem();
+		if (wrong.kind == accounts::Problem::OtherChannel)
+			add(out, "channel", "Canale della diretta", "red",
+			    QString("OBS va in live su %1, ma qui sei entrato con %2.").arg(wrong.obs, wrong.me));
 	}
 
 	// 2) Video: risoluzione e fotogrammi al secondo

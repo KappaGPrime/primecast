@@ -247,6 +247,12 @@ void startOne(const QString &p, int gen)
 
 } // namespace
 
+bool streamKey(const QString &p, QString &server, QString &key, QString &err)
+{
+	QString none;
+	return p != "youtube" && ingest(p, server, key, none, err);
+}
+
 void onStreamingStarted()
 {
 	QString mainP = mainTarget();

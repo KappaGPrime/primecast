@@ -16,6 +16,7 @@ You should have received a copy of the GNU General Public License along
 with this program. If not, see <https://www.gnu.org/licenses/>
 */
 
+#include "accounts.hpp"
 #include "settings_window.hpp"
 #include <functional>
 #include "i18n.hpp"
@@ -289,6 +290,10 @@ static void on_frontend_event(enum obs_frontend_event event, void *)
 			});
 		}
 		break;
+	case OBS_FRONTEND_EVENT_PROFILE_CHANGED: // un altro profilo può voler dire un altro canale
+		if (dock)
+			dock->refreshState();
+		break;
 	case OBS_FRONTEND_EVENT_SCENE_COLLECTION_LIST_CHANGED:
 	case OBS_FRONTEND_EVENT_SCENE_COLLECTION_RENAMED:
 		if (dock)
@@ -322,6 +327,7 @@ bool obs_module_load(void)
 	discord::registerSource();
 #endif
 	missingfiles::install();
+	accounts::init();
 	QObject::connect(&Auth::instance(), &Auth::changed, [] {
 		phone_sources_poke();
 		Feed::instance().syncDonations(); // StreamElements e Streamlabs uguali su tutti i PC

@@ -45,6 +45,10 @@ void open(QWidget *parent)
 		  "Avvisi quando c'è un problema (microfono muto mentre parli, audio del gioco spento, immagine ferma, live "
 		  "saltata…): in rosso gli errori, in giallo le cose da sapere. Sotto: lo stato di account, regia e cloud, e i "
 		  "tasti Registi, Passaggio, Cloud, Impostazioni, Controlla le fonti, Come funziona e Sincronizza webcam e microfono.");
+	html += s("Più account",
+		  "Impostazioni › Account e piattaforme › Cambia account: aggiungi i tuoi canali una volta e poi passi dall'uno "
+		  "all'altro con un clic. OBS cambia insieme (canale della live, chiave e pannelli di Twitch), perché ogni account "
+		  "ha il suo profilo di OBS. Le scene restano le stesse; bitrate, risoluzione e audio sono di ogni profilo.");
 	html += s("Pausa",
 		  "Accanto ad «Avvia la trasmissione» c'è il tasto Pausa: mette la scena «Torno subito» e spegne l'audio, la "
 		  "diretta resta collegata. «Riprendi» rimette tutto com'era.");

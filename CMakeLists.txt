@@ -59,6 +59,10 @@ target_sources(
     src/http.hpp
     src/auth.cpp
     src/auth.hpp
+    src/accounts.cpp
+    src/accounts.hpp
+    src/obsprofile.cpp
+    src/obsprofile.hpp
     src/cloud.cpp
     src/cloud.hpp
     src/collections.cpp
@@ -135,3 +139,13 @@ target_sources(
 )
 
 set_target_properties_plugin(${CMAKE_PROJECT_NAME} PROPERTIES OUTPUT_NAME ${_name})
+
+# Solo su GitHub: un secondo modulo che prova il cambio dei profili dentro OBS vero (tests/). Finisce in prova/ nello
+# zip della compilazione, mai nell'installazione.
+if(OS_WINDOWS AND DEFINED ENV{GITHUB_ACTIONS})
+  add_library(pb-prova MODULE tests/prova-profili.cpp src/obsprofile.cpp src/obsprofile.hpp)
+  target_link_libraries(pb-prova PRIVATE OBS::libobs OBS::obs-frontend-api Qt6::Core Qt6::Gui Qt6::Widgets plugin-support)
+  target_include_directories(pb-prova PRIVATE src)
+  target_compile_definitions(pb-prova PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
+  install(TARGETS pb-prova RUNTIME DESTINATION prova LIBRARY DESTINATION prova)
+endif()

@@ -42,6 +42,11 @@ jobs:
           & $nsis /V2 "/DVERSION=$v" "/DPAYLOAD=$PWD\payload\prime-broadcaster" "/DOUTFILE=$PWD\setup.exe" installer\prime-broadcaster.nsi
           if ($LASTEXITCODE -ne 0) { throw 'installatore non compilato' }
           .\.github\scripts\prova-aggiornamento.ps1 -Setup setup.exe
+      - name: Cambio account dentro OBS vero
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .\.github\scripts\prova-profili.ps1 -Payload payload
 
   # Versione di prova: installazione dal ramo compilato, nella release «prova» (separata da «ultima»:
   # il plugin pubblicato e i suoi aggiornamenti non la vedono). Link fisso:

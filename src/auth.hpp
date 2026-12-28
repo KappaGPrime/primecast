@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QJsonObject>
 #include <QObject>
 #include <QString>
 
@@ -36,12 +37,22 @@ public:
 	void cancelLogin();
 	void logout();
 
+	// Più account sullo stesso PC (accounts.cpp): la sessione si mette da parte e si riprende senza rifare l'accesso.
+	// Solo con i due rinnovi fermi (i codici di rinnovo valgono una volta: uno scambio a metà butterebbe fuori).
+	QJsonObject session();
+	void setSession(const QJsonObject &o); // non avvisa nessuno: changed() lo manda chi scambia
+	QString platformUserId();              // numero del canale Twitch scritto nell'accesso (vuoto se non si sa)
+	std::mutex &renewingSession() { return refreshMutex; }
+	std::mutex &renewingPlatform() { return platformMutex; }
+
 signals:
 	void changed();
+	void expired(const QString &uid); // la sessione non vale più: per quell'account serve l'accesso
 
 private:
 	Auth();
 	void load();
+	void fromJson(const QJsonObject &o);
 	void save();
 	void clear();
 	bool applyTokenResponse(const std::string &body, QString &error);
@@ -51,11 +62,13 @@ private:
 	// Un solo rinnovo alla volta: Supabase cambia il codice a ogni rinnovo e, se lo stesso codice
 	// viene usato due volte da thread diversi, chiude la sessione (e si veniva buttati fuori).
 	std::mutex refreshMutex;
+	std::mutex platformMutex; // lo stesso per Kick e YouTube
 	QString access;
 	QString refresh;
 	qint64 expiresAt = 0;
 	QString uid;
 	QString name;
+	QString pid;
 	QString plat;
 	QString pAccess;
 	QString pRefresh;

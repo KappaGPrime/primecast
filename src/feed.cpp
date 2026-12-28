@@ -328,7 +328,8 @@ void Feed::checkOwner()
 void Feed::syncDonations(std::function<void(bool)> done)
 {
 	checkOwner();
-	std::thread([this, done]() {
+	const QString who = Auth::instance().userId();
+	std::thread([this, done, who]() {
 		QString err;
 		QString token = Auth::instance().accessToken(err);
 		HttpResponse r, r2;
@@ -351,12 +352,15 @@ void Feed::syncDonations(std::function<void(bool)> done)
 		QString remote = valueOf(r);
 		// StreamElements salvato nell'account ma di un altro canale (prima un errore lo copiava dall'account
 		// usato prima su questo PC): si toglie, così non arrivano gli eventi di un altro canale
-		QString twitchId = Twitch::instance().broadcasterId();
-		if (!remote.isEmpty() && !twitchId.isEmpty()) {
+		// (subito dopo un accesso il collegamento a Twitch è ancora per un attimo quello di prima: fa fede l'accesso)
+		QString twitchId = Auth::instance().platformUserId();
+		if (twitchId.isEmpty())
+			twitchId = Twitch::instance().broadcasterId();
+		if (!remote.isEmpty() && !twitchId.isEmpty() && Auth::instance().platform() == "twitch") {
 			HttpResponse me = http_request("GET", "https://api.streamelements.com/kappa/v2/channels/me",
 						       {{"Authorization", "Bearer " + remote.toStdString()}});
 			QString provider = QJsonDocument::fromJson(QByteArray::fromStdString(me.body)).object().value("providerId").toString();
-			if (me.ok() && !provider.isEmpty() && provider != twitchId) {
+			if (me.ok() && !provider.isEmpty() && provider != twitchId && who == Auth::instance().userId()) {
 				obs_log(LOG_INFO, "feed: StreamElements salvato nell'account è di un altro canale, lo tolgo");
 				pushSecret("se", "");
 				remote.clear();
@@ -364,7 +368,9 @@ void Feed::syncDonations(std::function<void(bool)> done)
 		}
 		bool slKnown = r2.ok();
 		QJsonObject sl = QJsonDocument::fromJson(valueOf(r2).toUtf8()).object();
-		QMetaObject::invokeMethod(this, [this, remote, slKnown, sl, done]() {
+		QMetaObject::invokeMethod(this, [this, remote, slKnown, sl, done, who]() {
+			if (who != Auth::instance().userId())
+				return; // intanto si è passati a un altro account: queste sono le donazioni di quello di prima
 			seSynced = true;
 			FeedSettings s = cfg;
 			bool mine = owner == Auth::instance().userId();

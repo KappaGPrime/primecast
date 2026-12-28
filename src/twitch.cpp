@@ -118,7 +118,11 @@ void Twitch::load()
 	QFile f(configFile());
 	if (!f.open(QIODevice::ReadOnly))
 		return;
-	QJsonObject o = QJsonDocument::fromJson(unprotect(f.readAll())).object();
+	fromJson(QJsonDocument::fromJson(unprotect(f.readAll())).object());
+}
+
+void Twitch::fromJson(const QJsonObject &o)
+{
 	access = o.value("access").toString();
 	refreshToken = o.value("refresh").toString();
 	userId = o.value("uid").toString();
@@ -129,7 +133,7 @@ void Twitch::load()
 	grantedScopes = o.value("scopes").toVariant().toStringList();
 }
 
-void Twitch::save()
+QJsonObject Twitch::toJson() const
 {
 	QJsonObject o;
 	o["access"] = access;
@@ -140,7 +144,28 @@ void Twitch::save()
 	o["mode"] = mode;
 	o["lcid"] = loginClientId;
 	o["scopes"] = QJsonArray::fromStringList(grantedScopes);
-	pbSaveFile(configFile(), protect(QJsonDocument(o).toJson(QJsonDocument::Compact)));
+	return o;
+}
+
+void Twitch::save()
+{
+	pbSaveFile(configFile(), protect(QJsonDocument(toJson()).toJson(QJsonDocument::Compact)));
+}
+
+QJsonObject Twitch::session()
+{
+	std::lock_guard<std::mutex> lock(mutex);
+	return refreshToken.isEmpty() || userId.isEmpty() ? QJsonObject() : toJson();
+}
+
+void Twitch::setSession(const QJsonObject &o)
+{
+	std::lock_guard<std::mutex> lock(mutex);
+	fromJson(o);
+	if (refreshToken.isEmpty())
+		QFile::remove(configFile());
+	else
+		save();
 }
 
 bool Twitch::linked()
@@ -354,7 +379,14 @@ bool Twitch::refresh()
 	if (!r.ok()) {
 		if (r.error.empty() && r.status >= 400 && r.status < 500) {
 			obs_log(LOG_WARNING, "twitch: rinnovo rifiutato, va ricollegato");
-			QMetaObject::invokeMethod(this, [this]() { unlink(); });
+			QMetaObject::invokeMethod(this, [this, rt]() {
+				{ // intanto si è passati a un altro account: il suo collegamento non c'entra
+					std::lock_guard<std::mutex> lock(mutex);
+					if (refreshToken != rt)
+						return;
+				}
+				unlink();
+			});
 		}
 		return false;
 	}

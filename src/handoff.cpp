@@ -1,3 +1,4 @@
+#include "accounts.hpp"
 #include "settings_window.hpp"
 #include <memory>
 #include "i18n.hpp"
@@ -553,7 +554,7 @@ protected:
 		    ty != QEvent::MouseButtonRelease && ty != QEvent::KeyPress && ty != QEvent::KeyRelease)
 			return false;
 		const bool live = obs_frontend_streaming_active();
-		if (!live && !viaServerOn()) {
+		if (!live && !viaServerOn() && accounts::problem().kind == accounts::Problem::None) {
 			pressed = false;
 			return false;
 		}
@@ -587,10 +588,19 @@ private:
 		QTimer::singleShot(0, b, [p]() {
 			if (!p)
 				return;
-			if (obs_frontend_streaming_active())
+			if (obs_frontend_streaming_active()) {
 				stopDialog(p->window());
-			else if (viaServerOn())
-				startViaServer(); // «Avvia diretta» con «Passa dal server» acceso
+				return;
+			}
+			// OBS e Prime Broadcaster su due canali diversi: prima si chiede dove andare
+			accounts::askBeforeLive(p->window(), [p]() {
+				if (obs_frontend_streaming_active())
+					return;
+				if (viaServerOn())
+					startViaServer(); // «Avvia diretta» con «Passa dal server» acceso
+				else if (p)
+					p->click(); // il clic da codice non passa da qui: parte come sempre
+			});
 		});
 	}
 };

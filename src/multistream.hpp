@@ -10,6 +10,7 @@ class QCheckBox;
 namespace multistream {
 void onStreamingStarted();
 void onStreamingStopping();
+bool streamKey(const QString &platform, QString &server, QString &key, QString &err); // bloccante; non per YouTube
 QString statusText(); // es. «In diretta anche su: Kick ✓, YouTube ✗ (motivo)»
 // «Altre piattaforme» nelle Impostazioni (collega, scollega, multistream)
 QWidget *section();

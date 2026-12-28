@@ -9,6 +9,7 @@
 #include <functional>
 #include <vector>
 
+class QFrame;
 class QLabel;
 class QCheckBox;
 class QListWidget;
@@ -27,6 +28,7 @@ public:
 	~PrimeCastDock() override;
 
 	void refreshLocal();
+	void refreshState(); // pannello Stato
 	void showDock();
 	// Ripristina i file mancanti delle fonti dal cloud o dalla cartella dei file grandi.
 	void repairMissing(bool manual);
@@ -40,6 +42,7 @@ private:
 	void refreshAccount();
 	void refreshCloud(bool quiet = false);
 	void onLoginClicked();
+	void chooseLogin(); // accesso nuovo con Twitch, Kick o YouTube
 	void onUploadClicked();
 	void onUseClicked();
 	void onDeleteClicked();
@@ -68,9 +71,10 @@ private:
 	QLabel *regiaLabel;
 	void refreshRegia();
 	// Pannello «Stato» (come la bozza): avvisi in rosso, righe di stato e quattro tasti
-	void refreshState();
 	class QVBoxLayout *stateAlerts = nullptr;
 	QPushButton *stateLogin = nullptr;
+	QFrame *stateChannel = nullptr; // OBS e Prime Broadcaster su due canali diversi
+	QLabel *stateChannelText = nullptr;
 	QWidget *stateDonationsRow = nullptr, *stateDonationsDot = nullptr;
 	QLabel *stateDonations = nullptr;
 	QPushButton *stateDonationsButton = nullptr;

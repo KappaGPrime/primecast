@@ -1,3 +1,4 @@
+#include "accounts.hpp"
 #include "i18n.hpp"
 #include "safe_file.hpp"
 #include "dock.hpp"
@@ -305,6 +306,30 @@ PrimeCastDock::PrimeCastDock(QWidget *parent) : QWidget(parent)
 		};
 		stateLogin = quick(row(QString::fromUtf8("Account"), stateAccount, stateAccountDot));
 		connect(stateLogin, &QPushButton::clicked, this, [this]() { onLoginClicked(); });
+		{ // OBS su un altro canale: riquadro rosso sotto l'account
+			stateChannel = new QFrame(content);
+			stateChannel->setObjectName("pbChannel");
+			stateChannel->setStyleSheet("#pbChannel { background: rgba(255,90,110,31); border: 1px solid #FF5A6E; border-radius: 6px; }");
+			auto *v = new QVBoxLayout(stateChannel);
+			v->setContentsMargins(10, 9, 10, 9);
+			v->setSpacing(8);
+			stateChannelText = new QLabel(stateChannel);
+			stateChannelText->setWordWrap(true);
+			stateChannelText->setTextFormat(Qt::RichText);
+			stateChannelText->setStyleSheet("font-size: 12px; color: #E6E7EE; border: 0; background: transparent;");
+			v->addWidget(stateChannelText);
+			auto *line = new QWidget(stateChannel);
+			auto *h = new QHBoxLayout(line);
+			h->setContentsMargins(0, 0, 0, 0);
+			QPushButton *fixButton = quick(line);
+			fixButton->setText(TR("Sistema"));
+			h->addStretch(1);
+			connect(fixButton, &QPushButton::clicked, this, []() { accounts::fix(); });
+			v->addWidget(line);
+			stateChannel->hide();
+			root->addWidget(stateChannel);
+		}
+		accounts::setLogin([this]() { chooseLogin(); });
 		stateDonationsRow = row(TR("Donazioni"), stateDonations, stateDonationsDot);
 		stateDonationsButton = quick(stateDonationsRow);
 		connect(stateDonationsButton, &QPushButton::clicked, this,
@@ -676,31 +701,34 @@ void PrimeCastDock::onLoginClicked()
 		}
 		return;
 	}
-	const bool change = auth.loggedIn();
-	if (change && obs_frontend_streaming_active()) {
+	// più account su questo PC: si passa dall'uno all'altro senza rifare l'accesso
+	if (accounts::any())
+		accounts::open(this);
+	else
+		chooseLogin();
+}
+
+// Accesso nuovo: si sceglie la piattaforma con cui si fanno le dirette (Twitch, Kick o YouTube)
+void PrimeCastDock::chooseLogin()
+{
+	Auth &auth = Auth::instance();
+	if (loggingIn)
+		return;
+	if (auth.loggedIn() && obs_frontend_streaming_active()) {
 		QMessageBox::information(this, T("Dock.Title"), TR("Sei in diretta: l’account si cambia a live finita."));
 		return;
 	}
-
-	// Si sceglie la piattaforma con cui si fanno le dirette (Twitch, Kick o YouTube)
 	QMessageBox choose(this);
 	choose.setWindowTitle(T("Dock.Title"));
-	choose.setText(change ? TR("Con quale account vuoi entrare?") : T("Account.Choose"));
+	choose.setText(auth.loggedIn() ? TR("Con quale account vuoi entrare?") : T("Account.Choose"));
 	QPushButton *bTwitch = choose.addButton("Twitch", QMessageBox::AcceptRole);
 	QPushButton *bKick = choose.addButton("Kick", QMessageBox::AcceptRole);
 	QPushButton *bYoutube = choose.addButton("YouTube", QMessageBox::AcceptRole);
-	QPushButton *bOut = change ? choose.addButton(T("Account.Logout"), QMessageBox::DestructiveRole) : nullptr;
 	choose.addButton(T("Account.ChooseCancel"), QMessageBox::RejectRole);
 	bTwitch->setStyleSheet("QPushButton{background:#9146FF;color:white;font-weight:bold;padding:6px 14px;}");
 	bKick->setStyleSheet("QPushButton{background:#53FC18;color:#0B0B0B;font-weight:bold;padding:6px 14px;}");
 	bYoutube->setStyleSheet("QPushButton{background:#FF0033;color:white;font-weight:bold;padding:6px 14px;}");
 	choose.exec();
-	if (bOut && choose.clickedButton() == bOut) {
-		// via anche il collegamento per categoria e titolo: il prossimo account avrà il suo
-		auth.logout();
-		setStatus(QString());
-		return;
-	}
 	QString platform;
 	if (choose.clickedButton() == bTwitch)
 		platform = "twitch";
@@ -715,18 +743,22 @@ void PrimeCastDock::onLoginClicked()
 	refreshAccount();
 	setStatus(T("Account.BrowserOpened"));
 	QPointer<PrimeCastDock> self(this);
-	auth.startLogin(platform, [self](bool ok, QString error) {
+	const QString before = auth.userId();
+	auth.startLogin(platform, [self, before](bool ok, QString error) {
 		if (!self)
 			return;
 		self->loggingIn = false;
 		self->refreshAccount();
-		if (ok) {
-			self->setStatus(T("Done.Login"));
-			// Il permesso per categoria e titolo arriva già insieme all'accesso; restano solo le donazioni
-			donations::askAfterLogin(static_cast<QWidget *>(obs_frontend_get_main_window()));
-		} else {
+		if (!ok) {
 			self->setStatus(error, true);
+			return;
 		}
+		self->setStatus(T("Done.Login"));
+		// prima OBS sull'account nuovo; il permesso per categoria e titolo arriva già insieme all'accesso, restano
+		// solo le donazioni
+		accounts::afterLogin(before, []() {
+			donations::askAfterLogin(static_cast<QWidget *>(obs_frontend_get_main_window()));
+		});
 	});
 }
 
@@ -1367,7 +1399,17 @@ void PrimeCastDock::refreshState()
 									    : Twitch::instance().login()) +
 						QString::fromUtf8(" · ") + Auth::platformLabel(Auth::instance().platform())
 			     : TR("non collegato"));
-	dot(stateAccountDot, logged ? "#3cdc8c" : "#5c5f6b");
+	const accounts::Problem wrong = accounts::problem();
+	const bool bad = wrong.kind != accounts::Problem::None;
+	dot(stateAccountDot, !logged ? "#5c5f6b" : bad ? "#ff5a6e" : "#3cdc8c");
+	if (stateChannel) {
+		if (bad)
+			stateChannelText->setText(wrong.kind == accounts::Problem::OtherChannel
+							  ? TR("<b>OBS va in live su %1</b>, ma qui sei entrato con %2.")
+								    .arg(wrong.obs.toHtmlEscaped(), wrong.me.toHtmlEscaped())
+							  : TR("<b>OBS non è ancora collegato a %1</b>: la live non parte.").arg(wrong.me.toHtmlEscaped()));
+		stateChannel->setVisible(bad);
+	}
 	if (stateLogin) {
 		stateLogin->setText(TR("Accedi"));
 		stateLogin->setVisible(!logged);
