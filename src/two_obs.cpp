@@ -197,6 +197,8 @@ void checkLater()
 	const QStringList given = QCoreApplication::arguments();
 	if ((given.contains("--multi") || given.contains("-m")) && !qEnvironmentVariableIsSet("PB_PROVA_DUE"))
 		return; // aperti in due apposta
+	if (qEnvironmentVariableIsSet("PB_PROVA_DUE"))
+		twitchweb::browserReady(); // prova automatica: accende il browser interno, come con una fonte browser
 	if (others().empty())
 		return;
 	isStuck = !twitchweb::browserReady(); // intanto niente aggiornamenti: OBS non riuscirebbe a chiudersi
