@@ -396,7 +396,8 @@ bool obs_module_load(void)
 		action->setIcon(pbLogoIcon());
 	}
 	switches::start();
-	obs_log(LOG_INFO, "plugin caricato (versione %s) in %lld ms", PLUGIN_VERSION,
+	// la versione può restare uguale tra due prove: il commit dice quale build è davvero
+	obs_log(LOG_INFO, "plugin caricato (versione %s, build %.7s) in %lld ms", PLUGIN_VERSION, PB_COMMIT,
 		(long long)(QDateTime::currentMSecsSinceEpoch() - loadStart));
 	return true;
 }

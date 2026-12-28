@@ -17,6 +17,32 @@ jobs:
     uses: ./.github/workflows/build-project.yaml
     secrets: inherit
 
+  # Prova dell'aggiornamento su Windows vero: se non va, la versione di prova non esce
+  prova-aggiornamento:
+    name: Prova dell'aggiornamento 🔄
+    if: inputs.job == 'build'
+    runs-on: windows-2022
+    needs: check-and-build
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: '*-windows-x64-*'
+          path: build
+          merge-multiple: true
+      - name: Installa, aspetta OBS, riapre
+        shell: powershell
+        run: |
+          $zip = Get-ChildItem build -Recurse -Filter '*-windows-x64.zip' | Select-Object -First 1
+          Expand-Archive $zip.FullName payload
+          $nsis = @("${env:ProgramFiles(x86)}\NSIS\makensis.exe", "$env:ProgramFiles\NSIS\makensis.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $nsis) { choco install nsis -y --no-progress | Out-Null; $nsis = "${env:ProgramFiles(x86)}\NSIS\makensis.exe" }
+          $v = (Get-Content buildspec.json -Raw | ConvertFrom-Json).version
+          & $nsis /V2 "/DVERSION=$v" "/DPAYLOAD=$PWD\payload\prime-broadcaster" "/DOUTFILE=$PWD\setup.exe" installer\prime-broadcaster.nsi
+          if ($LASTEXITCODE -ne 0) { throw 'installatore non compilato' }
+          .\.github\scripts\prova-aggiornamento.ps1 -Setup setup.exe
+
   # Versione di prova: installazione dal ramo compilato, nella release «prova» (separata da «ultima»:
   # il plugin pubblicato e i suoi aggiornamenti non la vedono). Link fisso:
   # https://github.com/KappaGPrime/primecast/releases/download/prova/PrimeBroadcaster-Setup-prova.exe
@@ -24,7 +50,7 @@ jobs:
     name: Versione di prova 🧪
     if: inputs.job == 'build'
     runs-on: ubuntu-24.04
-    needs: check-and-build
+    needs: [check-and-build, prova-aggiornamento]
     permissions:
       contents: write
     steps:
