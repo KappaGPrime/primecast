@@ -47,7 +47,7 @@ private:
 	void onUseClicked();
 	void onDeleteClicked();
 
-	void setBusy(bool busy);
+	void setBusy(bool busy, bool saves = false); // saves: un lavoro che si perde chiudendo OBS
 	void setStatus(const QString &text, bool error = false);
 	void showResult(const QString &message, const QStringList &warnings);
 	QString selectedName() const;
@@ -101,6 +101,7 @@ private:
 
 	std::vector<CloudCollection> cloudItems;
 	bool busy = false;
+	bool saving = false;
 	bool loggingIn = false;
 	bool repairing = false;
 };

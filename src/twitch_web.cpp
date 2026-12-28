@@ -171,6 +171,15 @@ void twitchweb::clearCookies(const QStringList &urls)
 	cookies->FlushStore();
 }
 
+bool twitchweb::browserReady()
+{
+	if (closing)
+		return true;
+	if (!cef)
+		cef = obs_browser_init_panel();
+	return !cef || cef->init_browser() || cef->initialized(); // senza browser in OBS non c'è niente da aspettare
+}
+
 void twitchweb::close()
 {
 	if (win.dialog)

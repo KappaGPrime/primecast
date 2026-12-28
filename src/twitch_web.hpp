@@ -29,6 +29,9 @@ void close();
 // Cancella i cookie dei siti indicati (es. per uscire da StreamElements/Twitch e cambiare account).
 void clearCookies(const QStringList &urls);
 
+// Il browser interno di OBS è partito? (Non aspetta e non crea niente.)
+bool browserReady();
+
 // Browser incorporato in un pannello (es. la chat). nullptr se il browser di OBS non c'è.
 QWidget *createBrowser(QWidget *parent, const QString &url);
 void setUrl(QWidget *browser, const QString &url);

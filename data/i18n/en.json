@@ -689,5 +689,17 @@
  "Imposta": "Set up",
  "Stessa immagine di OBS": "Same picture as OBS",
  "Chiudere solo TikTok? Le altre live continuano. Poi controlla su TikTok che la live risulti finita.": "Stop TikTok only? The other streams continue. Then check on TikTok that the LIVE has ended.",
- "In Impostazioni → «Account e piattaforme» premi «Imposta» accanto a TikTok. Quando avvii la diretta il plugin ti chiede se vuoi andare anche lì: apri TikTok, copia l'URL del server e la chiave e incollali. TikTok riceve la stessa immagine di OBS. Serve un account abilitato da TikTok alle live da PC con la chiave, e i codici cambiano a ogni live (il plugin non li salva). Puoi chiudere solo TikTok e lasciare accese le altre.": "In Settings → «Account and platforms» press «Set up» next to TikTok. When you start streaming the plugin asks if you want to go live there too: open TikTok, copy the server URL and the key and paste them. TikTok receives the same picture as OBS. You need an account that TikTok allows to stream from a PC with a key, and the codes change at every LIVE (the plugin does not save them). You can stop TikTok only and keep the others on."
+ "In Impostazioni → «Account e piattaforme» premi «Imposta» accanto a TikTok. Quando avvii la diretta il plugin ti chiede se vuoi andare anche lì: apri TikTok, copia l'URL del server e la chiave e incollali. TikTok riceve la stessa immagine di OBS. Serve un account abilitato da TikTok alle live da PC con la chiave, e i codici cambiano a ogni live (il plugin non li salva). Puoi chiudere solo TikTok e lasciare accese le altre.": "In Settings → «Account and platforms» press «Set up» next to TikTok. When you start streaming the plugin asks if you want to go live there too: open TikTok, copy the server URL and the key and paste them. TikTok receives the same picture as OBS. You need an account that TikTok allows to stream from a PC with a key, and the codes change at every LIVE (the plugin does not save them). You can stop TikTok only and keep the others on.",
+ "C'è già un altro OBS aperto.": "Another OBS is already open.",
+ "L'OBS di prima è rimasto aperto di nascosto, bloccato.": "The previous OBS is still open in the background, frozen.",
+ "Per questo quello che stai guardando è partito a metà: non apre le Impostazioni e non si chiude.": "That is why the one you are looking at only started halfway: it does not open Settings and does not close.",
+ "Chiudi questo e usa l'altro: lo trovi nella barra in basso di Windows o vicino all'orologio.": "Close this one and use the other: it is in the Windows taskbar or next to the clock.",
+ "Chiudi questo OBS": "Close this OBS",
+ "Li chiudo tutti e due e riapro OBS. Se ti chiede della modalità provvisoria, scegli l'avvio normale.": "I will close both and reopen OBS. If it asks about safe mode, choose the normal launch.",
+ "Chiudi e riapri OBS": "Close and reopen OBS",
+ "Premi Ctrl + Maiusc + Esc, cerca «obs» e premi «Termina attività» su ogni OBS Studio. Poi riapri OBS.": "Press Ctrl + Shift + Esc, search for «obs» and press «End task» on every OBS Studio. Then reopen OBS.",
+ "Lascia così": "Leave it",
+ "Ho capito": "Got it",
+ "Sei in diretta o stai registrando: prima fermala, poi riprova.": "You are live or recording: stop it first, then try again.",
+ "Chiudi lo stesso": "Close anyway"
 }

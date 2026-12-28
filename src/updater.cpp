@@ -1,5 +1,6 @@
 #include "i18n.hpp"
 #include "updater.hpp"
+#include "two_obs.hpp"
 
 #include "config.hpp"
 #include "http.hpp"
@@ -222,6 +223,8 @@ void checkLater()
 				return;
 			obs_log(LOG_INFO, "aggiornamento disponibile: %s", sha.left(9).toUtf8().constData());
 			QMetaObject::invokeMethod(qApp, [setup]() {
+				if (twoobs::stuck())
+					return; // questo OBS non riesce a chiudersi: si aggiorna alla prossima apertura
 				QMessageBox box(mainWindow());
 				box.setWindowTitle(TR("Prime Broadcaster"));
 				box.setText(TR("C'è una versione nuova di Prime Broadcaster. Aggiorno adesso?"));

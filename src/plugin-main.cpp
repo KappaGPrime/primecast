@@ -68,6 +68,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include "multistream.hpp"
 #include "tiktok.hpp"
 #include "updater.hpp"
+#include "two_obs.hpp"
 #endif
 
 OBS_DECLARE_MODULE()
@@ -289,6 +290,7 @@ static void on_frontend_event(enum obs_frontend_event event, void *)
 #ifdef _WIN32
 		discord::gridStart(); // griglie automatiche di Discord
 #endif
+		twoobs::checkLater();  // un altro OBS rimasto aperto?
 		updater::checkLater(); // versione nuova del plugin?
 		// Prima apertura col plugin: proposta delle impostazioni consigliate
 		QTimer::singleShot(2500, [] {

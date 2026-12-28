@@ -516,8 +516,9 @@ void PrimeCastDock::runAsync(std::function<void()> work, std::function<void()> d
 	}).detach();
 }
 
-void PrimeCastDock::setBusy(bool b)
+void PrimeCastDock::setBusy(bool b, bool saves)
 {
+	saving = b && (saves || saving);
 	busy = b;
 	bool logged = Auth::instance().loggedIn();
 	bool ok = configured();
@@ -534,9 +535,15 @@ void PrimeCastDock::setBusy(bool b)
 
 bool PrimeCastDock::eventFilter(QObject *watched, QEvent *event)
 {
-	if (event->type() == QEvent::Close && busy && watched != this) {
-		if (QMessageBox::warning(nullptr, T("Dock.Title"), T("Confirm.CloseWhileBusy"),
-					 QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes) {
+	if (event->type() == QEvent::Close && saving && watched != this) {
+		QMessageBox box(QMessageBox::Warning, T("Dock.Title"), T("Confirm.CloseWhileBusy"), QMessageBox::NoButton,
+				static_cast<QWidget *>(obs_frontend_get_main_window()));
+		auto *yes = box.addButton(TR("Chiudi lo stesso"), QMessageBox::AcceptRole);
+		auto *no = box.addButton(TR("Annulla"), QMessageBox::RejectRole);
+		box.setDefaultButton(no);
+		box.setEscapeButton(no);
+		box.exec();
+		if (box.clickedButton() != yes) {
 			event->ignore();
 			return true;
 		}
@@ -775,7 +782,7 @@ void PrimeCastDock::onUploadClicked()
 		break;
 	}
 
-	setBusy(true);
+	setBusy(true, true);
 	setStatus(T("Progress.Saving"));
 	QPointer<PrimeCastDock> self(this);
 	collections::readCurrent(this, [self](QString name, QByteArray json, QString readError) {
@@ -886,7 +893,7 @@ void PrimeCastDock::onUseClicked()
 		}
 	}
 
-	setBusy(true);
+	setBusy(true, true);
 	auto json = std::make_shared<QByteArray>();
 	auto warnings = std::make_shared<QStringList>();
 	auto error = std::make_shared<QString>();
@@ -936,7 +943,7 @@ void PrimeCastDock::onDeleteClicked()
 	if (QMessageBox::question(this, T("Dock.Title"), T("Confirm.Delete").arg(name)) != QMessageBox::Yes)
 		return;
 
-	setBusy(true);
+	setBusy(true, true);
 	auto error = std::make_shared<QString>();
 	auto ok = std::make_shared<bool>(false);
 	runAsync([=]() { *ok = cloud::remove(name, *error); },
@@ -1178,7 +1185,7 @@ void PrimeCastDock::autoBackup()
 			self->saveBackupSettings();
 			return;
 		}
-		self->setBusy(true);
+		self->setBusy(true, true);
 		self->setStatus(T("Backup.Running").arg(name));
 		auto warnings = std::make_shared<QStringList>();
 		auto error = std::make_shared<QString>();

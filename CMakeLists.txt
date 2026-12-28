@@ -131,7 +131,7 @@ target_sources(
     src/donations.cpp
     src/tiktok.cpp
     src/feed_dock.hpp
-    src/i18n.cpp src/linked.cpp src/multistream.cpp src/updater.cpp src/chat_dock.cpp
+    src/i18n.cpp src/linked.cpp src/multistream.cpp src/updater.cpp src/two_obs.cpp src/chat_dock.cpp
     src/chat_dock.hpp
     src/setup_wizard.cpp
     src/setup_wizard.hpp

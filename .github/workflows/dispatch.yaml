@@ -47,6 +47,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: .\.github\scripts\prova-profili.ps1 -Payload payload
+      - name: Due OBS aperti insieme
+        shell: pwsh
+        run: .\.github\scripts\prova-due-obs.ps1
 
   # Versione di prova: installazione dal ramo compilato, nella release «prova» (separata da «ultima»:
   # il plugin pubblicato e i suoi aggiornamenti non la vedono). Link fisso:
