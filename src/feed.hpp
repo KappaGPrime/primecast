@@ -88,6 +88,8 @@ public:
 	int sessionBits = 0;
 
 	QPixmap avatar(const FeedEvent &e); // tonda; vuota finché non è scaricata
+	// La foto di un canale (elenco degli account). key: numero del canale Twitch, o altro se c'è l'indirizzo
+	QPixmap channelAvatar(const QString &key, const QString &url);
 	QString status() const { return statusText; }
 	bool seConnected() const { return seOnline; }
 	void replay(const FeedEvent &e);

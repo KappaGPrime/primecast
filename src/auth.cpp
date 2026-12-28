@@ -149,6 +149,7 @@ void Auth::fromJson(const QJsonObject &o)
 	uid = o.value("uid").toString();
 	name = o.value("name").toString();
 	pid = o.value("pid").toString();
+	pic = o.value("pic").toString();
 	plat = o.value("platform").toString("twitch");
 	pAccess = o.value("p_access").toString();
 	pRefresh = o.value("p_refresh").toString();
@@ -168,6 +169,7 @@ QJsonObject Auth::session()
 	o["uid"] = uid;
 	o["name"] = name;
 	o["pid"] = pid;
+	o["pic"] = pic;
 	o["platform"] = plat.isEmpty() ? QString("twitch") : plat;
 	o["p_access"] = pAccess;
 	o["p_refresh"] = pRefresh;
@@ -180,6 +182,12 @@ void Auth::setSession(const QJsonObject &o)
 {
 	fromJson(o);
 	save();
+}
+
+QString Auth::picture()
+{
+	std::lock_guard<std::mutex> lock(mutex);
+	return pic;
 }
 
 QString Auth::platformUserId()
@@ -203,6 +211,7 @@ void Auth::clear()
 		uid.clear();
 		name.clear();
 		pid.clear();
+		pic.clear();
 		plat.clear();
 		pAccess.clear();
 		pRefresh.clear();
@@ -318,6 +327,9 @@ bool Auth::applyTokenResponse(const std::string &body, QString &error)
 			uid = user.value("id").toString();
 			name = pickName(user);
 			const QJsonObject meta = user.value("user_metadata").toObject();
+			pic = meta.value("avatar_url").toString();
+			if (pic.isEmpty())
+				pic = meta.value("picture").toString();
 			pid = meta.value("provider_id").toString();
 			if (pid.isEmpty())
 				pid = meta.value("sub").toString();

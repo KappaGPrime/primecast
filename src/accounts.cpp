@@ -3,6 +3,7 @@
 
 #include "assistant.hpp"
 #include "auth.hpp"
+#include "feed.hpp"
 #include "linked.hpp"
 #include "multistream.hpp"
 #include "obsprofile.hpp"
@@ -53,6 +54,7 @@ struct Entry {
 	QString platform;
 	QString login;    // nome del canale su Twitch
 	QString twitchId; // numero del canale su Twitch
+	QString picture;  // indirizzo della foto del canale
 	QString profile;  // ultimo profilo di OBS usato con questo account
 	QJsonObject auth, twitch, linked;
 	bool canEnter() const { return !auth.isEmpty(); }
@@ -117,6 +119,7 @@ void loadList()
 		e.platform = o.value("platform").toString("twitch");
 		e.login = o.value("login").toString();
 		e.twitchId = o.value("twitch_id").toString();
+		e.picture = o.value("picture").toString();
 		e.profile = o.value("profile").toString();
 		e.auth = o.value("auth").toObject();
 		e.twitch = o.value("twitch").toObject();
@@ -135,6 +138,7 @@ void saveLocked()
 				     {"platform", e.platform},
 				     {"login", e.login},
 				     {"twitch_id", e.twitchId},
+				     {"picture", e.picture},
 				     {"profile", e.profile},
 				     {"auth", e.auth},
 				     {"twitch", e.twitch},
@@ -187,6 +191,8 @@ void remember(bool sessions)
 		e->uid = uid;
 	}
 	e->name = a.displayName();
+	if (!a.picture().isEmpty())
+		e->picture = a.picture();
 	e->platform = a.platform();
 	if (mine) {
 		e->login = Twitch::instance().login();
@@ -313,8 +319,12 @@ void setProfile(const QString &uid, const QString &name)
 
 // ---- pezzi delle finestre ----
 
-QPixmap avatar(const QString &name)
+// La foto del canale; finché non è arrivata (o se non c'è) l'iniziale su un cerchio colorato
+QPixmap avatar(const Entry &e)
 {
+	const QString &name = e.name;
+	const bool tw = !e.twitchId.isEmpty();
+	const QPixmap photo = Feed::instance().channelAvatar(tw ? e.twitchId : e.picture.isEmpty() ? QString() : e.uid, e.picture);
 	static const char *colors[] = {"#B5453E", "#7A4FD0", "#2F7D5B", "#2F6FB5", "#B06A1F", "#A63D7C"};
 	unsigned sum = 0;
 	for (QChar c : name)
@@ -326,6 +336,11 @@ QPixmap avatar(const QString &name)
 	const qreal dpr = qApp->devicePixelRatio();
 	QPixmap pm(QSize(38, 38) * dpr);
 	pm.setDevicePixelRatio(dpr);
+	if (!photo.isNull()) {
+		QPixmap f = photo.scaled(pm.size(), Qt::KeepAspectRatio, Qt::SmoothTransformation);
+		f.setDevicePixelRatio(dpr);
+		return f;
+	}
 	pm.fill(Qt::transparent);
 	QPainter p(&pm);
 	p.setRenderHint(QPainter::Antialiasing);
@@ -684,7 +699,9 @@ void fillPicker(QVBoxLayout *rows, QDialog *d)
 		h->setContentsMargins(12, 11, 12, 11);
 		h->setSpacing(12);
 		auto *pic = new QLabel();
-		pic->setPixmap(avatar(e.name));
+		pic->setObjectName("pbPhoto");
+		pic->setProperty("uid", e.uid);
+		pic->setPixmap(avatar(e));
 		h->addWidget(pic);
 		auto *v = new QVBoxLayout();
 		v->setSpacing(2);
@@ -821,6 +838,11 @@ void open(QWidget *)
 	};
 	refresh();
 	QObject::connect(&Auth::instance(), &Auth::changed, d, refresh);
+	// le foto arrivano un attimo dopo: si cambiano solo quelle, senza rifare l'elenco sotto il mouse
+	QObject::connect(&Feed::instance(), &Feed::changed, d, [d]() {
+		for (QLabel *l : d->findChildren<QLabel *>("pbPhoto"))
+			l->setPixmap(avatar(get(l->property("uid").toString())));
+	});
 	QObject::connect(close, &QPushButton::clicked, d, &QDialog::close);
 	QObject::connect(out, &QPushButton::clicked, d, [d]() {
 		if (blocked(d))

@@ -41,6 +41,7 @@ public:
 	// Solo con i due rinnovi fermi (i codici di rinnovo valgono una volta: uno scambio a metà butterebbe fuori).
 	QJsonObject session();
 	void setSession(const QJsonObject &o); // non avvisa nessuno: changed() lo manda chi scambia
+	QString picture(); // indirizzo della foto del canale
 	QString platformUserId();              // numero del canale Twitch scritto nell'accesso (vuoto se non si sa)
 	std::mutex &renewingSession() { return refreshMutex; }
 	std::mutex &renewingPlatform() { return platformMutex; }
@@ -69,6 +70,7 @@ private:
 	QString uid;
 	QString name;
 	QString pid;
+	QString pic;
 	QString plat;
 	QString pAccess;
 	QString pRefresh;

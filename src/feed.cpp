@@ -620,6 +620,12 @@ QPixmap Feed::avatar(const FeedEvent &e)
 	return avatars.value(key);
 }
 
+QPixmap Feed::channelAvatar(const QString &key, const QString &url)
+{
+	fetchAvatar(key, url);
+	return avatars.value(key);
+}
+
 void Feed::fetchAvatar(const QString &key, const QString &knownUrl)
 {
 	if (key.isEmpty() || avatars.contains(key) || avatarPending.contains(key))
@@ -662,7 +668,9 @@ void Feed::fetchAvatar(const QString &key, const QString &knownUrl)
 			QPainterPath path;
 			path.addEllipse(0, 0, size, size);
 			p.setClipPath(path);
-			p.drawPixmap(0, 0, size, size, src);
+			// rimpicciolita con la media dei pixel, non a scalini; se non è quadrata si tiene il centro
+			const QPixmap fit = src.scaled(size, size, Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation);
+			p.drawPixmap((size - fit.width()) / 2, (size - fit.height()) / 2, fit);
 			p.end();
 			avatars[key] = round;
 			emit changed();

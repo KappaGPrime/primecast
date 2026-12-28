@@ -212,6 +212,24 @@ static void groupDocksMenu()
 	QObject::connect(docksMenu, &QMenu::aboutToShow, docksMenu, regroup);
 }
 
+// Difetto di OBS (visto con la 33.0.3, crash del 29/12 alla chiusura): se l'«Audio del desktop» usa lo stesso
+// dispositivo del monitoraggio, il motore audio ne tiene l'indirizzo senza bloccarlo. Quando la fonte viene eliminata
+// OBS mette in coda «dimenticala», ma intanto la libera: se il motore passa in quel momento legge memoria sparita
+// (obs-audio.c, should_silence_monitored_source). Qui glielo si fa dimenticare prima, e si aspetta che l'abbia fatto.
+// Con la raccolta nuova ci pensa OBS a segnarla di nuovo.
+static void forgetMonitoredDevice()
+{
+	if (!obs_get_audio())
+		return;
+	uint8_t stack[128];
+	calldata_t cd;
+	calldata_init_fixed(&cd, stack, sizeof(stack));
+	calldata_set_ptr(&cd, "source", nullptr);
+	signal_handler_signal(obs_get_signal_handler(), "deduplication_changed", &cd);
+	// il motore audio fa i lavori in ordine: quando è arrivato a questo, l'altro è fatto
+	obs_queue_task(OBS_TASK_AUDIO, [](void *) {}, nullptr, true);
+}
+
 static void on_frontend_event(enum obs_frontend_event event, void *)
 {
 	replay::onEvent(event);
@@ -298,6 +316,10 @@ static void on_frontend_event(enum obs_frontend_event event, void *)
 	case OBS_FRONTEND_EVENT_SCENE_COLLECTION_RENAMED:
 		if (dock)
 			dock->refreshLocal();
+		break;
+	case OBS_FRONTEND_EVENT_SCRIPTING_SHUTDOWN:
+	case OBS_FRONTEND_EVENT_SCENE_COLLECTION_CHANGING:
+		forgetMonitoredDevice();
 		break;
 	case OBS_FRONTEND_EVENT_EXIT:
 		// Il browser interno va liberato prima che OBS chiuda il suo (altrimenti crash in chiusura)
