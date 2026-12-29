@@ -23,6 +23,7 @@
 #include "pb_toggle.hpp"
 #include "intercom.hpp"
 #include "marathon.hpp"
+#include "subgoal.hpp"
 #include "precheck.hpp"
 #include "reports.hpp"
 #include "feed_dock.hpp"
@@ -240,6 +241,12 @@ PrimeCastDock::PrimeCastDock(QWidget *parent) : QWidget(parent)
 			      },
 			      true});
 #endif
+	settingswin::addPage({"subgoal", inObs, "goal", "Subgoal", TR("La barra degli abbonati da mettere in live, coi tuoi obiettivi e premi."),
+			      [opener, mainWindow]() {
+				      return opener(TR("Stile, cosa conta, obiettivi e premi"), TR("Si apre in una finestra sua, con l'anteprima dal vivo."),
+						    [mainWindow]() { subgoal::open(mainWindow()); });
+			      },
+			      true});
 	settingswin::addPage({"timer", inObs, "timer", TR("Timer maratona"), TR("Il conto alla rovescia che sale con sub, bit e donazioni."),
 			      [opener, mainWindow]() {
 				      return opener(TR("Regole, aspetto e barra obiettivo"), TR("Si apre in una finestra sua, con l'anteprima dal vivo."),

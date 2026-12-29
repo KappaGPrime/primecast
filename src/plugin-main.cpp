@@ -54,6 +54,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include "claude_dock.hpp"
 #include "assistant.hpp"
 #include "marathon.hpp"
+#include "subgoal.hpp"
 #include "reports.hpp"
 #include "switches.hpp"
 #include "voice.hpp"
@@ -327,6 +328,7 @@ static void on_frontend_event(enum obs_frontend_event event, void *)
 		// Il browser interno va liberato prima che OBS chiuda il suo (altrimenti crash in chiusura)
 		twitchweb::shutdown();
 		Feed::instance().shutdown();
+		subgoal::shutdown();
 		Marathon::instance().shutdown();
 		Regia::instance().shutdown();
 		intercom::stop();
@@ -371,7 +373,10 @@ bool obs_module_load(void)
 	// OBS si apre prima: i servizi partono dopo, uno alla volta, a OBS già aperto
 	Assistant::instance().start();
 	QTimer::singleShot(2000, [] { qint64 t0 = QDateTime::currentMSecsSinceEpoch(); Regia::instance().start(); blog(LOG_INFO, "[prime-broadcaster] avvio Regia %lld ms", (long long)(QDateTime::currentMSecsSinceEpoch() - t0)); });
-	QTimer::singleShot(3000, [] { Marathon::instance().start(); });
+	QTimer::singleShot(3000, [] {
+		Marathon::instance().start();
+		subgoal::start();
+	});
 	QTimer::singleShot(15000, [] { reports::sendPendingCrash(); }); // crash della volta prima: si manda da solo
 	QTimer::singleShot(4000, [] { qint64 t0 = QDateTime::currentMSecsSinceEpoch(); Feed::instance().start(); blog(LOG_INFO, "[prime-broadcaster] avvio Feed %lld ms", (long long)(QDateTime::currentMSecsSinceEpoch() - t0)); });
 	QTimer::singleShot(7000, [] { Feed::instance().syncDonations(); });
@@ -411,6 +416,7 @@ bool obs_module_load(void)
 #ifdef _WIN32
 		item("Discord", [main]() { discord::openPanel(main); });
 #endif
+		item("Subgoal", [main]() { subgoal::open(main); });
 		item(TR("Timer maratona"), [main]() { Marathon::instance().openWindow(main); });
 		item(TR("Assistente"), [main]() {
 			QWidget *d = ClaudeDock::window(main);

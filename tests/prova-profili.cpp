@@ -7,12 +7,14 @@
 #include <plugin-support.h>
 #include <util/config-file.h>
 
+#include <QAction>
 #include <QApplication>
 #include <QDialog>
 #include <QElapsedTimer>
 #include <QFile>
 #include <QMainWindow>
 #include <QPushButton>
+#include <QScreen>
 #include <QTextStream>
 #include <QTimer>
 
@@ -43,6 +45,46 @@ void finish()
 		f.write(lines.join("\n").toUtf8());
 	f.close();
 	static_cast<QMainWindow *>(obs_frontend_get_main_window())->close();
+}
+
+// La finestra del subgoal col browser vero di OBS: si apre dal menu, si fotografa, si chiude
+void subgoalWindow()
+{
+	QAction *open = nullptr;
+	for (QAction *a : static_cast<QMainWindow *>(obs_frontend_get_main_window())->findChildren<QAction *>())
+		if (a->text() == "Subgoal")
+			open = a;
+	check(open, "voce Subgoal nel menu Strumenti");
+	if (!open)
+		return finish();
+	open->trigger();
+	auto find = []() -> QDialog * {
+		for (QWidget *w : QApplication::topLevelWidgets())
+			if (auto *d = qobject_cast<QDialog *>(w); d && d->isVisible() && d->windowTitle().startsWith("Subgoal"))
+				return d;
+		return nullptr;
+	};
+	QTimer::singleShot(6000, [find]() {
+		QDialog *d = find();
+		check(d, "finestra del subgoal aperta");
+		if (!d)
+			return finish();
+		d->raise();
+		for (QPushButton *b : d->findChildren<QPushButton *>())
+			if (b->text() == "Prova la festa")
+				b->click();
+		QTimer::singleShot(3200, [find]() {
+			if (QDialog *d = find()) {
+				const QRect g = d->frameGeometry();
+				d->screen()->grabWindow(0, g.x(), g.y(), g.width(), g.height()).save(qEnvironmentVariable("PB_PROVA") + ".jpg", "JPG", 72);
+				d->close();
+			}
+			QTimer::singleShot(1500, [find]() {
+				check(!find(), "finestra del subgoal chiusa senza problemi");
+				finish();
+			});
+		});
+	});
 }
 
 void run()
@@ -118,7 +160,7 @@ void run()
 					obsprofile::activate(p.name, e);
 			obsprofile::remove(QString::fromUtf8("Canale B è qui"));
 			check(obsprofile::all().size() == 1, "il profilo di prova si cancella");
-			finish();
+			subgoalWindow();
 		});
 	});
 	obsprofile::openStreamSettings();

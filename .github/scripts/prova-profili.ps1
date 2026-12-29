@@ -28,3 +28,4 @@ if (-not (Test-Path $out)) { throw 'la prova non è arrivata in fondo' }
 $text = Get-Content $out -Raw -Encoding utf8
 Write-Host $text
 if ($text -notmatch 'TUTTO A POSTO') { throw 'il cambio account non funziona' }
+if (Test-Path "$out.jpg") { $b = [Convert]::ToBase64String([IO.File]::ReadAllBytes("$out.jpg")); for ($i = 0; $i -lt $b.Length; $i += 4000) { Write-Host "##IMG $($b.Substring($i, [Math]::Min(4000, $b.Length - $i)))" } }

@@ -20,6 +20,11 @@ Check (WaitFor 60 { (Logs) -match 'aggiorna|avvio Feed|regia' }) 'primo OBS aper
 Start-Sleep 5
 Check (-not ((Logs) -match 'due OBS aperti')) 'da solo non dice niente'
 
+# Subgoal: pagina, dati, caratteri e suono serviti dal plugin vero
+foreach ($u in 'subgoal', 'subgoal/state', 'subgoal/bangers.woff2', 'subgoal/festa.ogg') {
+  $w = try { Invoke-WebRequest "http://localhost:38458/$u" -UseBasicParsing -TimeoutSec 5 } catch { $null }
+  Check ($w -and $w.RawContentLength -gt 200) "subgoal: /$u risponde ($($w.RawContentLength) byte)"
+}
 $b = Start-Process "$bin\obs64.exe" -WorkingDirectory $bin -PassThru -ArgumentList $opt
 Check (WaitFor 60 { (Logs) -match 'CEF failed to initialize' }) 'nel secondo il browser interno non parte (come da Kappa)'
 [W.Nt]::NtSuspendProcess($a.Handle) | Out-Null

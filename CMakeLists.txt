@@ -90,6 +90,7 @@ target_sources(
     src/vod_cloud.cpp
     src/scene_drive.cpp
     src/marathon.cpp
+    src/subgoal.cpp
     src/reports.cpp
     src/extras.cpp
     src/music.cpp
@@ -101,6 +102,7 @@ target_sources(
     src/extras.hpp
     src/reports.hpp
     src/marathon.hpp
+    src/subgoal.hpp
     src/vod_cloud.hpp
     src/scene_drive.hpp
     src/scroll_hint.cpp

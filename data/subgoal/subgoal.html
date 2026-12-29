@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Subgoal</title>
+<style>
+@font-face{font-family:Bangers;src:url(/subgoal/bangers.woff2)}
+@font-face{font-family:Bangers;src:url(/subgoal/bangers-ext.woff2);unicode-range:U+0100-02FF,U+1E00-1EFF}
+@font-face{font-family:Pixel;src:url(/subgoal/pixel.woff2)}
+@font-face{font-family:Pixel;src:url(/subgoal/pixel-ext.woff2);unicode-range:U+0100-02FF,U+1E00-1EFF}
+@font-face{font-family:Sora;font-weight:600;src:url(/subgoal/sora-600.woff2)}
+@font-face{font-family:Sora;font-weight:600;src:url(/subgoal/sora-600-ext.woff2);unicode-range:U+0100-02FF,U+1E00-1EFF}
+@font-face{font-family:Sora;font-weight:800;src:url(/subgoal/sora-800.woff2)}
+@font-face{font-family:Sora;font-weight:800;src:url(/subgoal/sora-800-ext.woff2);unicode-range:U+0100-02FF,U+1E00-1EFF}
+html,body{margin:0;height:100%;background:transparent;overflow:hidden}
+#scene{position:absolute;inset:0;display:none}
+#scene svg{position:absolute;inset:0;width:100%;height:100%;filter:brightness(.62) saturate(.85)}
+/* misure della bozza: palco 400×230, il widget è largo 340; tutto si ingrandisce insieme e resta nitido */
+#stage{position:absolute;left:50%;bottom:0;width:400px;height:230px;transform-origin:50% 100%}
+#dock{position:absolute;left:0;right:0;bottom:24px;display:flex;justify-content:center}
+#w{position:relative;width:340px;color:var(--text);--ease:cubic-bezier(.3,.9,.3,1)}
+#w *{box-sizing:border-box}
+.fill{position:absolute;inset:0;transform-origin:0 50%;transition:transform .7s var(--ease)}
+.shine{position:absolute;inset:0 auto 0 0;width:44px;background:rgba(255,255,255,.65);transform:translateX(-130%) skewX(-20deg)}
+.pop{white-space:nowrap;opacity:0}
+.num{font-variant-numeric:tabular-nums;white-space:nowrap}
+/* fumetto */
+.fumetto{font-family:Bangers,Impact,sans-serif}
+.fumetto .st{-webkit-text-stroke:5px var(--edge);paint-order:stroke fill}
+.fumetto .top{display:flex;align-items:flex-end;margin:0 6px -5px 4px;position:relative;z-index:2}
+.fumetto .lab{font-size:33px;line-height:1;color:var(--fill);letter-spacing:1px;transform:rotate(-3deg);transform-origin:0 100%;white-space:nowrap}
+.fumetto .bar{position:relative;height:40px;border:4px solid var(--edge);background:#fff;transform:skewX(-10deg);overflow:hidden;box-shadow:5px 5px 0 var(--edge)}
+.fumetto .fill{background-color:var(--fill);background-image:radial-gradient(rgba(214,86,0,.42) 26%,transparent 28%);background-size:9px 9px}
+.fumetto .fill:after{content:"";position:absolute;top:0;bottom:0;right:0;width:5px;background:var(--edge);transform:scaleX(var(--inv,1));transform-origin:100% 50%}
+.fumetto .num{position:absolute;right:14px;bottom:5px;font-size:27px;line-height:1.1;letter-spacing:1px;-webkit-text-stroke:5px #fff;paint-order:stroke fill}
+.fumetto .pop{position:absolute;right:8px;top:-26px;font-size:21px;color:#fff;letter-spacing:.5px}
+/* pulito */
+.pulito{font-family:Sora,sans-serif;font-weight:600;padding:13px 16px;border-radius:16px;box-shadow:0 10px 30px rgba(0,0,0,.35);background:color-mix(in srgb,var(--edge) 78%,transparent)}
+.pulito .top{display:flex;align-items:baseline}
+.pulito .lab{flex:1;min-width:0;font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pulito .num b{font-size:21px;font-weight:800}.pulito .num i{font-style:normal;font-size:14px;opacity:.75;margin-left:5px}
+.pulito .bar{position:relative;height:10px;margin:9px 0 10px;border-radius:5px;background:color-mix(in srgb,var(--text) 16%,transparent);overflow:hidden}
+.pulito .fill{border-radius:5px;background:var(--fill)}
+.pulito .sub{display:flex;gap:12px;font-size:12.5px;line-height:1.3;opacity:.9}
+.pulito .sub span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.pulito .last{flex:1 1 auto;min-width:40%}.pulito .last b{color:var(--fill);font-weight:600}
+.pulito .pop{position:absolute;right:4px;top:-30px;font-size:16px;font-weight:800;color:#fff;text-shadow:0 2px 6px rgba(0,0,0,.8)}
+/* arcade */
+.arcade{font-family:Pixel,monospace;text-shadow:2px 2px 0 #000}
+.arcade .top{display:flex;font-size:13px;margin-bottom:9px;text-transform:uppercase;gap:10px}
+.arcade .lab{flex:1;min-width:0;overflow:hidden;white-space:nowrap}
+.arcade .bar{height:30px;padding:4px;display:flex;gap:3px;background:#0B0B12;border:4px solid var(--edge);box-shadow:0 0 0 4px #0B0B12}
+.arcade .bar span{flex:1;opacity:.14}.arcade .bar .on{opacity:1}
+.arcade .pop{margin-top:14px;height:12px;font-size:10px;color:var(--fill);text-transform:uppercase}
+/* neon */
+.neon{font-family:Sora,sans-serif;font-weight:800}
+.neon .bar{position:relative;height:50px;border:2.5px solid var(--edge);border-radius:25px;background:rgba(12,6,20,.8);box-shadow:0 0 16px var(--fill),inset 0 0 12px color-mix(in srgb,var(--fill) 50%,transparent);overflow:hidden}
+.neon .in{position:absolute;inset:5px;border-radius:18px;overflow:hidden}
+.neon .fill{background:var(--fill);border-radius:18px}
+.neon .txt{position:absolute;inset:0;display:flex;align-items:center;gap:12px;padding:0 20px;font-size:16px;text-shadow:0 0 8px var(--fill),0 1px 3px #000}
+.neon .lab{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.neon .pop{position:absolute;right:18px;top:-28px;font-size:16px;color:#fff;text-shadow:0 0 8px var(--edge),0 1px 3px #000}
+/* cerchio */
+.cerchio{font-family:Sora,sans-serif;display:flex;align-items:center;gap:16px}
+.cerchio .c{position:relative;width:136px;height:136px;flex:none}
+.cerchio .ring{transition:stroke-dashoffset .8s var(--ease)}
+.cerchio .mid{position:absolute;inset:0;display:grid;place-content:center;text-align:center}
+.cerchio .num{font-size:36px;font-weight:800;line-height:1}.cerchio .of{font-size:13px;font-weight:600;opacity:.8;margin-top:3px;white-space:nowrap}
+.cerchio .pop{font-size:17px;font-weight:800;color:#fff;text-shadow:0 2px 6px rgba(0,0,0,.8);transform-origin:0 50%}
+/* minimo */
+.minimo{font-family:Sora,sans-serif;text-shadow:0 2px 8px color-mix(in srgb,var(--edge) 85%,transparent)}
+.minimo .top{display:flex;align-items:baseline;gap:8px}
+.minimo .num{font-size:50px;font-weight:800;line-height:1}.minimo .of{font-size:18px;font-weight:600;flex:1;white-space:nowrap}
+.minimo .pop{font-size:14px;font-weight:600}
+.minimo .bar{position:relative;height:5px;margin-top:9px;background:color-mix(in srgb,var(--text) 35%,transparent);box-shadow:0 1px 6px color-mix(in srgb,var(--edge) 60%,transparent)}
+.minimo .fill{background:var(--fill)}
+/* festa */
+#party{position:absolute;inset:0;pointer-events:none}
+#party .t{position:absolute;left:0;right:0;top:20px;z-index:2;display:flex;flex-direction:column;align-items:center;transform:rotate(-3deg)}
+#party svg{display:block;overflow:visible}
+#party text{paint-order:stroke fill;stroke:var(--pedge);stroke-linejoin:round;letter-spacing:1px}
+#party i{position:absolute;left:50%;top:46%;opacity:0}
+</style></head><body>
+<div id="scene"><svg viewBox="0 0 192 108" preserveAspectRatio="xMidYMid slice"><rect width="192" height="108" fill="#6FB6D9"/><path d="M0 62l34-24 30 20 34-32 40 34 26-16 28 20v44H0z" fill="#4C8C6B"/><path d="M0 78l44-12 50 14 46-14 52 12v30H0z" fill="#2F6B4A"/><rect x="88" y="54" width="18" height="24" fill="#8A5A3A"/><path d="M82 56l15-14 15 14z" fill="#B5453E"/></svg></div>
+<div id="stage"><div id="dock"><div id="w"></div></div><div id="party"></div></div>
+<script>
+const $=s=>document.querySelector(s),PREVIEW=location.search.includes('anteprima');
+if(PREVIEW)$('#scene').style.display='block';
+const size=()=>{const k=Math.min(innerWidth/400,innerHeight/230);$('#stage').style.transform=`translateX(-50%) scale(${k})`};addEventListener('resize',size);size();
+const RING=2*Math.PI*54;
+let S=null,key='',val=0,target=1,last='',seen=-1,queue=[],busy=false,snd=null;
+const esc=t=>String(t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const fmt=v=>S.unit==='euro'?v.toLocaleString(S.lang,{minimumFractionDigits:Number.isInteger(v)?0:2,maximumFractionDigits:2}):Math.floor(v+1e-9).toLocaleString(S.lang,{useGrouping:'always'});
+const unit=()=>S.unit==='euro'?'€':S.unit==='bits'?'bit':'sub';
+function build(){const w=$('#w');w.className=S.style;const p='<div class="pop"></div>',l=`<span class="lab">${esc(S.label)}</span>`;
+ for(const k of ['fill','text','edge'])w.style.setProperty('--'+k,S.colors[k]);
+ const H={
+ fumetto:`<div class="top"><span class="lab st">${esc(S.label)}</span></div><div class="bar"><div class="fill"></div><div class="shine"></div></div><div class="num"></div><div class="pop st"></div>`,
+ pulito:`<div class="top">${l}<span class="num"></span></div><div class="bar"><div class="fill"></div><div class="shine"></div></div><div class="sub"><span class="last"></span><span class="prize"></span></div>${p}`,
+ arcade:`<div class="top">${l}<span class="num"></span></div><div class="bar">${'<span></span>'.repeat(16)}</div>${p}`,
+ neon:`<div class="bar"><div class="in"><div class="fill"></div><div class="shine"></div></div><div class="txt">${l}<span class="num"></span></div></div>${p}`,
+ cerchio:`<div class="c"><svg width="136" height="136" viewBox="0 0 136 136"><circle cx="68" cy="68" r="66" fill="${S.colors.edge}" fill-opacity=".8"/><circle cx="68" cy="68" r="54" fill="none" stroke="${S.colors.text}" stroke-opacity=".16" stroke-width="12"/><circle class="ring" cx="68" cy="68" r="54" fill="none" stroke="${S.colors.fill}" stroke-width="12" stroke-linecap="round" stroke-dasharray="${RING}" stroke-dashoffset="${RING}" transform="rotate(-90 68 68)"/></svg><div class="mid"><div class="num"></div><div class="of"></div></div></div>${p}`,
+ minimo:`<div class="top"><span class="num"></span><span class="of"></span>${p}</div><div class="bar"><div class="fill"></div></div>`};
+ w.innerHTML=H[S.style]||H.fumetto;
+ if(S.style==='arcade')[...w.querySelectorAll('.bar span')].forEach((e,i)=>e.style.background=i<9?S.colors.fill:i<15?'#FFE14D':'#FF5C5C');
+ const lab=w.querySelector('.lab');if(lab&&S.style==='fumetto'){const m=lab.scrollWidth;if(m>300)lab.style.fontSize=33*300/m+'px'}
+ if(lab&&S.style==='arcade'){const m=lab.scrollWidth/Math.max(1,lab.clientWidth);if(m>1)lab.style.fontSize=13/m+'px'}}
+function paint(){const w=$('#w'),q=s=>w.querySelector(s),f=Math.max(0,Math.min(1,val/(target||1))),v=fmt(val),t=fmt(target),e=S.unit==='euro'?' €':'';
+ const fl=q('.fill');if(fl){fl.style.transform=`scaleX(${f})`;fl.style.setProperty('--inv',f>.004?1/f:0)}
+ const r=q('.ring');if(r){r.style.strokeDashoffset=RING*(1-f);r.style.opacity=f>0?1:0}
+ if(S.style==='arcade'){const n=f>=1?16:Math.floor(f*16+1e-9)||(f>0?1:0);w.querySelectorAll('.bar span').forEach((x,i)=>{const on=i<n;if(on&&!x.classList.contains('on')&&w.dataset.ready)x.animate([{filter:'brightness(2.4)'},{filter:'none'}],{duration:450});x.classList.toggle('on',on)})}
+ const n=q('.num');
+ if(S.style==='pulito')n.innerHTML=`<b>${v}</b><i>/ ${t}${e}</i>`;
+ else if(S.style==='cerchio'){n.textContent=v;n.style.fontSize=Math.min(36,36*3.6/Math.max(3.6,v.length))+'px';q('.of').textContent=S.words.of.replace('%1',t+' '+unit())}
+ else if(S.style==='minimo'){n.textContent=v;q('.of').textContent=`/ ${t} ${unit()}`}
+ else n.textContent=S.style==='arcade'?`${v}/${t}${e}`:`${v} / ${t}${e}`;
+ if(S.style==='pulito'){const g=S.goals.find(g=>g.v===target),L=S.names&&last;q('.last').innerHTML=L?`${esc(S.words.last)} <b>${esc(last)}</b>`:'';
+  q('.prize').textContent=g&&g.t?S.words.at.replace('%1',t).replace('%2',low(g.t)):'';q('.sub').style.display=L||(g&&g.t)?'':'none'}
+ w.dataset.ready=1}
+const low=t=>/^[A-ZÀ-Ý][a-zà-ÿ]/.test(t)?t[0].toLowerCase()+t.slice(1):t;
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+function hit(){const w=$('#w'),el=S.style==='cerchio'?w.querySelector('.c'):S.style==='minimo'?w.querySelector('.num'):w;
+ el.animate([{transform:'scale(1)'},{transform:'scale(1.05)',offset:.4},{transform:'scale(1)'}],{duration:640,easing:'cubic-bezier(.3,.9,.3,1)'});
+ const s=w.querySelector('.shine');if(s)s.animate([{transform:'translateX(-130%) skewX(-20deg)'},{transform:'translateX(900%) skewX(-20deg)'}],{duration:1300,easing:'cubic-bezier(.3,.6,.3,1)'})}
+function pop(t,ms){const p=$('#w .pop');if(!p||!t)return;p.textContent=t;p.style.fontSize='';const max=S.style==='cerchio'?188:S.style==='minimo'?Math.max(70,340-16-($('#w .num').offsetWidth+$('#w .top .of').scrollWidth)):330;
+ if(S.style==='minimo')$('#w .top .of').style.flex='1 0 auto';
+ const m=p.scrollWidth;if(m>max)p.style.fontSize=parseFloat(getComputedStyle(p).fontSize)*max/m+'px';
+ const a=Math.min(.3,330/ms),b=1-Math.min(.25,420/ms);
+ p.animate([{transform:'translateY(16px) scale(.3)',opacity:0,offset:0},{transform:'translateY(-3px) scale(1.14)',opacity:1,offset:a*.7},{transform:'none',opacity:1,offset:a},{transform:'none',opacity:1,offset:b},{transform:'translateY(-10px) scale(.9)',opacity:0,offset:1}],{duration:ms,easing:'linear'})}
+async function party(r,quiet){const P=$('#party'),c=S.colors,comic=S.style==='fumetto',px=S.style==='arcade';
+ P.style.setProperty('--pedge',comic?c.edge:'#101014');P.style.fontFamily=comic?'Bangers,Impact,sans-serif':px?'Pixel,monospace':'Sora,sans-serif';P.style.fontWeight=comic||px?400:800;
+ // scritte in SVG: il bordo spesso resta tondo negli angoli. Nel cerchio stanno a destra, per non coprire il numero
+ const side=S.style==='cerchio',max=side?205:372;P.innerHTML='<div class="t"></div>';const t=P.querySelector('.t');
+ if(side){t.style.left='178px';t.style.right='4px';t.style.top='62px'}else if(S.style==='pulito')t.style.top='8px';
+ const line=(txt,z,w,col)=>{const g=document.createElementNS('http://www.w3.org/2000/svg','svg'),x=document.createElementNS('http://www.w3.org/2000/svg','text');x.textContent=txt;g.appendChild(x);t.appendChild(g);
+  x.style.fontSize=z+'px';let m=x.getComputedTextLength();if(m>max){w*=max/m;z*=max/m;x.style.fontSize=z+'px';m=x.getComputedTextLength()}
+  x.setAttribute('fill',col);x.style.strokeWidth=w;x.setAttribute('x',0);x.setAttribute('y',z*.86);g.setAttribute('width',m);g.setAttribute('height',z*1.08)};
+ line(fmt(r.v)+' '+unit()+'!',side?50:px?34:comic?58:50,px?7:9,c.fill);if(r.t)line(S.words.now.replace('%1',low(r.t)),side?24:px?15:comic?30:24,px?5:7,'#fff');
+ const cols=[c.fill,comic?c.text:'#E8322E','#FFFFFF','#5CC8FF'];
+ for(let i=0;i<54;i++){const s=document.createElement('i'),x=(Math.random()-.5)*390,y=-120+Math.random()*150,rot=Math.random()*900-450;s.style.cssText=`width:${7+Math.random()*7}px;height:${7+Math.random()*8}px;background:${cols[i%4]}`;P.appendChild(s);
+  s.animate([{transform:'none',opacity:1,easing:'cubic-bezier(.1,.8,.3,1)'},{transform:`translate(${x}px,${y}px) rotate(${rot}deg)`,opacity:1,offset:.28,easing:'cubic-bezier(.5,0,.9,.6)'},{transform:`translate(${x*1.08}px,${y+170}px) rotate(${rot*1.8}deg)`,opacity:0}],{duration:2600+Math.random()*1500,delay:i<27?0:500+Math.random()*400,fill:'forwards'})}
+ if(S.sound&&!quiet){try{snd=snd||new Audio('/subgoal/festa.ogg');snd.currentTime=0;snd.volume=.7;await snd.play()}catch(e){}}
+ const D=5200;t.animate([{transform:'scale(.2) rotate(-14deg)',opacity:0},{transform:'scale(1.12) rotate(-3deg)',opacity:1,offset:.07},{transform:'scale(1) rotate(-3deg)',opacity:1,offset:.12},{transform:'scale(1) rotate(-3deg)',opacity:1,offset:.9},{transform:'scale(.8) rotate(-3deg)',opacity:0}],{duration:D,fill:'forwards'});
+ await wait(D);P.innerHTML=''}
+// una cosa alla volta: il nome, la barra, la festa; se arrivano tutte insieme si va più svelti
+async function run(){if(busy)return;busy=true;while(queue.length){const e=queue.shift(),fast=queue.length>3;
+  if(e.names!==false)pop(e.text,fast?1000:2700);if(e.name)last=e.name;target=e.target;val=e.after;paint();hit();
+  await wait(fast?450:queue.length||e.reach?1100:900);if(e.reach&&S.party)await party(e.reach,PREVIEW&&!e.fake);if(e.back)await wait(1500)}
+ busy=false;settle()}
+function settle(){if(busy||!S)return;if(val!==S.value||target!==S.target||last!==S.last){val=S.value;target=S.target;last=S.last;paint()}}
+function take(j){S=j;const k=JSON.stringify([j.style,j.colors,j.label,j.unit]);const k2=JSON.stringify([j.goals,j.names,j.words]);
+ if(k!==key){key=k;build();if(!busy){val=j.value;target=j.target;last=j.last}delete $('#w').dataset.ready;paint()}else if(k2!==take.k2)paint();take.k2=k2;
+ if(seen<0||j.eid<seen)seen=j.eid;for(const e of j.events)if(e.id>seen){seen=e.id;if(!!e.fake===PREVIEW||!e.fake)queue.push(e)}
+ if(queue.length)run();else settle()}
+async function poll(){try{take(await(await fetch('/subgoal/state'+(PREVIEW?'?anteprima':''),{cache:'no-store'})).json())}catch(e){}setTimeout(poll,PREVIEW?250:500)}
+document.fonts.load('20px Bangers').finally(()=>Promise.allSettled([document.fonts.load('600 20px Sora'),document.fonts.load('800 20px Sora'),document.fonts.load('20px Pixel')]).then(poll));
+</script></body></html>

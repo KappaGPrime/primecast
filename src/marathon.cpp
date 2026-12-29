@@ -1,6 +1,7 @@
 #include "i18n.hpp"
 #include "safe_file.hpp"
 #include "marathon.hpp"
+#include "subgoal.hpp"
 #include "feed.hpp"
 #include "http.hpp"
 #include "twitch.hpp"
@@ -158,7 +159,7 @@ void chatLoop()
 {
 	while (!chatStop) {
 		QString login = Twitch::instance().login().toLower();
-		if (login.isEmpty() || !Marathon::instance().config().value("mods").toBool(true)) {
+		if (login.isEmpty()) {
 			for (int i = 0; i < 20 && !chatStop; i++)
 				std::this_thread::sleep_for(std::chrono::milliseconds(500));
 			continue;
@@ -175,7 +176,7 @@ void chatLoop()
 				std::this_thread::sleep_for(std::chrono::milliseconds(500));
 			continue;
 		}
-		ws.send("CAP REQ :twitch.tv/tags");
+		ws.send("CAP REQ :twitch.tv/tags twitch.tv/commands");
 		ws.send("PASS SCHMOOPIIE");
 		ws.send("NICK justinfan" + std::to_string(10000 + (nowMs() % 80000)));
 		ws.send("JOIN #" + login.toStdString());
@@ -184,6 +185,14 @@ void chatLoop()
 			for (const QString &line : QString::fromStdString(text).split("\r\n", Qt::SkipEmptyParts)) {
 				if (line.startsWith("PING")) {
 					ws.send(("PONG" + line.mid(4)).toStdString());
+					continue;
+				}
+				// abbonamenti: solo la chat dice se sono fatti con Prime
+				if (line.startsWith('@') && line.contains(" USERNOTICE #")) {
+					static const QRegularExpression who(QStringLiteral("[@;]login=([^; ]+)"));
+					const QRegularExpressionMatch m = who.match(line);
+					if (line.contains("msg-param-sub-plan=Prime") && m.hasMatch())
+						QMetaObject::invokeMethod(qApp, [l = m.captured(1)]() { subgoal::primeHint(l); });
 					continue;
 				}
 				int p = line.indexOf(" PRIVMSG #");
@@ -196,7 +205,7 @@ void chatLoop()
 				if (!allowed || c < 0)
 					continue;
 				QString msg = line.mid(c + 2).trimmed();
-				if (!msg.startsWith("!timer", Qt::CaseInsensitive))
+				if (!msg.startsWith("!timer", Qt::CaseInsensitive) || !Marathon::instance().config().value("mods").toBool(true))
 					continue;
 				QString arg = msg.mid(6).trimmed();
 				QMetaObject::invokeMethod(qApp, [arg]() {
@@ -580,6 +589,8 @@ static QJsonObject sceneRects()
 				QString url = QString::fromUtf8(obs_data_get_string(st, "url"));
 				obs_data_release(st);
 				QString base = QString(":%1/").arg(PORT);
+				if (url.contains(base + "subgoal"))
+					return true; // conta per conto suo
 				QString key = url.contains(base + "goal")      ? "goal"
 					      : url.contains(base + "effetti") ? "effetti"
 					      : url.contains(base)             ? "timer"
@@ -690,9 +701,13 @@ void Marathon::start()
 					QByteArray req = s->readAll();
 					QByteArray path = req.mid(4, req.indexOf(' ', 4) - 4);
 					int q = path.indexOf('?');
+					const QByteArray query = q >= 0 ? path.mid(q + 1) : QByteArray();
 					if (q >= 0)
 						path = path.left(q);
-					if (path == "/state")
+					QByteArray type, body;
+					if (subgoal::serve(path, query, type, body))
+						reply(s, type, body);
+					else if (path == "/state")
 						reply(s, "application/json", QJsonDocument(state()).toJson(QJsonDocument::Compact));
 					else if (path == "/goalbox") {
 						// dove sta la forma della barra dentro la sua pagina (frazioni)
@@ -733,6 +748,16 @@ void Marathon::start()
 	}, Qt::DirectConnection);
 	chatStop = false;
 	chatThread = std::thread(chatLoop);
+	// cambiato account: si lascia la chat del canale di prima e si entra in quella nuova
+	connect(&Twitch::instance(), &Twitch::changed, this, [last = Twitch::instance().login()]() mutable {
+		const QString now = Twitch::instance().login();
+		if (now == last)
+			return;
+		last = now;
+		std::lock_guard<std::mutex> lock(chatMutex);
+		if (chatWs)
+			chatWs->close();
+	});
 }
 
 void Marathon::shutdown()
