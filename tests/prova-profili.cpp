@@ -64,9 +64,14 @@ void subgoalWindow()
 				return d;
 		return nullptr;
 	};
-	QTimer::singleShot(6000, [find]() {
+	QTimer::singleShot(9000, [find]() {
 		QDialog *d = find();
 		check(d, "finestra del subgoal aperta");
+		bool web = false;
+		if (d)
+			for (QWidget *w : d->findChildren<QWidget *>())
+				web |= QString::fromLatin1(w->metaObject()->className()).startsWith("QCef");
+		check(web, "anteprima col browser di OBS");
 		if (!d)
 			return finish();
 		d->raise();

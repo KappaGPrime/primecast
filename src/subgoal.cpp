@@ -696,14 +696,29 @@ void open(QWidget *parent)
 	frame->setStyleSheet("background: #22303A;");
 	auto *fl = new QVBoxLayout(frame);
 	fl->setContentsMargins(0, 0, 0, 0);
-	QPointer<QWidget> web = twitchweb::createBrowser(frame, QString("http://localhost:%1/subgoal?anteprima").arg(PORT));
-	if (web)
-		fl->addWidget(web);
-	else {
-		auto *no = new QLabel(TR("Anteprima non disponibile"));
-		no->setAlignment(Qt::AlignCenter);
-		fl->addWidget(no);
-	}
+	auto *wait = new QLabel(TR("Preparo l'anteprima…"));
+	wait->setAlignment(Qt::AlignCenter);
+	fl->addWidget(wait);
+	// il browser di OBS si accende la prima volta che serve: ci mette un attimo
+	auto web = std::make_shared<QPointer<QWidget>>();
+	auto *boot = new QTimer(dlg);
+	auto tries = std::make_shared<int>(0);
+	auto tryWeb = [web, frame, fl, wait, boot, tries]() {
+		if (twitchweb::browserReady())
+			*web = twitchweb::createBrowser(frame, QString("http://localhost:%1/subgoal?anteprima").arg(PORT));
+		if (*web) {
+			wait->hide();
+			fl->addWidget(*web);
+			(*web)->show();
+			boot->stop();
+		} else if (++*tries > 40) {
+			wait->setText(TR("Anteprima non disponibile"));
+			boot->stop();
+		}
+	};
+	QObject::connect(boot, &QTimer::timeout, dlg, tryWeb);
+	boot->start(500);
+	tryWeb();
 	pv->addWidget(frame);
 	left->addLayout(group(TR("Anteprima dal vivo"), pv));
 	auto *tests = new QHBoxLayout();
@@ -861,7 +876,7 @@ void open(QWidget *parent)
 	scroll->setWidgetResizable(true);
 	scroll->setFrameShape(QFrame::NoFrame);
 	scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-	scroll->setMinimumHeight(126);
+	scroll->setMinimumHeight(144);
 	scroll->setWidget(list);
 	auto store = [rows]() {
 		QJsonArray a;
@@ -949,7 +964,9 @@ void open(QWidget *parent)
 		const bool extra = on(BITS) || on(TIPS);
 		QString t;
 		if (all && anySub()) {
-			if (Auth::instance().platform() != "twitch")
+			if (!Auth::instance().loggedIn())
+				t = TR("Prima entra col tuo account dal pannello Stato.");
+			else if (Auth::instance().platform() != "twitch")
 				t = TR("Il totale degli abbonati lo dà solo Twitch: qui si contano quelli che arrivano da adesso.");
 			else if (totalsOk) {
 				t = TR("Adesso: %1.").arg(number(std::floor(value() + 1e-9)));
@@ -1020,15 +1037,16 @@ void open(QWidget *parent)
 		});
 	});
 	// il browser interno si chiude solo distruggendolo, prima della finestra
-	QObject::connect(dlg, &QDialog::finished, dlg, [web]() {
+	QObject::connect(dlg, &QDialog::finished, dlg, [web, boot]() {
+		boot->stop();
 		refreshWindow = nullptr;
 		fakes = QJsonArray();
-		if (web)
-			delete web.data();
+		if (*web)
+			delete web->data();
 	});
 	refresh();
 	fetchTotals();
-	dlg->resize(860, 610);
+	dlg->resize(860, 640);
 	dlg->show();
 }
 
