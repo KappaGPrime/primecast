@@ -1,0 +1,33 @@
+name: Chat Sopra 💬
+
+on:
+  push:
+    branches: [main]
+    paths: ['tools/chat-sopra/**', '.github/workflows/chat-sopra.yaml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: tools/chat-sopra
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Installa le librerie
+        run: npm ci
+      - name: Crea l'installazione per Windows
+        run: npx electron-builder --win nsis --x64 --publish never
+      - name: Pubblica nella release «chat-sopra»
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view chat-sopra >/dev/null 2>&1 || gh release create chat-sopra --title "Chat Sopra" --notes "La chat di Twitch trasparente, sempre sopra a tutto. Scarica ChatSopra-Setup.exe e aprilo per installarla."
+          gh release upload chat-sopra dist/ChatSopra-Setup.exe --clobber

@@ -1,0 +1,38 @@
+{
+  "name": "chat-sopra",
+  "productName": "Chat Sopra",
+  "version": "1.0.0",
+  "description": "Chat di Twitch trasparente sempre sopra a tutto",
+  "author": "KappaG Prime",
+  "main": "src/main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win nsis --x64 --publish never"
+  },
+  "dependencies": {
+    "tmi.js": "^1.8.5"
+  },
+  "devDependencies": {
+    "electron": "^33.2.1",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "it.kappagprime.chatsopra",
+    "productName": "Chat Sopra",
+    "directories": { "output": "dist", "buildResources": "build" },
+    "files": ["src/**/*", "package.json"],
+    "win": { "target": [{ "target": "nsis", "arch": ["x64"] }], "icon": "build/icon.png" },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Chat Sopra",
+      "artifactName": "ChatSopra-Setup.exe",
+      "installerLanguages": ["it_IT"],
+      "language": "1040",
+      "runAfterFinish": true
+    }
+  }
+}

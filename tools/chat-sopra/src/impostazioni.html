@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'">
+<title>Chat Sopra - Impostazioni</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 18px 22px; background: #18181b; color: #efeff1; font-family: 'Segoe UI', Arial, sans-serif; font-size: 14px; }
+  h1 { font-size: 20px; margin: 0 0 4px; color: #bf94ff; }
+  .sotto { color: #adadb8; font-size: 12px; margin-bottom: 14px; }
+  h2 { font-size: 14px; margin: 18px 0 8px; color: #fff; }
+  .riga { display: flex; gap: 8px; }
+  input[type=text] { flex: 1; padding: 8px 10px; border-radius: 6px; border: 1px solid #3a3a3d; background: #0e0e10; color: #fff; font-size: 14px; }
+  button { padding: 8px 14px; border: 0; border-radius: 6px; background: #9146ff; color: #fff; font-weight: 600; cursor: pointer; font-size: 14px; }
+  button:hover { background: #772ce8; }
+  ul { list-style: none; padding: 0; margin: 8px 0 0; }
+  li { display: flex; justify-content: space-between; align-items: center; padding: 6px 10px; background: #26262c; border-radius: 6px; margin-bottom: 5px; }
+  li button { background: #3a3a3d; padding: 3px 10px; font-size: 12px; }
+  li button:hover { background: #e91916; }
+  label.voce { display: block; margin: 10px 0 4px; }
+  input[type=range] { width: 100%; accent-color: #9146ff; }
+  select { width: 100%; padding: 7px; border-radius: 6px; background: #0e0e10; color: #fff; border: 1px solid #3a3a3d; font-size: 14px; }
+  .spunta { display: flex; gap: 8px; align-items: flex-start; margin: 10px 0; cursor: pointer; }
+  .spunta input { margin-top: 3px; accent-color: #9146ff; }
+  .spunta small { display: block; color: #adadb8; }
+  .tasti { background: #26262c; border-radius: 8px; padding: 10px 12px; color: #adadb8; font-size: 12.5px; line-height: 1.6; margin-top: 16px; }
+  kbd { background: #3a3a3d; border-radius: 4px; padding: 1px 6px; color: #fff; font-family: inherit; }
+  .vuota { color: #adadb8; font-style: italic; }
+</style>
+</head>
+<body>
+  <h1>Chat Sopra</h1>
+  <div class="sotto">La chat di Twitch trasparente, sempre sopra a tutto. <span id="versione"></span></div>
+
+  <h2>Canali Twitch</h2>
+  <div class="riga">
+    <input type="text" id="nuovoCanale" placeholder="Nome del canale, es. mariosturniolo">
+    <button id="aggiungi">Aggiungi</button>
+  </div>
+  <ul id="lista"></ul>
+
+  <h2>Aspetto</h2>
+  <label class="voce">Grandezza delle scritte: <b id="valDim"></b></label>
+  <input type="range" id="dim" min="12" max="32" step="1">
+  <label class="voce">Sfondo dietro la chat: <b id="valSfondo"></b></label>
+  <input type="range" id="sfondo" min="0" max="90" step="5">
+  <label class="voce">I messaggi spariscono dopo</label>
+  <select id="scomparsa">
+    <option value="0">Non spariscono</option>
+    <option value="15">15 secondi</option>
+    <option value="30">30 secondi</option>
+    <option value="60">1 minuto</option>
+    <option value="120">2 minuti</option>
+  </select>
+
+  <h2>Altro</h2>
+  <label class="spunta"><input type="checkbox" id="nascondi">
+    <span>Non farla vedere quando condivido lo schermo o registro con OBS
+    <small>La vedi solo tu: nella condivisione su Discord e in OBS non compare.</small></span></label>
+  <label class="spunta"><input type="checkbox" id="avvio">
+    <span>Avvia Chat Sopra quando accendo il PC</span></label>
+
+  <div class="tasti">
+    <b>Tasti rapidi</b><br>
+    <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>T</kbd> mostra o nasconde la chat<br>
+    <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>B</kbd> sblocca la chat per spostarla e ridimensionarla, e la riblocca<br>
+    Le stesse cose le trovi col tasto destro sull'icona vicino all'orologio.
+  </div>
+
+  <script src="impostazioni.js"></script>
+</body>
+</html>

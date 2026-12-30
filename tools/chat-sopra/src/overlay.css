@@ -1,0 +1,39 @@
+:root { --dim: 18px; --sfondo: 0; }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; user-select: none; }
+body { font-family: 'Segoe UI', 'Inter', Arial, sans-serif; font-size: var(--dim); color: #fff; }
+
+#cornice { position: absolute; inset: 0; display: flex; flex-direction: column; border-radius: 10px;
+  background: rgba(14, 14, 16, var(--sfondo)); }
+body.sbloccata #cornice { outline: 2px dashed rgba(145, 70, 255, .9); outline-offset: -2px; background: rgba(14, 14, 16, max(var(--sfondo), .35)); }
+
+#barra { display: none; -webkit-app-region: drag; cursor: move; padding: 6px 10px; font-size: 12px; font-weight: 600;
+  background: rgba(145, 70, 255, .85); border-radius: 10px 10px 0 0; text-align: center; }
+body.sbloccata #barra { display: block; }
+
+#chat { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; overflow: hidden; padding: 6px 10px 8px; }
+
+.msg { line-height: 1.35; padding: 3px 0; word-wrap: break-word; overflow-wrap: anywhere; font-weight: 600;
+  text-shadow: -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 1px 1px 0 #000, 0 -1px 0 #000, 0 1px 0 #000, -1px 0 0 #000, 1px 0 0 #000, 0 2px 4px rgba(0,0,0,.8);
+  animation: entra .18s ease-out; }
+.msg.via { animation: esce .6s ease-in forwards; }
+@keyframes entra { from { opacity: 0; transform: translateX(14px); } to { opacity: 1; transform: none; } }
+@keyframes esce { to { opacity: 0; } }
+
+.canale { display: inline-block; font-size: .62em; font-weight: 700; padding: 1px 5px; margin-right: 5px; border-radius: 4px;
+  background: rgba(145, 70, 255, .9); text-shadow: none; vertical-align: .15em; }
+.badge { width: 1.05em; height: 1.05em; vertical-align: -.18em; margin-right: 3px; filter: drop-shadow(0 0 1px #000); }
+.nome { font-weight: 800; }
+.testo { font-weight: 600; }
+.azione .testo { font-style: italic; }
+.emote { height: 1.75em; vertical-align: middle; margin: -.25em 1px; }
+.primo { border-left: 3px solid #00e6a8; padding-left: 6px; }
+.evento { background: linear-gradient(90deg, rgba(145, 70, 255, .85), rgba(145, 70, 255, .35)); border-radius: 6px;
+  padding: 4px 8px; margin: 3px 0; text-shadow: 0 0 2px #000; }
+
+.maniglia { display: none; position: absolute; bottom: 0; width: 22px; height: 22px; z-index: 5; }
+body.sbloccata .maniglia { display: block; }
+#manigliaSx { left: 0; cursor: nesw-resize; border-left: 4px solid #9146ff; border-bottom: 4px solid #9146ff; border-radius: 0 0 0 10px; }
+#manigliaDx { right: 0; cursor: nwse-resize; border-right: 4px solid #9146ff; border-bottom: 4px solid #9146ff; border-radius: 0 0 10px 0; }
+
+.vuoto { opacity: .75; font-size: .8em; text-align: center; padding: 12px; }
