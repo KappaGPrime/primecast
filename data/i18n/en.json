@@ -766,5 +766,9 @@
  "In live si vede un obiettivo alla volta. Quando lo raggiungi parte la festa e si sblocca quello dopo.": "One goal shows on stream at a time. When you reach it the party starts and the next one unlocks.",
  "Parte da tutti gli abbonati che hai già: adesso in live c'è %1 su %2.": "It starts from all the subscribers you already have: on stream it is now %1 of %2.",
  "Parte da zero: adesso in live c'è %1 su %2.": "It starts from zero: on stream it is now %1 of %2.",
- "Li hai raggiunti tutti: la barra va da sola verso %1. Aggiungi un obiettivo per scegliere tu.": "You reached them all: the bar moves on to %1 by itself. Add a goal to choose your own."
+ "Li hai raggiunti tutti: la barra va da sola verso %1. Aggiungi un obiettivo per scegliere tu.": "You reached them all: the bar moves on to %1 by itself. Add a goal to choose your own.",
+ "Blocco": "Block",
+ "Riquadro": "Box",
+ "abbonati totali": "total subscribers",
+ "nuovi abbonati": "new subscribers"
 }

@@ -47,7 +47,7 @@ namespace subgoal {
 namespace {
 
 constexpr int PORT = 38458;
-const char *STYLES[] = {"fumetto", "pulito", "arcade", "neon", "cerchio", "minimo"};
+const char *STYLES[] = {"fumetto", "pulito", "arcade", "neon", "cerchio", "minimo", "blocco", "riquadro"};
 const char *KINDS[] = {"prime", "t1", "t2", "t3", "bits", "tips"};
 enum { PRIME, T1, T2, T3, BITS, TIPS };
 
@@ -66,7 +66,8 @@ QJsonObject styleColors(const QString &style)
 	static const std::map<QString, QJsonObject> all = {
 		{"fumetto", colors("#FFC83D", "#E8322E", "#101014")}, {"pulito", colors("#FFC83D", "#FFFFFF", "#0F1016")},
 		{"arcade", colors("#5CFF6B", "#FFFFFF", "#FFFFFF")},  {"neon", colors("#C21FA0", "#FFFFFF", "#FF7AE0")},
-		{"cerchio", colors("#FFC83D", "#FFFFFF", "#0F1016")}, {"minimo", colors("#FFFFFF", "#FFFFFF", "#000000")}};
+		{"cerchio", colors("#FFC83D", "#FFFFFF", "#0F1016")}, {"minimo", colors("#FFFFFF", "#FFFFFF", "#000000")},
+		{"blocco", colors("#F5222D", "#FFFFFF", "#000000")},  {"riquadro", colors("#F5222D", "#FFFFFF", "#E0262F")}};
 	auto it = all.find(style);
 	return it == all.end() ? all.at("fumetto") : it->second;
 }
@@ -540,6 +541,19 @@ void onFrontend(enum obs_frontend_event ev, void *)
 		save();
 }
 
+// Sotto o accanto al numero, negli stili che hanno posto per scriverlo
+QString caption()
+{
+	const QString u = unit();
+	if (u == "bits")
+		return "bit";
+	if (u == "euro")
+		return QString::fromUtf8("€");
+	if (on(BITS) || on(TIPS))
+		return "sub";
+	return wholeChannel() && totalsOk ? TR("abbonati totali") : TR("nuovi abbonati");
+}
+
 QJsonObject state(bool preview)
 {
 	const QString style = cfg.value("style").toString();
@@ -571,7 +585,7 @@ QJsonObject state(bool preview)
 			   {"last", preview && !fakeLast.isEmpty() ? fakeLast : count.last},
 			   {"events", evs},
 			   {"eid", id},
-			   {"words", QJsonObject{{"of", TR("su %1")}, {"last", TR("Ultima:")}}}};
+			   {"words", QJsonObject{{"of", TR("su %1")}, {"last", TR("Ultima:")}, {"cap", caption()}}}};
 }
 
 // Prove: si vedono solo nell'anteprima e il conteggio vero non cambia. Si sommano una all'altra, così si vede
@@ -795,12 +809,12 @@ void open(QWidget *parent)
 							      "padding: 0; border-radius: 6px; border: 1px solid #3A3D4A; background: %1; }")
 							      .arg(c.value(COLOR[i]).toString()));
 	};
-	const QString names[] = {TR("Fumetto"), TR("Pulito"), "Arcade", "Neon", TR("Cerchio"), TR("Minimo")};
-	for (int i = 0; i < 6; i++) {
+	const QString names[] = {TR("Fumetto"), TR("Pulito"), "Arcade", "Neon", TR("Cerchio"), TR("Minimo"), TR("Blocco"), TR("Riquadro")};
+	for (int i = 0; i < 8; i++) {
 		auto *b = new QPushButton(names[i]);
 		b->setProperty("id", STYLES[i]);
 		pills->push_back(b);
-		grid->addWidget(b, i / 3, i % 3);
+		grid->addWidget(b, i / 4, i % 4);
 		QObject::connect(b, &QPushButton::clicked, dlg, [i, change, paintStyle]() {
 			change("style", STYLES[i]);
 			paintStyle();
@@ -1182,7 +1196,7 @@ bool serve(const QByteArray &path, const QByteArray &query, QByteArray &type, QB
 	if (!path.startsWith("/subgoal/"))
 		return false;
 	static const char *files[] = {"bangers.woff2",  "bangers-ext.woff2",  "pixel.woff2",    "pixel-ext.woff2",   "sora-600.woff2",
-				      "sora-600-ext.woff2", "sora-800.woff2", "sora-800-ext.woff2", "festa.ogg"};
+				      "sora-600-ext.woff2", "sora-800.woff2", "sora-800-ext.woff2", "comic.woff2", "festa.ogg"};
 	const QByteArray name = path.mid(9);
 	for (const char *f : files)
 		if (name == f) {

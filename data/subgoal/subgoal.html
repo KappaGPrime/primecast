@@ -9,6 +9,7 @@
 @font-face{font-family:Sora;font-weight:600;src:url(/subgoal/sora-600-ext.woff2);unicode-range:U+0100-02FF,U+1E00-1EFF}
 @font-face{font-family:Sora;font-weight:800;src:url(/subgoal/sora-800.woff2)}
 @font-face{font-family:Sora;font-weight:800;src:url(/subgoal/sora-800-ext.woff2);unicode-range:U+0100-02FF,U+1E00-1EFF}
+@font-face{font-family:Comic;src:url(/subgoal/comic.woff2)}
 html,body{margin:0;height:100%;background:transparent;overflow:hidden}
 #scene{position:absolute;inset:0;display:none}
 #scene svg{position:absolute;inset:0;width:100%;height:100%;filter:brightness(.62) saturate(.85)}
@@ -75,6 +76,26 @@ html,body{margin:0;height:100%;background:transparent;overflow:hidden}
 .minimo .fill{background:var(--fill)}
 .minimo .goal{font-size:16px;font-weight:600;margin-top:8px;white-space:nowrap;width:max-content}
 .minimo .goal:empty{display:none}
+/* blocco: il rettangolo intero è la barra */
+.star{flex:none;display:block}.star .s1{fill:#fff;stroke:#fff}.star .s2{fill:rgba(0,0,0,.45);stroke:rgba(0,0,0,.45)}
+.blocco,.riquadro{width:376px!important}
+.blocco{font-family:Sora,sans-serif;font-weight:600}
+.blocco .bar{position:relative;height:56px;border-radius:5px;background:var(--edge);border:1px solid rgba(255,255,255,.28);overflow:hidden;box-shadow:0 6px 18px rgba(0,0,0,.35)}
+.blocco .fill{background:var(--fill)}
+.blocco .txt{position:absolute;inset:0;display:flex;align-items:center;gap:10px;padding:0 12px 0 9px;font-size:14px;line-height:1.2;text-shadow:0 1px 2px rgba(0,0,0,.45)}
+.blocco .star{width:34px;height:34px}
+.blocco .lab,.riquadro .lab{flex:1;min-width:0;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.blocco .num{font-size:13.5px}.blocco .num b{font-weight:800;font-size:16px}
+.blocco .pop,.riquadro .pop{position:absolute;right:6px;top:-27px;font-size:16px;font-weight:800;color:#fff;text-shadow:0 2px 6px rgba(0,0,0,.85)}
+/* riquadro: scatola scura col bordo, barra sotto */
+.riquadro{font-family:Comic,Sora,sans-serif;font-weight:700}
+.riquadro .box{border-radius:8px;background:linear-gradient(#0E0E11,#1D1D21);border:2px solid var(--edge);box-shadow:0 0 14px color-mix(in srgb,var(--edge) 45%,transparent);padding:9px 12px 13px 9px}
+.riquadro .top{display:flex;align-items:center;gap:8px;min-height:38px}
+.riquadro .star{width:30px;height:30px}
+.riquadro .lab{font-size:16px;line-height:1.15}
+.riquadro .num{text-align:right;font-size:16px;line-height:1.2}.riquadro .num i{font-style:normal;opacity:.7}.riquadro .num small{display:block;font-size:13px}.riquadro .num small::first-letter{text-transform:uppercase}
+.riquadro .bar{position:relative;height:9px;margin-top:9px;border-radius:5px;background:#3B3A44;overflow:hidden}
+.riquadro .fill{background:var(--fill);border-radius:5px}
 /* festa */
 #party{position:absolute;inset:0;pointer-events:none}
 #party .t{position:absolute;left:0;right:0;top:20px;z-index:2;display:flex;flex-direction:column;align-items:center;transform:rotate(-3deg)}
@@ -88,6 +109,7 @@ html,body{margin:0;height:100%;background:transparent;overflow:hidden}
 const $=s=>document.querySelector(s),PREVIEW=location.search.includes('anteprima');
 if(PREVIEW)$('#scene').style.display='block';
 const size=()=>{const k=Math.min(innerWidth/400,innerHeight/230);$('#stage').style.transform=`translateX(-50%) scale(${k})`};addEventListener('resize',size);size();
+const STAR='<svg class="star" viewBox="0 0 40 40"><g stroke-linejoin="round" stroke-width="3"><path class="s2" d="M22 6l4.6 9.6 10.4 1.3-7.7 7.2 2 10.4-9.3-5.1-9.2 5.1 2-10.4L7 16.9l10.5-1.3z"/><path class="s1" d="M18 4l4.6 9.6L33 14.9l-7.7 7.2 2 10.4-9.3-5.1-9.2 5.1 2-10.4L3 14.9l10.4-1.3z"/></g></svg>';
 const RING=2*Math.PI*54;
 let S=null,key='',val=0,target=1,last='',seen=-1,queue=[],busy=false,snd=null;
 const esc=t=>String(t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -101,7 +123,9 @@ function build(){const w=$('#w');w.className=S.style;const p='<div class="pop"><
  arcade:`<div class="top">${l}<span class="num"></span></div><div class="bar">${'<span></span>'.repeat(16)}</div>${p}`,
  neon:`<div class="bar"><div class="in"><div class="fill"></div><div class="shine"></div></div><div class="txt">${l}<span class="num"></span></div></div>${p}`,
  cerchio:`<div class="c"><svg width="136" height="136" viewBox="0 0 136 136"><circle cx="68" cy="68" r="66" fill="${S.colors.edge}" fill-opacity=".8"/><circle cx="68" cy="68" r="54" fill="none" stroke="${S.colors.text}" stroke-opacity=".16" stroke-width="12"/><circle class="ring" cx="68" cy="68" r="54" fill="none" stroke="${S.colors.fill}" stroke-width="12" stroke-linecap="round" stroke-dasharray="${RING}" stroke-dashoffset="${RING}" transform="rotate(-90 68 68)"/></svg><div class="mid"><div class="num"></div><div class="of"></div></div></div><div class="side"><div class="goal"></div>${p}</div>`,
- minimo:`<div class="top"><span class="num"></span><span class="of"></span>${p}</div><div class="bar"><div class="fill"></div></div><div class="goal"></div>`};
+ minimo:`<div class="top"><span class="num"></span><span class="of"></span>${p}</div><div class="bar"><div class="fill"></div></div><div class="goal"></div>`,
+ blocco:`<div class="bar"><div class="fill"></div><div class="shine"></div><div class="txt">${STAR}${l}<span class="num"></span></div></div>${p}`,
+ riquadro:`<div class="box"><div class="top">${STAR}${l}<span class="num"></span></div><div class="bar"><div class="fill"></div><div class="shine"></div></div></div>${p}`};
  w.innerHTML=H[S.style]||H.fumetto;
  if(S.style==='arcade')[...w.querySelectorAll('.bar span')].forEach((e,i)=>e.style.background=i<9?S.colors.fill:i<15?'#FFE14D':'#FF5C5C');
 }
@@ -118,6 +142,8 @@ function paint(){const w=$('#w'),q=s=>w.querySelector(s),f=Math.max(0,Math.min(1
  const n=q('.num');
  if(S.style==='pulito')n.innerHTML=`<b>${v}</b><i>/ ${t}${e}</i>`;
  else if(S.style==='cerchio'){n.textContent=v;n.style.fontSize=Math.min(36,36*3.6/Math.max(3.6,v.length))+'px';q('.of').textContent=S.words.of.replace('%1',t+' '+unit())}
+ else if(S.style==='blocco')n.innerHTML=`<b>${v}</b>/${t} ${esc(S.words.cap)}`;
+ else if(S.style==='riquadro')n.innerHTML=`${v} <i>/ ${t}</i><small>${esc(S.words.cap)}</small>`;
  else if(S.style==='minimo'){n.textContent=v;q('.of').textContent=`/ ${t} ${unit()}`}
  else n.textContent=S.style==='arcade'?`${v}/${t}${e}`:`${v} / ${t}${e}`;
  if(S.style==='pulito'){const L=S.names&&last;q('.last').innerHTML=L?`${esc(S.words.last)} <b>${esc(last)}</b>`:'';q('.sub').style.display=L?'':'none'}
@@ -157,5 +183,5 @@ function take(j){S=j;const k=JSON.stringify([j.style,j.colors,j.unit]);const k2=
  if(seen<0||j.eid<seen)seen=j.eid;for(const e of j.events)if(e.id>seen){seen=e.id;if(!!e.fake===PREVIEW||!e.fake)queue.push(e)}
  if(queue.length)run();else settle()}
 async function poll(){try{take(await(await fetch('/subgoal/state'+(PREVIEW?'?anteprima':''),{cache:'no-store'})).json())}catch(e){}setTimeout(poll,PREVIEW?250:500)}
-document.fonts.load('20px Bangers').finally(()=>Promise.allSettled([document.fonts.load('600 20px Sora'),document.fonts.load('800 20px Sora'),document.fonts.load('20px Pixel')]).then(poll));
+document.fonts.load('20px Bangers').finally(()=>Promise.allSettled([document.fonts.load('600 20px Sora'),document.fonts.load('800 20px Sora'),document.fonts.load('20px Pixel'),document.fonts.load('20px Comic')]).then(poll));
 </script></body></html>
