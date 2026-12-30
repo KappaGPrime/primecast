@@ -1034,7 +1034,7 @@ void open(QWidget *parent)
 		bitsRow->setVisible(on(BITS) && u == "sub");
 		euroRow->setVisible(on(TIPS) && u == "sub");
 		const bool all = cfg.value("from").toString() == "all";
-		const bool extra = on(BITS) || on(TIPS);
+		const bool more_ = on(BITS) || on(TIPS);
 		QString t;
 		if (all && anySub()) {
 			if (!Auth::instance().loggedIn())
@@ -1049,7 +1049,7 @@ void open(QWidget *parent)
 				t = TR("Twitch non dà il totale degli abbonati di questo canale: si contano quelli che arrivano da adesso.");
 			else
 				t = TR("Leggo gli abbonati da Twitch…");
-			if (extra)
+			if (more_)
 				t += " " + TR("Bit e donazioni si sommano da quando premi Azzera.");
 		} else {
 			t = TR("Parte da zero: adesso in live c'è %1 su %2.").arg(number(u == "sub" ? std::floor(value() + 1e-9) : value()), number(targetFor(value())));
@@ -1080,7 +1080,7 @@ void open(QWidget *parent)
 		testNote->setText(extra > 0 ? TR("Stai provando: qui è a %1, in live resta %2.").arg(number(std::floor(v + extra + 1e-9)), number(std::floor(v + 1e-9))) +
 						      " <a href='x' style='color: #FFC83D;'>" + TR("Torna ai numeri veri") + "</a>"
 					    : TR("Le prove si sommano e si vedono solo qui."));
-		zero->setVisible(!all || extra || !anySub() || !totalsOk);
+		zero->setVisible(!all || more_ || !anySub() || !totalsOk);
 		dlg->setProperty("ready", true);
 	};
 	refreshWindow = refresh;
