@@ -8,6 +8,23 @@ $root = (Get-Item $bin).Parent.Parent.FullName
 $cfg = "$root\config\obs-studio"
 Remove-Item "$root\obs-plugins\64bit\pb-prova.dll" -ErrorAction SilentlyContinue
 Remove-Item Env:PB_PROVA, Env:PB_PROVA_DUE -ErrorAction SilentlyContinue
+Add-Type -TypeDefinition @'
+using System; using System.Collections.Generic; using System.Runtime.InteropServices; using System.Text;
+public static class Finestre {
+  delegate bool Cb(IntPtr h, IntPtr p);
+  [DllImport("user32.dll")] static extern bool EnumWindows(Cb cb, IntPtr p);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+  public static Dictionary<IntPtr, string> Di(int pid) {
+    var r = new Dictionary<IntPtr, string>();
+    EnumWindows((h, p) => { uint q; GetWindowThreadProcessId(h, out q); if (q == pid && IsWindowVisible(h)) { var s = new StringBuilder(300); GetWindowText(h, s, 300); if (s.Length > 0) r[h] = s.ToString(); } return true; }, IntPtr.Zero);
+    return r;
+  }
+  public static void Chiudi(IntPtr h) { PostMessage(h, 0x0010, IntPtr.Zero, IntPtr.Zero); }
+}
+'@
 $bad = 0
 function Check($ok, $what) { if ($ok) { Write-Host "OK  $what" } else { Write-Host "NON VA  $what"; $script:bad++ } }
 
@@ -41,11 +58,18 @@ function Giro($nome, [int]$secondi) {
   Start-Sleep $secondi
   $p.Refresh()
   Check (-not $p.HasExited) "$nome`: aperto dopo $secondi secondi"
-  $p.CloseMainWindow() | Out-Null
+  # prima le finestrelle sopra OBS (per esempio «C'è una versione nuova»), come farebbe una persona
+  for ($k = 0; $k -lt 5; $k++) {
+    $altre = [Finestre]::Di($p.Id).GetEnumerator() | Where-Object { $_.Value -notmatch '^OBS ' }
+    if (-not $altre) { break }
+    $altre | ForEach-Object { Write-Host "    chiudo la finestra «$($_.Value)»"; [Finestre]::Chiudi($_.Key) }
+    Start-Sleep 1
+  }
+  [Finestre]::Di($p.Id).GetEnumerator() | Where-Object { $_.Value -match '^OBS ' } | ForEach-Object { [Finestre]::Chiudi($_.Key) }
   $t = [Diagnostics.Stopwatch]::StartNew()
   $chiuso = $p.WaitForExit(30000)
   Check $chiuso "$nome`: si chiude da solo ($([int]$t.Elapsed.TotalSeconds) s)"
-  if (-not $chiuso) { Stop-Process -Id $p.Id -Force }
+  if (-not $chiuso) { [Finestre]::Di($p.Id).Values | ForEach-Object { Write-Host "    ancora aperta: «$_»" }; Stop-Process -Id $p.Id -Force }
   Check (-not (Get-ChildItem "$cfg\crashes" -ErrorAction SilentlyContinue)) "$nome`: nessun crash"
   Start-Sleep 1
   $log = Get-ChildItem "$cfg\logs" -Filter *.txt | Select-Object -Last 1
