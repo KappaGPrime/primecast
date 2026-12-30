@@ -100,7 +100,12 @@ void subgoalWindow()
 							shown |= b->text() == "Metti nella scena" && b->isVisible();
 					check(d && !shown, "già in scena: il tasto sparisce");
 					if (d)
-						press("Neon"), press("Salva le modifiche"), d->close();
+						press("Neon");
+					QTimer::singleShot(300, [find, press]() {
+						check(press("Salva le modifiche"), "le modifiche si salvano");
+						if (QDialog *d = find())
+							d->close();
+					});
 				});
 			}
 			QTimer::singleShot(3500, [find]() {
