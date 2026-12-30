@@ -149,7 +149,7 @@ function mostraVuoto() {
   if (!chat.children.length) {
     const d = document.createElement('div');
     d.className = 'vuoto msg';
-    d.textContent = 'Qui compariranno i messaggi della chat';
+    d.textContent = 'Qui compariranno i messaggi della chat. Mettila dove vuoi e premi Ctrl+Alt+B.';
     chat.appendChild(d);
   }
 }

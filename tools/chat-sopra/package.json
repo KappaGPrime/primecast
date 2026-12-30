@@ -1,7 +1,7 @@
 {
   "name": "chat-sopra",
   "productName": "Chat Sopra",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Chat di Twitch trasparente sempre sopra a tutto",
   "author": "KappaG Prime",
   "main": "src/main.js",

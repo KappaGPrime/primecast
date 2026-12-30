@@ -63,53 +63,81 @@ function creaFinestraChat() {
     if (imp.visibile && !modoDiscord()) finestraChat.showInactive();
     inviaStile();
   });
-  const salvaPosizione = () => {
-    if (!finestraChat || finestraChat.isDestroyed()) return;
-    const b = finestraChat.getBounds();
-    if (modoDiscord()) {
-      if (imp.bloccata || !ultimaDiscord) return; // si salva solo quando la sposti tu
-      imp.offset = { destra: (ultimaDiscord.x + ultimaDiscord.width) - (b.x + b.width), alto: b.y - ultimaDiscord.y };
-      imp.bounds = { ...(imp.bounds || b), width: b.width, height: b.height };
-    } else {
-      imp.bounds = b;
-    }
-    salvaImpostazioni();
-  };
   finestraChat.on('moved', salvaPosizione);
   finestraChat.on('resized', salvaPosizione);
-  // Ogni tanto la rimette sopra (alcuni giochi a schermo intero la coprono)
+  // Fuori da Discord la tengo sopra a tutto (alcuni giochi a schermo intero la coprono)
   setInterval(() => {
-    if (finestraChat && !finestraChat.isDestroyed() && finestraChat.isVisible()) finestraChat.setAlwaysOnTop(true, 'screen-saver');
+    if (finestraChat && !finestraChat.isDestroyed() && finestraChat.isVisible() && !modoDiscord()) finestraChat.setAlwaysOnTop(true, 'screen-saver');
   }, 3000);
+}
+
+// Salva dove l'hai messa. Dentro Discord ricorda l'angolo più vicino (es. "in basso a destra, a 20 pixel"),
+// così resta nello stesso punto anche se ingrandisci, rimpicciolisci o sposti Discord.
+let spostataDaMe = false;
+function salvaPosizione() {
+  if (!finestraChat || finestraChat.isDestroyed()) return;
+  if (spostataDaMe) { spostataDaMe = false; return; }
+  const b = finestraChat.getBounds();
+  if (modoDiscord()) {
+    if (imp.bloccata || !ultimaDiscord) return;
+    const r = ultimaDiscord;
+    const sx = b.x - r.x, dx = (r.x + r.width) - (b.x + b.width);
+    const su = b.y - r.y, giu = (r.y + r.height) - (b.y + b.height);
+    imp.ancora = {
+      x: sx <= dx ? 'sinistra' : 'destra', dx: Math.max(0, Math.min(sx, dx)),
+      y: su <= giu ? 'alto' : 'basso', dy: Math.max(0, Math.min(su, giu)),
+    };
+    imp.bounds = { ...(imp.bounds || b), width: b.width, height: b.height };
+  } else {
+    imp.bounds = b;
+  }
+  salvaImpostazioni();
 }
 
 // ---------- Modalità "solo sopra Discord" ----------
 function modoDiscord() { return !!imp.soloSuDiscord && finestre.disponibile(); }
-let ultimaDiscord = null;
+let ultimaDiscord = null;     // rettangolo di Discord (in pixel di Electron)
+let hwndDiscord = 0;          // la finestra di Discord a cui è attaccata la chat
+function hwndChat() {
+  const b = finestraChat.getNativeWindowHandle();
+  return b.length >= 8 ? Number(b.readBigUInt64LE(0)) : b.readUInt32LE(0);
+}
+function staccaDaDiscord() {
+  if (hwndDiscord && finestraChat && !finestraChat.isDestroyed()) { try { finestre.attacca(hwndChat(), 0); } catch {} }
+  hwndDiscord = 0;
+}
 function seguiDiscord() {
   if (!finestraChat || finestraChat.isDestroyed() || !modoDiscord()) return;
   if (!imp.visibile) { if (finestraChat.isVisible()) finestraChat.hide(); return; }
-  let f = null;
-  try { f = finestre.finestraInPrimoPiano(); } catch { return; }
-  if (!f) return;
-  if (f.pid === process.pid) return; // stai usando la chat stessa (per spostarla): non cambio niente
-  if (finestre.eDiscord(f.exe) && !f.ridotta && f.rect.width > 300 && f.rect.height > 200) {
-    const r = screen.screenToDipRect(null, f.rect);
+  try {
+    // Quando usi Discord, la chat si attacca a quella finestra
+    const f = finestre.finestraInPrimoPiano();
+    if (f && f.pid !== process.pid && finestre.eDiscord(f.exe) && f.rect && f.rect.width > 300 && f.rect.height > 200 && f.hwnd !== hwndDiscord) {
+      finestraChat.setAlwaysOnTop(false);
+      finestre.attacca(hwndChat(), f.hwnd);
+      hwndDiscord = f.hwnd;
+    }
+    const st = hwndDiscord ? finestre.stato(hwndDiscord) : null;
+    if (!st || !st.visibile || st.ridotta || !st.rect) {
+      if (!st) hwndDiscord = 0;
+      if (finestraChat.isVisible() && imp.bloccata) finestraChat.hide();
+      return;
+    }
+    if (f && f.pid === process.pid) return; // la stai spostando tu: non la tocco
+    const r = screen.screenToDipRect(null, st.rect);
     ultimaDiscord = r;
+    const a = imp.ancora || { x: 'destra', dx: 24, y: 'alto', dy: 70 };
     const salvati = imp.bounds || { width: 400, height: 600 };
-    const w = Math.min(salvati.width, r.width - 20);
-    const h = Math.min(salvati.height, r.height - 20);
-    let x = Math.round(r.x + r.width - w - (imp.offset?.destra ?? 24));
-    let y = Math.round(r.y + (imp.offset?.alto ?? 70));
-    x = Math.max(r.x, Math.min(x, r.x + r.width - w));
-    y = Math.max(r.y, Math.min(y, r.y + r.height - h));
+    const w = Math.max(200, Math.min(salvati.width, r.width - 10));
+    const h = Math.max(120, Math.min(salvati.height, r.height - 10));
+    let x = a.x === 'sinistra' ? r.x + a.dx : r.x + r.width - w - a.dx;
+    let y = a.y === 'alto' ? r.y + a.dy : r.y + r.height - h - a.dy;
+    x = Math.round(Math.max(r.x, Math.min(x, r.x + r.width - w)));
+    y = Math.round(Math.max(r.y, Math.min(y, r.y + r.height - h)));
     const b = finestraChat.getBounds();
-    if (b.x !== x || b.y !== y || b.width !== w || b.height !== h) finestraChat.setBounds({ x, y, width: w, height: h });
+    if (b.x !== x || b.y !== y || b.width !== w || b.height !== h) { spostataDaMe = true; finestraChat.setBounds({ x, y, width: w, height: h }); }
     if (!finestraChat.isVisible()) finestraChat.showInactive();
-    finestraChat.setAlwaysOnTop(true, 'screen-saver');
-  } else if (finestraChat.isVisible() && imp.bloccata) {
-    finestraChat.hide();
-  }
+  } catch (e) { /* se Windows non risponde, riprovo al giro dopo */ }
 }
 
 function applicaBlocco() {
@@ -166,6 +194,7 @@ function aggiornaMenu() {
   const menu = Menu.buildFromTemplate([
     { label: imp.bloccata ? 'Sblocca la chat (per spostarla)' : 'Blocca la chat (i clic passano sotto)', click: alternaBlocco },
     { label: imp.visibile ? 'Nascondi la chat' : 'Mostra la chat', click: alternaVisibile },
+    { label: 'Sposta la chat…', click: () => { if (imp.bloccata) alternaBlocco(); } },
     { label: 'Solo sopra Discord', type: 'checkbox', checked: !!imp.soloSuDiscord, click: () => cambiaModoDiscord(!imp.soloSuDiscord) },
     { type: 'separator' },
     { label: 'Impostazioni e canali…', click: apriImpostazioni },
@@ -178,6 +207,7 @@ function aggiornaMenu() {
 
 function cambiaModoDiscord(attivo) {
   imp.soloSuDiscord = attivo; salvaImpostazioni();
+  if (!attivo) { staccaDaDiscord(); if (finestraChat) finestraChat.setAlwaysOnTop(true, 'screen-saver'); }
   if (!attivo && imp.visibile && finestraChat) {
     if (imp.bounds) finestraChat.setBounds(imp.bounds);
     finestraChat.showInactive();
