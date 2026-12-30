@@ -28,6 +28,7 @@
 #include <QLineEdit>
 #include <QPointer>
 #include <QPushButton>
+#include <QScreen>
 #include <QScrollArea>
 #include <QSpinBox>
 #include <QTimer>
@@ -890,7 +891,9 @@ void open(QWidget *parent)
 	scroll->setWidgetResizable(true);
 	scroll->setFrameShape(QFrame::NoFrame);
 	scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-	scroll->setMinimumHeight(144);
+	// sugli schermi bassi la lista si accorcia, così i tasti in fondo restano visibili
+	const bool low = parent && parent->screen() && parent->screen()->availableGeometry().height() < 800;
+	scroll->setMinimumHeight(low ? 92 : 144);
 	scroll->setWidget(list);
 	auto store = [rows]() {
 		QJsonArray a;
@@ -926,7 +929,7 @@ void open(QWidget *parent)
 		auto *p = new QLineEdit(t);
 		p->setObjectName("prize");
 		p->setMaxLength(60);
-		p->setPlaceholderText(TR("Premio (se c'è), es. Karaoke"));
+		p->setPlaceholderText(TR("Premio, es. Karaoke"));
 		auto *x = new QPushButton(QString::fromUtf8("✕"));
 		x->setStyleSheet("QPushButton { min-width: 28px; max-width: 28px; padding: 5px 0; border: 0; background: transparent; color: #A9ABB8; }"
 				 "QPushButton:hover { color: #FF8098; }");
@@ -934,6 +937,10 @@ void open(QWidget *parent)
 		x->setAutoDefault(false);
 		h->addWidget(n);
 		h->addWidget(p, 1);
+		auto *tag = new QLabel();
+		tag->setObjectName("goalState");
+		tag->setFixedWidth(tag->fontMetrics().horizontalAdvance(TR("Si sblocca a %1").arg("1.000")) + 4);
+		h->addWidget(tag);
 		h->addWidget(x);
 		rows->insertWidget(rows->count() - 1, w); // l'ultimo è lo spazio vuoto
 		n->setFocusPolicy(Qt::StrongFocus);
@@ -984,7 +991,7 @@ void open(QWidget *parent)
 	}
 	right->addLayout(checks);
 
-	auto refresh = [bitsRow, euroRow, note, steps, zero, dlg]() {
+	auto refresh = [bitsRow, euroRow, note, steps, rows, zero, dlg]() {
 		const QString u = unit();
 		bitsRow->setVisible(on(BITS) && u == "sub");
 		euroRow->setVisible(on(TIPS) && u == "sub");
@@ -1012,10 +1019,26 @@ void open(QWidget *parent)
 				t += " " + TR("Riparte da zero a ogni diretta; se cade e riparte entro un'ora continua.");
 		}
 		note->setText(t);
-		const double now = targetFor(value()), next = targetFor(now);
-		steps->setText(value() >= now - 1e-9 ? TR("Li hai raggiunti tutti: aggiungine un altro.")
-			       : next > now ? TR("La barra va un obiettivo alla volta: adesso arriva a %1, poi passa da sola a %2.").arg(number(now), number(next))
-					    : TR("La barra va un obiettivo alla volta: adesso arriva a %1, che è l'ultimo.").arg(number(now)));
+		// accanto a ogni obiettivo il suo stato: in live se ne vede uno alla volta
+		const double v = value(), now = targetFor(v);
+		const auto all_ = goals();
+		for (int i = 0; i < rows->count(); i++) {
+			QWidget *w = rows->itemAt(i)->widget();
+			auto *n = w ? w->findChild<QSpinBox *>() : nullptr;
+			auto *tag = w ? w->findChild<QLabel *>("goalState") : nullptr;
+			if (!n || !tag)
+				continue;
+			const double g = n->value();
+			double prev = 0;
+			for (const auto &x : all_)
+				if (x.first < g - 1e-9)
+					prev = x.first;
+			const bool done = v >= g - 1e-9, live = !done && std::abs(g - now) < 1e-9;
+			tag->setText(done ? TR("✓ Raggiunto") : live ? TR("In live adesso") : TR("Si sblocca a %1").arg(number(prev)));
+			tag->setStyleSheet(QString("font-size: 12px; %1").arg(done ? "color: #6FD08C;" : live ? "color: #FFC83D; font-weight: 600;" : "color: #8A8D9A;"));
+		}
+		steps->setText(v >= now - 1e-9 ? TR("Li hai raggiunti tutti: aggiungine un altro.")
+					       : TR("In live se ne vede uno alla volta: quando lo raggiungi si sblocca da solo quello dopo."));
 		zero->setVisible(!all || extra || !anySub() || !totalsOk);
 		dlg->setProperty("ready", true);
 	};
@@ -1086,7 +1109,7 @@ void open(QWidget *parent)
 		b->setAutoDefault(false);
 	refresh();
 	fetchTotals();
-	dlg->resize(860, 680);
+	dlg->resize(860, low ? 600 : 680);
 	dlg->show();
 }
 
