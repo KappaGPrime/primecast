@@ -122,3 +122,6 @@ jobs:
           printf '{"sha":"%s","url":"https://github.com/%s/releases/download/prova/PrimeBroadcaster-Setup-prova.exe","version":"%s"}' \
             "${GITHUB_SHA}" "${GITHUB_REPOSITORY}" "${version}" > plugin-prova.json
           gh release upload prova plugin-prova.json --clobber
+          # lo stesso plugin più quello delle prove: lo usa il controllo automatico a ogni OBS nuovo (obs-check.yaml)
+          (cd payload && zip -qr ../prova-controlli.zip .)
+          gh release upload prova prova-controlli.zip --clobber
