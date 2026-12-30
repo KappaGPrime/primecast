@@ -3,6 +3,9 @@ param([string]$Payload, [string]$Versione = 'ultima')
 $ErrorActionPreference = 'Stop'
 $root = & "$PSScriptRoot\prendi-obs.ps1" -Payload $Payload -Versione $Versione
 Copy-Item "$Payload\prova\pb-prova.dll" "$root\obs-plugins\64bit\"
+# si parte da un OBS pulito: un avvio precedente (controllo automatico) lascia un profilo in più e la conta non torna
+Remove-Item "$root\config\obs-studio" -Recurse -Force -ErrorAction SilentlyContinue
+New-Item -ItemType Directory -Force "$root\config\obs-studio" | Out-Null
 # niente configurazione guidata al primo avvio; OBS in italiano come da noi
 foreach ($f in 'global.ini', 'user.ini') { "[General]`nFirstRun=true`nLanguage=it-IT`nEnableAutoUpdates=false" | Set-Content "$root\config\obs-studio\$f" }
 $out = Join-Path $env:RUNNER_TEMP 'profili.txt'
