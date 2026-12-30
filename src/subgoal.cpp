@@ -26,6 +26,7 @@
 #include <QJsonDocument>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMessageBox>
 #include <QPointer>
 #include <QPushButton>
 #include <QScreen>
@@ -146,7 +147,23 @@ struct Count {
 	}
 };
 
-QJsonObject cfg;
+QJsonObject cfg;     // quella che si usa: con la finestra aperta è la bozza che si sta modificando
+QJsonObject liveCfg; // quella salvata: la barra in scena e gli arrivi veri usano sempre questa
+int liveDepth = 0;
+
+// Finché c'è, cfg è quella salvata
+struct LiveScope {
+	LiveScope()
+	{
+		if (liveDepth++ == 0)
+			std::swap(cfg, liveCfg);
+	}
+	~LiveScope()
+	{
+		if (--liveDepth == 0)
+			std::swap(cfg, liveCfg);
+	}
+};
 QJsonObject saved; // conteggi degli altri account
 QString owner;     // account di adesso
 Count count;
@@ -166,10 +183,22 @@ QJsonArray events; // ultimi arrivi, per le animazioni
 int eventId = 0;
 int fakeSeq = 0;
 QJsonArray fakes; // prove: solo per l'anteprima
-double extra = 0;  // quanto hanno aggiunto le prove
+double extra = 0;  // quanto hanno aggiunto le prove nell'anteprima
+double sceneExtra = 0; // e nella scena
+void endSceneFakes();
+bool inScene();
 QString fakeLast;
 QPointer<QWidget> window;
 std::function<void()> refreshWindow;
+
+// La finestra si aggiorna dopo, fuori da LiveScope: lei guarda la bozza
+void poke()
+{
+	QMetaObject::invokeMethod(qApp, []() {
+		if (refreshWindow)
+			refreshWindow();
+	}, Qt::QueuedConnection);
+}
 
 void save()
 {
@@ -177,7 +206,7 @@ void save()
 		return;
 	if (!owner.isEmpty())
 		saved[owner] = count.json();
-	pbSaveFile(filePath(), QJsonDocument(QJsonObject{{"cfg", cfg}, {"counts", saved}}).toJson(QJsonDocument::Compact));
+	pbSaveFile(filePath(), QJsonDocument(QJsonObject{{"cfg", liveDepth ? cfg : liveCfg}, {"counts", saved}}).toJson(QJsonDocument::Compact));
 }
 
 bool on(int kind)
@@ -309,6 +338,9 @@ QJsonObject crossed(double before, double after, bool real)
 // kind: cosa è arrivato; n: quanti; isNew: un abbonato in più nel canale (i rinnovi c'erano già)
 void arrived(int kind, double n, const QString &name, bool isNew, bool gift, int months)
 {
+	LiveScope live;
+	if (sceneExtra > 0)
+		endSceneFakes(); // arriva una sub vera: si torna ai numeri veri
 	const double before = value(), target = targetFor(before);
 	if (!on(kind) && !(wholeChannel() && totalsOk && (kind == PRIME || kind == T1) && (on(PRIME) || on(T1)))) {
 		count.n[kind] += n; // contato lo stesso: se poi si mette la spunta c'è già
@@ -350,14 +382,14 @@ void arrived(int kind, double n, const QString &name, bool isNew, bool gift, int
 	while (events.size() > 60)
 		events.removeFirst();
 	save();
-	if (refreshWindow)
-		refreshWindow();
+	poke();
 }
 
 std::map<QString, qint64> primes; // chi si è abbonato con Prime, dalla chat
 
 void onEvent(const FeedEvent &e)
 {
+	LiveScope live;
 	const qint64 t = e.time;
 	if (t < QDateTime::currentSecsSinceEpoch() - 120)
 		return; // storico, non eventi nuovi
@@ -475,6 +507,7 @@ void fetchTotals()
 				break;
 		}
 		QMetaObject::invokeMethod(qApp, [forWho, ok, why, n0 = n[1], n1 = n[2], n2 = n[3]]() {
+			LiveScope live;
 			fetching = false;
 			if (forWho != owner)
 				return fetchTotals(); // nel frattempo è cambiato account
@@ -492,21 +525,20 @@ void fetchTotals()
 				totalsProblem = why.isEmpty() ? QString("?") : why;
 				obs_log(LOG_WARNING, "subgoal: abbonati del canale non letti (%s)", totalsProblem.toUtf8().constData());
 			}
-			if (refreshWindow)
-				refreshWindow();
+			poke();
 		});
 	}).detach();
 }
 
 void resetCount()
 {
+	LiveScope live;
 	const qint64 seen = count.liveSeen;
 	count = Count{};
 	count.liveSeen = seen;
 	settleGoals();
 	save();
-	if (refreshWindow)
-		refreshWindow();
+	poke();
 }
 
 void checkOwner()
@@ -523,14 +555,17 @@ void checkOwner()
 		snap[i] = hold[i] = 0, holdUntil[i] = 0;
 	events = QJsonArray();
 	fetchTotals();
-	if (refreshWindow)
-		refreshWindow();
+	poke();
 }
 
 void onFrontend(enum obs_frontend_event ev, void *)
 {
+	if (ev == OBS_FRONTEND_EVENT_STREAMING_STARTING || ev == OBS_FRONTEND_EVENT_RECORDING_STARTING)
+		endSceneFakes(); // mai una prova in live
 	if (ev != OBS_FRONTEND_EVENT_STREAMING_STARTED)
 		return;
+	endSceneFakes();
+	LiveScope live;
 	// ripartita entro un'ora (caduta, passaggio al telefono): è la stessa diretta
 	const qint64 t = QDateTime::currentSecsSinceEpoch();
 	const bool fresh = t - count.liveSeen > 3600;
@@ -557,7 +592,7 @@ QString caption()
 QJsonObject state(bool preview)
 {
 	const QString style = cfg.value("style").toString();
-	const double v = value() + (preview ? extra : 0);
+	const double v = value() + (preview ? extra : sceneExtra);
 	QJsonArray g;
 	for (const auto &x : goals())
 		g.append(QJsonObject{{"v", x.first}, {"t", x.second}});
@@ -582,24 +617,23 @@ QJsonObject state(bool preview)
 			   {"value", v},
 			   {"target", targetFor(v)},
 			   {"goals", g},
-			   {"last", preview && !fakeLast.isEmpty() ? fakeLast : count.last},
+			   {"last", (preview || sceneExtra > 0) && !fakeLast.isEmpty() ? fakeLast : count.last},
 			   {"events", evs},
 			   {"eid", id},
 			   {"words", QJsonObject{{"of", TR("su %1")}, {"last", TR("Ultima:")}, {"cap", caption()}}}};
 }
 
-// Prove: si vedono solo nell'anteprima e il conteggio vero non cambia. Si sommano una all'altra, così si vede
-// tutto il percorso: obiettivo raggiunto, festa, scritta e obiettivo dopo. n = 0: arriva subito al prossimo.
-void fake(int n)
+// Prove: il conteggio vero non cambia. Si sommano una all'altra, così si vede tutto il percorso: obiettivo
+// raggiunto, festa, scritta e obiettivo dopo. n = 0: arriva subito al prossimo.
+QJsonObject fakeEvent(int n, double &sum)
 {
-	const double before = value() + extra;
+	const double before = value() + sum;
 	const double target = targetFor(before);
 	const bool jump = n == 0;
 	const double after = jump ? target : before + n;
-	QJsonObject e{{"id", ++fakeSeq}, {"fake", true}, {"after", after}, {"target", target}};
+	QJsonObject e{{"after", after}, {"target", target}};
 	if (!jump) {
 		const QString name = n == 1 ? "Luca_92" : "Marta";
-		fakeLast = name;
 		e["name"] = name;
 		e["text"] = !cfg.value("names").toBool() ? "+" + number(n) : n == 1 ? "+1 " + name : TR("+%1 da %2").arg(number(n), name);
 	}
@@ -608,12 +642,48 @@ void fake(int n)
 		e["reach"] = reach;
 		e["target"] = reach.value("v");
 	}
-	extra += after - before;
+	sum += after - before;
+	return e;
+}
+
+bool onAir()
+{
+	return obs_frontend_streaming_active() || obs_frontend_recording_active();
+}
+
+// La scena torna ai numeri veri
+void endSceneFakes()
+{
+	sceneExtra = 0;
+	QJsonArray keep;
+	for (const QJsonValue &v : events)
+		if (!v.toObject().value("test").toBool())
+			keep.append(v);
+	events = keep;
+}
+
+void fake(int n)
+{
+	const bool scene = !onAir(); // in diretta le prove non escono mai dalla finestra
+	QJsonObject e = fakeEvent(n, extra);
+	e["id"] = ++fakeSeq;
+	e["fake"] = true;
+	e["quiet"] = scene && inScene(); // la fanfara la suona già la scena
+	if (n > 0)
+		fakeLast = e.value("name").toString();
 	fakes.append(e);
 	while (fakes.size() > 60)
 		fakes.removeFirst();
-	if (refreshWindow)
-		refreshWindow();
+	if (scene) {
+		LiveScope live;
+		QJsonObject v = fakeEvent(n, sceneExtra);
+		v["id"] = ++eventId;
+		v["test"] = true;
+		events.append(v);
+		while (events.size() > 60)
+			events.removeFirst();
+	}
+	poke();
 }
 
 void endFakes()
@@ -621,8 +691,43 @@ void endFakes()
 	extra = 0;
 	fakeLast.clear();
 	fakes = QJsonArray();
-	if (refreshWindow)
-		refreshWindow();
+	endSceneFakes();
+	poke();
+}
+
+constexpr const char *URL_MARK = ":38458/subgoal";
+
+bool isSubgoal(obs_source_t *src)
+{
+	const char *id = src ? obs_source_get_unversioned_id(src) : nullptr;
+	if (!id || strcmp(id, "browser_source") != 0)
+		return false;
+	obs_data_t *s = obs_source_get_settings(src);
+	const bool yes = strstr(obs_data_get_string(s, "url"), URL_MARK) != nullptr;
+	obs_data_release(s);
+	return yes;
+}
+
+// È già nella scena di adesso? (Anche dentro un gruppo.)
+bool inScene()
+{
+	bool found = false;
+	auto look = [](obs_scene_t *, obs_sceneitem_t *it, void *p) {
+		bool &yes = *static_cast<bool *>(p);
+		if (obs_sceneitem_is_group(it))
+			obs_sceneitem_group_enum_items(it, [](obs_scene_t *, obs_sceneitem_t *in, void *q) {
+				*static_cast<bool *>(q) |= isSubgoal(obs_sceneitem_get_source(in));
+				return true;
+			}, p);
+		yes |= isSubgoal(obs_sceneitem_get_source(it));
+		return !yes;
+	};
+	if (obs_source_t *scene = obs_frontend_get_current_scene()) {
+		if (obs_scene_t *sc = obs_scene_from_source(scene))
+			obs_scene_enum_items(sc, look, &found);
+		obs_source_release(scene);
+	}
+	return found;
 }
 
 void addToScene()
@@ -700,6 +805,19 @@ struct NoWheel : QObject {
 };
 } // namespace
 
+namespace {
+// Chiudendo (X, Esc) con modifiche non salvate prima si chiede
+struct Dialog : QDialog {
+	using QDialog::QDialog;
+	std::function<bool()> mayClose;
+	void reject() override
+	{
+		if (!mayClose || mayClose())
+			QDialog::reject();
+	}
+};
+} // namespace
+
 void open(QWidget *parent)
 {
 	if (window) {
@@ -707,7 +825,7 @@ void open(QWidget *parent)
 		window->activateWindow();
 		return;
 	}
-	auto *dlg = new QDialog(parent);
+	auto *dlg = new Dialog(parent);
 	window = dlg;
 	dlg->setAttribute(Qt::WA_DeleteOnClose);
 	dlg->setWindowTitle(TR("Subgoal · Prime Broadcaster"));
@@ -736,10 +854,10 @@ void open(QWidget *parent)
 		return v;
 	};
 
-	const QJsonObject before = cfg;
+	cfg = liveCfg;
 	auto change = [](const QString &key, const QJsonValue &v) {
 		cfg[key] = v;
-		save();
+		poke();
 	};
 
 	// anteprima: è la pagina vera
@@ -778,7 +896,7 @@ void open(QWidget *parent)
 	tests->setSpacing(8);
 	for (auto [text, n] : {std::pair<QString, int>{TR("Prova +1"), 1}, {TR("Prova +5"), 5}, {TR("Prova la festa"), 0}}) {
 		auto *b = new QPushButton(text);
-		b->setToolTip(TR("Si vede solo qui: in live non esce e il conteggio non cambia"));
+		b->setToolTip(TR("Il conteggio vero non cambia e in diretta non esce"));
 		QObject::connect(b, &QPushButton::clicked, dlg, [n]() { fake(n); });
 		tests->addWidget(b, 1);
 	}
@@ -897,8 +1015,8 @@ void open(QWidget *parent)
 	euroPer->setValue(cfg.value("euroPer").toDouble());
 	QWidget *bitsRow = rate(TR("Ogni"), TR("bit valgono 1 sub"), bitsPer);
 	QWidget *euroRow = rate(TR("Ogni"), TR("€ donati valgono 1 sub"), euroPer);
-	QObject::connect(bitsPer, &QSpinBox::valueChanged, dlg, [change](int v) { change("bitsPer", v); settleGoals(true); });
-	QObject::connect(euroPer, &QDoubleSpinBox::valueChanged, dlg, [change](double v) { change("euroPer", v); settleGoals(true); });
+	QObject::connect(bitsPer, &QSpinBox::valueChanged, dlg, [change](int v) { change("bitsPer", v); });
+	QObject::connect(euroPer, &QDoubleSpinBox::valueChanged, dlg, [change](double v) { change("euroPer", v); });
 	right->addLayout(group(TR("Cosa conta"), what));
 
 	auto *fromRow = new QHBoxLayout();
@@ -945,10 +1063,7 @@ void open(QWidget *parent)
 				a.append(QJsonObject{{"v", n->value()}, {"t", t->text()}});
 		}
 		cfg["goals"] = a;
-		settleGoals(true);
-		save();
-		if (refreshWindow)
-			refreshWindow();
+		poke();
 	};
 	// i numeri valgono mentre si scrivono, senza Invio: si aspetta solo che si finisca di battere le cifre
 	auto *later = new QTimer(dlg);
@@ -1056,7 +1171,7 @@ void open(QWidget *parent)
 			else if (Auth::instance().platform() != "twitch")
 				t = TR("Il totale degli abbonati lo dà solo Twitch: qui si contano quelli che arrivano da adesso.");
 			else if (totalsOk) {
-				t = TR("Parte da tutti gli abbonati che hai già: adesso in live c'è %1 su %2.").arg(number(std::floor(value() + 1e-9)), number(targetFor(value())));
+				t = TR("Parte da tutti gli abbonati che hai già: la barra segna %1 su %2.").arg(number(std::floor(value() + 1e-9)), number(targetFor(value())));
 				if (on(PRIME) != on(T1))
 					t += " " + TR("Nel totale Twitch non separa Prime e Tier 1, quindi contano insieme.");
 			} else if (!totalsProblem.isEmpty())
@@ -1066,7 +1181,7 @@ void open(QWidget *parent)
 			if (more_)
 				t += " " + TR("Bit e donazioni si sommano da quando premi Azzera.");
 		} else {
-			t = TR("Parte da zero: adesso in live c'è %1 su %2.").arg(number(u == "sub" ? std::floor(value() + 1e-9) : value()), number(targetFor(value())));
+			t = TR("Parte da zero: la barra segna %1 su %2.").arg(number(u == "sub" ? std::floor(value() + 1e-9) : value()), number(targetFor(value())));
 			if (cfg.value("from").toString() == "live")
 				t += " " + TR("Riparte da zero a ogni diretta; se cade e riparte entro un'ora continua.");
 		}
@@ -1091,25 +1206,23 @@ void open(QWidget *parent)
 		}
 		steps->setText(now > all_.back().first + 1e-9 ? TR("Li hai raggiunti tutti: la barra va da sola verso %1. Aggiungi un obiettivo per scegliere tu.").arg(number(now))
 					       : TR("In live si vede un obiettivo alla volta. Quando lo raggiungi parte la festa e si sblocca quello dopo."));
-		testNote->setText(extra > 0 ? TR("Stai provando: qui è a %1, in live resta %2.").arg(number(std::floor(v + extra + 1e-9)), number(std::floor(v + 1e-9))) +
-						      " <a href='x' style='color: #FFC83D;'>" + TR("Torna ai numeri veri") + "</a>"
-					    : TR("Le prove si sommano e si vedono solo qui."));
+		const QString back = " <a href='x' style='color: #FFC83D;'>" + TR("Torna ai numeri veri") + "</a>";
+		testNote->setText(extra <= 0 ? TR("Le prove si sommano. In diretta non escono mai.")
+				  : sceneExtra > 0 ? TR("Stai provando, anche nella scena.") + back
+						   : TR("Stai provando: si vede solo qui.") + back);
 		zero->setVisible(!all || more_ || !anySub() || !totalsOk);
 		dlg->setProperty("ready", true);
 	};
-	refreshWindow = refresh;
 	for (int i = 0; i < 6; i++)
 		QObject::connect(boxes[i], &QCheckBox::toggled, dlg, [i, change, refresh](bool v) {
 			QJsonObject k = cfg.value("kinds").toObject();
 			k[KINDS[i]] = v;
 			change("kinds", k);
-			settleGoals(true);
 			fetchTotals();
 			refresh();
 		});
 	QObject::connect(from, &QComboBox::currentIndexChanged, dlg, [from, change, refresh]() {
 		change("from", from->currentData().toString());
-		settleGoals(true);
 		fetchTotals();
 		refresh();
 	});
@@ -1122,39 +1235,89 @@ void open(QWidget *parent)
 	auto *fh = new QHBoxLayout(foot);
 	fh->setContentsMargins(20, 11, 20, 11);
 	fh->setSpacing(8);
-	auto *hint = new QLabel(TR("Ogni modifica si vede subito, anche in live"));
-	hint->setObjectName("cardHint");
-	auto *undo = new QPushButton(TR("Annulla le modifiche"));
+	auto *hint = new QLabel();
 	auto *put = new QPushButton(TR("Metti nella scena"));
+	auto *undo = new QPushButton(TR("Annulla le modifiche"));
+	auto *keep = new QPushButton(TR("Salva le modifiche"));
+	put->setObjectName("tkButton");
 	undo->setObjectName("tkButton");
-	put->setObjectName("tkMain");
+	keep->setObjectName("tkMain");
 	fh->addWidget(hint, 1);
-	fh->addWidget(undo);
 	fh->addWidget(put);
+	fh->addWidget(undo);
+	fh->addWidget(keep);
 	root->addWidget(foot);
-	QObject::connect(put, &QPushButton::clicked, dlg, []() { addToScene(); });
-	QObject::connect(undo, &QPushButton::clicked, dlg, [before, dlg, parent, later]() {
-		later->stop();
-		cfg = before;
+	auto flush = [later, store]() { // l'ultimo numero che si stava scrivendo vale lo stesso
+		if (later->isActive()) {
+			later->stop();
+			store();
+		}
+	};
+	auto keepAll = [flush]() {
+		flush();
+		if (cfg == liveCfg)
+			return;
+		liveCfg = cfg;
+		endFakes();
 		settleGoals(true);
 		save();
+	};
+	auto footer = [hint, put, undo, keep]() {
+		const bool dirty = cfg != liveCfg;
+		hint->setText(dirty ? TR("Modifiche non salvate: in live c'è ancora la versione di prima") : TR("Tutto salvato"));
+		hint->setStyleSheet(dirty ? "font-size: 12px; color: #FFC83D;" : "font-size: 12px; color: #9A9DAA;");
+		undo->setVisible(dirty);
+		keep->setEnabled(dirty);
+		put->setVisible(!inScene());
+	};
+	QObject::connect(keep, &QPushButton::clicked, dlg, [keepAll]() {
+		keepAll();
+		poke();
+	});
+	QObject::connect(put, &QPushButton::clicked, dlg, [keepAll]() {
+		keepAll();
+		addToScene();
+		poke();
+	});
+	QObject::connect(undo, &QPushButton::clicked, dlg, [dlg, parent, later]() {
+		later->stop();
+		cfg = liveCfg;
 		const QPoint at = dlg->pos();
 		dlg->close();
-		QTimer::singleShot(0, qApp, [parent, at]() { // la finestra si rifà coi valori di prima
+		QTimer::singleShot(0, qApp, [parent, at]() { // la finestra si rifà coi valori salvati
 			window = nullptr;
 			open(parent);
 			if (window)
 				window->move(at);
 		});
 	});
+	dlg->mayClose = [dlg, flush, keepAll]() {
+		flush();
+		if (cfg == liveCfg)
+			return true;
+		QMessageBox box(QMessageBox::Question, TR("Subgoal · Prime Broadcaster"), TR("Vuoi salvare le modifiche al subgoal?"), QMessageBox::NoButton, dlg);
+		auto *yes = box.addButton(TR("Salva"), QMessageBox::AcceptRole);
+		auto *no = box.addButton(TR("Non salvare"), QMessageBox::DestructiveRole);
+		auto *stay = box.addButton(TR("Continua a modificare"), QMessageBox::RejectRole);
+		box.setDefaultButton(yes);
+		box.setEscapeButton(stay);
+		box.exec();
+		if (box.clickedButton() == yes)
+			keepAll();
+		return box.clickedButton() == yes || box.clickedButton() == no;
+	};
+	// cambiando scena il tasto «Metti nella scena» va e viene
+	auto *watch = new QTimer(dlg);
+	QObject::connect(watch, &QTimer::timeout, dlg, footer);
+	watch->start(1000);
 	// il browser interno si chiude solo distruggendolo, prima della finestra
-	QObject::connect(dlg, &QDialog::finished, dlg, [web, boot, later, store]() {
+	QObject::connect(dlg, &QDialog::finished, dlg, [web, boot, watch, later]() {
 		boot->stop();
-		if (later->isActive()) { // chiusa mentre si scriveva: l'ultimo numero vale lo stesso
-			later->stop();
-			store();
-		}
+		watch->stop();
+		later->stop();
+		cfg = liveCfg;
 		refreshWindow = nullptr;
+		window = nullptr;
 		endFakes();
 		if (*web)
 			delete web->data();
@@ -1162,7 +1325,11 @@ void open(QWidget *parent)
 	// Invio in una casella non deve premere un tasto (di suo Qt preme il primo che trova)
 	for (QPushButton *b : dlg->findChildren<QPushButton *>())
 		b->setAutoDefault(false);
-	refresh();
+	refreshWindow = [refresh, footer]() {
+		refresh();
+		footer();
+	};
+	refreshWindow();
 	fetchTotals();
 	dlg->resize(860, low ? 600 : 680);
 	dlg->show();
@@ -1182,6 +1349,9 @@ bool serve(const QByteArray &path, const QByteArray &query, QByteArray &type, QB
 	}
 	if (path == "/subgoal/state") {
 		const bool preview = query.contains("anteprima");
+		std::unique_ptr<LiveScope> live;
+		if (!preview)
+			live = std::make_unique<LiveScope>();
 		if (!preview) {
 			// la barra è in una scena: il totale si tiene aggiornato (ogni 5 minuti, gli arrivi si vedono subito)
 			const bool woke = nowMs() - polledAt > 60 * 1000;
@@ -1233,6 +1403,7 @@ void start()
 			cfg["goals"] = list;
 		}
 	}
+	liveCfg = cfg;
 	started = true;
 	QObject::connect(&Feed::instance(), &Feed::incoming, qApp, [](FeedEvent e) { QMetaObject::invokeMethod(qApp, [e]() { onEvent(e); }, Qt::QueuedConnection); }, Qt::DirectConnection);
 	QObject::connect(&Auth::instance(), &Auth::changed, qApp, []() { checkOwner(); });

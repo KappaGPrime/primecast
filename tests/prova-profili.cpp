@@ -82,9 +82,28 @@ void subgoalWindow()
 			if (QDialog *d = find()) {
 				const QRect g = d->frameGeometry();
 				d->screen()->grabWindow(0, g.x(), g.y(), g.width(), g.height()).save(qEnvironmentVariable("PB_PROVA") + ".jpg", "JPG", 72);
-				d->close();
+				auto press = [d](const char *t) {
+					for (QPushButton *b : d->findChildren<QPushButton *>())
+						if (b->text() == t && b->isVisible() && b->isEnabled())
+							return b->click(), true;
+					return false;
+				};
+				check(press("Metti nella scena"), "si mette il subgoal nella scena");
+				obs_source_t *src = obs_get_source_by_name("Subgoal");
+				check(src, "la fonte Subgoal c'è");
+				obs_source_release(src);
+				QTimer::singleShot(1500, [find, press]() {
+					QDialog *d = find();
+					bool shown = false;
+					if (d)
+						for (QPushButton *b : d->findChildren<QPushButton *>())
+							shown |= b->text() == "Metti nella scena" && b->isVisible();
+					check(d && !shown, "già in scena: il tasto sparisce");
+					if (d)
+						press("Neon"), press("Salva le modifiche"), d->close();
+				});
 			}
-			QTimer::singleShot(1500, [find]() {
+			QTimer::singleShot(3500, [find]() {
 				check(!find(), "finestra del subgoal chiusa senza problemi");
 				finish();
 			});

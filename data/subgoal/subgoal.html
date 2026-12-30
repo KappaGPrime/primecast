@@ -175,7 +175,7 @@ async function party(r,quiet){const P=$('#party'),c=S.colors,comic=S.style==='fu
 // una cosa alla volta: il nome, la barra, la festa; se arrivano tutte insieme si va più svelti
 async function run(){if(busy)return;busy=true;while(queue.length){const e=queue.shift(),fast=queue.length>3;
   if(e.names!==false)pop(e.text,fast?1000:2700);if(e.name)last=e.name;target=e.target;val=e.after;paint();hit();
-  await wait(fast?450:queue.length||e.reach?1100:900);if(e.reach&&S.party)await party(e.reach,PREVIEW&&!e.fake);}
+  await wait(fast?450:queue.length||e.reach?1100:900);if(e.reach&&S.party)await party(e.reach,e.quiet||PREVIEW&&!e.fake);}
  busy=false;settle()}
 function settle(){if(busy||!S)return;if(val!==S.value||target!==S.target||last!==S.last){val=S.value;target=S.target;last=S.last;paint()}}
 function take(j){S=j;const k=JSON.stringify([j.style,j.colors,j.unit]);const k2=JSON.stringify([j.goals,j.label,j.names,j.words]);
