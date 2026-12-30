@@ -78,7 +78,6 @@ QJsonObject defaults()
 		cols[s] = styleColors(s);
 	return QJsonObject{{"style", "fumetto"},
 			   {"colors", cols},
-			   {"label", "Subgoal"},
 			   {"kinds", QJsonObject{{"prime", true}, {"t1", true}, {"t2", true}, {"t3", true}, {"bits", false}, {"tips", false}}},
 			   {"bitsPer", 500},
 			   {"euroPer", 5},
@@ -166,6 +165,8 @@ QJsonArray events; // ultimi arrivi, per le animazioni
 int eventId = 0;
 int fakeSeq = 0;
 QJsonArray fakes; // prove: solo per l'anteprima
+double extra = 0;  // quanto hanno aggiunto le prove
+QString fakeLast;
 QPointer<QWidget> window;
 std::function<void()> refreshWindow;
 
@@ -249,7 +250,11 @@ double targetFor(double v)
 	for (const auto &x : g)
 		if (v < x.first - 1e-9)
 			return x.first;
-	return g.back().first; // raggiunti tutti: resta piena sull'ultimo
+	// raggiunti tutti: si va da soli verso la prossima cifra tonda (253 → 300)
+	double step = 25;
+	while (v >= step * 10 || (step == 25 && v >= 100))
+		step = step == 25 ? 50 : step * 10;
+	return std::max(g.back().first, 0.0) < (std::floor(v / step + 1e-9) + 1) * step ? (std::floor(v / step + 1e-9) + 1) * step : g.back().first;
 }
 
 QString number(double v)
@@ -277,18 +282,25 @@ void settleGoals(bool changed = false)
 	}
 }
 
-QJsonObject reached(double after)
+// Obiettivo superato passando da before ad after (vuoto se nessuno). Il più alto, con le scritte di tutti.
+QJsonObject crossed(double before, double after, bool real)
 {
+	auto all = goals();
+	const double next = targetFor(before);
+	if (next > all.back().first)
+		all.push_back({next, QString()}); // la cifra tonda dopo l'ultimo
 	double v = 0;
-	QStringList prizes;
-	for (const auto &g : goals())
-		if (after >= g.first - 1e-9 && !count.done.count(g.first)) {
+	QStringList texts;
+	for (const auto &g : all) {
+		if (after < g.first - 1e-9 || (real ? count.done.count(g.first) > 0 : before >= g.first - 1e-9))
+			continue;
+		if (real)
 			count.done[g.first] = QDateTime::currentSecsSinceEpoch();
-			v = g.first;
-			if (!g.second.isEmpty())
-				prizes << g.second;
-		}
-	return v > 0 ? QJsonObject{{"v", v}, {"t", prizes.join(" + ")}} : QJsonObject();
+		v = g.first;
+		if (!g.second.isEmpty())
+			texts << g.second;
+	}
+	return v > 0 ? QJsonObject{{"v", v}, {"t", texts.join(" + ")}} : QJsonObject();
 }
 
 // ---- arrivi -------------------------------------------------------------------------------------------------
@@ -327,7 +339,7 @@ void arrived(int kind, double n, const QString &name, bool isNew, bool gift, int
 		e["text"] = text;
 	else if (after > before + 1e-9 && kind <= T3)
 		e["text"] = "+" + number(n);
-	const QJsonObject r = reached(after);
+	const QJsonObject r = crossed(before, after, true);
 	if (!r.isEmpty()) {
 		e["reach"] = r;
 		// la barra si riempie sull'obiettivo raggiunto, poi passa al prossimo
@@ -531,14 +543,14 @@ void onFrontend(enum obs_frontend_event ev, void *)
 QJsonObject state(bool preview)
 {
 	const QString style = cfg.value("style").toString();
-	const double v = value();
+	const double v = value() + (preview ? extra : 0);
 	QJsonArray g;
 	for (const auto &x : goals())
 		g.append(QJsonObject{{"v", x.first}, {"t", x.second}});
 	QJsonArray evs = events;
 	int id = eventId;
 	if (preview) {
-		// le prove hanno numeri loro, più alti di quelli veri
+		// le prove hanno numeri loro
 		QJsonArray only;
 		for (const QJsonValue &f : fakes)
 			only.append(f);
@@ -547,7 +559,7 @@ QJsonObject state(bool preview)
 	}
 	return QJsonObject{{"style", style},
 			   {"colors", merge(styleColors(style), cfg.value("colors").toObject().value(style).toObject())},
-			   {"label", cfg.value("label")},
+			   {"label", "Subgoal"}, // obiettivo senza scritta
 			   {"names", cfg.value("names")},
 			   {"party", cfg.value("party")},
 			   {"sound", cfg.value("sound")},
@@ -556,35 +568,47 @@ QJsonObject state(bool preview)
 			   {"value", v},
 			   {"target", targetFor(v)},
 			   {"goals", g},
-			   {"last", count.last},
+			   {"last", preview && !fakeLast.isEmpty() ? fakeLast : count.last},
 			   {"events", evs},
 			   {"eid", id},
-			   {"words", QJsonObject{{"now", TR("Adesso %1")}, {"of", TR("su %1")}, {"last", TR("Ultima:")}, {"at", TR("A %1: %2")}}}};
+			   {"words", QJsonObject{{"of", TR("su %1")}, {"last", TR("Ultima:")}}}};
 }
 
-// Prove: si vedono solo nell'anteprima, il conteggio non cambia
+// Prove: si vedono solo nell'anteprima e il conteggio vero non cambia. Si sommano una all'altra, così si vede
+// tutto il percorso: obiettivo raggiunto, festa, scritta e obiettivo dopo. n = 0: arriva subito al prossimo.
 void fake(int n)
 {
-	const double v = value();
-	const double t = targetFor(v);
-	QJsonObject e{{"id", ++fakeSeq}, {"fake", true}, {"target", t}, {"back", true}};
-	const QString name = n == 1 ? "Luca_92" : "Marta";
-	const bool names = cfg.value("names").toBool();
-	if (n > 0) {
-		e["after"] = v + n;
+	const double before = value() + extra;
+	const double target = targetFor(before);
+	const bool jump = n == 0;
+	const double after = jump ? target : before + n;
+	QJsonObject e{{"id", ++fakeSeq}, {"fake", true}, {"after", after}, {"target", target}};
+	if (!jump) {
+		const QString name = n == 1 ? "Luca_92" : "Marta";
+		fakeLast = name;
 		e["name"] = name;
-		e["text"] = !names ? "+" + number(n) : n == 1 ? "+1 " + name : TR("+%1 da %2").arg(number(n), name);
-	} else {
-		QString prize;
-		for (const auto &g : goals())
-			if (g.first == t)
-				prize = g.second;
-		e["after"] = t;
-		e["reach"] = QJsonObject{{"v", t}, {"t", prize}};
+		e["text"] = !cfg.value("names").toBool() ? "+" + number(n) : n == 1 ? "+1 " + name : TR("+%1 da %2").arg(number(n), name);
 	}
+	const QJsonObject reach = crossed(before, after, false);
+	if (!reach.isEmpty()) {
+		e["reach"] = reach;
+		e["target"] = reach.value("v");
+	}
+	extra += after - before;
 	fakes.append(e);
-	while (fakes.size() > 10)
+	while (fakes.size() > 60)
 		fakes.removeFirst();
+	if (refreshWindow)
+		refreshWindow();
+}
+
+void endFakes()
+{
+	extra = 0;
+	fakeLast.clear();
+	fakes = QJsonArray();
+	if (refreshWindow)
+		refreshWindow();
 }
 
 void addToScene()
@@ -744,7 +768,16 @@ void open(QWidget *parent)
 		QObject::connect(b, &QPushButton::clicked, dlg, [n]() { fake(n); });
 		tests->addWidget(b, 1);
 	}
-	left->addLayout(tests);
+	auto *testBox = new QVBoxLayout();
+	testBox->setSpacing(8);
+	testBox->addLayout(tests);
+	auto *testNote = new QLabel();
+	testNote->setObjectName("cardHint");
+	testNote->setWordWrap(true);
+	testNote->setTextFormat(Qt::RichText);
+	QObject::connect(testNote, &QLabel::linkActivated, dlg, []() { endFakes(); });
+	testBox->addWidget(testNote);
+	left->addLayout(testBox);
 
 	// stile e colori
 	auto *grid = new QGridLayout();
@@ -874,13 +907,6 @@ void open(QWidget *parent)
 	fromBox->addWidget(note);
 	right->addLayout(group(TR("Da dove parte"), fromBox));
 
-	auto *label = new QLineEdit(cfg.value("label").toString());
-	label->setMaxLength(40);
-	QObject::connect(label, &QLineEdit::textChanged, dlg, [change](const QString &t) { change("label", t); });
-	auto *labelBox = new QVBoxLayout();
-	labelBox->addWidget(label);
-	right->addLayout(group(TR("Scritta"), labelBox));
-
 	// obiettivi e premi
 	auto *list = new QWidget();
 	auto *rows = new QVBoxLayout(list);
@@ -929,7 +955,7 @@ void open(QWidget *parent)
 		auto *p = new QLineEdit(t);
 		p->setObjectName("prize");
 		p->setMaxLength(60);
-		p->setPlaceholderText(TR("Premio, es. Karaoke"));
+		p->setPlaceholderText("Subgoal");
 		auto *x = new QPushButton(QString::fromUtf8("✕"));
 		x->setStyleSheet("QPushButton { min-width: 28px; max-width: 28px; padding: 5px 0; border: 0; background: transparent; color: #A9ABB8; }"
 				 "QPushButton:hover { color: #FF8098; }");
@@ -963,7 +989,7 @@ void open(QWidget *parent)
 	QObject::connect(more, &QPushButton::clicked, dlg, [addRow, store, scroll]() {
 		const auto g = goals();
 		const double top = g.back().first, step = g.size() > 1 ? top - g[g.size() - 2].first : 25;
-		auto *n = addRow((int)(top + std::max(1.0, step)), QString());
+		auto *n = addRow((int)std::max(top + std::max(1.0, step), targetFor(value())), QString());
 		store();
 		QTimer::singleShot(0, scroll, [scroll, n]() { scroll->ensureWidgetVisible(n); });
 	});
@@ -973,9 +999,21 @@ void open(QWidget *parent)
 	steps->setObjectName("cardHint");
 	steps->setWordWrap(true);
 	goalBox->addWidget(steps);
+	auto *head = new QHBoxLayout();
+	head->setContentsMargins(0, 2, 0, 0);
+	head->setSpacing(8);
+	auto *headN = new QLabel(TR("Quanti"));
+	headN->setFixedWidth(76);
+	headN->setAlignment(Qt::AlignCenter);
+	auto *headT = new QLabel(TR("Scritta sulla barra"));
+	for (QLabel *l : {headN, headT})
+		l->setStyleSheet("font-size: 12px; color: #C9CBD6;");
+	head->addWidget(headN);
+	head->addWidget(headT, 1);
+	goalBox->addLayout(head);
 	goalBox->addWidget(scroll, 1);
 	goalBox->addWidget(more);
-	right->addLayout(group(TR("Obiettivi e premi"), goalBox), 1);
+	right->addLayout(group(TR("Obiettivi"), goalBox), 1);
 
 	auto *checks = new QVBoxLayout();
 	checks->setSpacing(9);
@@ -991,7 +1029,7 @@ void open(QWidget *parent)
 	}
 	right->addLayout(checks);
 
-	auto refresh = [bitsRow, euroRow, note, steps, rows, zero, dlg]() {
+	auto refresh = [bitsRow, euroRow, note, steps, rows, testNote, zero, dlg]() {
 		const QString u = unit();
 		bitsRow->setVisible(on(BITS) && u == "sub");
 		euroRow->setVisible(on(TIPS) && u == "sub");
@@ -1004,7 +1042,7 @@ void open(QWidget *parent)
 			else if (Auth::instance().platform() != "twitch")
 				t = TR("Il totale degli abbonati lo dà solo Twitch: qui si contano quelli che arrivano da adesso.");
 			else if (totalsOk) {
-				t = TR("Adesso: %1.").arg(number(std::floor(value() + 1e-9)));
+				t = TR("Parte da tutti gli abbonati che hai già: adesso in live c'è %1 su %2.").arg(number(std::floor(value() + 1e-9)), number(targetFor(value())));
 				if (on(PRIME) != on(T1))
 					t += " " + TR("Nel totale Twitch non separa Prime e Tier 1, quindi contano insieme.");
 			} else if (!totalsProblem.isEmpty())
@@ -1014,7 +1052,7 @@ void open(QWidget *parent)
 			if (extra)
 				t += " " + TR("Bit e donazioni si sommano da quando premi Azzera.");
 		} else {
-			t = TR("Adesso: %1.").arg(number(u == "sub" ? std::floor(value() + 1e-9) : value()));
+			t = TR("Parte da zero: adesso in live c'è %1 su %2.").arg(number(u == "sub" ? std::floor(value() + 1e-9) : value()), number(targetFor(value())));
 			if (cfg.value("from").toString() == "live")
 				t += " " + TR("Riparte da zero a ogni diretta; se cade e riparte entro un'ora continua.");
 		}
@@ -1037,8 +1075,11 @@ void open(QWidget *parent)
 			tag->setText(done ? TR("✓ Raggiunto") : live ? TR("In live adesso") : TR("Si sblocca a %1").arg(number(prev)));
 			tag->setStyleSheet(QString("font-size: 12px; %1").arg(done ? "color: #6FD08C;" : live ? "color: #FFC83D; font-weight: 600;" : "color: #8A8D9A;"));
 		}
-		steps->setText(v >= now - 1e-9 ? TR("Li hai raggiunti tutti: aggiungine un altro.")
-					       : TR("In live se ne vede uno alla volta: quando lo raggiungi si sblocca da solo quello dopo."));
+		steps->setText(now > all_.back().first + 1e-9 ? TR("Li hai raggiunti tutti: la barra va da sola verso %1. Aggiungi un obiettivo per scegliere tu.").arg(number(now))
+					       : TR("In live si vede un obiettivo alla volta. Quando lo raggiungi parte la festa e si sblocca quello dopo."));
+		testNote->setText(extra > 0 ? TR("Stai provando: qui è a %1, in live resta %2.").arg(number(std::floor(v + extra + 1e-9)), number(std::floor(v + 1e-9))) +
+						      " <a href='x' style='color: #FFC83D;'>" + TR("Torna ai numeri veri") + "</a>"
+					    : TR("Le prove si sommano e si vedono solo qui."));
 		zero->setVisible(!all || extra || !anySub() || !totalsOk);
 		dlg->setProperty("ready", true);
 	};
@@ -1100,7 +1141,7 @@ void open(QWidget *parent)
 			store();
 		}
 		refreshWindow = nullptr;
-		fakes = QJsonArray();
+		endFakes();
 		if (*web)
 			delete web->data();
 	});
@@ -1162,6 +1203,21 @@ void start()
 		const QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();
 		cfg = merge(cfg, o.value("cfg").toObject());
 		saved = o.value("counts").toObject();
+		// prima c'era anche una scritta generale: se nessun obiettivo ne ha una sua, passa a loro
+		const QString old = cfg.value("label").toString().trimmed();
+		cfg.remove("label");
+		QJsonArray list = cfg.value("goals").toArray();
+		bool own = false;
+		for (const QJsonValue &g : list)
+			own |= !g.toObject().value("t").toString().trimmed().isEmpty();
+		if (!own && !old.isEmpty() && old != "Subgoal") {
+			for (int i = 0; i < list.size(); i++) {
+				QJsonObject g = list[i].toObject();
+				g["t"] = old;
+				list[i] = g;
+			}
+			cfg["goals"] = list;
+		}
 	}
 	started = true;
 	QObject::connect(&Feed::instance(), &Feed::incoming, qApp, [](FeedEvent e) { QMetaObject::invokeMethod(qApp, [e]() { onEvent(e); }, Qt::QueuedConnection); }, Qt::DirectConnection);
