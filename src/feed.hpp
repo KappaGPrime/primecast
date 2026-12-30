@@ -99,6 +99,7 @@ public:
 
 	// Usati dai thread di collegamento (sempre dal thread dell'interfaccia)
 	void add(FeedEvent e);
+	void addPast(const std::vector<FeedEvent> &past); // storico: tutti insieme
 	void setStatus(const QString &s);
 	bool seOnline = false;
 	// Accesso rifiutato (scaduto o tolto): il pannello Stato mostra «Rientra»
@@ -116,11 +117,16 @@ private:
 	Feed() = default;
 	void load();
 	void save();
+	void touched();
+	bool inPast = false, pastTouched = false;
+	qint64 startedAt = 0;
+	class QTimer *saveTimer = nullptr;
 	void fetchAvatar(const QString &userId, const QString &url);
 
 	std::vector<FeedEvent> list;
 	FeedSettings cfg;
 	QMap<QString, QPixmap> avatars;
 	QStringList avatarPending;
+	bool avatarsWaiting = false;
 	QString statusText;
 };

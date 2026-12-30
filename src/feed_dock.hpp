@@ -1,6 +1,9 @@
 #pragma once
 
+#include <QHash>
 #include <QWidget>
+
+struct FeedEvent;
 
 class QLabel;
 class QVBoxLayout;
@@ -25,7 +28,11 @@ private:
 	bool dirty = false; // eventi arrivati mentre il pannello era nascosto
 	void refreshStats();
 	void openSettings();
+	QWidget *makeCard(const FeedEvent &e);
+	void refreshTimes();
 	void applyZoom();
+	static void zoomWidget(QWidget *w, double z);
+	static void zoomTree(QWidget *w, double z);
 	void setZoom(double z);
 
 	QWidget *header = nullptr;
@@ -39,6 +46,15 @@ private:
 	QLabel *cPeak = nullptr;
 	class QGridLayout *chips = nullptr;
 	QVBoxLayout *rows = nullptr;
+	struct Row {
+		QWidget *card = nullptr;
+		QString sig; // tutto quello che si vede: se cambia, la riga si rifà
+		qint64 time = 0;
+	};
+	QHash<QString, Row> cards;
+	QString lastChips;
+	double lastZoom = 0;
+	int ticks = 0;
 	QLabel *footer = nullptr;
 	QLabel *status = nullptr;
 	class QTimer *clock = nullptr;

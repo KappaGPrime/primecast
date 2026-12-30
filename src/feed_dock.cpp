@@ -21,6 +21,8 @@
 #include <QCheckBox>
 #include <QContextMenuEvent>
 #include <QMenu>
+#include <QElapsedTimer>
+#include <QSet>
 #include <QTimer>
 #include <QRegularExpression>
 #include <QWheelEvent>
@@ -352,11 +354,14 @@ FeedDock::FeedDock(QWidget *parent) : QWidget(parent)
 	});
 	connect(&Feed::instance(), &Feed::statsChanged, this, [this]() { refreshStats(); });
 	clock = new QTimer(this);
-	connect(clock, &QTimer::timeout, this, [this]() { refreshStats(); });
+	connect(clock, &QTimer::timeout, this, [this]() {
+		refreshStats();
+		if (++ticks % 20 == 0 && isVisible())
+			refreshTimes();
+	});
 	clock->start(1000);
 	rebuild();
 	refreshStats();
-	applyZoom();
 }
 
 void FeedDock::showEvent(QShowEvent *event)
@@ -407,148 +412,221 @@ void FeedDock::refreshStats()
 	cPeak->setText(QString::number(f.viewers));
 }
 
+// Una riga del feed
+QWidget *FeedDock::makeCard(const FeedEvent &e)
+{
+	const Kind *k = kindOf(e.type);
+	auto *card = new QWidget();
+	card->setObjectName(e.big ? "pbBig" : "pbCard");
+	card->setAttribute(Qt::WA_StyledBackground);
+	auto *h = new QHBoxLayout(card);
+	h->setContentsMargins(12, 10, 12, 10);
+	h->setSpacing(10);
+
+	auto *av = new QLabel(card);
+	av->setObjectName("pbAvatar");
+	av->setScaledContents(true);
+	av->setFixedSize(30, 30);
+	QPixmap pm = Feed::instance().avatar(e);
+	if (!pm.isNull()) {
+		pm.setDevicePixelRatio(2.0);
+		av->setPixmap(pm);
+	} else {
+		uint hash = qHash(e.login.isEmpty() ? e.name : e.login);
+		av->setText(e.name.left(1).toUpper());
+		av->setAlignment(Qt::AlignCenter);
+		av->setStyleSheet(
+			QString("background: %1; color: white; border-radius: 8px; font-weight: bold;")
+				.arg(COLORS[hash % 8]));
+	}
+	h->addWidget(av, 0, Qt::AlignTop);
+
+	auto *mid = new QVBoxLayout();
+	mid->setSpacing(2);
+	auto *nameRow = new QHBoxLayout();
+	nameRow->setSpacing(6);
+	auto *name = new QLabel(e.name, card);
+	name->setStyleSheet("font-weight: bold; font-size: 13px;");
+	auto *tag = new QLabel(L(k->label), card);
+	tag->setStyleSheet(QString("font-family: 'Segoe UI', Arial; font-size: 11px; font-weight: 600; padding: 1px 8px; border-radius: 9px;"
+				   " background: %1; color: %2;")
+				   .arg(k->bg, k->fg));
+	nameRow->addWidget(name);
+	nameRow->addWidget(tag);
+	nameRow->addStretch(1);
+	auto *time = new QLabel(ago(e.time), card);
+	time->setObjectName("pbTime");
+	time->setStyleSheet("color: #8a8d9a; font-size: 11px;");
+	nameRow->addWidget(time);
+	mid->addLayout(nameRow);
+	auto *what = new QLabel(e.what, card);
+	what->setStyleSheet("color: #c9cad4; font-size: 12px;");
+	mid->addWidget(what);
+	if (!e.msg.isEmpty()) {
+		auto *msg = new QLabel(QString::fromUtf8("“%1”").arg(e.msg), card);
+		msg->setWordWrap(true);
+		msg->setStyleSheet("color: #a9abb8; font-size: 12px; font-style: italic;");
+		mid->addWidget(msg);
+	}
+	h->addLayout(mid, 1);
+
+	auto *right = new QVBoxLayout();
+	right->setSpacing(0);
+	right->addStretch(1);
+	if (!e.id.startsWith("sl-")) { // gli avvisi di Streamlabs non si possono ripetere da qui
+		auto *replay = new QToolButton(card);
+		replay->setText(QString::fromUtf8("⟳"));
+		replay->setToolTip(L("Feed.Replay"));
+		replay->setCursor(Qt::PointingHandCursor);
+		const QString base = "QToolButton { border: 1px solid #3a3d4a; background: #272a34; color: #e6e7ee;"
+				     " border-radius: 6px; min-width: 28px; min-height: 28px; font-size: 16px; font-weight: bold; }"
+				     "QToolButton:hover { background: #323543; }";
+		const Kind *k = kindOf(e.type);
+		const QString hit = QString("QToolButton { border: 1px solid %1; background: %2; color: %1;"
+					    " border-radius: 6px; min-width: 28px; min-height: 28px; font-size: 16px; font-weight: bold; }")
+					    .arg(k ? k->fg : "#cbb2ff", k ? k->bg : "#3b2b5c");
+		replay->setStyleSheet(base);
+		FeedEvent copy = e;
+		connect(replay, &QToolButton::clicked, this, [copy, replay, base, hit]() {
+			replay->setStyleSheet(hit);
+			QTimer::singleShot(700, replay, [replay, base]() { replay->setStyleSheet(base); });
+			Feed::instance().replay(copy);
+		});
+		right->addWidget(replay, 0, Qt::AlignRight);
+	}
+	right->addStretch(1);
+	h->addLayout(right);
+	return card;
+}
+
+// Si toccano solo le righe cambiate: rifarle tutte (120, con 8 pezzi l'una) bloccava OBS per più di mezzo secondo a
+// ogni evento. Quelle nuove si creano poche alla volta, così l'interfaccia risponde anche con lo storico intero.
 void FeedDock::rebuild()
 {
 	Feed &f = Feed::instance();
 	FeedSettings s = f.settings();
+	const bool zoomed = s.zoom != lastZoom;
 
-	// Filtri a pillola
-	while (QLayoutItem *it = chips->takeAt(0)) {
-		delete it->widget();
-		delete it;
-	}
-	int chipIndex = 0;
-	for (const Kind &k : KINDS) {
-		bool off = s.hidden.contains(k.id);
-		auto *b = new QPushButton(L(k.label));
-		b->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-		b->setMinimumWidth(0);
-		b->setFixedHeight(28);
-		b->setCursor(Qt::PointingHandCursor);
-		b->setStyleSheet(
-			QString("QPushButton { font-family: 'Segoe UI', Arial; font-size: 11px; font-weight: 600; padding: 0 2px;"
-				" border-radius: 6px; border: 1px solid %1; background: %2; color: %3; }")
-				.arg(off ? "#3a3d4a" : k.fg, off ? "transparent" : k.bg, off ? "#8b8d99" : k.fg));
-		QString id = k.id;
-		connect(b, &QPushButton::clicked, this, [id]() { Feed::instance().toggleType(id); });
-		chips->addWidget(b, chipIndex / 4, chipIndex % 4); // filtri tutti uguali, quattro per riga
-		++chipIndex;
+	const QString chipKey = "|" + s.hidden.join('|');
+	if (chipKey != lastChips) {
+		lastChips = chipKey;
+		// Filtri a pillola
+		while (QLayoutItem *it = chips->takeAt(0)) {
+			delete it->widget();
+			delete it;
+		}
+		int chipIndex = 0;
+		for (const Kind &k : KINDS) {
+			bool off = s.hidden.contains(k.id);
+			auto *b = new QPushButton(L(k.label));
+			b->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+			b->setMinimumWidth(0);
+			b->setFixedHeight(28);
+			b->setCursor(Qt::PointingHandCursor);
+			b->setStyleSheet(
+				QString("QPushButton { font-family: 'Segoe UI', Arial; font-size: 11px; font-weight: 600; padding: 0 2px;"
+					" border-radius: 6px; border: 1px solid %1; background: %2; color: %3; }")
+					.arg(off ? "#3a3d4a" : k.fg, off ? "transparent" : k.bg, off ? "#8b8d99" : k.fg));
+			QString id = k.id;
+			connect(b, &QPushButton::clicked, this, [id]() { Feed::instance().toggleType(id); });
+			chips->addWidget(b, chipIndex / 4, chipIndex % 4); // filtri tutti uguali, quattro per riga
+			++chipIndex;
+		}
+		if (!zoomed)
+			for (int i = 0; i < chips->count(); i++)
+				zoomWidget(chips->itemAt(i)->widget(), s.zoom);
 	}
 
 	status->setText(f.status());
 	status->setVisible(!f.status().isEmpty());
 
 	// Eventi
-	while (rows->count() > 1) {
-		QLayoutItem *it = rows->takeAt(0);
-		delete it->widget();
-		delete it;
-	}
-	std::vector<FeedEvent> v = f.visible();
-	int shown = 0;
+	struct Want {
+		const FeedEvent *e;
+		QString key, sig;
+	};
+	const std::vector<FeedEvent> v = f.visible();
+	std::vector<Want> want;
+	QSet<QString> keys;
 	for (const FeedEvent &e : v) {
-		if (++shown > 120)
+		if (want.size() >= 120)
 			break;
-		const Kind *k = kindOf(e.type);
-		auto *card = new QWidget();
-		card->setObjectName(e.big ? "pbBig" : "pbCard");
-		card->setAttribute(Qt::WA_StyledBackground);
-		auto *h = new QHBoxLayout(card);
-		h->setContentsMargins(12, 10, 12, 10);
-		h->setSpacing(10);
-
-		auto *av = new QLabel(card);
-		av->setObjectName("pbAvatar");
-		av->setScaledContents(true);
-		av->setFixedSize(30, 30);
-		QPixmap pm = f.avatar(e);
-		if (!pm.isNull()) {
-			pm.setDevicePixelRatio(2.0);
-			av->setPixmap(pm);
-		} else {
-			uint hash = qHash(e.login.isEmpty() ? e.name : e.login);
-			av->setText(e.name.left(1).toUpper());
-			av->setAlignment(Qt::AlignCenter);
-			av->setStyleSheet(
-				QString("background: %1; color: white; border-radius: 8px; font-weight: bold;")
-					.arg(COLORS[hash % 8]));
+		QString key = e.id;
+		for (int n = 2; keys.contains(key); n++)
+			key = e.id + "#" + QString::number(n);
+		keys.insert(key);
+		want.push_back({&e, key,
+				QStringList{e.type, e.login, e.name, e.what, e.msg, e.seId, e.big ? "1" : "0", QString::number(e.time),
+					    QString::number(f.avatar(e).cacheKey())}
+					.join(QChar(0x1f))});
+	}
+	for (auto it = cards.begin(); it != cards.end();) {
+		if (keys.contains(it.key())) {
+			++it;
+			continue;
 		}
-		h->addWidget(av, 0, Qt::AlignTop);
-
-		auto *mid = new QVBoxLayout();
-		mid->setSpacing(2);
-		auto *nameRow = new QHBoxLayout();
-		nameRow->setSpacing(6);
-		auto *name = new QLabel(e.name, card);
-		name->setStyleSheet("font-weight: bold; font-size: 13px;");
-		auto *tag = new QLabel(L(k->label), card);
-		tag->setStyleSheet(QString("font-family: 'Segoe UI', Arial; font-size: 11px; font-weight: 600; padding: 1px 8px; border-radius: 9px;"
-					   " background: %1; color: %2;")
-					   .arg(k->bg, k->fg));
-		nameRow->addWidget(name);
-		nameRow->addWidget(tag);
-		nameRow->addStretch(1);
-		auto *time = new QLabel(ago(e.time), card);
-		time->setStyleSheet("color: #8a8d9a; font-size: 11px;");
-		nameRow->addWidget(time);
-		mid->addLayout(nameRow);
-		auto *what = new QLabel(e.what, card);
-		what->setStyleSheet("color: #c9cad4; font-size: 12px;");
-		mid->addWidget(what);
-		if (!e.msg.isEmpty()) {
-			auto *msg = new QLabel(QString::fromUtf8("“%1”").arg(e.msg), card);
-			msg->setWordWrap(true);
-			msg->setStyleSheet("color: #a9abb8; font-size: 12px; font-style: italic;");
-			mid->addWidget(msg);
+		delete it->card; // esce dal layout da sola
+		it = cards.erase(it);
+	}
+	QElapsedTimer spent;
+	spent.start();
+	bool more = false;
+	int at = 0;
+	for (const Want &w : want) {
+		auto it = cards.find(w.key);
+		if (it != cards.end() && it->sig != w.sig) {
+			delete it->card;
+			cards.erase(it);
+			it = cards.end();
 		}
-		h->addLayout(mid, 1);
-
-		auto *right = new QVBoxLayout();
-		right->setSpacing(0);
-		right->addStretch(1);
-		if (!e.id.startsWith("sl-")) { // gli avvisi di Streamlabs non si possono ripetere da qui
-			auto *replay = new QToolButton(card);
-			replay->setText(QString::fromUtf8("⟳"));
-			replay->setToolTip(L("Feed.Replay"));
-			replay->setCursor(Qt::PointingHandCursor);
-			const QString base = "QToolButton { border: 1px solid #3a3d4a; background: #272a34; color: #e6e7ee;"
-					     " border-radius: 6px; min-width: 28px; min-height: 28px; font-size: 16px; font-weight: bold; }"
-					     "QToolButton:hover { background: #323543; }";
-			const Kind *k = kindOf(e.type);
-			const QString hit = QString("QToolButton { border: 1px solid %1; background: %2; color: %1;"
-						    " border-radius: 6px; min-width: 28px; min-height: 28px; font-size: 16px; font-weight: bold; }")
-						    .arg(k ? k->fg : "#cbb2ff", k ? k->bg : "#3b2b5c");
-			replay->setStyleSheet(base);
-			FeedEvent copy = e;
-			connect(replay, &QToolButton::clicked, this, [copy, replay, base, hit]() {
-				replay->setStyleSheet(hit);
-				QTimer::singleShot(700, replay, [replay, base]() { replay->setStyleSheet(base); });
-				Feed::instance().replay(copy);
-			});
-			right->addWidget(replay, 0, Qt::AlignRight);
+		if (it == cards.end()) {
+			if (spent.elapsed() > 30) { // il resto al prossimo giro
+				more = true;
+				continue;
+			}
+			Row row{makeCard(*w.e), w.sig, w.e->time};
+			if (!zoomed)
+				zoomTree(row.card, s.zoom);
+			it = cards.insert(w.key, row);
 		}
-		right->addStretch(1);
-		h->addLayout(right);
-		rows->insertWidget(rows->count() - 1, card);
+		if (rows->itemAt(at)->widget() != it->card) {
+			rows->removeWidget(it->card);
+			rows->insertWidget(at, it->card);
+		}
+		at++;
 	}
 	footer->setText(L("Feed.Footer").arg(v.size()));
-	applyZoom();
+	if (zoomed) {
+		lastZoom = s.zoom;
+		applyZoom();
+	}
+	refreshTimes();
+	if (more)
+		QTimer::singleShot(10, this, [this]() { rebuild(); });
+}
+
+// «3 min fa»: va avanti anche se non arriva niente
+void FeedDock::refreshTimes()
+{
+	for (const Row &row : cards)
+		if (auto *t = row.card->findChild<QLabel *>("pbTime")) {
+			const QString now = ago(row.time);
+			if (t->text() != now)
+				t->setText(now);
+		}
 }
 
 // Zoom come nei pannelli browser di OBS: tasto destro o Ctrl + rotellina. Ingrandisce testi e foto.
-void FeedDock::applyZoom()
+void FeedDock::zoomWidget(QWidget *w, double z)
 {
-	double z = Feed::instance().settings().zoom;
 	static const QRegularExpression re("font-size:\\s*(\\d+)px");
-	for (QWidget *w : findChildren<QWidget *>()) {
-		QVariant base = w->property("pbCss");
-		if (!base.isValid()) {
-			w->setProperty("pbCss", w->styleSheet());
-			base = w->styleSheet();
-		}
-		QString css = base.toString();
-		if (!css.contains("font-size"))
-			continue;
+	QVariant base = w->property("pbCss");
+	if (!base.isValid()) {
+		w->setProperty("pbCss", w->styleSheet());
+		base = w->styleSheet();
+	}
+	const QString css = base.toString();
+	if (css.contains("font-size")) {
 		QString out;
 		int last = 0;
 		auto it = re.globalMatch(css);
@@ -562,13 +640,27 @@ void FeedDock::applyZoom()
 		if (w->styleSheet() != out)
 			w->setStyleSheet(out);
 	}
+	if (w->objectName() == "pbAvatar")
+		w->setFixedSize(qRound(36 * z), qRound(36 * z));
+}
+
+void FeedDock::zoomTree(QWidget *w, double z)
+{
+	zoomWidget(w, z);
+	for (QWidget *c : w->findChildren<QWidget *>())
+		zoomWidget(c, z);
+}
+
+void FeedDock::applyZoom()
+{
+	const double z = Feed::instance().settings().zoom;
+	for (QWidget *w : findChildren<QWidget *>())
+		zoomWidget(w, z);
 	QFont f = QApplication::font();
 	if (f.pointSizeF() > 0) {
 		f.setPointSizeF(f.pointSizeF() * z);
 		setFont(f);
 	}
-	for (QLabel *av : findChildren<QLabel *>("pbAvatar"))
-		av->setFixedSize(qRound(36 * z), qRound(36 * z));
 }
 
 void FeedDock::setZoom(double z)

@@ -42,14 +42,40 @@ jobs:
           & $nsis /V2 "/DVERSION=$v" "/DPAYLOAD=$PWD\payload\prime-broadcaster" "/DOUTFILE=$PWD\setup.exe" installer\prime-broadcaster.nsi
           if ($LASTEXITCODE -ne 0) { throw 'installatore non compilato' }
           .\.github\scripts\prova-aggiornamento.ps1 -Setup setup.exe
-      - name: Cambio account dentro OBS vero
+
+  # Il plugin dentro OBS vero: l'ultima versione stabile e quella prima (non tutti aggiornano OBS subito)
+  prove-obs:
+    name: Prove dentro OBS (${{ matrix.obs }}) 🎬
+    if: inputs.job == 'build'
+    runs-on: windows-2022
+    needs: check-and-build
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        obs: [ultima, precedente]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: '*-windows-x64-*'
+          path: build
+          merge-multiple: true
+      - name: Cambio account e subgoal
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-        run: .\.github\scripts\prova-profili.ps1 -Payload payload
+        run: |
+          Expand-Archive (Get-ChildItem build -Recurse -Filter '*-windows-x64.zip' | Select-Object -First 1).FullName payload
+          .\.github\scripts\prova-profili.ps1 -Payload payload -Versione ${{ matrix.obs }}
       - name: Due OBS aperti insieme
+        if: success() || failure()
         shell: pwsh
         run: .\.github\scripts\prova-due-obs.ps1
+      - name: Chiusura e memoria
+        if: success() || failure()
+        shell: pwsh
+        run: .\.github\scripts\prova-chiusura.ps1
 
   # Versione di prova: installazione dal ramo compilato, nella release «prova» (separata da «ultima»:
   # il plugin pubblicato e i suoi aggiornamenti non la vedono). Link fisso:
@@ -58,7 +84,7 @@ jobs:
     name: Versione di prova 🧪
     if: inputs.job == 'build'
     runs-on: ubuntu-24.04
-    needs: [check-and-build, prova-aggiornamento]
+    needs: [check-and-build, prova-aggiornamento, prove-obs]
     permissions:
       contents: write
     steps:

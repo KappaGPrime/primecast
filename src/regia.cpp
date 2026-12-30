@@ -399,6 +399,9 @@ void Regia::start()
 	});
 }
 
+static void freeMeters();
+static void studioFree();
+
 void Regia::shutdown()
 {
 	if (!d)
@@ -427,12 +430,14 @@ void Regia::shutdown()
 	delete d->timer;
 	delete d;
 	d = nullptr;
+	freeMeters();
 }
 
 void Regia::unload()
 {
 	obs_remove_main_rendered_callback(studioRendered, nullptr);
 	studioSetScene(nullptr);
+	studioFree();
 	shutdown();
 	obs_frontend_remove_event_callback(frontendEvent, nullptr);
 }
@@ -464,6 +469,21 @@ static void meterCb(void *param, const float[MAX_AUDIO_CHANNELS], const float pe
 	std::lock_guard<std::mutex> l(meterMx);
 	if (p > m->peak)
 		m->peak = p;
+}
+
+// In chiusura: si staccano dalle fonti e si restituiscono a OBS
+static void freeMeters()
+{
+	for (auto &[name, m] : meters) {
+		if (!m)
+			continue;
+		obs_volmeter_remove_callback(m->vm, meterCb, m);
+		obs_volmeter_detach_source(m->vm);
+		obs_volmeter_destroy(m->vm);
+		obs_weak_source_release(m->src);
+		delete m;
+	}
+	meters.clear();
 }
 
 // (solo dal thread dell'interfaccia: l'elenco dei misuratori lo tocca solo lui)
@@ -1023,6 +1043,20 @@ static void studioSetScene(obs_source_t *scene)
 		return;
 	obs_weak_source_release(studioScene);
 	studioScene = scene ? obs_source_get_weak_source(scene) : nullptr;
+}
+
+// in chiusura, quando OBS non chiama più studioRendered
+static void studioFree()
+{
+	if (!studioTr && !studioStage)
+		return;
+	obs_enter_graphics();
+	gs_texrender_destroy(studioTr);
+	gs_stagesurface_destroy(studioStage);
+	obs_leave_graphics();
+	studioTr = nullptr;
+	studioStage = nullptr;
+	studioStaged = false;
 }
 
 // thread grafico, dopo ogni fotogramma di OBS: solo in modalità studio e mentre qualcuno guarda la regia

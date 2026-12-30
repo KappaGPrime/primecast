@@ -25,6 +25,7 @@
 #include <QMetaObject>
 #include <QPainter>
 #include <QPainterPath>
+#include <QImage>
 #include <QTimer>
 #include <QUrl>
 
@@ -497,7 +498,9 @@ void Feed::add(FeedEvent e)
 			return;
 	if (e.time == 0)
 		e.time = now();
-	if (!loading)
+	// Dallo storico contano (timer maratona, subgoal) solo quelli successi da quando OBS è aperto. Prima, mentre lo
+	// storico si ricaricava, non partiva nessun avviso: una sub arrivata in quei secondi non veniva contata.
+	if (!inPast || e.time >= startedAt)
 		emit incoming(e);
 	// Regali: ogni «pacchetto» resta una riga sua, come su StreamElements.
 	// Un regalo di 5 sub arriva come una riga «ha regalato 5 sub» più 5 singoli (uno per chi lo riceve):
@@ -527,10 +530,7 @@ void Feed::add(FeedEvent e)
 					x.what = L("Feed.Gift").arg(2);
 					x.msg.clear();
 				}
-				if (!loading) {
-					save();
-					emit changed();
-				}
+				touched();
 				return;
 			}
 		} else {
@@ -573,16 +573,12 @@ void Feed::add(FeedEvent e)
 					x.seId = e.seId;
 				if (x.seRaw.isEmpty())
 					x.seRaw = e.seRaw;
-				if (!loading)
-			save();
-				if (!loading)
-			emit changed();
+				touched();
 				return;
 			}
 		}
 	}
-	list.push_back(e);
-	std::sort(list.begin(), list.end(), [](const FeedEvent &a, const FeedEvent &b) { return a.time < b.time; });
+	list.insert(std::upper_bound(list.begin(), list.end(), e, [](const FeedEvent &a, const FeedEvent &b) { return a.time < b.time; }), e);
 	qint64 limit = now() - 30 * 24 * 3600;
 	while (!list.empty() && (list.front().time < limit || list.size() > 2000))
 		list.erase(list.begin());
@@ -597,13 +593,43 @@ void Feed::add(FeedEvent e)
 		else if (e.type == "bits")
 			sessionBits += (int)e.value;
 	}
-	if (!loading)
-			save();
 	if (!e.avatarUrl.isEmpty() || !e.userId.isEmpty() || e.type == "gift")
 		fetchAvatar(e.userId.isEmpty() ? e.login : e.userId, e.avatarUrl);
-	if (!loading)
-			emit changed();
+	touched();
+	if (!inPast)
+		emit statsChanged();
+}
+
+// Tutto lo storico insieme: un salvataggio e un ridisegno soli. Uno per evento (100 volte il file intero) bloccava OBS
+// per più di mezzo secondo a ogni avvio.
+void Feed::addPast(const std::vector<FeedEvent> &past)
+{
+	inPast = true;
+	for (const FeedEvent &e : past)
+		add(e);
+	inPast = false;
+	if (!pastTouched)
+		return;
+	pastTouched = false;
+	touched();
 	emit statsChanged();
+}
+
+// Qualcosa è cambiato: si avvisa subito e si salva tra un attimo, una volta sola anche se arrivano in tanti
+void Feed::touched()
+{
+	if (inPast) {
+		pastTouched = true;
+		return;
+	}
+	if (!saveTimer) {
+		saveTimer = new QTimer(this);
+		saveTimer->setSingleShot(true);
+		connect(saveTimer, &QTimer::timeout, this, [this]() { save(); });
+	}
+	if (!saveTimer->isActive())
+		saveTimer->start(1500);
+	emit changed();
 }
 
 void Feed::setStatus(const QString &s)
@@ -655,13 +681,12 @@ void Feed::fetchAvatar(const QString &key, const QString &knownUrl)
 				http_download(url.toStdString(), {}, QDir::toNativeSeparators(file).toStdWString(),
 					      nullptr);
 		}
-		QMetaObject::invokeMethod(this, [this, key, file]() {
-			avatarPending.removeAll(key);
-			QPixmap src(file);
-			if (src.isNull())
-				return;
-			const int size = 72; // nitida anche su schermi ad alta densità
-			QPixmap round(size, size);
+		// Si prepara qui, fuori dall'interfaccia: con cento foto insieme OBS si fermava
+		const int size = 72; // nitida anche su schermi ad alta densità
+		QImage round;
+		const QImage src(file);
+		if (!src.isNull()) {
+			round = QImage(size, size, QImage::Format_ARGB32_Premultiplied);
 			round.fill(Qt::transparent);
 			QPainter p(&round);
 			p.setRenderHint(QPainter::Antialiasing);
@@ -669,11 +694,21 @@ void Feed::fetchAvatar(const QString &key, const QString &knownUrl)
 			path.addEllipse(0, 0, size, size);
 			p.setClipPath(path);
 			// rimpicciolita con la media dei pixel, non a scalini; se non è quadrata si tiene il centro
-			const QPixmap fit = src.scaled(size, size, Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation);
-			p.drawPixmap((size - fit.width()) / 2, (size - fit.height()) / 2, fit);
-			p.end();
-			avatars[key] = round;
-			emit changed();
+			const QImage fit = src.scaled(size, size, Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation);
+			p.drawImage((size - fit.width()) / 2, (size - fit.height()) / 2, fit);
+		}
+		QMetaObject::invokeMethod(this, [this, key, round]() {
+			avatarPending.removeAll(key);
+			if (round.isNull())
+				return;
+			avatars[key] = QPixmap::fromImage(round);
+			if (avatarsWaiting) // le foto arrivano a gruppi: un avviso solo
+				return;
+			avatarsWaiting = true;
+			QTimer::singleShot(150, this, [this]() {
+				avatarsWaiting = false;
+				emit changed();
+			});
 		});
 	}).detach();
 }
@@ -1038,8 +1073,7 @@ static void streamElementsLoop()
 							Feed &f = Feed::instance();
 							int code = r.status;
 							QMetaObject::invokeMethod(&f, [&f, past, code]() {
-								for (const FeedEvent &e : past)
-									f.add(e);
+								f.addPast(past);
 								if (past.empty())
 									f.setStatus(TR(
 										"Storico di StreamElements: nessuna attività negli ultimi 30 giorni (risposta %1).")
@@ -1240,6 +1274,7 @@ static void streamlabsHistory(const QString &socket)
 	obs_log(LOG_INFO, "feed: storico Streamlabs %d donazioni (%d)", (int)past.size(), r.status);
 	Feed &f = Feed::instance();
 	QMetaObject::invokeMethod(&f, [&f, past]() {
+		std::vector<FeedEvent> fresh;
 		for (const FeedEvent &e : past) {
 			// la stessa donazione può essere già arrivata dal vivo con un altro numero
 			bool known = false;
@@ -1247,8 +1282,9 @@ static void streamlabsHistory(const QString &socket)
 				known = known || (x.type == "tip" && x.id.startsWith("sl-") && x.login == e.login &&
 						  std::abs(x.value - e.value) < 0.005 && std::llabs(x.time - e.time) < 120);
 			if (!known)
-				f.add(e);
+				fresh.push_back(e);
 		}
+		f.addPast(fresh);
 	});
 }
 
@@ -1446,8 +1482,7 @@ static void seHistory(const QString &token)
 	Feed &f = Feed::instance();
 	int code = r.status;
 	QMetaObject::invokeMethod(&f, [&f, past, code, seName]() {
-		for (const FeedEvent &e : past)
-			f.add(e);
+		f.addPast(past);
 		if (past.empty())
 			f.setStatus(TR("Storico di StreamElements vuoto (account StreamElements: %1, risposta %2).")
 					    .arg(seName, QString::number(code)));
@@ -1482,8 +1517,7 @@ static void followHistory()
 	obs_log(LOG_INFO, "feed: storico follow da Twitch %d", (int)past.size());
 	Feed &f = Feed::instance();
 	QMetaObject::invokeMethod(&f, [&f, past]() {
-		for (const FeedEvent &e : past)
-			f.add(e);
+		f.addPast(past);
 	});
 }
 
@@ -1514,6 +1548,7 @@ void Feed::start()
 {
 	if (w)
 		return;
+	startedAt = now();
 	load();
 	std::thread(followHistory).detach();
 	{
@@ -1545,6 +1580,10 @@ void Feed::start()
 
 void Feed::shutdown()
 {
+	if (saveTimer && saveTimer->isActive()) { // eventi degli ultimi istanti
+		saveTimer->stop();
+		save();
+	}
 	if (!w)
 		return;
 	{
