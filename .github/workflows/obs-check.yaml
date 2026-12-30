@@ -1,11 +1,12 @@
 name: Controllo OBS nuovo 🔎
-# Una volta a settimana guarda se è uscita una versione nuova di OBS (anche di prova). Se sì, ci prova
-# sopra il plugin di prova: controlla che le DLL e le funzioni che il plugin usa ci siano ancora e
-# apre OBS col plugin per vedere che si carichi senza crash. Se qualcosa non va: segnalazione su GitHub
+# Ogni giorno guarda se è uscita una versione nuova di OBS (anche di prova). Se sì, ci prova sopra il plugin
+# pubblicato: le DLL e le funzioni che usa ci sono ancora, si carica senza crash, il cambio account e il subgoal
+# funzionano, si accorge di due OBS aperti, OBS si chiude da solo e restituisce la memoria. Le prove sono le stesse
+# di ogni compilazione (ramo discord, .github/scripts). Se qualcosa non va: segnalazione su GitHub
 # (arriva per mail) e riga rossa nel pannello admin. Se non è uscito niente si ferma in pochi secondi.
 on:
   schedule:
-    - cron: '17 6 * * 1' # lunedì mattina
+    - cron: '17 6 * * *' # ogni mattina
   workflow_dispatch:
     inputs:
       force:
@@ -20,7 +21,7 @@ permissions:
 jobs:
   check:
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
@@ -145,16 +146,41 @@ jobs:
           if ($crash) { Get-Content ($crash | Select-Object -First 1).FullName -TotalCount 60 }
           $global:LASTEXITCODE = 0
 
-      - name: Risultato
+      - name: Prove complete
         if: steps.obs.outputs.skip != 'True'
+        id: full
+        shell: pwsh
+        run: |
+          git clone -q --depth 1 -b discord "https://github.com/${{ github.repository }}" prove
+          gh release download prova -p prova-controlli.zip -O controlli.zip --clobber
+          Expand-Archive controlli.zip payload
+          $failed = @()
+          $tests = [ordered]@{
+            'cambio account e subgoal' = { & .\prove\.github\scripts\prova-profili.ps1 -Payload payload -Versione '${{ steps.obs.outputs.tag }}' }
+            'due OBS aperti insieme' = { & .\prove\.github\scripts\prova-due-obs.ps1 }
+            'chiusura di OBS e memoria' = { & .\prove\.github\scripts\prova-chiusura.ps1 }
+          }
+          foreach ($t in $tests.GetEnumerator()) {
+            Write-Host "===== $($t.Key)"
+            try { & $t.Value } catch { Write-Host "NON VA: $_"; $failed += "$($t.Key): $_" }
+          }
+          "failed<<EOF`n$($failed -join "`n")`nEOF" >> $env:GITHUB_OUTPUT
+          $global:LASTEXITCODE = 0
+
+      - name: Risultato
+        if: always() && steps.obs.outputs.skip != 'True'
         shell: pwsh
         env:
           REPORTS_KEY: ${{ secrets.REPORTS_KEY }}
           PROBLEMS: ${{ steps.static.outputs.problems }}
+          FAILED: ${{ steps.full.outputs.failed }}
+          FULL: ${{ steps.full.outcome }}
         run: |
           $tag = "${{ steps.obs.outputs.tag }}"
           $run = "${{ steps.run.outputs.result }}"
           $problems = ($env:PROBLEMS -split "`n" | Where-Object { $_.Trim() })
+          $problems = @($problems) + @($env:FAILED -split "`n" | Where-Object { $_.Trim() })
+          if ($env:FULL -ne "success") { $problems += "le prove complete non sono partite" }
           if ($run -eq "crash") { $problems += "OBS si chiude con un crash quando carica il plugin" }
           if ($run -eq "non caricato") { $problems += "OBS parte ma il plugin non si carica" }
           $ok = $problems.Count -eq 0
