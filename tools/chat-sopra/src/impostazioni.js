@@ -20,6 +20,7 @@ function mostraValori() {
   $('scomparsa').value = String(imp.scomparsa);
   $('nascondi').checked = !!imp.nascondiDaCondivisione;
   $('avvio').checked = !!imp.avvioConWindows;
+  $('soloDiscord').checked = !!imp.soloSuDiscord;
   disegnaLista();
 }
 
@@ -40,6 +41,7 @@ $('dim').oninput = e => { $('valDim').textContent = e.target.value; salva({ dime
 $('sfondo').oninput = e => salva({ sfondo: +e.target.value });
 $('scomparsa').onchange = e => salva({ scomparsa: +e.target.value });
 $('nascondi').onchange = e => salva({ nascondiDaCondivisione: e.target.checked });
+$('soloDiscord').onchange = e => salva({ soloSuDiscord: e.target.checked });
 $('avvio').onchange = e => salva({ avvioConWindows: e.target.checked });
 
 (async () => {

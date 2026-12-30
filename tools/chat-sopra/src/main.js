@@ -3,6 +3,7 @@ const { app, BrowserWindow, Tray, Menu, ipcMain, screen, globalShortcut, nativeI
 const path = require('path');
 const fs = require('fs');
 const tmi = require('tmi.js');
+const finestre = require('./finestre');
 
 if (!app.requestSingleInstanceLock()) { app.quit(); }
 
@@ -17,6 +18,8 @@ const PREDEFINITE = {
   scomparsa: 0,           // secondi; 0 = i messaggi restano
   nascondiDaCondivisione: true,
   avvioConWindows: false,
+  soloSuDiscord: true,     // la chat compare solo quando Discord è la finestra in primo piano, dentro Discord
+  offset: { destra: 24, alto: 70 },
 };
 let imp = { ...PREDEFINITE };
 
@@ -57,16 +60,56 @@ function creaFinestraChat() {
   finestraChat.loadFile(path.join(__dirname, 'overlay.html'));
   finestraChat.once('ready-to-show', () => {
     applicaBlocco();
-    if (imp.visibile) finestraChat.showInactive();
+    if (imp.visibile && !modoDiscord()) finestraChat.showInactive();
     inviaStile();
   });
-  const salvaPosizione = () => { if (finestraChat && !finestraChat.isDestroyed()) { imp.bounds = finestraChat.getBounds(); salvaImpostazioni(); } };
+  const salvaPosizione = () => {
+    if (!finestraChat || finestraChat.isDestroyed()) return;
+    const b = finestraChat.getBounds();
+    if (modoDiscord()) {
+      if (imp.bloccata || !ultimaDiscord) return; // si salva solo quando la sposti tu
+      imp.offset = { destra: (ultimaDiscord.x + ultimaDiscord.width) - (b.x + b.width), alto: b.y - ultimaDiscord.y };
+      imp.bounds = { ...(imp.bounds || b), width: b.width, height: b.height };
+    } else {
+      imp.bounds = b;
+    }
+    salvaImpostazioni();
+  };
   finestraChat.on('moved', salvaPosizione);
   finestraChat.on('resized', salvaPosizione);
   // Ogni tanto la rimette sopra (alcuni giochi a schermo intero la coprono)
   setInterval(() => {
     if (finestraChat && !finestraChat.isDestroyed() && finestraChat.isVisible()) finestraChat.setAlwaysOnTop(true, 'screen-saver');
   }, 3000);
+}
+
+// ---------- Modalità "solo sopra Discord" ----------
+function modoDiscord() { return !!imp.soloSuDiscord && finestre.disponibile(); }
+let ultimaDiscord = null;
+function seguiDiscord() {
+  if (!finestraChat || finestraChat.isDestroyed() || !modoDiscord()) return;
+  if (!imp.visibile) { if (finestraChat.isVisible()) finestraChat.hide(); return; }
+  let f = null;
+  try { f = finestre.finestraInPrimoPiano(); } catch { return; }
+  if (!f) return;
+  if (f.pid === process.pid) return; // stai usando la chat stessa (per spostarla): non cambio niente
+  if (finestre.eDiscord(f.exe) && !f.ridotta && f.rect.width > 300 && f.rect.height > 200) {
+    const r = screen.screenToDipRect(null, f.rect);
+    ultimaDiscord = r;
+    const salvati = imp.bounds || { width: 400, height: 600 };
+    const w = Math.min(salvati.width, r.width - 20);
+    const h = Math.min(salvati.height, r.height - 20);
+    let x = Math.round(r.x + r.width - w - (imp.offset?.destra ?? 24));
+    let y = Math.round(r.y + (imp.offset?.alto ?? 70));
+    x = Math.max(r.x, Math.min(x, r.x + r.width - w));
+    y = Math.max(r.y, Math.min(y, r.y + r.height - h));
+    const b = finestraChat.getBounds();
+    if (b.x !== x || b.y !== y || b.width !== w || b.height !== h) finestraChat.setBounds({ x, y, width: w, height: h });
+    if (!finestraChat.isVisible()) finestraChat.showInactive();
+    finestraChat.setAlwaysOnTop(true, 'screen-saver');
+  } else if (finestraChat.isVisible() && imp.bloccata) {
+    finestraChat.hide();
+  }
 }
 
 function applicaBlocco() {
@@ -77,6 +120,7 @@ function applicaBlocco() {
   } else {
     finestraChat.setIgnoreMouseEvents(false);
     finestraChat.setFocusable(true);
+    if (imp.visibile && !finestraChat.isVisible()) finestraChat.showInactive(); // per poterla spostare
   }
   finestraChat.webContents.send('blocco', imp.bloccata);
   aggiornaMenu();
@@ -94,7 +138,8 @@ function inviaStile() {
 function alternaBlocco() { imp.bloccata = !imp.bloccata; salvaImpostazioni(); applicaBlocco(); }
 function alternaVisibile() {
   imp.visibile = !imp.visibile; salvaImpostazioni();
-  if (imp.visibile) finestraChat.showInactive(); else finestraChat.hide();
+  if (!imp.visibile) finestraChat.hide();
+  else if (!modoDiscord()) finestraChat.showInactive();
   aggiornaMenu();
 }
 
@@ -121,6 +166,7 @@ function aggiornaMenu() {
   const menu = Menu.buildFromTemplate([
     { label: imp.bloccata ? 'Sblocca la chat (per spostarla)' : 'Blocca la chat (i clic passano sotto)', click: alternaBlocco },
     { label: imp.visibile ? 'Nascondi la chat' : 'Mostra la chat', click: alternaVisibile },
+    { label: 'Solo sopra Discord', type: 'checkbox', checked: !!imp.soloSuDiscord, click: () => cambiaModoDiscord(!imp.soloSuDiscord) },
     { type: 'separator' },
     { label: 'Impostazioni e canali…', click: apriImpostazioni },
     { type: 'separator' },
@@ -128,6 +174,15 @@ function aggiornaMenu() {
   ]);
   tray.setContextMenu(menu);
   tray.setToolTip(`Chat Sopra${imp.canali.length ? ' - ' + imp.canali.join(', ') : ''}\n${imp.bloccata ? 'Bloccata' : 'Sbloccata'}`);
+}
+
+function cambiaModoDiscord(attivo) {
+  imp.soloSuDiscord = attivo; salvaImpostazioni();
+  if (!attivo && imp.visibile && finestraChat) {
+    if (imp.bounds) finestraChat.setBounds(imp.bounds);
+    finestraChat.showInactive();
+  }
+  aggiornaMenu();
 }
 
 // ---------- Twitch ----------
@@ -168,12 +223,14 @@ async function collegaTwitch() {
 ipcMain.handle('leggiImpostazioni', () => ({ ...imp, versione: app.getVersion() }));
 ipcMain.handle('salvaImpostazioni', async (_e, nuove) => {
   const canaliPrima = imp.canali.join(',');
+  const discordPrima = !!imp.soloSuDiscord;
   imp = { ...imp, ...nuove };
   imp.canali = [...new Set((imp.canali || []).map(c => String(c).toLowerCase().replace(/.*twitch\.tv\//, '').replace(/[^a-z0-9_]/g, '')).filter(Boolean))];
   salvaImpostazioni();
   if (finestraChat) finestraChat.setContentProtection(!!imp.nascondiDaCondivisione);
   app.setLoginItemSettings({ openAtLogin: !!imp.avvioConWindows });
   inviaStile();
+  if (!!imp.soloSuDiscord !== discordPrima) cambiaModoDiscord(!!imp.soloSuDiscord);
   aggiornaMenu();
   if (imp.canali.join(',') !== canaliPrima) {
     if (finestraChat) finestraChat.webContents.send('svuota', {});
@@ -203,6 +260,7 @@ app.whenReady().then(() => {
   globalShortcut.register('Control+Alt+T', alternaVisibile);
   globalShortcut.register('Control+Alt+B', alternaBlocco);
   collegaTwitch();
+  setInterval(seguiDiscord, 250);
   if (!imp.canali.length) apriImpostazioni();
 });
 

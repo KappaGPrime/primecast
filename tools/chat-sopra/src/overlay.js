@@ -140,14 +140,16 @@ window.chatSopra.su('stile', s => {
 
 window.chatSopra.su('blocco', bloccata => {
   document.body.classList.toggle('sbloccata', !bloccata);
-  mostraVuoto();
+  if (bloccata) chat.querySelector('.vuoto')?.remove(); else mostraVuoto();
 });
 
+// La scritta d'attesa si vede solo quando la chat è sbloccata (per capire dove sta)
 function mostraVuoto() {
+  if (!document.body.classList.contains('sbloccata')) return;
   if (!chat.children.length) {
     const d = document.createElement('div');
     d.className = 'vuoto msg';
-    d.textContent = 'In attesa dei messaggi della chat…';
+    d.textContent = 'Qui compariranno i messaggi della chat';
     chat.appendChild(d);
   }
 }
