@@ -759,5 +759,8 @@
  "La barra degli abbonati da mettere in live, coi tuoi obiettivi e premi.": "The subscriber bar for your stream, with your goals and rewards.",
  "Stile, cosa conta, obiettivi e premi": "Style, what counts, goals and rewards",
  "Preparo l'anteprima…": "Preparing the preview…",
- "Prima entra col tuo account dal pannello Stato.": "First sign in with your account from the Status panel."
+ "Prima entra col tuo account dal pannello Stato.": "First sign in with your account from the Status panel.",
+ "Li hai raggiunti tutti: aggiungine un altro.": "You reached them all: add another one.",
+ "La barra va un obiettivo alla volta: adesso arriva a %1, poi passa da sola a %2.": "The bar goes one goal at a time: now it ends at %1, then it moves on to %2 by itself.",
+ "La barra va un obiettivo alla volta: adesso arriva a %1, che è l'ultimo.": "The bar goes one goal at a time: now it ends at %1, which is the last one."
 }

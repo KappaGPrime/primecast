@@ -18,6 +18,7 @@
 #include <QDateTime>
 #include <QDialog>
 #include <QDoubleSpinBox>
+#include <QEvent>
 #include <QFile>
 #include <QGridLayout>
 #include <QHBoxLayout>
@@ -647,6 +648,19 @@ void paintPill(QPushButton *b, bool on)
 
 } // namespace
 
+namespace {
+struct NoWheel : QObject {
+	using QObject::QObject;
+	bool eventFilter(QObject *o, QEvent *e) override
+	{
+		if (e->type() != QEvent::Wheel)
+			return QObject::eventFilter(o, e);
+		e->ignore();
+		return true;
+	}
+};
+} // namespace
+
 void open(QWidget *parent)
 {
 	if (window) {
@@ -890,8 +904,15 @@ void open(QWidget *parent)
 		cfg["goals"] = a;
 		settleGoals(true);
 		save();
+		if (refreshWindow)
+			refreshWindow();
 	};
-	auto addRow = [rows, store, dlg](int v, const QString &t) {
+	// i numeri valgono mentre si scrivono, senza Invio: si aspetta solo che si finisca di battere le cifre
+	auto *later = new QTimer(dlg);
+	later->setSingleShot(true);
+	later->setInterval(500);
+	QObject::connect(later, &QTimer::timeout, dlg, store);
+	auto addRow = [rows, store, later, dlg](int v, const QString &t) {
 		auto *w = new QWidget();
 		auto *h = new QHBoxLayout(w);
 		h->setContentsMargins(0, 0, 0, 0);
@@ -910,11 +931,14 @@ void open(QWidget *parent)
 		x->setStyleSheet("QPushButton { min-width: 28px; max-width: 28px; padding: 5px 0; border: 0; background: transparent; color: #A9ABB8; }"
 				 "QPushButton:hover { color: #FF8098; }");
 		x->setAccessibleName(TR("Togli"));
+		x->setAutoDefault(false);
 		h->addWidget(n);
 		h->addWidget(p, 1);
 		h->addWidget(x);
 		rows->insertWidget(rows->count() - 1, w); // l'ultimo è lo spazio vuoto
-		QObject::connect(n, &QSpinBox::editingFinished, w, store);
+		n->setFocusPolicy(Qt::StrongFocus);
+		n->installEventFilter(new NoWheel(n)); // scorrendo la lista con la rotella i numeri non cambiano
+		QObject::connect(n, &QSpinBox::valueChanged, later, [later]() { later->start(); });
 		QObject::connect(p, &QLineEdit::textChanged, w, store);
 		QObject::connect(x, &QPushButton::clicked, w, [w, store]() {
 			w->setProperty("gone", true);
@@ -938,6 +962,10 @@ void open(QWidget *parent)
 	});
 	auto *goalBox = new QVBoxLayout();
 	goalBox->setSpacing(8);
+	auto *steps = new QLabel();
+	steps->setObjectName("cardHint");
+	steps->setWordWrap(true);
+	goalBox->addWidget(steps);
 	goalBox->addWidget(scroll, 1);
 	goalBox->addWidget(more);
 	right->addLayout(group(TR("Obiettivi e premi"), goalBox), 1);
@@ -956,7 +984,7 @@ void open(QWidget *parent)
 	}
 	right->addLayout(checks);
 
-	auto refresh = [bitsRow, euroRow, note, zero, dlg]() {
+	auto refresh = [bitsRow, euroRow, note, steps, zero, dlg]() {
 		const QString u = unit();
 		bitsRow->setVisible(on(BITS) && u == "sub");
 		euroRow->setVisible(on(TIPS) && u == "sub");
@@ -984,6 +1012,10 @@ void open(QWidget *parent)
 				t += " " + TR("Riparte da zero a ogni diretta; se cade e riparte entro un'ora continua.");
 		}
 		note->setText(t);
+		const double now = targetFor(value()), next = targetFor(now);
+		steps->setText(value() >= now - 1e-9 ? TR("Li hai raggiunti tutti: aggiungine un altro.")
+			       : next > now ? TR("La barra va un obiettivo alla volta: adesso arriva a %1, poi passa da sola a %2.").arg(number(now), number(next))
+					    : TR("La barra va un obiettivo alla volta: adesso arriva a %1, che è l'ultimo.").arg(number(now)));
 		zero->setVisible(!all || extra || !anySub() || !totalsOk);
 		dlg->setProperty("ready", true);
 	};
@@ -1023,7 +1055,8 @@ void open(QWidget *parent)
 	fh->addWidget(put);
 	root->addWidget(foot);
 	QObject::connect(put, &QPushButton::clicked, dlg, []() { addToScene(); });
-	QObject::connect(undo, &QPushButton::clicked, dlg, [before, dlg, parent]() {
+	QObject::connect(undo, &QPushButton::clicked, dlg, [before, dlg, parent, later]() {
+		later->stop();
 		cfg = before;
 		settleGoals(true);
 		save();
@@ -1037,16 +1070,23 @@ void open(QWidget *parent)
 		});
 	});
 	// il browser interno si chiude solo distruggendolo, prima della finestra
-	QObject::connect(dlg, &QDialog::finished, dlg, [web, boot]() {
+	QObject::connect(dlg, &QDialog::finished, dlg, [web, boot, later, store]() {
 		boot->stop();
+		if (later->isActive()) { // chiusa mentre si scriveva: l'ultimo numero vale lo stesso
+			later->stop();
+			store();
+		}
 		refreshWindow = nullptr;
 		fakes = QJsonArray();
 		if (*web)
 			delete web->data();
 	});
+	// Invio in una casella non deve premere un tasto (di suo Qt preme il primo che trova)
+	for (QPushButton *b : dlg->findChildren<QPushButton *>())
+		b->setAutoDefault(false);
 	refresh();
 	fetchTotals();
-	dlg->resize(860, 640);
+	dlg->resize(860, 680);
 	dlg->show();
 }
 
