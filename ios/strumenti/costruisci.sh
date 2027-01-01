@@ -17,7 +17,7 @@ read V N < <(python3 -c "
 import re,sys; v=re.search(r'\"version\"\s*:\s*\"(\d+\.\d+\.\d+)\"\s*,\s*\"author\"',open(sys.argv[1]).read()).group(1); a,b,c=map(int,v.split('.')); print(v,a*10000+b*100+c)" "$I/../buildspec.json")
 sed "s/VERSIONE/$V/; s/NUMERO/$N/" "$I/Info.plist" > "$B/Info.plist"; P=iphonesimulator; [ "$T" = sim ] || P=iphoneos
 xcrun actool "$I/Assets.xcassets" --compile "$B" --platform $P --minimum-deployment-target 16.0 --app-icon AppIcon --output-partial-info-plist "$W/icona.plist" > "$W/actool.txt" || cat "$W/actool.txt"
-/usr/libexec/PlistBuddy -c "Merge $W/icona.plist" "$B/Info.plist"; plutil -convert binary1 "$B/Info.plist"; printf 'APPL????' > "$B/PkgInfo"
+/usr/libexec/PlistBuddy -c "Merge $W/icona.plist" "$B/Info.plist"; plutil -convert binary1 "$B/Info.plist"; printf 'APPL????' > "$B/PkgInfo"; cp "$I/PrivacyInfo.xcprivacy" "$B/"
 PZ() { sed "s/VERSIONE/$V/; s/NUMERO/$N/" "$1" > "$2/Info.plist"; plutil -convert binary1 "$2/Info.plist"; }
 SDK=$(xcrun --sdk $P --show-sdk-path); X=""; [ "$T" = sim ] && X=-simulator
 # PbSchermo: cattura dello schermo
