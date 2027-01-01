@@ -28,6 +28,15 @@ jobs:
           bash ios/strumenti/giro.sh "$RUNNER_TEMP/uscita/PrimeBroadcaster.app" "$M" motore; sleep 3
           cat "$M/motore.txt" || true; ls -la "$M" "$RUNNER_TEMP/srt.ts"; ffprobe -v error -count_frames -show_entries stream=codec_name,profile,width,height,nb_read_frames,sample_rate -of compact "$M/rtmp.flv" | tee "$M/rtmp.txt"; ffmpeg -v error -y -ss 4 -i "$M/rtmp.flv" -frames:v 1 "$M/fotogramma.png" || true
           ffprobe -v error -count_frames -show_entries stream=codec_name,width,height,nb_read_frames -of compact "$M/intera.flv" | tee "$M/intera.txt"; ffmpeg -v error -y -ss 5 -i "$M/intera.flv" -frames:v 1 "$M/fotogramma2.png" || true
+      - name: Prova dello schermo e dell'app in secondo piano
+        run: |
+          M="$RUNNER_TEMP/foto/sfondo"; mkdir -p "$M"
+          ffmpeg -v warning -y -listen 1 -i rtmp://127.0.0.1:1937/live/gioco -c copy "$M/gioco.flv" > "$M/ffmpeg1.txt" 2>&1 &
+          ffmpeg -v warning -y -listen 1 -i rtmp://127.0.0.1:1938/live/ferma -c copy "$M/ferma.flv" > "$M/ffmpeg2.txt" 2>&1 &
+          PROVA="$RUNNER_TEMP/uscita/prova-schermo" bash ios/strumenti/giro.sh "$RUNNER_TEMP/uscita/PrimeBroadcaster.app" "$M" sfondo; sleep 3
+          cat "$M/sfondo.txt" "$M/prova-schermo.txt" || true; cd "$M"
+          for f in gioco ferma; do ffprobe -v error -count_frames -show_entries stream=codec_name,width,height,nb_read_frames,duration -show_entries format=duration -of compact $f.flv | tee $f.txt; ffmpeg -v error -y -i $f.flv -vf "fps=1/2,scale=-2:480,tile=12x2" -frames:v 1 $f.png || true; ffmpeg -v info -i $f.flv -af volumedetect -vn -f null - 2>&1 | grep max_volume || true; done
+          ffprobe -v error -count_frames -show_entries stream=codec_name,width,height,nb_read_frames -of compact pc.h264 | tee pc.txt; ffmpeg -v error -y -i pc.h264 -vf "fps=1,scale=640:640:force_original_aspect_ratio=decrease,pad=640:640,tile=8x2" -frames:v 1 pc.png || true; ls -la
       - name: Schermate coi bordi veri
         run: bash ios/strumenti/giro.sh "$RUNNER_TEMP/uscita/PrimeBroadcaster.app" "$RUNNER_TEMP/foto/vere" vere
       - name: Prova sul simulatore

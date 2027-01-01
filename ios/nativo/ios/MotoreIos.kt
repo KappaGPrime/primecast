@@ -24,7 +24,8 @@ private fun c(k: CFStringRef?): Any = CFBridgingRelease(CFRetain(k))!!
 private inline fun <T> diz(vararg p: Pair<Any, Any>, f: (CFDictionaryRef?) -> T): T { val d = CFBridgingRetain(mapOf<Any?, Any?>(*p)); try { return f(d?.reinterpret()) } finally { CFRelease(d) } }
 
 // immagine sulla scheda grafica; «tieni» è ciò che deve restare vivo finché la si usa
-class Tex(val t: MTLTextureProtocol, private val tieni: CVMetalTextureRef? = null) { @Suppress("unused") private val via = tieni?.let { kotlin.native.ref.createCleaner(it) { x -> CFRelease(x) } } }
+class Tex(val t: MTLTextureProtocol, private val tieni: CVMetalTextureRef? = null) { val numero = conta.addAndGet(1); var ver = 0; var schermo = false; val copiabile get() = tieni == null; companion object { private val conta = kotlin.concurrent.AtomicInt(0) }
+    @Suppress("unused") private val via = tieni?.let { kotlin.native.ref.createCleaner(it) { x -> CFRelease(x) } } }
 
 object MotoreIos : Motore {
     private val dev get() = Scheda.dev
@@ -46,7 +47,7 @@ fragment float4 f(V i [[stage_in]], texture2d<float> t [[texture(0)]], constant 
     fun daPixel(b: CVPixelBufferRef): Tex? = memScoped { val p = alloc<CVMetalTextureRefVar>(); val r = CVMetalTextureCacheCreateTextureFromImage(null, cache, b, null, MTLPixelFormatBGRA8Unorm, CVPixelBufferGetWidth(b), CVPixelBufferGetHeight(b), 0u, p.ptr); if (r != kCVReturnSuccess) null else (CVMetalTextureGetTexture(p.value) as? MTLTextureProtocol)?.let { Tex(it, p.value) } }
     fun daByte(w: Int, h: Int, b: CPointer<*>, riga: Int, vecchia: Tex? = null): Tex {
         val t = vecchia?.t?.takeIf { it.width.toInt() == w && it.height.toInt() == h } ?: dev.newTextureWithDescriptor(MTLTextureDescriptor.texture2DDescriptorWithPixelFormat(MTLPixelFormatBGRA8Unorm, w.convert(), h.convert(), false).apply { usage = MTLTextureUsageShaderRead })!!
-        t.replaceRegion(MTLRegionMake2D(0u, 0u, w.convert(), h.convert()), 0u, b, riga.convert()); return if (t === vecchia?.t) vecchia else Tex(t) }
+        t.replaceRegion(MTLRegionMake2D(0u, 0u, w.convert(), h.convert()), 0u, b, riga.convert()); return if (t === vecchia?.t) { vecchia.ver++; vecchia } else Tex(t) }
 
     // ---- disegno: un giro = un'immagine dell'uscita
     private var enc: MTLRenderCommandEncoderProtocol? = null; private var cmd: MTLCommandBufferProtocol? = null; private var uw = 1f; private var uh = 1f; private val usate = ArrayList<Any>()
@@ -58,12 +59,18 @@ fragment float4 f(V i [[stage_in]], texture2d<float> t [[texture(0)]], constant 
     override val quadri = object : Quadri {
         override fun carica(vecchia: Any?, b: Bitmap): Any { val a = GraficaIos.byte(b, true); return autoreleasepool { a.usePinned { daByte(b.width, b.height, it.addressOf(0), b.width * 4) } } }
         override fun libera(t: Any) {}
-        override fun disegna(t: Any, x: Int, y: Int, w: Int, h: Int, uv: FloatArray, alfa: Float) { val e = enc ?: return; t as Tex; usate.add(t)
+        override fun disegna(t: Any, x: Int, y: Int, w: Int, h: Int, uv: FloatArray, alfa: Float) { t as Tex; fuori?.let { it.add(SchermoIos.Riquadro(if (t.schermo) null else t, x, y, w, h, uv.copyOf(), alfa)); return }; val e = enc ?: return; usate.add(t)
             val l = x / uw * 2 - 1; val r = (x + w) / uw * 2 - 1; val g = y / uh * 2 - 1; val s = (y + h) / uh * 2 - 1
             val q = floatArrayOf(l, g, uv[0], uv[1], r, g, uv[2], uv[3], l, s, uv[4], uv[5], r, s, uv[6], uv[7])
             q.usePinned { e.setVertexBytes(it.addressOf(0), 64u, 0u) }; memScoped { val a = alloc<FloatVar>(); a.value = alfa; e.setFragmentBytes(a.ptr, 4u, 0u) }; e.setFragmentTexture(t.t, 0u); e.drawPrimitives(MTLPrimitiveTypeTriangleStrip, 0u, 4u) }
     }
     @kotlin.concurrent.Volatile var dietro = false // app non visibile: iOS non lascia usare la scheda grafica
+    private var fuori: ArrayList<SchermoIos.Riquadro>? = null // riquadri da passare a PbSchermo invece di disegnarli qui
+    private val lv = Monitor(); internal val video = ArrayList<Video>()
+    // L'app va dietro: se c'è la trasmissione dello schermo compone PbSchermo; se no l'ultima immagine resta ferma in onda e la voce continua
+    fun vaiDietro() { for (v in lv.con { video.toList() }) v.preparaFerma(); dietro = true
+        Thread({ while (dietro) { for (v in lv.con { video.toList() }) v.ferma1(); Thread.sleep(250) } }, "ferma").start() }
+    fun davanti() { dietro = false }
     override fun uscita(dati: Any): Uscita = when (dati) {
         is VideoIos -> object : Uscita { private var d: CAMetalDrawableProtocol? = null
             override fun inizia(w: Int, h: Int): Boolean = autoreleasepool { if (dietro) return@autoreleasepool false; val x = dati.strato.nextDrawable() ?: return@autoreleasepool false; d = x; comincia(x.texture as MTLTextureProtocol, w, h); true }
@@ -78,9 +85,21 @@ fragment float4 f(V i [[stage_in]], texture2d<float> t [[texture(0)]], constant 
     class Video(val w: Int, val h: Int, val fps: Int, var bit: Int, val chiaveSec: Float, val costante: Boolean, val testa: (ByteArray) -> Unit, val pezzo: (ByteArray, Long, Boolean) -> Unit) : Uscita {
         private var s: VTCompressionSessionRef? = null; private val l = Monitor(); private var chiave = true; private var finito = false; private var me: StableRef<Video>? = null; private var ultimaTesta: ByteArray? = null
         private var pb: CVPixelBufferRef? = null
-        val cod = object : CodVideo { override val ingresso: Any get() = this@Video; override fun avvia() { l.con { crea() } }; override fun chiave() { chiave = true }
-            override fun bitrate(b: Int) { l.con { bit = b; s?.let { ritmo(it) } } }
-            override fun ferma() { l.con { finito = true; butta() } } }
+        val numero = conta.addAndGet(1); @kotlin.concurrent.Volatile var soloSchermo = false; private val lu = Monitor(); private var ultUs = 0L; private var aspettaChiave = false
+        private var ultimaImm: CVPixelBufferRef? = null; private val ferme = ArrayList<ByteArray>(); private var contaFerme = 0; private var ultFerma = 0L
+        private val remoto get() = SchermoIos.remoto === this
+        // tutte le immagini escono da qui, in ordine di tempo: da questo codificatore, da PbSchermo o quella ferma
+        private fun esce(a: ByteArray, us: Long, k: Boolean, t: ByteArray?): Unit = lu.con { if (finito) return; if (us <= ultUs || (aspettaChiave && !k)) return; aspettaChiave = false; ultUs = us; if (k && t != null) { ultimaTesta = t; testa(t) }; pezzo(a, us, k) }
+        private var testaFuori: ByteArray? = null
+        fun daFuori(t: ByteArray) { testaFuori = t }
+        fun daFuori(a: ByteArray, ns: Long, k: Boolean) { esce(a, ns / 1000, k, testaFuori) }
+        fun preparaFerma() { if (soloSchermo) return; l.con { val x = s ?: return; val b = ultimaImm ?: return; ferme.clear(); for (i in 0 until 2) { val t = CMTimeMake(System.nanoTime(), 1_000_000_000); diz(c(kVTEncodeFrameOptionKey_ForceKeyFrame) to true) { o -> VTCompressionSessionEncodeFrame(x, b, t, kCMTimeInvalid.readValue(), o, null, null) }; VTCompressionSessionCompleteFrames(x, kCMTimeInvalid.readValue()) } } }
+        // due immagini chiave uguali, alternate: per chi guarda è un'immagine ferma, ma la live non si interrompe
+        fun ferma1() { if (soloSchermo || finito || SchermoIos.acceso) return; val ora = System.nanoTime(); if (ora - ultFerma < 950_000_000) return; val a = lu.con { if (ferme.size < 2) null else ferme[contaFerme++ % 2] } ?: return; ultFerma = ora; esce(a.copyOf(), ora / 1000, true, ultimaTesta) }
+        private fun chiudiFuori() { if (remoto) { SchermoIos.lascia(this); lu.con { aspettaChiave = true }; chiave = true } }
+        val cod = object : CodVideo { override val ingresso: Any get() = this@Video; override fun avvia() { l.con { crea() }; lv.con { video.add(this@Video) } }; override fun chiave() { chiave = true; SchermoIos.chiave(this@Video) }
+            override fun bitrate(b: Int) { l.con { bit = b; s?.let { ritmo(it) } }; SchermoIos.bitrate(this@Video) }
+            override fun ferma() { lv.con { video.remove(this@Video) }; SchermoIos.lascia(this@Video); l.con { finito = true; butta(); ultimaImm?.let { CVPixelBufferRelease(it) }; ultimaImm = null } } }
         private fun butta() { s?.let { VTCompressionSessionInvalidate(it); CFRelease(it) }; s = null }
         private fun metti(x: VTCompressionSessionRef, k: CFStringRef?, v: Any) { val q = CFBridgingRetain(v); VTSessionSetProperty(x, k, q); CFRelease(q) }
         private fun ritmo(x: VTCompressionSessionRef) { metti(x, kVTCompressionPropertyKey_AverageBitRate, NSNumber(int = bit)); metti(x, kVTCompressionPropertyKey_DataRateLimits, listOf(NSNumber(double = bit / 8.0 * (if (costante) 1.15 else 1.5)), NSNumber(double = 1.0))) }
@@ -93,13 +112,14 @@ fragment float4 f(V i [[stage_in]], texture2d<float> t [[texture(0)]], constant 
                 metti(x, kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration, NSNumber(double = chiaveSec.toDouble())); metti(x, kVTCompressionPropertyKey_MaxKeyFrameInterval, NSNumber(int = maxOf(1, (fps * chiaveSec).toInt()))); ritmo(x)
                 VTSessionSetProperty(x, kVTCompressionPropertyKey_ColorPrimaries, kCVImageBufferColorPrimaries_ITU_R_709_2); VTSessionSetProperty(x, kVTCompressionPropertyKey_TransferFunction, kCVImageBufferTransferFunction_ITU_R_709_2); VTSessionSetProperty(x, kVTCompressionPropertyKey_YCbCrMatrix, kCVImageBufferYCbCrMatrix_ITU_R_709_2)
                 VTCompressionSessionPrepareToEncodeFrames(x); chiave = true } }
-        override fun inizia(w: Int, h: Int): Boolean = autoreleasepool { if (dietro) return@autoreleasepool false
+        override fun inizia(w: Int, h: Int): Boolean = autoreleasepool { if (soloSchermo) return@autoreleasepool false
+            if (dietro) { if (!SchermoIos.acceso || finito) return@autoreleasepool false; if (!remoto) { lu.con { aspettaChiave = true }; SchermoIos.prendi(this) }; fuori = ArrayList(); return@autoreleasepool true }; chiudiFuori()
             val pool = l.con { if (s == null) crea(); s?.let { VTCompressionSessionGetPixelBufferPool(it) } } ?: return@autoreleasepool false
             val b = memScoped { val p = alloc<CVPixelBufferRefVar>(); if (CVPixelBufferPoolCreatePixelBuffer(null, pool, p.ptr) != kCVReturnSuccess) null else p.value } ?: return@autoreleasepool false
             val t = daPixel(b); if (t == null) { CVPixelBufferRelease(b); return@autoreleasepool false }
             pb = b; comincia(t.t, this.w, this.h); usate.add(t); true }
-        override fun fine(ns: Long) = autoreleasepool { val b = pb ?: return@autoreleasepool; pb = null; finisci({ ok -> if (ok) codifica(b, ns); CVPixelBufferRelease(b) }) }
-        private fun codifica(b: CVPixelBufferRef, ns: Long): Unit = l.con { val x = s ?: return@con
+        override fun fine(ns: Long) = autoreleasepool { fuori?.let { fuori = null; SchermoIos.lista(it); return@autoreleasepool }; val b = pb ?: return@autoreleasepool; pb = null; finisci({ ok -> if (ok) codifica(b, ns); CVPixelBufferRelease(b) }) }
+        private fun codifica(b: CVPixelBufferRef, ns: Long): Unit = l.con { val x = s ?: return@con; if (finito) return@con; ultimaImm?.let { CVPixelBufferRelease(it) }; ultimaImm = CVPixelBufferRetain(b)
             val k = chiave; if (k) chiave = false
             val t = CMTimeMake(ns, 1_000_000_000); val e = if (k) diz(c(kVTEncodeFrameOptionKey_ForceKeyFrame) to true) { o -> VTCompressionSessionEncodeFrame(x, b, t, kCMTimeInvalid.readValue(), o, null, null) } else VTCompressionSessionEncodeFrame(x, b, t, kCMTimeInvalid.readValue(), null, null, null)
             val ora = System.nanoTime(); if (e == 0 && ora - ultima > 200_000_000) VTCompressionSessionCompleteFrames(x, kCMTimeInvalid.readValue()); ultima = ora // poche immagini al secondo: escono subito
@@ -109,15 +129,16 @@ fragment float4 f(V i [[stage_in]], texture2d<float> t [[texture(0)]], constant 
         fun uscito(sb: CMSampleBufferRef) { if (finito) return
             val at = CMSampleBufferGetSampleAttachmentsArray(sb, false); var key = true
             if (at != null && CFArrayGetCount(at) > 0) { val d: CFDictionaryRef? = CFArrayGetValueAtIndex(at, 0)?.reinterpret(); if (CFDictionaryContainsKey(d, kCMSampleAttachmentKey_NotSync)) key = CFDictionaryGetValue(d, kCMSampleAttachmentKey_NotSync) != kCFBooleanTrue?.reinterpret<COpaque>() }
+            var mia: ByteArray? = null
             if (key) memScoped { val f = CMSampleBufferGetFormatDescription(sb); val o = java.io.ByteArrayOutputStream(); val p = alloc<CPointerVar<UByteVar>>(); val n = alloc<ULongVar>(); val q = alloc<ULongVar>()
                 for (i in 0 until 2) if (CMVideoFormatDescriptionGetH264ParameterSetAtIndex(f, i.convert(), p.ptr, n.ptr, q.ptr, null) == 0) { o.write(inizio); o.write(p.value!!.readBytes(n.value.toInt())) }
-                val t = o.toByteArray(); if (!t.contentEquals(ultimaTesta)) { ultimaTesta = t }; testa(t) }
+                mia = o.toByteArray() }
             val bb = CMSampleBufferGetDataBuffer(sb) ?: return; val tot = CMBlockBufferGetDataLength(bb).toInt(); val a = ByteArray(tot); a.usePinned { CMBlockBufferCopyDataBytes(bb, 0u, tot.convert(), it.addressOf(0)) }
             var i = 0; while (i + 4 <= tot) { val n = ((a[i].toInt() and 255) shl 24) or ((a[i + 1].toInt() and 255) shl 16) or ((a[i + 2].toInt() and 255) shl 8) or (a[i + 3].toInt() and 255); a[i] = 0; a[i + 1] = 0; a[i + 2] = 0; a[i + 3] = 1; i += 4 + n; if (n < 0) return }
             val us = CMSampleBufferGetPresentationTimeStamp(sb).useContents { if (timescale == 1_000_000_000) value / 1000 else value * 1_000_000 / timescale }
-            pezzo(a, us, key) }
+            if (key) lu.con { if (ferme.size >= 2) ferme.removeAt(0); ferme.add(a.copyOf()) }; esce(a, us, key, mia) }
         override fun chiudi() {}
-        companion object { private val inizio = byteArrayOf(0, 0, 0, 1) }
+        companion object { private val inizio = byteArrayOf(0, 0, 0, 1); private val conta = kotlin.concurrent.AtomicInt(0) }
     }
 
     // ---- fotocamera
@@ -160,6 +181,7 @@ fragment float4 f(V i [[stage_in]], texture2d<float> t [[texture(0)]], constant 
 
     // ---- SRT (libsrt, la stessa di Android)
     override fun srt(): PresaSrt = SrtIos()
+    override val schermo: Schermo get() = SchermoIos
 
     // ---- pagine web nascoste (widget e overlay): si fotografano di continuo
     private val pagine = HashMap<android.webkit.WebView, Nascosta>()

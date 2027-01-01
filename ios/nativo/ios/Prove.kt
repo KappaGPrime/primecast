@@ -19,6 +19,7 @@ object Prove {
         e("PB_BORDI")?.takeIf { it.isNotEmpty() }?.let { b -> Ios.bordiFinti = b.split(',').map { it.toInt() }.toIntArray() }
         if (e("PB_GIRO") != null) { out = File(Ios.cartella("prove")); out.deleteRecursively(); out.mkdirs(); Ios.diario = File(out, "diario.log"); Ios.diario!!.writeText("") }
     }
+    fun scrivi(n: String, t: String) { File(out, n).writeText(t) }
     fun parti() { val g = e("PB_GIRO") ?: return; Thread({ try { giro(g) } catch (x: Throwable) { Ios.registro("E", "giro", x.stackTraceToString()) }; File(out, "finito").writeText("ok") }, "giro").start() }
     private fun <T> su(f: () -> T): T { var r: T? = null; val l = java.util.concurrent.CountDownLatch(1); pb.ponte.sistema.principale(0) { try { r = f() } finally { l.countDown() } }; l.await(); @Suppress("UNCHECKED_CAST") return r as T }
     private fun nome(v: View): String = try { v.resources.getResourceEntryName(v.id) } catch (_: Exception) { "" }.ifEmpty { "-" }
@@ -33,6 +34,7 @@ object Prove {
     private fun finestra(a: String, n: String) { if (tocca(a, 2200)) foto(n); chiudi() }
     private fun giro(g: String) {
         if (g == "motore") { Thread.sleep(2500); tocca("welcomeDemo", 3000); File(out, "motore.txt").writeText(Autoprova.tutto()); return }
+        if (g == "sfondo") { Thread.sleep(2500); tocca("welcomeDemo", 3000); File(out, "sfondo.txt").writeText(Autoprova.sfondo()); return }
         if (g == "vere") { // coi bordi veri dell'iPhone: tastiera, orizzontale, scrittura in diretta
             Thread.sleep(2500); foto("benvenuto"); tocca("welcomeDemo", 3500); foto("home"); tocca("navSend", 2000); foto("invia"); tocca("navRegia", 3000); foto("regia"); tocca("viewChat", 2000); foto("regia_chat")
             su { trovaCampo() }?.let { q -> dito(0, q[0], q[1]); Thread.sleep(50); dito(1, q[0], q[1]); Thread.sleep(1800) }; foto("regia_scrivi"); su { Ios.tastieraVia() }; Thread.sleep(1200)

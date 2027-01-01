@@ -30,6 +30,16 @@ interface Foto {
 interface CodVideo { val ingresso: Any; fun avvia(); fun chiave(); fun bitrate(b: Int); fun ferma() }
 interface CodAudio { fun dai(pcm: ByteArray, us: Long); fun ferma() }
 
+// Lo schermo del telefono (giochi e altre app compresi): su iPhone lo prende una parte separata dell'app, che iOS accende con «Avvia trasmissione»
+interface Schermo {
+    fun chiedi(esito: (Boolean) -> Unit)
+    val acceso: Boolean
+    fun segui(misura: (Int, Int) -> Unit, fine: () -> Unit)
+    fun mostraSu(dati: Any?, w: Int, h: Int) // dove va lo schermo: un codificatore (invio al PC) o un'immagine della scena
+    fun suono(): Micro? // quello che si sente dal telefono
+    fun ferma()
+}
+
 interface Motore {
     fun foto(): Foto
     fun uscita(dati: Any): Uscita
@@ -39,5 +49,6 @@ interface Motore {
     fun casse(frequenza: Int, canali: Int, chiamata: Boolean): Cassa?
     val quadri: Quadri?
     fun srt(): PresaSrt
+    val schermo: Schermo? get() = null
 }
 var motore: Motore? = null

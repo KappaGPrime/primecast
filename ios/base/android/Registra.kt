@@ -6,10 +6,10 @@ class AudioFormat private constructor(val frequenza: Int, val maschera: Int) { c
     companion object { const val ENCODING_PCM_16BIT = 2; const val CHANNEL_IN_MONO = 16; const val CHANNEL_IN_STEREO = 12; const val CHANNEL_OUT_MONO = 4; const val CHANNEL_OUT_STEREO = 12 } }
 class MediaRecorder { object AudioSource { const val MIC = 1; const val CAMCORDER = 5; const val VOICE_RECOGNITION = 6; const val VOICE_COMMUNICATION = 7; const val UNPROCESSED = 9; const val DEFAULT = 0 } }
 class AudioPlaybackCaptureConfiguration { class Builder(p: android.media.projection.MediaProjection) { fun addMatchingUsage(i: Int) = this; fun build() = AudioPlaybackCaptureConfiguration() } }
-// Microfono. I suoni delle altre app sull'iPhone non si possono prendere: in quel caso il registratore risulta «non pronto»
+// Microfono, oppure (con «sistema») quello che si sente dal telefono mentre si trasmette lo schermo
 class AudioRecord(sorgente: Int, private val freq: Int, maschera: Int, enc: Int = 2, grande: Int = 0, sistema: Boolean = false) {
     class Builder { private var s = 1; private var f: AudioFormat? = null; private var sis = false; fun setAudioSource(i: Int): Builder { s = i; return this }; fun setAudioFormat(x: AudioFormat): Builder { f = x; return this }; fun setBufferSizeInBytes(i: Int): Builder = this; fun setAudioPlaybackCaptureConfig(c: AudioPlaybackCaptureConfiguration): Builder { sis = true; return this }; fun build() = AudioRecord(s, f!!.frequenza, f!!.maschera, sistema = sis) }
-    private val m = if (sistema) null else try { motore?.microfono(sorgente == MediaRecorder.AudioSource.VOICE_RECOGNITION || sorgente == MediaRecorder.AudioSource.UNPROCESSED, if (maschera == AudioFormat.CHANNEL_IN_STEREO) 2 else 1) } catch (_: Exception) { null }
+    private val m = if (sistema) motore?.schermo?.suono() else try { motore?.microfono(sorgente == MediaRecorder.AudioSource.VOICE_RECOGNITION || sorgente == MediaRecorder.AudioSource.UNPROCESSED, if (maschera == AudioFormat.CHANNEL_IN_STEREO) 2 else 1) } catch (_: Exception) { null }
     val state get() = if (m != null) STATE_INITIALIZED else 0
     val sampleRate get() = m?.frequenza ?: freq
     val channelCount = m?.canali ?: 1

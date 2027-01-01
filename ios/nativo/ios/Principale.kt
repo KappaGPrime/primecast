@@ -13,7 +13,7 @@ import pb.ponte.*
 class PbDelegato @OverrideInit constructor() : UIResponder(), UIApplicationDelegateProtocol {
     companion object : UIResponderMeta(), UIApplicationDelegateProtocolMeta
     override fun application(application: UIApplication, didFinishLaunchingWithOptions: Map<Any?, *>?): Boolean {
-        sistema = Ios; vettore = { _, l -> l.toTypedArray<Any>() }; Ios.prepara(); Prove.prepara(); accendiMotore(); return true
+        sistema = Ios; vettore = { _, l -> l.toTypedArray<Any>() }; Ios.prepara(); Prove.prepara(); accendiMotore(); AvvisoIos.via(); return true
     }
     override fun application(application: UIApplication, configurationForConnectingSceneSession: UISceneSession, options: UISceneConnectionOptions): UISceneConfiguration = UISceneConfiguration(name = "Default", sessionRole = configurationForConnectingSceneSession.role).apply { delegateClass = PbScena }
 }
@@ -30,8 +30,8 @@ class PbScena @OverrideInit constructor() : UIResponder(), UIWindowSceneDelegate
         Prove.parti()
     }
     private var fuori = false
-    @ObjCSignatureOverride override fun sceneWillEnterForeground(scene: UIScene) { MotoreIos.dietro = false; if (fuori) { fuori = false; Ios.prova { Avvio.davanti() }; for (x in android.view.Window.aperte) x.chiediBordi() } }
-    @ObjCSignatureOverride override fun sceneDidEnterBackground(scene: UIScene) { fuori = true; MotoreIos.dietro = true; Ios.prova { Avvio.dietro() } }
+    @ObjCSignatureOverride override fun sceneWillEnterForeground(scene: UIScene) { MotoreIos.davanti(); if (fuori) { fuori = false; Ios.prova { Avvio.davanti() }; for (x in android.view.Window.aperte) x.chiediBordi() } }
+    @ObjCSignatureOverride override fun sceneDidEnterBackground(scene: UIScene) { fuori = true; MotoreIos.vaiDietro(); Ios.prova { Avvio.dietro() } }
     override fun scene(scene: UIScene, openURLContexts: Set<*>) { (openURLContexts.firstOrNull() as? UIOpenURLContext)?.URL?.absoluteString?.let { Ios.link(it) } }
 }
 fun accendiMotore() { motore = MotoreIos; Ios.motoreAltro = { n, a -> MotoreIos.altro(n, a) } }

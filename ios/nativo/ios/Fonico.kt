@@ -10,19 +10,22 @@ import platform.Foundation.*
 import pb.ponte.*
 
 // Serbatoio di campioni: chi scrive non aspetta, chi legge sì
-private class Serbatoio(n: Int) { private val d = ShortArray(n); private var p = 0; private var c = 0; private val m = Monitor(); private var chiuso = false
+internal class Serbatoio(n: Int) { private val d = ShortArray(n); private var p = 0; private var c = 0; private val m = Monitor(); private var chiuso = false
     fun metti(b: ShortArray, n: Int) = m.con { for (i in 0 until n) { d[(p + c) % d.size] = b[i]; if (c < d.size) c++ else p = (p + 1) % d.size }; m.sveglia() }
     fun prendi(b: ByteArray, o: Int, n: Int, ms: Long): Int = m.con { val f = System.nanoTime() + ms * 1_000_000; val q = n / 2; while (c < q) { if (chiuso) return -1; val r = (f - System.nanoTime()) / 1_000_000; if (r <= 0) return 0; m.attendi(r) }; for (i in 0 until q) { val v = d[p].toInt(); p = (p + 1) % d.size; b[o + i * 2] = v.toByte(); b[o + i * 2 + 1] = (v shr 8).toByte() }; c -= q; q * 2 }
+    fun svuota() = m.con { c = 0 }
     fun chiudi() = m.con { chiuso = true; m.sveglia() } }
 
 object Fonico {
-    private val l = Monitor(); private var e: AVAudioEngine? = null; private val mici = ArrayList<MicroIos>(); private val casse = ArrayList<CassaIos>(); private var filtri = false; private var oss: Any? = null
+    private val l = Monitor(); private var e: AVAudioEngine? = null; private val mici = ArrayList<MicroIos>(); private val casse = ArrayList<CassaIos>(); private var filtri = false; private var oss: Any? = null; private var sveglio = false
+    // trasmissione in corso: l'audio resta acceso anche senza microfono, così iOS non addormenta l'app quando si passa a un gioco
+    fun sveglio(si: Boolean) { l.con { if (sveglio != si) { sveglio = si; if (si && mici.isEmpty() && casse.isEmpty() || !si) rifai() } } }
     fun microfono(canali: Int): Micro? = if (!Ios.concesso("RECORD_AUDIO")) null else MicroIos(canali)
     fun cassa(f: Int, c: Int): Cassa = CassaIos(f, c).also { l.con { casse.add(it); rifai() } }
     // Un solo motore per microfono e casse: così l'eco delle casse si può togliere dalla voce
     private fun rifai(): Unit = l.con { autoreleasepool {
         e?.let { if (mici.isNotEmpty() || it.inputNodeUsato) it.inputNode.removeTapOnBus(0u); it.stop() }; e = null
-        if (mici.isEmpty() && casse.isEmpty()) return@autoreleasepool
+        if (mici.isEmpty() && casse.isEmpty() && !sveglio) return@autoreleasepool
         SuonoIos.modo(mici.isNotEmpty(), filtri); val x = AVAudioEngine(); e = x
         if (mici.isNotEmpty()) { val n = x.inputNode; if (filtri) memScoped { n.setVoiceProcessingEnabled(true, null) }
             val f = n.outputFormatForBus(0u); if (f.sampleRate > 0 && f.channelCount > 0u) { usati.add(x); val sr = f.sampleRate; n.installTapOnBus(0u, 960u, f) { b, _ -> if (b != null) arriva(b, sr) } } else sistema.registro("W", "suono", "nessun microfono") }
@@ -30,8 +33,11 @@ object Fonico {
         if (casse.isEmpty()) x.mainMixerNode.outputVolume = 0f
         x.prepare(); val ok = memScoped { val r = alloc<ObjCObjectVar<NSError?>>(); x.startAndReturnError(r.ptr).also { if (!it) sistema.registro("W", "suono", r.value?.localizedDescription ?: "audio non partito") } }
         if (ok) for (c in casse) { c.nodo.volume = c.vol; c.riparti() }
-        if (oss == null) oss = NSNotificationCenter.defaultCenter.addObserverForName(AVAudioEngineConfigurationChangeNotification, null, null) { _ -> sistema.principale(300) { if (e?.running == false) rifai() } }
+        if (oss == null) { oss = NSNotificationCenter.defaultCenter.addObserverForName(AVAudioEngineConfigurationChangeNotification, null, null) { _ -> sistema.principale(300) { if (e?.running == false) rifai() } }
+            // telefonata o altra app che si prende l'audio: appena finisce si riparte
+            for (n in listOf(AVAudioSessionInterruptionNotification, AVAudioSessionMediaServicesWereResetNotification)) NSNotificationCenter.defaultCenter.addObserverForName(n, null, null) { x -> val t = (x?.userInfo?.get(AVAudioSessionInterruptionTypeKey) as? NSNumber)?.intValue; if (t != 1) { sistema.registro("I", "suono", "audio di nuovo libero"); riprova(0) } } }
     } }
+    private fun riprova(n: Int) { sistema.principale(if (n == 0) 200 else 1500) { l.con { if ((mici.isNotEmpty() || casse.isNotEmpty() || sveglio) && e?.running != true) { rifai(); if (e?.running != true && n < 20) riprova(n + 1) } } } }
     private val usati = ArrayList<AVAudioEngine>(); private val AVAudioEngine.inputNodeUsato get() = this in usati
     private var resto = 0.0; private var ultimo = 0f
     private fun arriva(b: AVAudioPCMBuffer, sr: Double) { val n = b.frameLength.toInt(); if (n == 0) return; val p = b.floatChannelData?.get(0) ?: return; val passo = sr / 48000.0

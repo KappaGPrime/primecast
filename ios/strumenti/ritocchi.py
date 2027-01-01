@@ -32,10 +32,8 @@ sost('LiveService.kt', ('Android non ha permesso', "L'iPhone non ha permesso"));
 sost('LiveFull.kt', ('        scenesKey = ""\n        showKeys(true)\n', '        scenesKey = ""\n        showKeys(true)\n        for (t in longArrayOf(60, 300, 900, 2500)) root.postDelayed({ stringiTasti(root) }, t)\n'))
 sost('PbApp.kt', ('"crash_android"', '"crash_ios"'), ('fun sendPending(c: Context) {', 'fun sendPending(c: Context) {\n        if (pb.ios.Prove.attive) return'))
 
-# sull'iPhone «Invia al PC» parte dalla fotocamera (lo schermo non si può ancora mandare)
-for f in glob.glob(sys.argv[1] + '/*.kt'):
-    s = open(f, encoding='utf8').read(); n = s.replace('getString("mode", "screen")', 'getString("mode", "camera")')
-    if n != s: open(f, 'w', encoding='utf8').write(n)
+# iOS non ha «una singola app»: si avvia la trasmissione di tutto lo schermo
+sost('LiveController.kt', ("Android chiede questo permesso a ogni diretta (è una regola del telefono, non si può dare una volta per sempre): serve solo per far sentire in diretta i suoni degli overlay, come gli avvisi. Lo schermo non viene registrato.", "L'iPhone chiede di avviare la trasmissione a ogni diretta (è una regola del telefono, non si può dare una volta per sempre): serve solo per far sentire in diretta i suoni degli overlay, come gli avvisi. Lo schermo non va in onda."))
 
 # agganci per le prove automatiche sul simulatore (fuori dalle prove non fanno niente)
 sost('Live.kt', ('    private fun startEncoders() {', '    fun provaVerso(u: String) { if (!pb.ios.Prove.attive || phase != Phase.PREVIEW) return; phase = Phase.STARTING; error = null; userStopped = false; bytesSent = 0L; url = u; viaVps = false; notifyChanged(); startEncoders() }\n    private fun startEncoders() {'))

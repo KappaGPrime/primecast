@@ -41,9 +41,9 @@ object Autoprova {
     }
     var chiave = ""
     // fa la parte di OBS: si collega al telefono, si fa riconoscere e conta quello che arriva
-    private fun versoPc(modo: String): String {
+    private fun versoPc(modo: String, salva: java.io.File? = null): String {
         chiave = ""; val act = Avvio.attivita
-        sistema.principale(0) { act.startService(android.content.Intent(act, StreamService::class.java).setAction(StreamService.ACTION_START).putExtra(StreamService.EXTRA_MODE, modo).putExtra(StreamService.EXTRA_QUALITY, "low")) }
+        sistema.principale(0) { act.startService(android.content.Intent(act, StreamService::class.java).setAction(StreamService.ACTION_START).putExtra(StreamService.EXTRA_MODE, modo).putExtra(StreamService.EXTRA_QUALITY, if (salva != null) "medium" else "low").also { if (salva != null) it.putExtra(StreamService.EXTRA_RESULT_CODE, -1).putExtra(StreamService.EXTRA_RESULT_DATA, android.content.Intent("schermo")) }) }
         var k = 0; while (chiave.isEmpty() && k++ < 100) Thread.sleep(50); esige(chiave.isNotEmpty(), "non parte"); Thread.sleep(1500)
         val s = java.net.Socket(); s.connect(java.net.InetSocketAddress("127.0.0.1", Config.FIRST_PORT), 3000); s.soTimeout = 5000
         val i = java.io.DataInputStream(java.io.BufferedInputStream(s.getInputStream())); val o = java.io.DataOutputStream(s.getOutputStream())
@@ -52,14 +52,35 @@ object Autoprova {
         fun iv(d: Int, n: Long) = java.nio.ByteBuffer.allocate(12).put(80.toByte()).put(66.toByte()).put(d.toByte()).put(0.toByte()).putLong(n).array()
         fun c(modo: Int, d: Int, n: Long) = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding").also { it.init(modo, javax.crypto.spec.SecretKeySpec(key, "AES"), javax.crypto.spec.GCMParameterSpec(128, iv(d, n))) }
         val h = c(1, 2, 0).doFinal("HELLO-OBS".encodeToByteArray()); o.write(nc); o.writeInt(h.size); o.write(h); o.flush()
-        var nv = 0; var na = 0; var chiavi = 0; var byte = 0L; var n = 0L; val fine = System.currentTimeMillis() + 6000
-        try { while (System.currentTimeMillis() < fine) { val b = ByteArray(i.readInt()); i.readFully(b); val p = c(2, 1, n++).doFinal(b); byte += p.size; if (p[0].toInt() == StreamServer.TYPE_VIDEO) { nv++; if (p[1].toInt() and 1 != 0) chiavi++ } else if (p[0].toInt() == StreamServer.TYPE_AUDIO) na++ } } catch (_: java.net.SocketTimeoutException) {}
-        s.close(); sistema.principale(0) { StreamService.stop(act) }; Thread.sleep(1500); esige(nv > (if (modo == "camera") 60 else 1) && chiavi > 0, "video $nv, chiavi $chiavi, audio $na"); return "in 6 s: video $nv (chiavi $chiavi), audio $na, ${byte / 1024} KB decifrati"
+        var nv = 0; var na = 0; var chiavi = 0; var byte = 0L; var n = 0L; val fine = System.currentTimeMillis() + (if (salva != null) 16_000 else 6000); val suoni = java.io.ByteArrayOutputStream(); val film = java.io.ByteArrayOutputStream()
+        try { while (System.currentTimeMillis() < fine) { val b = ByteArray(i.readInt()); i.readFully(b); val p = c(2, 1, n++).doFinal(b); byte += p.size; if (p[0].toInt() == StreamServer.TYPE_VIDEO) { nv++; if (p[1].toInt() and 1 != 0) chiavi++; if (salva != null) { var j = 2; while (!(p[j].toInt() == 0 && p[j + 1].toInt() == 0 && p[j + 2].toInt() == 0 && p[j + 3].toInt() == 1)) j++; film.write(p, j, p.size - j) } } else if (p[0].toInt() == StreamServer.TYPE_AUDIO) { na++; if (salva != null) suoni.write(p, p.size - 1920, 1920) } } } catch (_: java.net.SocketTimeoutException) {}
+        s.close(); sistema.principale(0) { StreamService.stop(act) }; Thread.sleep(1500); salva?.let { it.writeBytes(film.toByteArray()); java.io.File(it.path + ".pcm").writeBytes(suoni.toByteArray()) }; esige(nv > (if (modo != "mic") 60 else 1) && chiavi > 0, "video $nv, chiavi $chiavi, audio $na"); return "in ${if (salva != null) 16 else 6} s: video $nv (chiavi $chiavi), audio $na, ${byte / 1024} KB decifrati"
     }
     private fun intera(url: String): String {
         val l = CountDownLatch(1); sistema.principale(0) { Avvio.attivita.findViewById<com.google.android.material.navigation.NavigationBarView>(R.id.bottomNav).selectedItemId = R.id.navLive; l.countDown() }; l.await(); Thread.sleep(3000)
         sistema.principale(0) { Live.provaVerso(url) }; var k = 0; while (Live.phase != Live.Phase.LIVE && k++ < 200) Thread.sleep(50); val f = Live.phase; Thread.sleep(3000); val ow = Ios.cartella("prove"); java.io.File(ow, "live.chiedi").writeText("x"); Thread.sleep(8000)
         val e = Live.error; val inviati = Live.bytesSent; sistema.principale(0) { Live.stopLive() }; Thread.sleep(2000); esige(f == Live.Phase.LIVE, "$f $e demo=${Demo.on} camera=${Ios.concesso("CAMERA")}"); return "fase $f, ${inviati / 1024} KB inviati, errore $e"
+    }
+    // ---- schermo e app in secondo piano (giro a parte, senza il programma che cerca gli errori: lui terrebbe sveglia l'app)
+    private val dove by lazy { java.io.File(Ios.cartella("prove")) }
+    private fun script(n: String) { val f = java.io.File(dove, "$n.vai"); f.writeText("x"); var k = 0; while (f.exists() && k++ < 300) Thread.sleep(100) } // lo fa giro.sh
+    private fun trasmissione(s: Int): Boolean { java.io.File(dove, "secondi.txt").writeText("$s"); val l = CountDownLatch(1); var ok = false; sistema.principale(0) { SchermoIos.chiedi { ok = it; l.countDown() } }; l.await(40, TimeUnit.SECONDS); return ok }
+    fun sfondo(): String {
+        p("schermo al PC") { esige(trasmissione(24), "non collegato"); Thread.sleep(500); versoPc("screen", java.io.File(dove, "pc.h264")).also { Thread.sleep(2500); esige(!SchermoIos.acceso, "non si spegne") } }
+        p("live col gioco, app dietro") { dietro("rtmp://127.0.0.1:1937/live/gioco", true) }
+        p("live con la fotocamera, app dietro") { dietro("rtmp://127.0.0.1:1938/live/ferma", false) }
+        return righe.toString()
+    }
+    private fun <T> su(f: () -> T): T { var r: T? = null; val l = CountDownLatch(1); sistema.principale(0) { try { r = f() } finally { l.countDown() } }; l.await(); @Suppress("UNCHECKED_CAST") return r as T }
+    private fun dietro(url: String, schermo: Boolean): String {
+        val act = Avvio.attivita; val pr = act.getSharedPreferences("live", 0); val scene = PhoneScenes.load(pr); scene.first { it.id == PhoneScenes.BASE_ID }.sources = emptyList(); PhoneScenes.save(pr, scene)
+        su { act.findViewById<com.google.android.material.navigation.NavigationBarView>(R.id.bottomNav).selectedItemId = R.id.navLive }; Thread.sleep(4000)
+        if (schermo) { esige(trasmissione(45), "non collegato"); su { LiveService.start(act, -1, android.content.Intent("schermo")); Live.overlay?.setWebSources(listOf(PcSource("Schermo", "screen", null, "telefono", w = Live.screenSize().first, h = Live.screenSize().second))) } } else su { LiveService.start(act, 0, null) }
+        Thread.sleep(2500); su { Live.provaVerso(url) }; var k = 0; while (Live.phase != Live.Phase.LIVE && k++ < 200) Thread.sleep(50); esige(Live.phase == Live.Phase.LIVE, "${Live.phase} ${Live.error}")
+        for (i in 0 until 3) su { Live.overlay?.addChat(ChatLine("Kappa", 0xFFFFC83D.toInt(), "messaggio prima $i")) }
+        Thread.sleep(5000); val prima = Live.bytesSent; script("dietro"); val t0 = System.currentTimeMillis(); val m0 = Live.bytesSent; val giri = ArrayList<Long>(); for (i in 0 until 14) { val t = System.currentTimeMillis(); Thread.sleep(1000); giri.add(System.currentTimeMillis() - t); if (i == 5) su { Live.overlay?.addChat(ChatLine("Kappa", 0xFFFFC83D.toInt(), "messaggio con l'app dietro")) }; if (i == 8) script(if (schermo) "foto_dietro" else "foto_ferma") }
+        val durante = Live.bytesSent - m0; val fase = Live.phase; val era = MotoreIos.dietro; val ms = System.currentTimeMillis() - t0; script("davanti"); Thread.sleep(5000); val dopo = Live.phase; script(if (schermo) "foto_tornata" else "foto_tornata2"); su { Live.stopLive() }; Thread.sleep(2500)
+        esige(era, "l'app non era dietro"); esige(fase == Live.Phase.LIVE && dopo == Live.Phase.LIVE, "fase $fase, poi $dopo ${Live.error}"); esige(giri.max() < 3000, "app addormentata: $giri"); esige(durante > 100_000, "mandati solo $durante byte"); return "prima ${prima / 1024} KB, dietro per $ms ms ${durante / 1024} KB, pausa più lunga ${giri.max()} ms"
     }
     private class Catena(val w: Int, val h: Int, val testa: (ByteArray) -> Unit, val video: (ByteArray, Long, Boolean) -> Unit, val audio: (ByteArray, Long) -> Unit) {
         val cam = CameraCapture(Avvio.attivita, false, 30) { e -> Ios.registro("E", "autoprova", e) }; val enc = VideoEncoder(w, h, 30, 2_500_000, false, false, testa, video, 2f); val aac = AacEncoder(48000, 2, 128000, audio); private var viva = true

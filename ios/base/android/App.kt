@@ -62,23 +62,25 @@ abstract class Service : ContextWrapper(null) {
         private val vivi = HashMap<Class<*>, Service>()
         val fabbriche = HashMap<Class<*>, () -> Service>()
         fun avvia(i: Intent) { val k = i.classe!!; val s = vivi[k] ?: (fabbriche[k] ?: throw IllegalStateException("servizio sconosciuto"))().also { vivi[k] = it; it.onCreate() }; s.onStartCommand(i, 0, 1) }
-        fun ferma(k: Class<*>) { vivi.remove(k)?.onDestroy() } }
+        fun ferma(k: Class<*>) { vivi.remove(k)?.let { s -> s.onDestroy(); s.spenta() } } }
+    private var avviso = 0
+    private fun spenta() { if (avviso != 0) { sistema.altro("avviso_via", avviso); avviso = 0; sistema.altro("sfondo", false) } }
     open fun onCreate() {}
     open fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_NOT_STICKY
     open fun onDestroy() {}
     abstract fun onBind(intent: Intent?): android.os.IBinder?
     open fun onTaskRemoved(i: Intent?) {}
     fun stopSelf() { vivi.entries.firstOrNull { it.value === this }?.let { ferma(it.key) } }
-    fun startForeground(id: Int, n: Notification, t: Int = 0) { sistema.altro("sfondo", true) }
-    fun stopForeground(f: Int) { sistema.altro("sfondo", false) }
+    fun startForeground(id: Int, n: Notification, t: Int = 0) { avviso = id; sistema.altro("sfondo", true); sistema.altro("avviso", listOf(id, n.titolo, n.testo)) }
+    fun stopForeground(f: Int) { spenta() }
 }
 
-class Notification { class Builder(c: Context, canale: String) { fun setContentTitle(s: CharSequence?) = this; fun setContentText(s: CharSequence?) = this; fun setSmallIcon(i: Int) = this; fun setOngoing(b: Boolean) = this; fun setContentIntent(p: PendingIntent?) = this
-    fun addAction(a: Action) = this; fun setCategory(s: String) = this; fun setVisibility(i: Int) = this; fun setOnlyAlertOnce(b: Boolean) = this; fun setShowWhen(b: Boolean) = this; fun setAutoCancel(b: Boolean) = this; fun setColor(i: Int) = this; fun setForegroundServiceBehavior(i: Int) = this; fun build() = Notification() }
+class Notification(val titolo: String = "", val testo: String = "") { class Builder(c: Context, canale: String) { private var a = ""; private var b = ""; fun setContentTitle(s: CharSequence?): Builder { a = s?.toString() ?: ""; return this }; fun setContentText(s: CharSequence?): Builder { b = s?.toString() ?: ""; return this }; fun setSmallIcon(i: Int) = this; fun setOngoing(b: Boolean) = this; fun setContentIntent(p: PendingIntent?) = this
+    fun addAction(a: Action) = this; fun setCategory(s: String) = this; fun setVisibility(i: Int) = this; fun setOnlyAlertOnce(b: Boolean) = this; fun setShowWhen(b: Boolean) = this; fun setAutoCancel(b: Boolean) = this; fun setColor(i: Int) = this; fun setForegroundServiceBehavior(i: Int) = this; fun build() = Notification(a, b) }
     class Action { class Builder(i: android.graphics.drawable.Icon?, t: CharSequence, p: PendingIntent?) { fun build() = Action() } }
     companion object { const val CATEGORY_SERVICE = "service"; const val FOREGROUND_SERVICE_IMMEDIATE = 1 } }
 class NotificationChannel(id: String, n: CharSequence, i: Int) { var description: String? = null; fun setShowBadge(b: Boolean) {}; fun setSound(u: android.net.Uri?, a: android.media.AudioAttributes?) {} }
-class NotificationManager { fun getNotificationChannel(s: String): NotificationChannel? = null; companion object { const val IMPORTANCE_LOW = 2; const val IMPORTANCE_DEFAULT = 3; const val IMPORTANCE_HIGH = 4 }; fun createNotificationChannel(c: NotificationChannel) {}; fun notify(i: Int, n: Notification) {}; fun cancel(i: Int) {}; fun deleteNotificationChannel(s: String) {} }
+class NotificationManager { fun getNotificationChannel(s: String): NotificationChannel? = null; companion object { const val IMPORTANCE_LOW = 2; const val IMPORTANCE_DEFAULT = 3; const val IMPORTANCE_HIGH = 4 }; fun createNotificationChannel(c: NotificationChannel) {}; fun notify(i: Int, n: Notification) { sistema.altro("avviso", listOf(i, n.titolo, n.testo)) }; fun cancel(i: Int) { sistema.altro("avviso_via", i) }; fun deleteNotificationChannel(s: String) {} }
 class PendingIntent { companion object { const val FLAG_IMMUTABLE = 1; const val FLAG_UPDATE_CURRENT = 2; const val FLAG_MUTABLE = 4; fun getActivity(c: Context, r: Int, i: Intent, f: Int) = PendingIntent(); fun getService(c: Context, r: Int, i: Intent, f: Int) = PendingIntent(); fun getBroadcast(c: Context, r: Int, i: Intent, f: Int) = PendingIntent() } }
 
 // Finestra di dialogo: una finestra sopra la schermata, col fondo scurito

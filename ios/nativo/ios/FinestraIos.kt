@@ -48,7 +48,7 @@ class Stanza @OverrideInit constructor(frame: CValue<CGRect>) : UIView(frame) {
     var w: Window? = null
     private val dita = ArrayList<UITouch>(); private val numeri = ArrayList<Int>()
     private fun manda(azione: Int, t: Double) { val x = FloatArray(dita.size); val y = FloatArray(dita.size); for ((i, d) in dita.withIndex()) d.locationInView(this).useContents { x[i] = (this.x * Ios.scala).toFloat(); y[i] = (this.y * Ios.scala).toFloat() }; Ios.tocco(w ?: return, MotionEvent(azione, x, y, numeri.toIntArray(), x[0], y[0], (t * 1000).toLong())) }
-    override fun touchesBegan(touches: Set<*>, withEvent: UIEvent?) { for (o in touches) { val t = o as UITouch; var n = 0; while (n in numeri) n++; dita.add(t); numeri.add(n); manda(if (dita.size == 1) 0 else 5 or ((dita.size - 1) shl 8), t.timestamp) } }
+    override fun touchesBegan(touches: Set<*>, withEvent: UIEvent?) { SchermoIos.toccato(); for (o in touches) { val t = o as UITouch; var n = 0; while (n in numeri) n++; dita.add(t); numeri.add(n); manda(if (dita.size == 1) 0 else 5 or ((dita.size - 1) shl 8), t.timestamp) } }
     override fun touchesMoved(touches: Set<*>, withEvent: UIEvent?) { if (dita.isNotEmpty()) manda(2, (touches.first() as UITouch).timestamp) }
     override fun touchesEnded(touches: Set<*>, withEvent: UIEvent?) { for (o in touches) { val t = o as UITouch; val i = dita.indexOf(t); if (i < 0) continue; manda(if (dita.size == 1) 1 else 6 or (i shl 8), t.timestamp); dita.removeAt(i); numeri.removeAt(i) } }
     override fun touchesCancelled(touches: Set<*>, withEvent: UIEvent?) { if (dita.isNotEmpty()) manda(3, (touches.first() as UITouch).timestamp); dita.clear(); numeri.clear() }

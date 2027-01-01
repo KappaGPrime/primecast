@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>CFBundleIdentifier</key><string>com.kappagprime.primebroadcaster.schermo</string>
+  <key>CFBundleName</key><string>Prime Broadcaster</string>
+  <key>CFBundleDisplayName</key><string>Prime Broadcaster</string>
+  <key>CFBundleExecutable</key><string>PbSchermo</string>
+  <key>CFBundlePackageType</key><string>XPC!</string>
+  <key>CFBundleShortVersionString</key><string>VERSIONE</string>
+  <key>CFBundleVersion</key><string>NUMERO</string>
+  <key>CFBundleDevelopmentRegion</key><string>it</string>
+  <key>MinimumOSVersion</key><string>16.0</string>
+  <key>UIDeviceFamily</key><array><integer>1</integer></array>
+  <key>NSExtension</key><dict>
+    <key>NSExtensionPointIdentifier</key><string>com.apple.broadcast-services-upload</string>
+    <key>NSExtensionPrincipalClass</key><string>PbSchermo</string>
+    <key>RPBroadcastProcessMode</key><string>RPBroadcastProcessModeSampleBuffer</string>
+  </dict>
+</dict></plist>

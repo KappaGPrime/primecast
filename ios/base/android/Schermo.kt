@@ -7,4 +7,7 @@ class DisplayManager { interface DisplayListener { fun onDisplayAdded(i: Int); f
     fun createVirtualDisplay(n: String, w: Int, h: Int, dpi: Int, s: android.view.Surface?, f: Int) = VirtualDisplay(s, w, h)
     fun girato() { for (x in l.toList()) x.onDisplayChanged(0) }
     companion object { const val VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR = 16; const val VIRTUAL_DISPLAY_FLAG_PRESENTATION = 2; const val VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY = 8 } }
-class VirtualDisplay(var surface: android.view.Surface?, w: Int, h: Int) { val display = android.view.Display(surface, w, h); fun release() { surface = null }; fun resize(w: Int, h: Int, d: Int) {} }
+class VirtualDisplay(s: android.view.Surface?, private var w: Int, private var h: Int, private val schermo: Boolean = false) { val display = android.view.Display(s, w, h)
+    var surface: android.view.Surface? = s; set(v) { field = v; if (schermo) pb.ponte.motore?.schermo?.mostraSu(v?.dati, w, h) }
+    fun release() { surface = null }
+    fun resize(w: Int, h: Int, d: Int) { if (w == this.w && h == this.h) return; this.w = w; this.h = h; surface = surface } }

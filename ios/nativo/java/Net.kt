@@ -148,7 +148,7 @@ class ServerSocket(porta: Int = -1) : Closeable {
     private var fd = socket(AF_INET, SOCK_STREAM, 0); @Volatile private var chiusa = false; var localPort = 0; private set; var soTimeout = 0
     var reuseAddress = true; set(v) { field = v; opz(fd, SOL_SOCKET, SO_REUSEADDR, if (v) 1 else 0) }
     init { opz(fd, SOL_SOCKET, SO_REUSEADDR, 1); if (porta >= 0) bind(InetSocketAddress(porta)) }
-    fun bind(a: InetSocketAddress, coda: Int = 50) { if (indirizzo(a.address, a.port, false) { p, n -> platform.posix.bind(fd, p, n) } != 0) throw IOException(err("bind")); if (listen(fd, coda) != 0) throw IOException(err("listen")); localPort = a.port }
+    fun bind(a: InetSocketAddress, coda: Int = 50) { if (indirizzo(a.address, a.port, false) { p, n -> platform.posix.bind(fd, p, n) } != 0) throw IOException(err("bind")); if (listen(fd, coda) != 0) throw IOException(err("listen")); localPort = if (a.port != 0) a.port else memScoped { val s = alloc<sockaddr_storage>(); val n = alloc<UIntVar>(); n.value = sizeOf<sockaddr_storage>().convert(); getsockname(fd, s.ptr.reinterpret(), n.ptr); leggi(s.ptr.reinterpret())?.port ?: 0 } }
     fun accept(): Socket = memScoped { if (soTimeout > 0 && !pronta(fd, true, soTimeout)) throw SocketTimeoutException("Accept timed out"); val s = alloc<sockaddr_storage>(); val n = alloc<UIntVar>(); n.value = sizeOf<sockaddr_storage>().convert(); val f = accept(fd, s.ptr.reinterpret(), n.ptr); if (f < 0 || chiusa) throw SocketException(err("accept")); opz(f, SOL_SOCKET, SO_NOSIGPIPE, 1); Socket(f, leggi(s.ptr.reinterpret())) }
     override fun close() { if (chiusa) return; chiusa = true; shutdown(fd, SHUT_RDWR); platform.posix.close(fd) }
 }
