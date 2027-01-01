@@ -103,7 +103,8 @@ fragment float4 f(V i [[stage_in]], texture2d<float> t [[texture(0)]], constant 
             override fun bitrate(b: Int) { l.con { bit = b; s?.let { ritmo(it) } }; SchermoIos.bitrate(this@Video) }
             override fun ferma() { lv.con { video.remove(this@Video) }; SchermoIos.lascia(this@Video); l.con { finito = true; butta() } } }
         private fun butta() { s?.let { VTCompressionSessionInvalidate(it); CFRelease(it) }; s = null }
-        private fun metti(x: VTCompressionSessionRef, k: CFStringRef?, v: Any) { val q = CFBridgingRetain(v); VTSessionSetProperty(x, k, q); CFRelease(q) }
+        // i sì/no vanno dati come li vuole Apple: quelli di Kotlin venivano ignorati (e il video usciva con le immagini in disordine)
+        private fun metti(x: VTCompressionSessionRef, k: CFStringRef?, v: Any) { val r = if (v is Boolean) VTSessionSetProperty(x, k, if (v) kCFBooleanTrue else kCFBooleanFalse) else { val q = CFBridgingRetain(v); VTSessionSetProperty(x, k, q).also { CFRelease(q) } }; if (r != 0) sistema.registro("W", "video", "opzione ${CFBridgingRelease(CFRetain(k))}: $r") }
         private fun ritmo(x: VTCompressionSessionRef) { metti(x, kVTCompressionPropertyKey_AverageBitRate, NSNumber(int = bit)); metti(x, kVTCompressionPropertyKey_DataRateLimits, listOf(NSNumber(double = bit / 8.0 * (if (costante) 1.15 else 1.5)), NSNumber(double = 1.0))) }
         private fun crea() { if (finito) return; butta(); val r = me ?: StableRef.create(this).also { me = it }
             memScoped { val p = alloc<VTCompressionSessionRefVar>()
