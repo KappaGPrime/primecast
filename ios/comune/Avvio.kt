@@ -34,7 +34,7 @@ object Avvio {
         for (w in Window.aperte.toList()) if (!w.principale) w.chiudi()
         v.isDestroyed = true; v.onDestroy(); v.window.chiudi(); v.resources.aggiorna()
         val i = v.intent; val a = MainActivity(); a.intent = i; attivita = a; Activity.davanti = a
-        a.window.setBackgroundDrawable(a.resources.sfondo("@color/pb_bg")); a.window.apri(); a.onCreate(null); a.onStart(); a.onResume()
+        a.window.setBackgroundDrawable(a.resources.sfondo("@color/pb_bg")); a.window.apri(); a.onCreate(android.os.Bundle()); a.onStart(); a.onResume()
     }
     fun davanti() { attivita.onStart(); attivita.onResume() }
     fun dietro() { attivita.onPause(); attivita.onStop() }

@@ -29,5 +29,10 @@ sost('WebOverlay.kt', ('w.addJavascriptInterface(object {', '''w.addJavascriptIn
 
 sost('CassaPage.kt', ('Nessuna voce trovata: installa «Servizi di sintesi vocale di Google» dal Play Store.', 'Nessuna voce trovata: scaricala da Impostazioni, Accessibilità, Contenuto letto ad alta voce.'))
 sost('LiveService.kt', ('Android non ha permesso', "L'iPhone non ha permesso")); sost('StreamService.kt', ('Android non ha permesso', "L'iPhone non ha permesso"))
-sost('LiveFull.kt', ('        scenesKey = ""\n        showKeys(true)\n', '        scenesKey = ""\n        showKeys(true)\n        root.postDelayed({ stringiTasti(root) }, 60)\n'))
+sost('LiveFull.kt', ('        scenesKey = ""\n        showKeys(true)\n', '        scenesKey = ""\n        showKeys(true)\n        for (t in longArrayOf(60, 300, 900, 2500)) root.postDelayed({ stringiTasti(root) }, t)\n'))
 sost('PbApp.kt', ('"crash_android"', '"crash_ios"'), ('fun sendPending(c: Context) {', 'fun sendPending(c: Context) {\n        if (pb.ios.Prove.attive) return'))
+
+# sull'iPhone «Invia al PC» parte dalla fotocamera (lo schermo non si può ancora mandare)
+for f in glob.glob(sys.argv[1] + '/*.kt'):
+    s = open(f, encoding='utf8').read(); n = s.replace('getString("mode", "screen")', 'getString("mode", "camera")')
+    if n != s: open(f, 'w', encoding='utf8').write(n)

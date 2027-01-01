@@ -32,6 +32,8 @@ class AiutoWeb(private val w: WebView) : NSObject(), WKNavigationDelegateProtoco
 }
 fun configura(w: WebView): WKWebViewConfiguration = WKWebViewConfiguration().apply {
     allowsInlineMediaPlayback = true; mediaTypesRequiringUserActionForPlayback = if (w.settings.mediaPlaybackRequiresUserGesture) WKAudiovisualMediaTypeAll else WKAudiovisualMediaTypeNone
+    // senza questa riga l'iPhone impagina largo 980 e poi rimpicciolisce: Android usa la larghezza vera
+    userContentController.addUserScript(WKUserScript("if(!document.querySelector('meta[name=viewport]')){var m=document.createElement('meta');m.name='viewport';m.content='width=device-width,initial-scale=1';(document.head||document.documentElement).appendChild(m)}", WKUserScriptInjectionTime.WKUserScriptInjectionTimeAtDocumentEnd, true))
     for ((n, o) in w.interfacce) if (o is OggettoJs) userContentController.addUserScript(WKUserScript("window.$n={" + o.nomi.joinToString(",") { "$it:function(){return prompt('pb:$n.$it',JSON.stringify([].slice.call(arguments)))}" } + "};", WKUserScriptInjectionTime.WKUserScriptInjectionTimeAtDocumentStart, false))
 }
 class WebIos(f: FinestraIos, private val w: WebView) : NativaIos(f, w, true) {
