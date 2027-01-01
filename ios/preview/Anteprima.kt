@@ -65,7 +65,7 @@ class TelaS(val s: Skia, val k: Int) : Tela {
     override fun clear() { op(38) {} }
 }
 
-class Prova(val ris: File, script: String, font: String, override val larghezza: Int, override val altezza: Int, override val density: Float, override val bordi: IntArray, val dati: File) : Sistema {
+class Prova(val ris: File, script: String, font: String, override var larghezza: Int, override var altezza: Int, override val density: Float, override var bordi: IntArray, val dati: File) : Sistema {
     override val grafica = Skia(script, font)
     override val lingua = "it"
     override val rete = object : Rete {

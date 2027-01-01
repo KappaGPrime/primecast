@@ -24,7 +24,7 @@ fun su(d: Int = 900) { P.scorri(590, 1700, 1700 - d) }
 fun main(a: Array<String>) {
     java.util.Locale.setDefault(java.util.Locale.ITALY)
     val b = a[3].split(',').map { it.toInt() }.toIntArray(); OUT = File(a[1]).apply { mkdirs() }; val dati = File(OUT, "dati"); dati.deleteRecursively()
-    P = Prova(File(a[0]), a[4], a[2], 1179, 2556, 3f, b, dati); sistema = P
+    P = Prova(File(a[0]), a[4], a[2], (System.getenv("MISURA") ?: "1179x2556").substringBefore('x').toInt(), (System.getenv("MISURA") ?: "1179x2556").substringAfter('x').toInt(), 3f, b, dati); sistema = P
     vettore = { c, l -> val r = java.lang.reflect.Array.newInstance(c, l.size); for ((i, x) in l.withIndex()) java.lang.reflect.Array.set(r, i, x); r }
     motore = object : Motore {
         override fun foto(): Foto = object : Foto { override fun apri(davanti: Boolean, lungo: Int, fps: Int, pronta: (DatiFoto) -> Unit, persa: (Boolean) -> Unit, errore: (String) -> Unit, nuova: () -> Unit) { P.principale(300) { pronta(DatiFoto(1080, 1920, 1f, 8f, !davanti, -12, 12, 10f)) } }; override fun chiudi() {}; override fun immagine(): Any? = null; override fun controlli(zoom: Float, torcia: Boolean, esposizione: Int, fuocoAuto: Boolean, fuoco: Float) {} }
@@ -32,10 +32,11 @@ fun main(a: Array<String>) {
         override fun codVideo(w: Int, h: Int, fps: Int, bitrate: Int, chiaveSec: Float, costante: Boolean, testa: (ByteArray) -> Unit, pezzo: (ByteArray, Long, Boolean) -> Unit): CodVideo = throw Exception("no")
         override fun codAudio(frequenza: Int, canali: Int, bitrate: Int, pezzo: (ByteArray, Long) -> Unit): CodAudio = throw Exception("no")
         override fun microfono(naturale: Boolean, canali: Int): Micro? = null; override fun casse(frequenza: Int, canali: Int, chiamata: Boolean): Cassa? = null; override val quadri: Quadri? = null; override fun srt(): PresaSrt = throw Exception("no") }
-    Avvio.accendi(); P.aspetta(1500)
+    Avvio.accendi(); Thread.setDefaultUncaughtExceptionHandler { _, e -> e.printStackTrace(); kotlin.system.exitProcess(1) }; P.aspetta(1500)
     val solo = a.drop(5)
     fun vuoi(s: String) = solo.isEmpty() || solo.any { s.startsWith(it) }
     foto("benvenuto"); tocca("welcomeDemo", 3500); foto("home"); if (solo.firstOrNull() == "x") { finestra("homeAccount", "home_account") }
+    if (solo.firstOrNull() == "gira") { tocca("navRegia", 2000); P.larghezza = 2556; P.altezza = 1179; P.bordi = intArrayOf(177, 0, 177, 63); Avvio.rifai(); P.aspetta(3000); foto("gira_regia"); tocca("navLive", 3000); foto("gira_diretta"); P.larghezza = 1179; P.altezza = 2556; P.bordi = b; Avvio.rifai(); P.aspetta(3000); foto("gira_dritta") }
     if (vuoi("home")) { su(); foto("home2"); su(-900); finestra("homeAccount", "home_account") }
     if (vuoi("invia")) { tocca("navSend", 2000); foto("invia"); su(1200); foto("invia2"); su(-1400); su(-1400) }
     if (vuoi("regia")) { tocca("navRegia", 3000); foto("regia"); for (v in listOf("viewChat", "viewFeed", "viewPos", "viewControls", "viewBoth")) if (tocca(v, 2000)) foto("regia_$v")

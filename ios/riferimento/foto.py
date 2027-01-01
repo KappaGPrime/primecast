@@ -63,8 +63,17 @@ for v in ('viewChat', 'viewFeed', 'viewPos', 'viewControls', 'viewBoth'):
     if tocca(v): time.sleep(1); foto('regia_' + v)
 finestra('regiaChannel', 'regia_canale'); finestra('regiaTeam', 'regia_team'); finestra('regiaAlerts', 'regia_avvisi'); finestra('regiaStream', 'regia_stop'); finestra('regiaProgram', 'regia_programma'); finestra('regiaRecord', 'regia_registra')
 davanti(); tocca('navLive'); time.sleep(5); foto('diretta')
-for a, b in (('fsSettings', 'diretta_impostazioni'), ('fsTitle', 'diretta_titolo'), ('fsSources', 'diretta_fonti'), ('fsCenter', 'diretta_vai'), ('fsMic', 'diretta_mic')): finestra(a, b)
+def sveglia(): shell('input tap 420 1000'); time.sleep(0.5)  # i tasti della diretta si nascondono dopo 5 secondi
+for a, b in (('fsSettings', 'diretta_impostazioni'), ('fsTitle', 'diretta_titolo'), ('fsSources', 'diretta_fonti'), ('fsCenter', 'diretta_vai'), ('fsMic', 'diretta_mic')): sveglia(); finestra(a, b)
+tocca('fsMic')
 for a, b in (('fsAlerts', 'diretta_avvisi'), ('fsExposure', 'diretta_luce')):
+    sveglia()
     if tocca(a): time.sleep(1); foto(b); tocca(a)
+sveglia()
 if tocca('fsPositions'): time.sleep(2); foto('diretta_sposta'); indietro(); time.sleep(1)
+# telefono in orizzontale
+davanti(); shell('settings put system user_rotation 1'); time.sleep(6); foto('orizz_diretta')
+for a, b in (('navHome', 'orizz_home'), ('navSend', 'orizz_invia'), ('navRegia', 'orizz_regia')):
+    if tocca(a): time.sleep(2); foto(b)
+davanti(); shell('settings put system user_rotation 0'); time.sleep(5)
 davanti(); foto('fine')
