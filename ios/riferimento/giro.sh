@@ -1,11 +1,13 @@
 #!/bin/bash
 PK=com.kappagprime.primebroadcaster
 adb root; sleep 3; adb wait-for-device
+adb shell settings put global hide_error_dialogs 1
+adb shell settings put secure anr_show_background 0
 adb shell wm size 1179x2556; adb shell wm density 480
 adb shell cmd overlay enable com.android.internal.systemui.navbar.gestural
 adb shell settings put secure immersive_mode_confirmations confirmed
 adb shell settings put system accelerometer_rotation 0
-sleep 5
+sleep 45; adb shell am kill-all; adb shell input keyevent 3; sleep 3
 adb install -r -g "$(find android/app/build/outputs/apk/debug -name '*.apk' | head -1)"
 adb shell cmd locale set-app-locales $PK --locales it-IT
 adb shell appops set $PK SYSTEM_ALERT_WINDOW allow
