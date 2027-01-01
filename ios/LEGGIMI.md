@@ -10,4 +10,10 @@ Le schermate sono il codice Android (`android/app/src/main/java`), compilato per
 Su GitHub: ogni modifica sul ramo `ios` costruisce l'app e la prova; le foto vanno nel ramo `ios-foto`. Nel messaggio del commit: `[tutto]` = giro completo, `[tel]` = file per iPhone vero (non firmato).
 Le librerie pronte (Skia, SRT) stanno nel ramo `ios-dip`, le foto Android in `ios-rif`.
 
-Manca: schermo e giochi (ReplayKit), suoni delle altre app, prove su iPhone vero (fotocamera, microfono, accessi, live in secondo piano), firma e icona sullo Store, tasti in «Diretta» su iPhone SE.
+- `schermo/` la parte che iOS accende con «Avvia trasmissione» (ReplayKit): prende schermo e suoni, compone la scena quando l'app è dietro (lì l'app non può usare la scheda grafica), codifica e passa tutto all'app (`nativo/ios/SchermoIos.kt`) su una porta interna, con parola d'ordine nella cartella in comune (`diritti.plist`). `prova.m` fa la parte di iOS sul simulatore.
+- `avviso/` l'avviso fisso «sei in diretta» (attività in tempo reale), in Swift.
+
+Con l'app dietro e senza trasmissione dello schermo: ultima immagine ferma (due immagini chiave alternate) e voce.
+
+Da provare su un iPhone vero: «Avvia trasmissione», memoria di `PbSchermo` (limite 50 MB), fotocamera, microfono, accessi, Bluetooth. Per firmare servono tre identificativi (app, `.schermo`, `.avviso`) e il gruppo `group.com.kappagprime.primebroadcaster`.
+Su iPhone non c'è: il riquadro con la faccia mentre si gioca, la scelta di una sola app, il tasto «Termina» nell'avviso.
