@@ -16,4 +16,5 @@ t=0; while [ $t -lt 1500 ]; do
   if [ $((t % 50)) = 0 ] && ! xcrun simctl spawn $S launchctl list | grep -q $ID; then echo "app chiusa da sola"; break; fi
 done
 xcrun simctl io $S screenshot --type=png "$O/fine.png" > /dev/null 2>&1
+[ -f "$C/finito" ] || { sleep 12; xcrun simctl spawn $S log show --last 4m --style compact --predicate 'process == "PrimeBroadcaster"' 2>/dev/null | tail -400 > "$O/sistema.log"; }
 cp "$C"/*.txt "$C"/diario.log "$O/" 2>/dev/null; ls -t ~/Library/Logs/DiagnosticReports/*.ips 2>/dev/null | head -2 | while read f; do cp "$f" "$O/"; done; tail -40 "$O/diario.log" 2>/dev/null; tail -20 "$O/stderr.txt" 2>/dev/null; true
