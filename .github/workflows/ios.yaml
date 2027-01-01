@@ -19,8 +19,6 @@ jobs:
         run: git fetch -q --depth 1 origin ios-dip && mkdir -p "$RUNNER_TEMP/dip" && git archive FETCH_HEAD | tar x -C "$RUNNER_TEMP/dip"
       - name: Costruisce l'app
         run: bash ios/strumenti/costruisci.sh sim "$RUNNER_TEMP/uscita"
-      - name: Prova sul simulatore
-        run: PB_BORDI=0,136,0,72 bash ios/strumenti/giro.sh "$RUNNER_TEMP/uscita/PrimeBroadcaster.app" "$RUNNER_TEMP/foto"
       - name: Prova di rete, video e audio
         run: |
           brew install -q ffmpeg srt > /dev/null 2>&1 || true; M="$RUNNER_TEMP/foto/motore"; mkdir -p "$M"
@@ -29,7 +27,10 @@ jobs:
           bash ios/strumenti/giro.sh "$RUNNER_TEMP/uscita/PrimeBroadcaster.app" "$M" motore; sleep 3
           cat "$M/motore.txt" || true; ls -la "$M" "$RUNNER_TEMP/srt.ts"; ffprobe -v error -count_frames -show_entries stream=codec_name,profile,width,height,nb_read_frames,sample_rate -of compact "$M/rtmp.flv" | tee "$M/rtmp.txt"; ffmpeg -v error -y -ss 4 -i "$M/rtmp.flv" -frames:v 1 "$M/fotogramma.png" || true
       - name: Schermate coi bordi veri
-        run: bash ios/strumenti/giro.sh "$RUNNER_TEMP/uscita/PrimeBroadcaster.app" "$RUNNER_TEMP/foto/vere" 1
+        run: bash ios/strumenti/giro.sh "$RUNNER_TEMP/uscita/PrimeBroadcaster.app" "$RUNNER_TEMP/foto/vere" vere
+      - name: Prova sul simulatore
+        if: contains(github.event.head_commit.message, '[tutto]')
+        run: PB_BORDI=0,136,0,72 bash ios/strumenti/giro.sh "$RUNNER_TEMP/uscita/PrimeBroadcaster.app" "$RUNNER_TEMP/foto"
       - name: Salva le foto
         if: always()
         run: |

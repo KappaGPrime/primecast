@@ -29,3 +29,4 @@ sost('WebOverlay.kt', ('w.addJavascriptInterface(object {', '''w.addJavascriptIn
 
 sost('CassaPage.kt', ('Nessuna voce trovata: installa «Servizi di sintesi vocale di Google» dal Play Store.', 'Nessuna voce trovata: scaricala da Impostazioni, Accessibilità, Contenuto letto ad alta voce.'))
 sost('LiveService.kt', ('Android non ha permesso', "L'iPhone non ha permesso")); sost('StreamService.kt', ('Android non ha permesso', "L'iPhone non ha permesso"))
+sost('LiveFull.kt', ('        scenesKey = ""\n        showKeys(true)\n', '        scenesKey = ""\n        showKeys(true)\n        root.postDelayed({ stringiTasti(root) }, 60)\n'))
