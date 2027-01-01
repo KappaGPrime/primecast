@@ -1,0 +1,16 @@
+#!/bin/bash
+PK=com.kappagprime.primebroadcaster
+adb root; sleep 3; adb wait-for-device
+adb shell wm size 1179x2556; adb shell wm density 480
+adb shell cmd overlay enable com.android.internal.systemui.navbar.gestural
+adb shell settings put secure immersive_mode_confirmations confirmed
+adb shell settings put system accelerometer_rotation 0
+sleep 5
+adb install -r -g "$(find android/app/build/outputs/apk/debug -name '*.apk' | head -1)"
+adb shell cmd locale set-app-locales $PK --locales it-IT
+adb shell appops set $PK SYSTEM_ALERT_WINDOW allow
+mkdir -p /tmp/rif/fonts; adb pull /system/fonts /tmp/fonti >/dev/null; cp /tmp/fonti/Roboto*.ttf /tmp/fonti/NotoColorEmoji*.ttf /tmp/rif/fonts/ 2>/dev/null; adb pull /system/etc/fonts.xml /tmp/rif/fonts/; ls -la /tmp/rif/fonts
+adb shell am start -W -n $PK/.MainActivity; sleep 8
+timeout 1500 python3 ios/riferimento/foto.py /tmp/rif/foto
+adb logcat -d -t 400 '*:E' > /tmp/rif/foto/log.txt
+true

@@ -1,0 +1,61 @@
+#!/usr/bin/env python3
+"""Dalle risorse Android ricava R.kt e BuildConfig.kt per la versione iPhone e copia i file che servono all'app.
+Uso: risorse.py <cartella android/app/src/main> <cartella sorgenti generati> <cartella risorse>"""
+import os, re, sys, shutil, json, hashlib
+main, out, dst = sys.argv[1:4]
+res = os.path.join(main, 'res')
+os.makedirs(out, exist_ok=True)
+shutil.rmtree(dst, ignore_errors=True); os.makedirs(dst)
+R = {}
+def add(t, n): R.setdefault(t, {}).setdefault(n.replace('.', '_'), n)
+for d in sorted(os.listdir(res)):
+    t = d.split('-')[0]
+    for f in sorted(os.listdir(os.path.join(res, d))):
+        p = os.path.join(res, d, f)
+        if t == 'values':
+            s = re.sub(r'<!--.*?-->', '', open(p, encoding='utf8').read(), flags=re.S)
+            for n in re.findall(r'<color name="([^"]+)"', s): add('color', n)
+            for n in re.findall(r'<string name="([^"]+)"', s): add('string', n)
+            for n in re.findall(r'<style name="([^"]+)"', s): add('style', n)
+            for n in re.findall(r'<item name="([^"]+)" type="id"', s): add('id', n)
+        elif t in ('mipmap', 'xml', 'raw'):
+            if t == 'mipmap': add('mipmap', f.split('.')[0])
+            continue
+        else:
+            add(t, f.split('.')[0])
+        os.makedirs(os.path.join(dst, 'res', d), exist_ok=True)
+        shutil.copy(p, os.path.join(dst, 'res', d, f))
+        if f.endswith('.xml'):
+            for n in re.findall(r'@\+id/(\w+)', open(p, encoding='utf8').read()): add('id', n)
+add('mipmap', 'ic_launcher')
+if os.path.isdir(os.path.join(main, 'assets')): shutil.copytree(os.path.join(main, 'assets'), os.path.join(dst, 'assets'))
+types = sorted(R)
+L = ['// Generato da ios/strumenti/risorse.py: non modificare a mano', 'package com.kappagprime.primebroadcaster', '', 'object R {']
+table = []
+for ti, t in enumerate(types):
+    L.append(f'    object {t} {{')
+    for i, n in enumerate(sorted(R[t])):
+        v = 0x7f000000 | (ti + 1) << 16 | i
+        L.append(f'        const val {n} = {v}')
+        table.append((v, t, R[t][n]))
+    L.append('    }')
+L += ['}', '']
+open(os.path.join(out, 'R.kt'), 'w').write('\n'.join(L))
+open(os.path.join(dst, 'tabella.txt'), 'w').write('\n'.join(f'{v}\t{t}\t{n}' for v, t, n in table))
+spec = json.load(open(os.path.join(main, '../../../../buildspec.json')))
+ver = spec['version']; a = [int(x) for x in ver.split('.')]
+commit = os.environ.get('GITHUB_SHA', '')
+open(os.path.join(out, 'BuildConfig.kt'), 'w').write(f'''// Generato da ios/strumenti/risorse.py: non modificare a mano
+package com.kappagprime.primebroadcaster
+
+object BuildConfig {{
+    const val DEBUG = false
+    const val APPLICATION_ID = "com.kappagprime.primebroadcaster"
+    const val VERSION_CODE = {a[0]*10000+a[1]*100+a[2]}
+    const val VERSION_NAME = "{ver}"
+    const val COMMIT = "{commit}"
+    const val PLAY = true // niente aggiornamento automatico dell'app: lo fa l'App Store
+    const val CHANNEL = "prova"
+}}
+''')
+print(len(table), 'risorse')

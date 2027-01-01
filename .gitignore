@@ -18,6 +18,7 @@
 !LICENSE
 !README.md
 !/android
+!/ios
 !/installer
 !/cloud
 !/vps
@@ -38,3 +39,5 @@
 
 # Exclude CMake build number cache
 /cmake/.CMakeBuildNumber
+/ios/gen
+/ios/build
