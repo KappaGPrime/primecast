@@ -581,7 +581,7 @@ class Window(val context: Context, val principale: Boolean) {
     val decor = object : android.widget.FrameLayout(context) {
         override fun dispatchApplyWindowInsets(i: WindowInsets) = super.dispatchApplyWindowInsets(i)
     }.apply { id = android.R.id.content }
-    var attributes: WindowManager.LayoutParams = WindowManager.LayoutParams().apply { if (principale) flags = 0 else { width = -1; height = -2 } }
+    var attributes: WindowManager.LayoutParams = WindowManager.LayoutParams().apply { if (principale) flags = 0 else { width = -2; height = -2 } }
         set(v) { field = v; decor.requestLayout(); pianifica(true) }
     val context2 get() = context
     fun peekDecorView(): View = decor
@@ -638,7 +638,7 @@ class Window(val context: Context, val principale: Boolean) {
                 val disp = H - b[1] - maxOf(b[3], tastiera)
                 fun s(d: Int, tot: Int) = if (d >= 0) View.MeasureSpec.makeMeasureSpec(minOf(d, tot), View.MeasureSpec.EXACTLY) else if (d == -1) View.MeasureSpec.makeMeasureSpec(tot, View.MeasureSpec.EXACTLY) else View.MeasureSpec.makeMeasureSpec(tot, View.MeasureSpec.AT_MOST)
                 decor.measure(s(a.width, W), s(a.height, if (a.height == -1) H else disp))
-                if (larghezzaMinima > 0 && a.width == -2 && decor.measuredWidth < (W * larghezzaMinima).toInt()) decor.measure(View.MeasureSpec.makeMeasureSpec((W * (if (W > H) 0.65f else larghezzaMinima)).toInt(), View.MeasureSpec.EXACTLY), s(a.height, disp))
+                if (larghezzaMinima > 0 && a.width == -2) decor.measure(View.MeasureSpec.makeMeasureSpec((W * (if (W > H) 0.65f else larghezzaMinima)).toInt(), View.MeasureSpec.EXACTLY), s(a.height, disp))
                 val w = decor.measuredWidth; val h = decor.measuredHeight
                 posX = when (Gravity.orizz(a.gravity)) { Gravity.LEFT -> a.x; Gravity.RIGHT -> W - w - a.x; else -> (W - w) / 2 + a.x }
                 posY = when (Gravity.vert(a.gravity)) { Gravity.TOP -> b[1] + a.y; Gravity.BOTTOM -> H - maxOf(b[3], tastiera) - h - a.y; else -> b[1] + (disp - h) / 2 + a.y }

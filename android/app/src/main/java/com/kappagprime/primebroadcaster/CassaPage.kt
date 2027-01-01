@@ -303,11 +303,11 @@ class CassaPage(private val activity: AppCompatActivity) {
             setPadding(px(12f), px(10f), px(12f), px(10f))
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
         }
-        pills(edit.text, kind)
+        pills(edit.editableText, kind)
         edit.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c2: Int) {}
             override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c2: Int) {}
-            override fun afterTextChanged(s: Editable) { pills(s, kind); r.text = s.toString(); Cassa.save(activity) }
+            override fun afterTextChanged(s: Editable?) { if (s == null) return; pills(s, kind); r.text = s.toString(); Cassa.save(activity) }
         })
         c.addView(edit, LinearLayout.LayoutParams(-1, -2).apply { marginStart = px(14f); marginEnd = px(14f); topMargin = px(6f); bottomMargin = px(4f) })
         val chips = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL; setPadding(px(14f), px(4f), px(14f), px(8f)) }
@@ -318,7 +318,7 @@ class CassaPage(private val activity: AppCompatActivity) {
             setOnClickListener {
                 val at = edit.selectionStart.coerceAtLeast(0)
                 val before = if (at > 0 && edit.text[at - 1] != ' ') " " else ""
-                edit.text.insert(at, "$before[$t] ")
+                edit.editableText.insert(at, "$before[$t] ")
             }
         }, LinearLayout.LayoutParams(-2, px(30f)).apply { marginEnd = px(6f) })
         c.addView(chips)

@@ -174,7 +174,7 @@ class SourcesSheet(private val activity: AppCompatActivity, private val host: Ho
                 MotionEvent.ACTION_DOWN -> {
                     lastY = e.rawY
                     moved = false
-                    v.parent.requestDisallowInterceptTouchEvent(true)
+                    v.parent?.requestDisallowInterceptTouchEvent(true)
                     row.background = k.round(0xFF24242E.toInt(), 14f, 0x33FFFFFF)
                     row.translationZ = k.px(6f).toFloat()
                     row.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)

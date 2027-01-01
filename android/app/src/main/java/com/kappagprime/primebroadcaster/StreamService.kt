@@ -385,7 +385,7 @@ class StreamService : Service() {
                 StreamState.notifyChanged()
             }
         }
-        orientationListener = object : OrientationEventListener(this) {
+        orientationListener = object : OrientationEventListener(this@StreamService) {
             private var since = 0L
             override fun onOrientationChanged(orientation: Int) {
                 if (orientation == ORIENTATION_UNKNOWN) return

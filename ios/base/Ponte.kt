@@ -35,6 +35,7 @@ interface Grafica {
     fun typeface(name: String, bytes: ByteArray?): Any // «sans-serif», «sans-serif-condensed»... oppure un file
     fun metrica(t: Any, size: Float, bold: Boolean): Metrica
     fun larghezza(s: String, p: Paint): Float
+    fun ripiego(s: String, p: Paint): Metrica? // misure dei caratteri di riserva usati (simboli, emoji), se ce ne sono
     fun bitmap(w: Int, h: Int): Any
     fun telaPer(b: Bitmap): Tela
     fun decode(bytes: ByteArray): Bitmap?

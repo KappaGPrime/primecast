@@ -47,8 +47,9 @@ def shape(face, s, size, sp):
         gl = []; ps = []; last = -1
         for inf, po in zip(b.glyph_infos, b.glyph_positions):
             if last != inf.cluster and last >= 0: pass
-            gl.append(inf.codepoint); ps.append(skia.Point(x + po.x_offset * size / 65536 + sp * size / 2, -po.y_offset * size / 65536)); x += po.x_advance * size / 65536 + (sp * size if po.x_advance else 0); last = inf.cluster
+            gl.append(inf.codepoint); ps.append(skia.Point(x + po.x_offset * size / 65536, -po.y_offset * size / 65536)); x += po.x_advance * size / 65536 + (sp * size if po.x_advance else 0); last = inf.cluster
         out.append((g, gl, ps))
+    if x > 0: x -= sp * size  # Android 15: niente spazio ai bordi
     if len(cacheS) > 20000: cacheS.clear()
     cacheS[k] = (x, out); return cacheS[k]
 TM = [skia.TileMode.kClamp, skia.TileMode.kRepeat, skia.TileMode.kMirror]
@@ -73,7 +74,7 @@ def img(b):
     im = srf[b].makeImageSnapshot(); return im
 def ombra(c, p, sh, f):
     if sh and sh[0] > 0:
-        q = skia.Paint(p); q.setShader(None); a = (sh[3] >> 24 & 255); q.setColor(sh[3] & 0xFFFFFFFF); q.setMaskFilter(skia.MaskFilter.MakeBlur(skia.kNormal_BlurStyle, sh[0] * 0.57735 + 0.5)); c.save(); c.translate(sh[1], sh[2]); f(q); c.restore()
+        q = skia.Paint(AntiAlias=True, Style=p.getStyle(), StrokeWidth=p.getStrokeWidth()); a = (sh[3] >> 24 & 255); q.setColor(sh[3] & 0xFFFFFFFF); q.setMaskFilter(skia.MaskFilter.MakeBlur(skia.kNormal_BlurStyle, sh[0] * 0.57735 + 0.5)); c.save(); c.translate(sh[1], sh[2]); f(q); c.restore()
 def path():
     pt = skia.Path(); eo, n = rd('>ii'); ops = I.read(n); m = i32(); f = rd('>%df' % m); k = 0
     pb = pt
@@ -93,6 +94,11 @@ while True:
         fc, sz, sp = rd('>iff'); O.write(struct.pack('>f', shape(fc, txt(), sz, sp)[0])); O.flush()
     elif op == 3: # metrica
         fc, sz = rd('>if'); m = skia.Font(faces[fc], sz).getMetrics(); O.write(struct.pack('>4f', m.fTop, m.fAscent, m.fDescent, m.fBottom)); O.flush()
+    elif op == 10:
+        fc, sz = rd('>if'); r = [0.0] * 4
+        for g, _ in forma(fc, txt()):
+            if g != fc: m = skia.Font(faces[g], sz).getMetrics(); r = [min(r[0], m.fTop), min(r[1], m.fAscent), max(r[2], m.fDescent), max(r[3], m.fBottom)]
+        O.write(struct.pack('>4f', *r)); O.flush()
     elif op == 4: i, w, hh = rd('>iii'); srf[i] = skia.Surface(w, hh); srf[i].getCanvas().clear(0); cnv[i] = srf[i].getCanvas()
     elif op == 5: # decodifica
         i, n = rd('>ii'); im = skia.Image.MakeFromEncoded(skia.Data.MakeWithCopy(I.read(n)))
@@ -133,4 +139,4 @@ while True:
         elif op == 37:
             i, hp = rd('>ii'); a = rd('>8f'); p = paint()[0] if hp else skia.Paint(AntiAlias=True); im = img(i)
             c.drawImageRect(im, skia.Rect(*a[:4]), skia.Rect(*a[4:]), skia.SamplingOptions(skia.FilterMode.kLinear, skia.MipmapMode.kNone), p, skia.Canvas.kFast_SrcRectConstraint)
-        elif op == 38: c.drawColor(0, skia.BlendMode.kClear)
+        elif op == 38: c.drawColor(0xFF6B5B4B, skia.BlendMode.kSrc)  # al posto del video

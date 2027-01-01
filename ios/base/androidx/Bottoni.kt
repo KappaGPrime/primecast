@@ -77,6 +77,7 @@ open class MaterialButton(c: Context, a: AttributeSet? = null, d: Int = com.goog
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) { super.onLayout(changed, l, t, r, b); postoIcona(r - l, b - t) }
     // --- acceso/spento (nei gruppi)
     var isCheckable = at["android:checkable"] == "true"
+        set(v) { field = v; refreshDrawableState() }
     private var acceso = false
     override var isChecked: Boolean
         get() = acceso
@@ -96,7 +97,8 @@ open class MaterialButton(c: Context, a: AttributeSet? = null, d: Int = com.goog
     }
     init {
         val on = Stili.coloreTema(if (tipo == "pieno") "colorOnPrimary" else if (tipo == "tonale") "colorOnSecondaryContainer" else "colorPrimary")
-        if (at["android:textColor"] == null) setTextColor(Stili.stati(Stili.velo(Stili.coloreTema("colorOnSurface"), 0.38f), on))
+        if (at["android:textColor"] == null) setTextColor(if (tipo == "pieno" || tipo == "tonale") Stili.stati(Stili.velo(Stili.coloreTema("colorOnSurface"), 0.38f), on)
+            else ColorStateList(arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf(-android.R.attr.state_checkable), intArrayOf(android.R.attr.state_checked), IntArray(0)), intArrayOf(Stili.velo(Stili.coloreTema("colorOnSurface"), 0.38f), on, Stili.coloreTema("colorOnSecondaryContainer"), Stili.coloreTema("colorOnSurface"))))
         iconTint = at["iconTint"]?.let { resources.coloreStati(it) } ?: textColors
         onda = RippleDrawable(ColorStateList.valueOf(Stili.velo(on, 0.1f)), forma, null); dentro = InsetDrawable(onda, il, insetTop, ir, insetBottom)
         minimumWidth = px("android:minWidth"); minimumHeight = px("android:minHeight"); compoundDrawablePadding = px("iconPadding")
@@ -121,7 +123,7 @@ class MaterialButtonToggleGroup(c: Context, a: AttributeSet? = null) : LinearLay
     init { a?.get("app:checkedButton")?.let { accesi.add(resources.id(it)) } }
     val checkedButtonId get() = if (isSingleSelection && accesi.size > 0) accesi.first() else -1
     val checkedButtonIds get() = accesi.toList()
-    override fun onViewAdded(v: View) { if (v is MaterialButton) { if (v.id == -1) v.id = generateViewId(); v.isCheckable = true; if (v.id in accesi) { fermo = true; v.isChecked = true; fermo = false } } }
+    override fun onViewAdded(v: View) { if (v is MaterialButton) { if (v.id == -1) v.id = generateViewId(); v.maxLines = 1; v.ellipsize = android.text.TextUtils.TruncateAt.END; v.isCheckable = true; if (v.id in accesi) { fermo = true; v.isChecked = true; fermo = false } } }
     fun check(id: Int) { (findViewById<View?>(id) as? MaterialButton)?.isChecked = true }
     fun uncheck(id: Int) { (findViewById<View?>(id) as? MaterialButton)?.isChecked = false }
     fun clearChecked() { fermo = true; for (v in children) (v as? MaterialButton)?.isChecked = false; fermo = false; accesi.clear() }
@@ -131,7 +133,7 @@ class MaterialButtonToggleGroup(c: Context, a: AttributeSet? = null) : LinearLay
         for (x in l.toList()) x.onButtonChecked(this, b.id, c) }
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val vv = children.filter { it.visibility != GONE && it is MaterialButton }.map { it as MaterialButton }.toList()
-        for ((i, b) in vv.withIndex()) { val p = b.layoutParams as LayoutParams; val q = if (i == 0) 0 else -minOf(b.strokeWidth, vv[i - 1].strokeWidth); if (i > 0 && orientation == HORIZONTAL) { p.leftMargin = q; p.rightMargin = 0 }
+        for ((i, b) in vv.withIndex()) { val p = b.layoutParams as LayoutParams; val q = if (i == 0) 0 else -minOf(b.strokeWidth, vv[i - 1].strokeWidth); if (orientation == HORIZONTAL) { p.leftMargin = q; p.rightMargin = 0 } else { p.topMargin = q; p.bottomMargin = 0 }
             val s = vv.size == 1; val pr = i == 0; val ul = i == vv.size - 1; val A = if (s || pr) 1f else 0f; val B = if (s || ul) 1f else 0f; val n = floatArrayOf(A, A, B, B, B, B, A, A); if (b.angoli?.contentEquals(n) != true) b.angoli = n }
         super.onMeasure(widthMeasureSpec, heightMeasureSpec) }
 }

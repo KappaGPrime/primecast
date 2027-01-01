@@ -19,6 +19,8 @@ class Skia(script: String, font: String) : Grafica {
     override fun metrica(t: Any, size: Float, bold: Boolean) = synchronized(this) { met.getOrPut(t to size) { o.write(3); o.writeInt(t as Int); o.writeFloat(size); o.flush(); Metrica(i.readFloat(), i.readFloat(), i.readFloat(), i.readFloat()) } }
     private val lar = HashMap<String, Float>()
     override fun larghezza(s: String, p: Paint): Float = synchronized(this) { lar.getOrPut("${p.faccia.dati}/${p.textSize}/${p.letterSpacing}/$s") { o.write(2); o.writeInt(p.faccia.dati as Int); o.writeFloat(p.textSize); o.writeFloat(p.letterSpacing); txt(s); o.flush(); i.readFloat() } * p.textScaleX }
+    private val rip = HashMap<String, Metrica?>()
+    override fun ripiego(s: String, p: Paint): Metrica? = synchronized(this) { rip.getOrPut("${p.faccia.dati}/${p.textSize}/$s") { o.write(10); o.writeInt(p.faccia.dati as Int); o.writeFloat(p.textSize); txt(s); o.flush(); val m = Metrica(i.readFloat(), i.readFloat(), i.readFloat(), i.readFloat()); if (m.bottom == 0f) null else m } }
     override fun bitmap(w: Int, h: Int): Any = synchronized(this) { val k = ++n; o.write(4); o.writeInt(k); o.writeInt(w); o.writeInt(h); k }
     override fun telaPer(b: Bitmap): Tela = TelaS(this, b.dati as Int)
     override fun decode(bytes: ByteArray): Bitmap? = synchronized(this) { val k = ++n; o.write(5); o.writeInt(k); o.writeInt(bytes.size); o.write(bytes); o.flush(); val w = i.readInt(); val h = i.readInt(); if (w == 0) null else Bitmap(w, h, k) }
@@ -79,7 +81,7 @@ class Prova(val ris: File, script: String, font: String, override val larghezza:
     override fun annulla(x: Any) { synchronized(coda) { coda.remove(x) } }
     override fun sulPrincipale() = Thread.currentThread() === filo
     override fun adesso() = System.nanoTime() / 1_000_000
-    fun gira(ms: Long) { val fine = adesso() + ms; while (true) { val c = synchronized(coda) { val p = coda.peek(); val ora = adesso(); if (ora >= fine && (p == null || p.t > ora)) return; if (p != null && p.t <= ora) coda.poll() else { (coda as Object).wait(maxOf(1, minOf(fine, p?.t ?: fine) - ora)); null } } ?: continue
+    fun aspetta(ms: Long) { val fine = adesso() + ms; while (true) { val c = synchronized(coda) { val p = coda.peek(); val ora = adesso(); if (ora >= fine && (p == null || p.t > ora)) return; if (p != null && p.t <= ora) coda.poll() else { (coda as Object).wait(maxOf(1, minOf(fine, p?.t ?: fine) - ora)); null } } ?: continue
         try { c.f() } catch (e: Throwable) { System.err.println("ERRORE: $e"); e.printStackTrace() } } }
     override fun apri(radice: Window): Finestra = object : Finestra { private var att = false
         override fun ridisegna() {}
@@ -107,8 +109,8 @@ class Prova(val ris: File, script: String, font: String, override val larghezza:
     }
     fun tocco(x: Int, y: Int, giu: Long = 60) {
         fun e(a: Int) { val w = Window.aperte.lastOrNull { !it.avviso } ?: return; val m = MotionEvent(a, floatArrayOf(x.toFloat()), floatArrayOf(y.toFloat()), intArrayOf(0), x.toFloat(), y.toFloat(), adesso()); if (w.principale) android.app.Activity.davanti!!.dispatchTouchEvent(m) else w.tocco(m) }
-        e(0); gira(giu); e(1); gira(30)
+        e(0); aspetta(giu); e(1); aspetta(30)
     }
     fun scorri(x: Int, y0: Int, y1: Int, ms: Int = 400) { val n = ms / 16; fun e(a: Int, y: Int) { val w = Window.aperte.last { !it.avviso }; val m = MotionEvent(a, floatArrayOf(x.toFloat()), floatArrayOf(y.toFloat()), intArrayOf(0), x.toFloat(), y.toFloat(), adesso()); if (w.principale) android.app.Activity.davanti!!.dispatchTouchEvent(m) else w.tocco(m) }
-        e(0, y0); for (k in 1..n) { gira(16); e(2, y0 + (y1 - y0) * k / n) }; e(1, y1); gira(1500) }
+        e(0, y0); for (k in 1..n) { aspetta(16); e(2, y0 + (y1 - y0) * k / n) }; e(1, y1); aspetta(1500) }
 }

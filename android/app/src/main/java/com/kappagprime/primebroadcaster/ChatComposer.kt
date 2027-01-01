@@ -260,7 +260,7 @@ class ChatComposer(context: Context, private val onSend: (String) -> Unit) : Fra
         ChatBarFx.close(this, null, pillRect, listOf(closeBtn, sendBtn), input) {
             if (isOpen) return@close
             toHome()
-            layoutParams = layoutParams?.apply { width = closedW }
+            layoutParams?.let { it.width = closedW; layoutParams = it }
             pillLook()
             pivotX = closedW.toFloat(); pivotY = px(23f).toFloat()
             scaleX = 0.6f; scaleY = 0.6f; alpha = 0f
@@ -297,7 +297,7 @@ class ChatComposer(context: Context, private val onSend: (String) -> Unit) : Fra
         toHome()
         translationX = 0f
         translationY = 0f
-        layoutParams = layoutParams?.apply { width = closedW }
+        layoutParams?.let { it.width = closedW; layoutParams = it }
         bg.setColor(0xFFFFC83D.toInt())
         bg.setStroke(0, Color.TRANSPARENT)
         closedBox.visibility = View.VISIBLE; closedBox.alpha = 1f

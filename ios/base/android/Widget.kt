@@ -179,6 +179,8 @@ open class GridLayout(c: Context, a: AttributeSet? = null) : ViewGroup(c, a) {
     override fun generateDefaultLayoutParams(): ViewGroup.LayoutParams = LayoutParams()
     override fun adatta(p: ViewGroup.LayoutParams) = if (p is LayoutParams) p else LayoutParams(p)
     override fun daXml(a: AttributeSet, r: android.content.res.Resources) = LayoutParams().also { leggi(it, a, r); val w = a["android:layout_columnWeight"]?.toFloat() ?: 0f; val n = a["android:layout_columnSpan"]?.toInt() ?: 1; it.columnSpec = Spec(-1, n, w) }
+    // in ogni riga le celle si allineano sulla linea del testo, come GridLayout di Android
+    private val su = ArrayList<Int>()
     private var cw = IntArray(0); private val posti = ArrayList<IntArray>(); private val alte = ArrayList<Int>()
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val nc = maxOf(1, columnCount); posti.clear(); alte.clear(); var r = 0; var c = 0
@@ -193,12 +195,13 @@ open class GridLayout(c: Context, a: AttributeSet? = null) : ViewGroup(c, a) {
         for ((i, v) in vv.withIndex()) { val p = v.layoutParams as LayoutParams; val q = posti[i]; var w = 0; for (k in q[1] until q[1] + q[2]) w += cw[k]; w -= p.leftMargin + p.rightMargin
             val empi = p.width == -1 || p.width == 0 || p.columnSpec.peso > 0 && p.width <= 0
             v.measure(MeasureSpec.makeMeasureSpec(maxOf(0, if (p.width > 0) p.width else w), if (empi || p.width > 0) MeasureSpec.EXACTLY else MeasureSpec.AT_MOST), if (p.height >= 0) MeasureSpec.makeMeasureSpec(p.height, MeasureSpec.EXACTLY) else un)
-            alte[q[0]] = maxOf(alte[q[0]], v.measuredHeight + p.topMargin + p.bottomMargin) }
+            }
+        su.clear(); for (r0 in 0 until nr) { var a = -1; var g = -1; var h = 0; for ((i, v) in vv.withIndex()) { if (posti[i][0] != r0) continue; val p = v.layoutParams as LayoutParams; val b = if (p.height == -1) -1 else v.baseline; if (b >= 0) { a = maxOf(a, b + p.topMargin); g = maxOf(g, v.measuredHeight - b + p.bottomMargin) } else h = maxOf(h, v.measuredHeight + p.topMargin + p.bottomMargin) }; su.add(a); alte[r0] = maxOf(h, if (a >= 0) a + g else 0) }
         for ((i, v) in vv.withIndex()) { val p = v.layoutParams as LayoutParams; if (p.height == -1) v.measure(MeasureSpec.makeMeasureSpec(v.measuredWidth, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(alte[posti[i][0]] - p.topMargin - p.bottomMargin, MeasureSpec.EXACTLY)) }
         setMeasuredDimension(resolveSize(cw.sum() + paddingLeft + paddingRight, widthMeasureSpec), resolveSize(alte.sum() + paddingTop + paddingBottom, heightMeasureSpec))
     }
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) { val vv = figli.filter { it.visibility != GONE }
-        for ((i, v) in vv.withIndex()) { val q = posti.getOrNull(i) ?: continue; val p = v.layoutParams as LayoutParams; val x = paddingLeft + cw.take(q[1]).sum() + p.leftMargin; val y = paddingTop + alte.take(q[0]).sum() + p.topMargin; v.layout(x, y, x + v.measuredWidth, y + v.measuredHeight) } }
+        for ((i, v) in vv.withIndex()) { val q = posti.getOrNull(i) ?: continue; val p = v.layoutParams as LayoutParams; val x = paddingLeft + cw.take(q[1]).sum() + p.leftMargin; val b0 = if (p.height == -1) -1 else v.baseline; val y = paddingTop + alte.take(q[0]).sum() + (if (b0 >= 0 && su[q[0]] >= 0) su[q[0]] - b0 else p.topMargin); v.layout(x, y, x + v.measuredWidth, y + v.measuredHeight) } }
 }
 
 // ------------------------------------------------------------------------------------------------ scorrimento
@@ -517,7 +520,7 @@ open class TextView(c: Context, a: AttributeSet? = null, d: Int = 0) : View(c, a
             w = minOf(w, maxWidth); w = maxOf(w, suggestedMinimumWidth); if (wm == MeasureSpec.AT_MOST) w = minOf(w, ws) }
         if (autoMax > 0f) adattaMisura(w - pw, if (hm == MeasureSpec.UNSPECIFIED) 1 shl 20 else hs - compoundPaddingTop - compoundPaddingBottom)
         val dentro = w - pw
-        if (titoloFinestra && maxLines == 1 && Layout.getDesiredWidth(mostrato(), paint) > dentro) { paint.textSize = 18 * sistema.density; maxLines = 2; lay = null }
+        if (titoloFinestra && maxLines == 1 && Layout.getDesiredWidth(mostrato(), paint) > minOf(dentro.toFloat(), 240 * sistema.density)) { /* Android prova prima con una finestra larga 320dp */ paint.textSize = 18 * sistema.density; maxLines = 2; lay = null }
         var l = lay; if (l == null || l.paint !== paint || (l.width != maxOf(0, dentro) && !(largo && ellipsize == null))) { l = crea(dentro); lay = l } else if (autoMax > 0f) { l = crea(dentro); lay = l }
         val h = if (hm == MeasureSpec.EXACTLY) hs else { var q = altezzaVoluta(l); if (hm == MeasureSpec.AT_MOST) q = minOf(q, hs); q }
         setMeasuredDimension(w, h)

@@ -145,6 +145,7 @@ open class Layout(val text: CharSequence, val paint: TextPaint, val width: Int, 
             var asc = 0; var desc = 0; var top = 0; var bot = 0
             val pz = if (r.pezzi.isEmpty()) listOf(paint) else r.pezzi.map { it.p }.distinctBy { it.textSize to it.typeface }
             for (p in pz) { val m = p.fontMetricsInt; asc = minOf(asc, m.ascent); desc = maxOf(desc, m.descent); top = minOf(top, m.top); bot = maxOf(bot, m.bottom) }
+            for (q in r.pezzi) if (q.cambio == null && q.s.any { it.code > 0x2000 }) pb.ponte.sistema.grafica.ripiego(q.s, q.p)?.let { m -> asc = minOf(asc, kotlin.math.round(m.ascent).toInt()); desc = maxOf(desc, kotlin.math.round(m.descent).toInt()); top = minOf(top, kotlin.math.floor(m.top).toInt()); bot = maxOf(bot, kotlin.math.ceil(m.bottom).toInt()) }
             for (x in sp) if (x.cosa is LineHeightSpan && x.a < r.b && x.b > r.a) { val f = Paint.FontMetricsInt().apply { ascent = asc; descent = desc; this.top = top; bottom = bot }; (x.cosa as LineHeightSpan).chooseHeight(text, r.a, r.b, 0, 0, f); asc = f.ascent; desc = f.descent; top = f.top; bot = f.bottom }
             val sopra = if (k == 0 && pad) top else asc
             val ultima = k == righe.size - 1

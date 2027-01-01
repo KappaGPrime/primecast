@@ -50,7 +50,7 @@ object Stili {
         val w = dlg.window!!
         w.setBackgroundDrawable(InsetDrawable(GradientDrawable().apply { setColor(coloreTema("colorBackgroundFloating")); cornerRadius = 2 * d }, dp(16f), dp(16f), dp(16f), dp(16f)))
         w.decor.setPadding(dp(16f), dp(16f), dp(16f), dp(16f))
-        w.attributes.dimAmount = 0.6f
+        w.attributes.dimAmount = 0.32f
         w.larghezzaMinima = 0.95f
         val pann = Pannello(c)
         val titolo = b.titolo; val conTitolo = !titolo.isNullOrEmpty() || b.titoloVista != null
@@ -59,7 +59,7 @@ object Stili {
         else if (conTitolo) {
             val riga = LinearLayout(c).apply { gravity = Gravity.CENTER_VERTICAL or Gravity.LEFT; setPadding(dp(24f), dp(18f), dp(24f), 0) }
             b.icona?.let { riga.addView(ImageView(c).apply { setImageDrawable(it) }, LinearLayout.LayoutParams(dp(32f), dp(32f)).apply { rightMargin = dp(8f) }) }
-            riga.addView(TextView(c).apply { id = Resources.comune.idLibero("alertTitle"); text = titolo ?: ""; setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f); setTextColor(coloreTema("colorOnSurface")); typeface = Typeface.DEFAULT; maxLines = 1; ellipsize = TextUtils.TruncateAt.END; titoloFinestra = true; tt(this) }, LinearLayout.LayoutParams(-1, -2))
+            riga.addView(TextView(c).apply { id = Resources.comune.idLibero("alertTitle"); text = titolo ?: ""; setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f); setTextColor(coloreTema("colorOnSurface")); typeface = Typeface.create("sans-serif-medium", 0); maxLines = 1; ellipsize = TextUtils.TruncateAt.END; titoloFinestra = true; tt(this) }, LinearLayout.LayoutParams(-1, -2))
             val su = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; addView(riga, LinearLayout.LayoutParams(-1, -2)) }
             if (b.testo != null || lista) su.addView(Space(c), LinearLayout.LayoutParams(-1, dp(8f)))
             pann.addView(su, LinearLayout.LayoutParams(-1, -2))
@@ -81,7 +81,7 @@ object Stili {
                 val r: View = if (b.adatta != null) b.adatta!!.getView(i, null, l) else TextView(c).apply {
                     text = b.voci!![i]; gravity = Gravity.CENTER_VERTICAL or Gravity.LEFT; minimumHeight = dp(48f); setTextColor(Color.WHITE)
                     if (multi || una) { setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f); setPadding(dp(20f), 0, dp(24f), 0); val s = Scelta(multi); s.acceso = if (multi) b.spunte!![i] else b.scelta == i; setCompoundDrawablesWithIntrinsicBounds(s, null, null, null); compoundDrawablePadding = dp(20f) }
-                    else { setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f); typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); letterSpacing = 0.009375f; setPadding(dp(24f), 0, dp(24f), 0) }
+                    else { setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f); typeface = Typeface.create("sans-serif-medium", 0); letterSpacing = 0.009375f; setPadding(dp(24f), 0, dp(24f), 0) }
                     l.righe.add(this) }
                 r.background = RippleDrawable(ColorStateList.valueOf(coloreTema("colorControlHighlight")), r.background, ColorDrawable(Color.WHITE)); r.isClickable = true
                 r.setOnClickListener {
@@ -104,7 +104,7 @@ object Stili {
                 val t = b.tasti[k]; val m = MaterialButton(c, null, 0, "Widget.Material3.Button.TextButton.Dialog"); m.id = when (k) { -1 -> android.R.id.button1; -2 -> android.R.id.button2; else -> android.R.id.button3 }
                 m.visibility = if (t == null) View.GONE else View.VISIBLE; m.text = t?.first ?: ""
                 m.setOnClickListener { t?.second?.onClick(dlg, k); dlg.dismiss() }
-                tasti[k] = m; barra.addView(m, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(8f) })
+                tasti[k] = m; barra.addView(m, LinearLayout.LayoutParams(-2, -2))
             }
             pann.addView(barra, LinearLayout.LayoutParams(-1, -2)); pann.barra = barra
         }

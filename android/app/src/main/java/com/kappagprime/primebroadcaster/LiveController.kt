@@ -1200,7 +1200,7 @@ class LiveController(
         }
         if (phase == Live.Phase.LIVE || phase == Live.Phase.RECONNECTING) {
             badge.setBackgroundResource(R.drawable.pill)
-            badge.background.mutate().setTint(ContextCompat.getColor(activity, R.color.pb_live))
+            badge.background?.mutate()?.setTint(ContextCompat.getColor(activity, R.color.pb_live))
             badge.setPadding(dp(10), dp(5), dp(10), dp(5))
             (badge.layoutParams as? LinearLayout.LayoutParams)?.let { it.width = LinearLayout.LayoutParams.WRAP_CONTENT; it.weight = 0f }
         } else {
@@ -1222,7 +1222,7 @@ class LiveController(
         // avvisi del motore di rete: caldo, batteria, cambio di rete
         if (msg.isEmpty() && Live.warning != null && (phase == Live.Phase.LIVE || phase == Live.Phase.RECONNECTING)) {
             statusText.visibility = View.VISIBLE
-            statusText.text = Live.warning
+            statusText.text = Live.warning ?: ""
         }
         if (System.currentTimeMillis() - Intercom.lastAt < 1_500) {
             statusText.visibility = View.VISIBLE
@@ -1458,7 +1458,7 @@ class LiveController(
                 val keys = labels.keys.toList()
                 AlertDialog.Builder(activity)
                     .setTitle(L.t("Chi può vedere la diretta"))
-                    .setSingleChoiceItems(keys.map { labels[it] }.toTypedArray(), keys.indexOf(YouTubeApi.privacy)) { d, i ->
+                    .setSingleChoiceItems(keys.map { labels[it] ?: it }.toTypedArray(), keys.indexOf(YouTubeApi.privacy)) { d, i ->
                         YouTubeApi.privacy = keys[i]
                         showVis()
                         d.dismiss()
