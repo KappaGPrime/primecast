@@ -163,6 +163,7 @@ fragment float4 f(V i [[stage_in]], texture2d<float> t [[texture(0)]], constant 
     private val pagine = HashMap<android.webkit.WebView, Nascosta>()
     fun altro(n: String, a: Any?): Any? { when (n) {
         "pagina_nascosta" -> { val l = a as List<*>; val w = l[0] as android.webkit.WebView; pagine.remove(w)?.via(); pagine[w] = Nascosta(w, (l[1] as Surface).dati as SurfaceTexture, l[2] as Int, l[3] as Int).also { w.daFuori(it) } }
+        "fotogramma_nero" -> (a as? Video)?.let { if (it.inizia(it.w, it.h)) it.fine(System.nanoTime()) } // «Solo microfono»: un'immagine ferma
         "pagina_nascosta_via" -> { val w = a as android.webkit.WebView; pagine.remove(w)?.via(); w.daFuori(null) }
     }; return null }
     private class Nascosta(private val w: android.webkit.WebView, private val st: SurfaceTexture, private val larga: Int, private val alta: Int) : Nativa {

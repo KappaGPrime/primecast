@@ -1297,7 +1297,7 @@ class LiveController(
             full?.detach()
             fullDone.visibility = View.GONE
             for ((v, st) in saved) {
-                v.visibility = st.vis
+                if (v !== root) v.visibility = st.vis // la pagina intera la mostra o nasconde la barra: in orizzontale restava sopra alle altre
                 v.setPadding(st.pad[0], st.pad[1], st.pad[2], st.pad[3])
                 val m = st.margins
                 val lp = v.layoutParams

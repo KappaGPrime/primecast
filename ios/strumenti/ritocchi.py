@@ -36,3 +36,7 @@ sost('PbApp.kt', ('"crash_android"', '"crash_ios"'), ('fun sendPending(c: Contex
 for f in glob.glob(sys.argv[1] + '/*.kt'):
     s = open(f, encoding='utf8').read(); n = s.replace('getString("mode", "screen")', 'getString("mode", "camera")')
     if n != s: open(f, 'w', encoding='utf8').write(n)
+
+# agganci per le prove automatiche sul simulatore (fuori dalle prove non fanno niente)
+sost('Live.kt', ('    private fun startEncoders() {', '    fun provaVerso(u: String) { if (!pb.ios.Prove.attive || phase != Phase.PREVIEW) return; phase = Phase.STARTING; error = null; userStopped = false; bytesSent = 0L; url = u; viaVps = false; notifyChanged(); startEncoders() }\n    private fun startEncoders() {'))
+sost('StreamServer.kt', ('    fun start() {\n        var lastError', '    fun start() {\n        if (pb.ios.Prove.attive) pb.ios.Autoprova.chiave = passphrase\n        var lastError'))

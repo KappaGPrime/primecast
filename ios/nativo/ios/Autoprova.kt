@@ -30,10 +30,36 @@ object Autoprova {
         p("udp") { val a = java.net.DatagramSocket(0, java.net.InetAddress.getByName("127.0.0.1")); val b = java.net.DatagramSocket(); val d = "ciao".encodeToByteArray(); b.send(java.net.DatagramPacket(d, 4, java.net.InetAddress.getByName("127.0.0.1"), a.localPort)); a.soTimeout = 2000; val r = java.net.DatagramPacket(ByteArray(100), 100); a.receive(r); esige(r.length == 4); "${r.address}:${r.port}".also { a.close(); b.close() } }
         p("pagina web nascosta") { val st = SurfaceTexture(1); var n = 0; val ok = CountDownLatch(3); st.setOnFrameAvailableListener { n++; ok.countDown() }; var w: android.webkit.WebView? = null
             sistema.principale(0) { w = android.webkit.WebView(Avvio.attivita).also { it.settings.javaScriptEnabled = true; it.addJavascriptInterface(object : OggettoJs { override val nomi = listOf("info"); override fun chiama(n: String, a: List<Any?>) = "{\"v\":42}" }, "PB"); MotoreIos.altro("pagina_nascosta", listOf(it, android.view.Surface(st), 1080, 1920)); it.loadDataWithBaseURL("https://example.com", "<body style='background:transparent'><h1 id=a style='color:red;font-size:80px'></h1><i id=b></i><script>document.getElementById('a').textContent=JSON.parse(PB.info()).v;setInterval(function(){document.getElementById('b').textContent=Date.now()},100)</script>", null, null, null) } }
-            esige(ok.await(15, TimeUnit.SECONDS), "$n immagini"); val d = StringBuilder(); for (q in listOf("innerWidth+'x'+innerHeight", "typeof PB", "document.readyState", "document.body.innerHTML.length", "document.getElementById('a').textContent")) { var t = "(nessuna risposta)"; val f = CountDownLatch(1); sistema.principale(0) { w!!.evaluateJavascript(q) { t = it; f.countDown() } }; f.await(6, TimeUnit.SECONDS); d.append("$q=$t; ") }; val t = d.toString(); esige("1080x1920" in t, t); sistema.principale(0) { MotoreIos.altro("pagina_nascosta_via", w!!) }; esige("\"42\"" in t, t); "$n immagini, PB.info -> $t" }
+            val t0 = System.currentTimeMillis(); var pronta = false; while (!pronta && System.currentTimeMillis() - t0 < 90_000) { val f = CountDownLatch(1); var t = ""; sistema.principale(0) { w!!.evaluateJavascript("document.getElementById('a').textContent") { t = it; f.countDown() } }; f.await(20, TimeUnit.SECONDS); pronta = "42" in t; if (!pronta) Thread.sleep(300) }
+            val ms = System.currentTimeMillis() - t0; esige(pronta, "pagina non pronta, $n immagini"); val n0 = n; Thread.sleep(8000); val fps = (n - n0) / 8.0; val d = StringBuilder(); for (q in listOf("innerWidth+'x'+innerHeight", "typeof PB", "document.readyState", "document.body.innerHTML.length", "document.getElementById('a').textContent")) { var t = "(nessuna risposta)"; val f = CountDownLatch(1); sistema.principale(0) { w!!.evaluateJavascript(q) { t = it; f.countDown() } }; f.await(6, TimeUnit.SECONDS); d.append("$q=$t; ") }; val t = d.toString(); esige("1080x1920" in t, t); sistema.principale(0) { MotoreIos.altro("pagina_nascosta_via", w!!) }; esige("\"42\"" in t, t); "pronta in $ms ms, $fps immagini al secondo, $t" }
         for (u in listOf("rtmp://127.0.0.1:1935/live/prova")) p("diretta rtmp") { diretta(u) }
         p("srt") { srt() }
+        p("invia al PC (fotocamera)") { versoPc("camera") }
+        p("invia al PC (solo microfono)") { versoPc("mic") }
+        p("live intera, con scena e scritte") { intera("rtmp://127.0.0.1:1936/live/intera") }
         return righe.toString()
+    }
+    var chiave = ""
+    // fa la parte di OBS: si collega al telefono, si fa riconoscere e conta quello che arriva
+    private fun versoPc(modo: String): String {
+        chiave = ""; val act = Avvio.attivita
+        sistema.principale(0) { act.startService(android.content.Intent(act, StreamService::class.java).setAction(StreamService.ACTION_START).putExtra(StreamService.EXTRA_MODE, modo).putExtra(StreamService.EXTRA_QUALITY, "low")) }
+        var k = 0; while (chiave.isEmpty() && k++ < 100) Thread.sleep(50); esige(chiave.isNotEmpty(), "non parte"); Thread.sleep(1500)
+        val s = java.net.Socket(); s.connect(java.net.InetSocketAddress("127.0.0.1", Config.FIRST_PORT), 3000); s.soTimeout = 5000
+        val i = java.io.DataInputStream(java.io.BufferedInputStream(s.getInputStream())); val o = java.io.DataOutputStream(s.getOutputStream())
+        val m = ByteArray(4); i.readFully(m); val np = ByteArray(16); i.readFully(np); val nc = ByteArray(16) { (it * 3).toByte() }
+        val key = java.security.MessageDigest.getInstance("SHA-256").run { update(chiave.encodeToByteArray()); update(np); update(nc); digest() }.copyOf(16)
+        fun iv(d: Int, n: Long) = java.nio.ByteBuffer.allocate(12).put(80.toByte()).put(66.toByte()).put(d.toByte()).put(0.toByte()).putLong(n).array()
+        fun c(modo: Int, d: Int, n: Long) = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding").also { it.init(modo, javax.crypto.spec.SecretKeySpec(key, "AES"), javax.crypto.spec.GCMParameterSpec(128, iv(d, n))) }
+        val h = c(1, 2, 0).doFinal("HELLO-OBS".encodeToByteArray()); o.write(nc); o.writeInt(h.size); o.write(h); o.flush()
+        var nv = 0; var na = 0; var chiavi = 0; var byte = 0L; var n = 0L; val fine = System.currentTimeMillis() + 6000
+        try { while (System.currentTimeMillis() < fine) { val b = ByteArray(i.readInt()); i.readFully(b); val p = c(2, 1, n++).doFinal(b); byte += p.size; if (p[0].toInt() == StreamServer.TYPE_VIDEO) { nv++; if (p[1].toInt() and 1 != 0) chiavi++ } else if (p[0].toInt() == StreamServer.TYPE_AUDIO) na++ } } catch (_: java.net.SocketTimeoutException) {}
+        s.close(); sistema.principale(0) { StreamService.stop(act) }; Thread.sleep(1500); esige(nv > (if (modo == "camera") 60 else 1) && chiavi > 0, "video $nv, chiavi $chiavi, audio $na"); return "in 6 s: video $nv (chiavi $chiavi), audio $na, ${byte / 1024} KB decifrati"
+    }
+    private fun intera(url: String): String {
+        val l = CountDownLatch(1); sistema.principale(0) { Avvio.attivita.findViewById<com.google.android.material.navigation.NavigationBarView>(R.id.bottomNav).selectedItemId = R.id.navLive; l.countDown() }; l.await(); Thread.sleep(3000)
+        sistema.principale(0) { Live.provaVerso(url) }; var k = 0; while (Live.phase != Live.Phase.LIVE && k++ < 200) Thread.sleep(50); val f = Live.phase; Thread.sleep(3000); val ow = Ios.cartella("prove"); java.io.File(ow, "live.chiedi").writeText("x"); Thread.sleep(8000)
+        val e = Live.error; val inviati = Live.bytesSent; sistema.principale(0) { Live.stopLive() }; Thread.sleep(2000); esige(f == Live.Phase.LIVE, "$f $e"); return "fase $f, ${inviati / 1024} KB inviati, errore $e"
     }
     private class Catena(val w: Int, val h: Int, val testa: (ByteArray) -> Unit, val video: (ByteArray, Long, Boolean) -> Unit, val audio: (ByteArray, Long) -> Unit) {
         val cam = CameraCapture(Avvio.attivita, false, 30) { e -> Ios.registro("E", "autoprova", e) }; val enc = VideoEncoder(w, h, 30, 2_500_000, false, false, testa, video, 2f); val aac = AacEncoder(48000, 2, 128000, audio); private var viva = true

@@ -85,7 +85,7 @@ open class Handler(val looper: Looper = Looper.getMainLooper(), private val cb: 
 }
 
 object Build {
-    object VERSION { const val SDK_INT = 36; const val RELEASE = "16" }
+    object VERSION { const val SDK_INT = 36; val RELEASE: String get() = sistema.altro("versione") as? String ?: "16" }
     object VERSION_CODES { const val O = 26; const val P = 28; const val Q = 29; const val R = 30; const val S = 31; const val TIRAMISU = 33; const val UPSIDE_DOWN_CAKE = 34; const val VANILLA_ICE_CREAM = 35 }
     val MODEL: String get() = sistema.altro("modello") as? String ?: "iPhone"
     val MANUFACTURER = "Apple"
