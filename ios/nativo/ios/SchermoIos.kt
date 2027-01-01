@@ -85,16 +85,17 @@ object SchermoIos : Schermo {
     internal class Riquadro(val t: Tex?, val x: Int, val y: Int, val w: Int, val h: Int, val uv: FloatArray, val alfa: Float)
     private class Mandata(val ver: Int, val quando: Long, var usata: Long)
     private val mandate = HashMap<Int, Mandata>(); private var ultimaLista: ByteArray? = null
-    internal fun prendi(v: MotoreIos.Video) { if (remoto === v) return; remoto = v; ultimaLista = null; mandate.clear(); manda(2, ByteArray(0)); manda(1, n(v.numero, v.w, v.h, v.fps, v.bit, v.chiaveSec.toRawBits(), if (v.costante) 1 else 0)) }
-    internal fun lascia(v: MotoreIos.Video) { if (remoto !== v) return; remoto = null; manda(2, ByteArray(0)); mandate.clear(); ultimaLista = null }
+    internal fun prendi(v: MotoreIos.Video): Unit = lm.con { if (remoto === v) return; remoto = v; ultimaLista = null; mandate.clear(); manda(2, ByteArray(0)); manda(1, n(v.numero, v.w, v.h, v.fps, v.bit, v.chiaveSec.toRawBits(), if (v.costante) 1 else 0)) }
+    internal fun lascia(v: MotoreIos.Video): Unit = lm.con { if (remoto !== v) return; remoto = null; manda(2, ByteArray(0)); mandate.clear(); ultimaLista = null }
     internal fun chiave(v: MotoreIos.Video) { if (remoto === v) manda(7, ByteArray(0)) }
     internal fun bitrate(v: MotoreIos.Video) { if (remoto === v) manda(6, n(v.bit)) }
-    internal fun lista(r: List<Riquadro>) { val ora = sistema.adesso(); val o = java.io.ByteArrayOutputStream()
+    private val lm = Monitor()
+    internal fun lista(r: List<Riquadro>): Unit = lm.con { if (remoto == null) return; val ora = sistema.adesso(); val o = java.io.ByteArrayOutputStream()
         for (q in r) { val t = q.t; if (t != null) { if (!t.copiabile) continue; val m = mandate[t.numero]
                 if (m == null || (m.ver != t.ver && ora - m.quando > 120 && inCoda < 3_000_000)) { if (!spedisci(t)) continue; mandate[t.numero] = Mandata(t.ver, ora, ora) } else m.usata = ora }
             o.write(n(t?.numero ?: 0, q.x, q.y, q.w, q.h)); for (f in q.uv) o.write(n(f.toRawBits())); o.write(n(q.alfa.toRawBits())) }
         val b = o.toByteArray(); if (!b.contentEquals(ultimaLista)) { ultimaLista = b; manda(5, b) }
-        if (mandate.size > 1) for ((k, m) in mandate.entries.toList()) if (ora - m.usata > 5000) { mandate.remove(k); manda(4, n(k)) } }
+        for (k in mandate.filterValues { ora - it.usata > 5000 }.keys.toList()) { mandate.remove(k); manda(4, n(k)) } } }
     // solo la parte non trasparente, e dimezzata se è grande: PbSchermo ha poca memoria (limite di iOS)
     private fun spedisci(t: Tex): Boolean { val w = t.t.width.toInt(); val h = t.t.height.toInt(); if (w < 1 || h < 1) return false; val d = IntArray(w * h)
         d.usePinned { t.t.getBytes(it.addressOf(0), (w * 4).convert(), platform.Metal.MTLRegionMake2D(0u, 0u, w.convert(), h.convert()), 0u) }

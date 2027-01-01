@@ -75,7 +75,7 @@ object Autoprova {
     private fun dietro(url: String, schermo: Boolean): String {
         val act = Avvio.attivita; val pr = act.getSharedPreferences("live", 0); val scene = PhoneScenes.load(pr); scene.first { it.id == PhoneScenes.BASE_ID }.sources = emptyList(); PhoneScenes.save(pr, scene)
         su { act.findViewById<com.google.android.material.navigation.NavigationBarView>(R.id.bottomNav).selectedItemId = R.id.navLive }; Thread.sleep(4000)
-        if (schermo) { esige(trasmissione(80), "non collegato"); su { LiveService.start(act, -1, android.content.Intent("schermo")); Live.overlay?.setWebSources(listOf(PcSource("Schermo", "screen", null, "telefono", w = Live.screenSize().first, h = Live.screenSize().second))) } } else su { LiveService.start(act, 0, null) }
+        if (schermo) { esige(trasmissione(170), "non collegato"); su { LiveService.start(act, -1, android.content.Intent("schermo")); Live.overlay?.setWebSources(listOf(PcSource("Schermo", "screen", null, "telefono", w = Live.screenSize().first, h = Live.screenSize().second))) } } else su { LiveService.start(act, 0, null) }
         Thread.sleep(2500); su { Live.provaVerso(url) }; var k = 0; while (Live.phase != Live.Phase.LIVE && k++ < 200) Thread.sleep(50); esige(Live.phase == Live.Phase.LIVE, "${Live.phase} ${Live.error}")
         script(if (schermo) "foto_prima" else "foto_prima2"); for (i in 0 until 3) su { Live.overlay?.addChat(ChatLine("Kappa", "#FFC83D", "messaggio prima $i")) }
         Thread.sleep(5000); val prima = Live.bytesSent; script("dietro"); val t0 = System.currentTimeMillis(); val m0 = Live.bytesSent; val giri = ArrayList<Long>(); for (i in 0 until 14) { val t = System.currentTimeMillis(); Thread.sleep(1000); giri.add(System.currentTimeMillis() - t); if (i == 5) su { Live.overlay?.addChat(ChatLine("Kappa", "#FFC83D", "messaggio con l'app dietro")) }; if (i == 8) script(if (schermo) "foto_dietro" else "foto_ferma") }
@@ -96,7 +96,7 @@ object Autoprova {
         c.parti(); var k = 0; while (testa == null && k++ < 100) Thread.sleep(50); val t = testa ?: throw IllegalStateException("niente video (video $nv, audio $na)")
         var j = 4; while (j + 3 < t.size && !(t[j].toInt() == 0 && t[j + 1].toInt() == 0 && t[j + 2].toInt() == 0 && t[j + 3].toInt() == 1)) j++
         r.setReTries(0); r.setVideoResolution(720, 1280); r.setFps(30); r.setAudioInfo(48000, true); r.setVideoInfo(java.nio.ByteBuffer.wrap(t.copyOf(j)), java.nio.ByteBuffer.wrap(t.copyOfRange(j, t.size)), null); r.connect(url)
-        val ok = su.await(8, TimeUnit.SECONDS); if (ok) { nv = 0; na = 0; c.enc.requestKeyFrame(); Thread.sleep(10_000) }; val s = "in 10 s: video $nv, audio $na"; r.disconnect(); c.ferma(); esige(ok && err.isEmpty(), "collegamento $err"); return s
+        val ok = su.await(8, TimeUnit.SECONDS); if (ok) { nv = 0; na = 0; MotoreIos.conti.fill(0); c.enc.requestKeyFrame(); Thread.sleep(10_000) }; val s = "in 10 s: video $nv, audio $na, conti ${MotoreIos.conti.joinToString()}"; r.disconnect(); c.ferma(); esige(ok && err.isEmpty(), "collegamento $err"); return s
     }
     private fun srt(): String { val s = SrtIos(); s.opzione("TRANSTYPE", "LIVE"); s.opzione("LATENCY", 300); s.opzione("CONNTIMEO", 4000); s.opzione("PASSPHRASE", "primebroadcaster1"); s.collega("127.0.0.1", 9710); val b = ByteArray(1316) { if (it % 188 == 0) 0x47 else 1 }; repeat(300) { s.manda(b); Thread.sleep(3) }; val q = s.stato(); s.chiudi(); esige(q.pktSent >= 300, "${q.pktSent}"); return "pacchetti ${q.pktSent}, persi ${q.pktSndLoss}, ${q.msRTT} ms" }
 }

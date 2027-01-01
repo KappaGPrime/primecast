@@ -28,6 +28,7 @@ class Tex(val t: MTLTextureProtocol, private val tieni: CVMetalTextureRef? = nul
     @Suppress("unused") private val via = tieni?.let { kotlin.native.ref.createCleaner(it) { x -> CFRelease(x) } } }
 
 object MotoreIos : Motore {
+    val conti = LongArray(8) // solo per le prove: giri, senza codificatore, senza immagine, microsecondi a disegnare, codificate, microsecondi a codificare, uscite, scartate
     private val dev get() = Scheda.dev
     private val coda: MTLCommandQueueProtocol by lazy { dev.newCommandQueue()!! }
     private val cache: CVMetalTextureCacheRef by lazy { memScoped { val p = alloc<CVMetalTextureCacheRefVar>(); CVMetalTextureCacheCreate(null, null, dev as objcnames.protocols.MTLDeviceProtocol, null, p.ptr); p.value!! } }
@@ -89,10 +90,10 @@ fragment float4 f(V i [[stage_in]], texture2d<float> t [[texture(0)]], constant 
         @kotlin.concurrent.Volatile private var contaChiavi = 0; private val ferme = ArrayList<ByteArray>(); private var contaFerme = 0; private var ultFerma = 0L
         private val remoto get() = SchermoIos.remoto === this
         // tutte le immagini escono da qui, in ordine di tempo: da questo codificatore, da PbSchermo o quella ferma
-        private fun esce(a: ByteArray, us: Long, k: Boolean, t: ByteArray?): Unit = lu.con { if (finito) return; if (us <= ultUs || (aspettaChiave && !k)) return; aspettaChiave = false; ultUs = us; if (k && t != null) { ultimaTesta = t; testa(t) }; pezzo(a, us, k) }
+        private fun esce(a: ByteArray, us: Long, k: Boolean, t: ByteArray?): Unit = lu.con { if (finito) return; if (us <= ultUs || (aspettaChiave && !k)) { conti[7]++; return }; aspettaChiave = false; ultUs = us; if (k && t != null) { ultimaTesta = t; testa(t) }; pezzo(a, us, k) }
         private var testaFuori: ByteArray? = null
         fun daFuori(t: ByteArray) { testaFuori = t }
-        fun daFuori(a: ByteArray, ns: Long, k: Boolean) { esce(a, ns / 1000, k, testaFuori) }
+        fun daFuori(a: ByteArray, ns: Long, k: Boolean) { if (k) lu.con { if (ferme.size >= 2) ferme.removeAt(0); ferme.add(a) }; esce(a, ns / 1000, k, testaFuori) }
         // appena prima di andare dietro: due immagini chiave fresche (la fotocamera in quel momento va ancora)
         fun preparaFerma() { if (soloSchermo || finito || s == null) return; for (i in 0 until 2) { val n = contaChiavi; chiave = true; var k = 0; while (contaChiavi == n && k++ < 25) Thread.sleep(10) } }
         // due immagini chiave uguali, alternate: per chi guarda è un'immagine ferma, ma la live non si interrompe
@@ -115,19 +116,19 @@ fragment float4 f(V i [[stage_in]], texture2d<float> t [[texture(0)]], constant 
                 VTCompressionSessionPrepareToEncodeFrames(x); chiave = true } }
         override fun inizia(w: Int, h: Int): Boolean = autoreleasepool { if (soloSchermo) return@autoreleasepool false
             if (dietro) { if (!SchermoIos.acceso || finito) return@autoreleasepool false; if (!remoto) { lu.con { aspettaChiave = true }; SchermoIos.prendi(this) }; fuori = ArrayList(); return@autoreleasepool true }; chiudiFuori()
-            val pool = l.con { if (s == null) crea(); s?.let { VTCompressionSessionGetPixelBufferPool(it) } } ?: return@autoreleasepool false
-            val b = memScoped { val p = alloc<CVPixelBufferRefVar>(); if (CVPixelBufferPoolCreatePixelBuffer(null, pool, p.ptr) != kCVReturnSuccess) null else p.value } ?: return@autoreleasepool false
+            val pool = l.con { if (s == null) crea(); s?.let { VTCompressionSessionGetPixelBufferPool(it) } }; conti[0]++; if (pool == null) { conti[1]++; return@autoreleasepool false }
+            val b = memScoped { val p = alloc<CVPixelBufferRefVar>(); if (CVPixelBufferPoolCreatePixelBuffer(null, pool, p.ptr) != kCVReturnSuccess) null else p.value }; if (b == null) { conti[2]++; return@autoreleasepool false }
             val t = daPixel(b); if (t == null) { CVPixelBufferRelease(b); return@autoreleasepool false }
             pb = b; comincia(t.t, this.w, this.h); usate.add(t); true }
         override fun fine(ns: Long) = autoreleasepool { fuori?.let { fuori = null; SchermoIos.lista(it); return@autoreleasepool }; val b = pb ?: return@autoreleasepool; pb = null; finisci({ ok -> if (ok) codifica(b, ns); CVPixelBufferRelease(b) }) }
         private fun codifica(b: CVPixelBufferRef, ns: Long): Unit = l.con { val x = s ?: return@con; if (finito) return@con
-            val k = chiave; if (k) chiave = false
+            val k = chiave; if (k) chiave = false; val ini = System.nanoTime(); conti[4]++; conti[3] += (ini - ns) / 1000
             val t = CMTimeMake(ns, 1_000_000_000); val e = if (k) diz(c(kVTEncodeFrameOptionKey_ForceKeyFrame) to true) { o -> VTCompressionSessionEncodeFrame(x, b, t, kCMTimeInvalid.readValue(), o, null, null) } else VTCompressionSessionEncodeFrame(x, b, t, kCMTimeInvalid.readValue(), null, null, null)
-            val ora = System.nanoTime(); if (e == 0 && ora - ultima > 200_000_000) VTCompressionSessionCompleteFrames(x, kCMTimeInvalid.readValue()); ultima = ora // poche immagini al secondo: escono subito
+            val ora = System.nanoTime(); conti[5] += (ora - ini) / 1000; if (e == 0 && ora - ultima > 200_000_000) VTCompressionSessionCompleteFrames(x, kCMTimeInvalid.readValue()); ultima = ora // poche immagini al secondo: escono subito
             if (e != 0) { sistema.registro("W", "video", "immagine non codificata: $e"); crea() } }
         private var ultima = 0L
         // dal formato di Apple (lunghezza davanti) a quello di Android (00 00 00 01 davanti)
-        fun uscito(sb: CMSampleBufferRef) { if (finito) return
+        fun uscito(sb: CMSampleBufferRef) { if (finito) return; conti[6]++
             val at = CMSampleBufferGetSampleAttachmentsArray(sb, false); var key = true
             if (at != null && CFArrayGetCount(at) > 0) { val d: CFDictionaryRef? = CFArrayGetValueAtIndex(at, 0)?.reinterpret(); if (CFDictionaryContainsKey(d, kCMSampleAttachmentKey_NotSync)) key = CFDictionaryGetValue(d, kCMSampleAttachmentKey_NotSync) != kCFBooleanTrue?.reinterpret<COpaque>() }
             var mia: ByteArray? = null
