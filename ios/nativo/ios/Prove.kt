@@ -11,6 +11,7 @@ import kotlinx.cinterop.*
 import platform.Foundation.*
 
 object Prove {
+    val attive get() = e("PB_GIRO") != null
     private val env get() = NSProcessInfo.processInfo.environment
     private fun e(n: String) = env[n] as? String
     private lateinit var out: File
@@ -30,6 +31,7 @@ object Prove {
     private fun chiudi() { var k = 0; while (Window.aperte.size > 1 && k++ < 5) { su { val w = Window.aperte.last(); val d = w.dialogo; if (d != null) d.onBackPressed() else { w.fuori?.invoke() ?: w.chiudi() }; Unit }; Thread.sleep(700) } }
     private fun finestra(a: String, n: String) { if (tocca(a, 2200)) foto(n); chiudi() }
     private fun giro(g: String) {
+        if (g == "motore") { Thread.sleep(2500); File(out, "motore.txt").writeText(Autoprova.tutto()); return }
         fun vuoi(s: String) = g == "1" || g.split(',').any { s.startsWith(it) }
         Thread.sleep(2500); foto("benvenuto"); tocca("welcomeDemo", 3500); foto("home")
         if (vuoi("home")) { scorri(900); foto("home2"); scorri(-900); finestra("homeAccount", "home_account") }

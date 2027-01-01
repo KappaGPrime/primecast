@@ -729,6 +729,8 @@ abstract class VistaNativa(c: Context, a: AttributeSet?, val tipo: String) : Vie
         n.posizione(o[0], o[1], width, height, opacita(), serve())
         if (serve()) nativaMossa(width, height) else if (tipo == "video") { nativaVia(); n.via(); nativa = null }
     }
+    // pagina senza finestra (fonti web della diretta): la vista vera la dà il motore
+    fun daFuori(n: pb.ponte.Nativa?) { nativa = n; if (n != null) nativaPronta(n) }
     protected fun creaSubito() { val w = finestra?.nativa ?: return; if (nativa == null) { nativa = w.nativa(tipo, this); nativaPronta(nativa!!) } }
     override fun onAttachedToWindow() { super.onAttachedToWindow(); tana = finestra!!.osserva; tana!!.addOnPreDrawListener(guarda) }
     override fun onDetachedFromWindow() { super.onDetachedFromWindow(); tana?.removeOnPreDrawListener(guarda); nativaVia(); nativa?.via(); nativa = null }

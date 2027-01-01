@@ -30,10 +30,10 @@ class PbScena @OverrideInit constructor() : UIResponder(), UIWindowSceneDelegate
         Prove.parti()
     }
     private var fuori = false
-    @ObjCSignatureOverride override fun sceneWillEnterForeground(scene: UIScene) { if (fuori) { fuori = false; Ios.prova { Avvio.davanti() }; for (x in android.view.Window.aperte) x.chiediBordi() } }
-    @ObjCSignatureOverride override fun sceneDidEnterBackground(scene: UIScene) { fuori = true; Ios.prova { Avvio.dietro() } }
+    @ObjCSignatureOverride override fun sceneWillEnterForeground(scene: UIScene) { MotoreIos.dietro = false; if (fuori) { fuori = false; Ios.prova { Avvio.davanti() }; for (x in android.view.Window.aperte) x.chiediBordi() } }
+    @ObjCSignatureOverride override fun sceneDidEnterBackground(scene: UIScene) { fuori = true; MotoreIos.dietro = true; Ios.prova { Avvio.dietro() } }
     override fun scene(scene: UIScene, openURLContexts: Set<*>) { (openURLContexts.firstOrNull() as? UIOpenURLContext)?.URL?.absoluteString?.let { Ios.link(it) } }
 }
-fun accendiMotore() {}
+fun accendiMotore() { motore = MotoreIos; Ios.motoreAltro = { n, a -> MotoreIos.altro(n, a) } }
 
 fun main(args: Array<String>) { memScoped { val a = (arrayOf("pb") + args).map { it.cstr.ptr }.toCValues(); autoreleasepool { UIApplicationMain((args.size + 1), a, null, NSStringFromClass(PbDelegato)) } } }
