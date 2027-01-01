@@ -2,7 +2,7 @@
 # giro.sh <app> <uscita foto> [giro]: apre l'app sul simulatore, fa il giro delle schermate e salva le foto
 set -uo pipefail
 APP=$1; O=$2; G=${3:-1}; ID=com.kappagprime.primebroadcaster; mkdir -p "$O"
-S=$(xcrun simctl list devices | grep "pb (" | head -1 | grep -oE "[0-9A-F-]{36}"); [ -n "$S" ] || { S=$(xcrun simctl create pb "${TELEFONO:-iPhone 16}"); xcrun simctl boot $S; }; xcrun simctl bootstatus $S -b | tail -1
+S=$(xcrun simctl list devices | grep "${SIM:-pb} (" | head -1 | grep -oE "[0-9A-F-]{36}"); [ -n "$S" ] || { S=$(xcrun simctl create ${SIM:-pb} "${TELEFONO:-iPhone 16}"); xcrun simctl boot $S; }; xcrun simctl bootstatus $S -b | tail -1
 xcrun simctl status_bar $S override --time 9:41 --batteryState charged --batteryLevel 100 || true
 xcrun simctl terminate $S $ID 2>/dev/null; xcrun simctl uninstall $S $ID 2>/dev/null; xcrun simctl install $S "$APP" || exit 1
 for p in camera microphone; do xcrun simctl privacy $S grant $p $ID || true; done

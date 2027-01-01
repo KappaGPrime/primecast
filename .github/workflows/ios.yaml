@@ -33,6 +33,9 @@ jobs:
       - name: Prova sul simulatore
         if: contains(github.event.head_commit.message, '[tutto]')
         run: PB_BORDI=0,72,0,72 bash ios/strumenti/giro.sh "$RUNNER_TEMP/uscita/PrimeBroadcaster.app" "$RUNNER_TEMP/foto"
+      - name: iPhone piccolo
+        if: contains(github.event.head_commit.message, '[tutto]')
+        run: SIM=piccolo TELEFONO="iPhone SE (3rd generation)" bash ios/strumenti/giro.sh "$RUNNER_TEMP/uscita/PrimeBroadcaster.app" "$RUNNER_TEMP/foto/piccolo" vere || true
       - name: Versione per iPhone vero (non firmata)
         if: contains(github.event.head_commit.message, '[tel]')
         run: |
