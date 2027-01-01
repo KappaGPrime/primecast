@@ -1,0 +1,127 @@
+{
+  "formatVersion": "1.1",
+  "component": {
+    "url": "../../skiko/0.9.47/skiko-0.9.47.module",
+    "group": "org.jetbrains.skiko",
+    "module": "skiko",
+    "version": "0.9.47",
+    "attributes": {
+      "org.gradle.status": "release"
+    }
+  },
+  "createdBy": {
+    "gradle": {
+      "version": "8.14.3"
+    }
+  },
+  "variants": [
+    {
+      "name": "iosArm64ApiElements-published",
+      "attributes": {
+        "artifactType": "org.jetbrains.kotlin.klib",
+        "org.gradle.category": "library",
+        "org.gradle.jvm.environment": "non-jvm",
+        "org.gradle.usage": "kotlin-api",
+        "org.jetbrains.kotlin.native.target": "ios_arm64",
+        "org.jetbrains.kotlin.platform.type": "native"
+      },
+      "dependencies": [
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.0.10"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlinx",
+          "module": "kotlinx-coroutines-core",
+          "version": {
+            "requires": "1.8.0"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "skiko.klib",
+          "url": "skiko-iosarm64-0.9.47.klib",
+          "size": 44130776,
+          "sha512": "857d4a013e08fcf9f920c79db861a89bb9f5435bc861a6581f760b27458ef692e80cdd34555c9f926514f64b4e8dcb14f6329b1cfb606477f65f2a3c42a1ada4",
+          "sha256": "f0385861cb370616e5588b80012aa390f5979be23e41c0b0aaf3af7caaa5fb4c",
+          "sha1": "cf28bce24c69c9c84193c39e28adf01902edeb98",
+          "md5": "70778050d8f0313cb4dd11c097867277"
+        },
+        {
+          "name": "skiko-cinterop-uikit.klib",
+          "url": "skiko-iosarm64-0.9.47-cinterop-uikit.klib",
+          "size": 3848,
+          "sha512": "d83cfe634683eb9b9189c26af34fc293296a32d0fe905edad74f7c9756e1cf04122008bff3493d38db5e777b504c9f5da5b746a7de8ef94755c4f3d5fc09a4f9",
+          "sha256": "11ba43b5673e4d213c6c8fa882573b386cc2839e922808d68ae6bc7a0aa4c489",
+          "sha1": "6804586f2f941780267c8d23297655c225796782",
+          "md5": "f5760cf0d81e9f31ad4c19cfc297bac7"
+        }
+      ]
+    },
+    {
+      "name": "iosArm64SourcesElements-published",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "sources",
+        "org.gradle.jvm.environment": "non-jvm",
+        "org.gradle.usage": "kotlin-runtime",
+        "org.jetbrains.kotlin.native.target": "ios_arm64",
+        "org.jetbrains.kotlin.platform.type": "native"
+      },
+      "files": [
+        {
+          "name": "skiko-iosarm64-0.9.47-sources.jar",
+          "url": "skiko-iosarm64-0.9.47-sources.jar",
+          "size": 263304,
+          "sha512": "7befef7128b9b89428f4f6979bc349cd0c2bf0f52431d384b908c33f4926f0b19e827324b821a47a86f3df23f723cda57b08be5017b76a31b2275401006cab74",
+          "sha256": "333873a23cea24c010ec145b984b550b30db9365ae2710b62d0978a4d804342f",
+          "sha1": "e16f22120e9a5d83c278ffc3c2a5ac345a49bcc1",
+          "md5": "91ab992e96cc17b0aa6611ff00f28e4e"
+        }
+      ]
+    },
+    {
+      "name": "iosArm64MetadataElements-published",
+      "attributes": {
+        "artifactType": "org.jetbrains.kotlin.klib",
+        "org.gradle.category": "library",
+        "org.gradle.jvm.environment": "non-jvm",
+        "org.gradle.usage": "kotlin-metadata",
+        "org.jetbrains.kotlin.native.target": "ios_arm64",
+        "org.jetbrains.kotlin.platform.type": "native"
+      },
+      "dependencies": [
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.0.10"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlinx",
+          "module": "kotlinx-coroutines-core",
+          "version": {
+            "requires": "1.8.0"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "skiko-iosarm64-0.9.47-metadata.jar",
+          "url": "skiko-iosarm64-0.9.47-metadata.jar",
+          "size": 33513,
+          "sha512": "c74059814c661b9557dd6f072e3bcb32127e5a0a352984adab97f18cbf0490c191d676878b48a8d759bcca93644928fa1fbc9e7d1b9d31103b5bba6afa0edc7b",
+          "sha256": "0862c8fd2b5cf861ebe792715f9591fcff096e157c4190a8a20bb7cfcdc3df6d",
+          "sha1": "4a048ee08a052a6e45ee2ad604b350355e53143f",
+          "md5": "3146275c88cd561e573b547354b149fd"
+        }
+      ]
+    }
+  ]
+}
