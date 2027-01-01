@@ -108,7 +108,7 @@ fragment float4 f(V i [[stage_in]], texture2d<float> t [[texture(0)]], constant 
         private fun ritmo(x: VTCompressionSessionRef) { metti(x, kVTCompressionPropertyKey_AverageBitRate, NSNumber(int = bit)); metti(x, kVTCompressionPropertyKey_DataRateLimits, listOf(NSNumber(double = bit / 8.0 * (if (costante) 1.15 else 1.5)), NSNumber(double = 1.0))) }
         private fun crea() { if (finito) return; butta(); val r = me ?: StableRef.create(this).also { me = it }
             memScoped { val p = alloc<VTCompressionSessionRefVar>()
-                val e = diz(c(kCVPixelBufferPixelFormatTypeKey) to NSNumber(unsignedInt = kCVPixelFormatType_32BGRA), c(kCVPixelBufferMetalCompatibilityKey) to true, c(kCVPixelBufferIOSurfacePropertiesKey) to emptyMap<Any?, Any?>()) { a ->
+                val e = diz(c(kCVPixelBufferPixelFormatTypeKey) to NSNumber(unsignedInt = kCVPixelFormatType_32BGRA), c(kCVPixelBufferMetalCompatibilityKey) to NSNumber(bool = true), c(kCVPixelBufferIOSurfacePropertiesKey) to emptyMap<Any?, Any?>()) { a ->
                     VTCompressionSessionCreate(null, w, h, kCMVideoCodecType_H264, null, a, null, staticCFunction { rif, _, st, _, sb -> if (st == 0 && sb != null) rif!!.asStableRef<Video>().get().uscito(sb) }, r.asCPointer(), p.ptr) }
                 if (e != 0) { sistema.registro("E", "video", "codificatore: $e"); return }; val x = p.value!!; s = x
                 metti(x, kVTCompressionPropertyKey_RealTime, true); metti(x, kVTCompressionPropertyKey_AllowFrameReordering, false); VTSessionSetProperty(x, kVTCompressionPropertyKey_ProfileLevel, kVTProfileLevel_H264_High_AutoLevel); metti(x, kVTCompressionPropertyKey_ExpectedFrameRate, NSNumber(int = fps))
@@ -124,7 +124,7 @@ fragment float4 f(V i [[stage_in]], texture2d<float> t [[texture(0)]], constant 
         override fun fine(ns: Long) = autoreleasepool { fuori?.let { fuori = null; SchermoIos.lista(it); return@autoreleasepool }; val b = pb ?: return@autoreleasepool; pb = null; finisci({ ok -> if (ok) codifica(b, ns); CVPixelBufferRelease(b) }) }
         private fun codifica(b: CVPixelBufferRef, ns: Long): Unit = l.con { val x = s ?: return@con; if (finito) return@con
             val k = chiave; if (k) chiave = false; val ini = System.nanoTime(); conti[4]++; conti[3] += (ini - ns) / 1000
-            val t = CMTimeMake(ns, 1_000_000_000); val e = if (k) diz(c(kVTEncodeFrameOptionKey_ForceKeyFrame) to true) { o -> VTCompressionSessionEncodeFrame(x, b, t, kCMTimeInvalid.readValue(), o, null, null) } else VTCompressionSessionEncodeFrame(x, b, t, kCMTimeInvalid.readValue(), null, null, null)
+            val t = CMTimeMake(ns, 1_000_000_000); val e = if (k) diz(c(kVTEncodeFrameOptionKey_ForceKeyFrame) to NSNumber(bool = true)) { o -> VTCompressionSessionEncodeFrame(x, b, t, kCMTimeInvalid.readValue(), o, null, null) } else VTCompressionSessionEncodeFrame(x, b, t, kCMTimeInvalid.readValue(), null, null, null)
             val ora = System.nanoTime(); conti[5] += (ora - ini) / 1000; if (e == 0 && ora - ultima > 200_000_000) VTCompressionSessionCompleteFrames(x, kCMTimeInvalid.readValue()); ultima = ora // poche immagini al secondo: escono subito
             if (e != 0) { sistema.registro("W", "video", "immagine non codificata: $e"); crea() } }
         private var ultima = 0L
@@ -163,7 +163,7 @@ fragment float4 f(V i [[stage_in]], texture2d<float> t [[texture(0)]], constant 
             memScoped { val e = alloc<ObjCObjectVar<NSError?>>()
                 val i = AVCaptureDeviceInput.deviceInputWithDevice(x, e.ptr) ?: throw IllegalStateException(e.value?.localizedDescription ?: "fotocamera")
                 s.beginConfiguration(); s.automaticallyConfiguresApplicationAudioSession = false; if (s.canSetSessionPreset(AVCaptureSessionPresetInputPriority)) s.sessionPreset = AVCaptureSessionPresetInputPriority
-                if (s.canAddInput(i)) s.addInput(i); val o = AVCaptureVideoDataOutput(); o.videoSettings = mapOf<Any?, Any?>(c(kCVPixelBufferPixelFormatTypeKey) to NSNumber(unsignedInt = kCVPixelFormatType_32BGRA), c(kCVPixelBufferMetalCompatibilityKey) to true); o.alwaysDiscardsLateVideoFrames = true; o.setSampleBufferDelegate(orecchio, fila); if (s.canAddOutput(o)) s.addOutput(o)
+                if (s.canAddInput(i)) s.addInput(i); val o = AVCaptureVideoDataOutput(); o.videoSettings = mapOf<Any?, Any?>(c(kCVPixelBufferPixelFormatTypeKey) to NSNumber(unsignedInt = kCVPixelFormatType_32BGRA), c(kCVPixelBufferMetalCompatibilityKey) to NSNumber(bool = true)); o.alwaysDiscardsLateVideoFrames = true; o.setSampleBufferDelegate(orecchio, fila); if (s.canAddOutput(o)) s.addOutput(o)
                 o.connectionWithMediaType(AVMediaTypeVideo)?.let { k -> if (k.supportsVideoOrientation) k.videoOrientation = AVCaptureVideoOrientationPortrait; if (k.supportsVideoMirroring) { k.automaticallyAdjustsVideoMirroring = false; k.videoMirrored = davanti } }
                 s.commitConfiguration()
                 if (x.lockForConfiguration(e.ptr)) { x.activeFormat = g.f; val t = CMTimeMake(1, minOf(fps, g.max.toInt())); x.activeVideoMinFrameDuration = t; x.activeVideoMaxFrameDuration = t; x.unlockForConfiguration() } }
