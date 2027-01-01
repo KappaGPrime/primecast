@@ -26,3 +26,6 @@ sost('WebOverlay.kt', ('w.addJavascriptInterface(object {', '''w.addJavascriptIn
                 override val nomi = listOf("timer", "info", "bounds")
                 override fun chiama(n: String, a: List<Any?>): String? { fun d(i: Int) = (a.getOrNull(i) as? Number)?.toFloat() ?: 0f
                     return when (n) { "timer" -> timer(); "info" -> info(); else -> { bounds(d(0), d(1), d(2), d(3)); null } } }'''))
+
+sost('CassaPage.kt', ('Nessuna voce trovata: installa «Servizi di sintesi vocale di Google» dal Play Store.', 'Nessuna voce trovata: scaricala da Impostazioni, Accessibilità, Contenuto letto ad alta voce.'))
+sost('LiveService.kt', ('Android non ha permesso', "L'iPhone non ha permesso")); sost('StreamService.kt', ('Android non ha permesso', "L'iPhone non ha permesso"))

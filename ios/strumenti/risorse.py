@@ -29,6 +29,22 @@ for d in sorted(os.listdir(res)):
             for n in re.findall(r'@\+id/(\w+)', open(p, encoding='utf8').read()): add('id', n)
 add('mipmap', 'ic_launcher')
 if os.path.isdir(os.path.join(main, 'assets')): shutil.copytree(os.path.join(main, 'assets'), os.path.join(dst, 'assets'))
+# frasi che valgono solo su Android, riscritte per iPhone (e la traduzione inglese)
+FRASI = {
+    'Quando Android lo chiede scegli «Una singola app»: notifiche e messaggi non finiscono in live.': ('Su iPhone per ora si manda la fotocamera o il microfono: lo schermo e i giochi non ancora.', 'On iPhone you can send the camera or the microphone for now: not the screen or games yet.'),
+    'Quando Android lo chiede scegli «Una singola app».': ('Su iPhone lo schermo e i giochi non si possono ancora mandare.', 'On iPhone the screen and games cannot be sent yet.'),
+}
+for d in os.listdir(os.path.join(dst, 'res')):
+    if not d.startswith('layout'): continue
+    for f in os.listdir(os.path.join(dst, 'res', d)):
+        q = os.path.join(dst, 'res', d, f); t = open(q, encoding='utf8').read(); n = t
+        for a, (b, _) in FRASI.items(): n = n.replace(a, b)
+        if n != t: open(q, 'w', encoding='utf8').write(n)
+q = os.path.join(dst, 'assets/i18n/en.json'); en = json.load(open(q, encoding='utf8')); en.update({b: c for b, c in FRASI.values()})
+en.update({'Lo schermo dell’iPhone non si può ancora mandare: usa la fotocamera.': 'The iPhone screen cannot be sent yet: use the camera.', 'Nessuna voce trovata: scaricala da Impostazioni, Accessibilità, Contenuto letto ad alta voce.': 'No voice found: download one from Settings, Accessibility, Spoken Content.'})
+for k in list(en):
+    if k.startswith('Android non ha permesso'): en[k.replace('Android', "L'iPhone", 1)] = en[k].replace('Android', 'iPhone', 1)
+json.dump(en, open(q, 'w', encoding='utf8'), ensure_ascii=False, indent=0)
 types = sorted(R)
 L = ['// Generato da ios/strumenti/risorse.py: non modificare a mano', 'package com.kappagprime.primebroadcaster', '', 'object R {']
 table = []

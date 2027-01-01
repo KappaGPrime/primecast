@@ -27,7 +27,9 @@ jobs:
           ffmpeg -v warning -y -listen 1 -i rtmp://127.0.0.1:1935/live/prova -c copy "$M/rtmp.flv" > "$M/ffmpeg.txt" 2>&1 &
           srt-live-transmit "srt://127.0.0.1:9710?mode=listener&passphrase=primebroadcaster1" file://con > "$RUNNER_TEMP/srt.ts" 2> "$M/srt.txt" &
           bash ios/strumenti/giro.sh "$RUNNER_TEMP/uscita/PrimeBroadcaster.app" "$M" motore; sleep 3
-          cat "$M/motore.txt"; ls -la "$M" "$RUNNER_TEMP/srt.ts"; ffprobe -v error -count_frames -show_entries stream=codec_name,profile,width,height,nb_read_frames,sample_rate -of compact "$M/rtmp.flv" | tee "$M/rtmp.txt"; ffmpeg -v error -y -ss 4 -i "$M/rtmp.flv" -frames:v 1 "$M/fotogramma.png"
+          cat "$M/motore.txt" || true; ls -la "$M" "$RUNNER_TEMP/srt.ts"; ffprobe -v error -count_frames -show_entries stream=codec_name,profile,width,height,nb_read_frames,sample_rate -of compact "$M/rtmp.flv" | tee "$M/rtmp.txt"; ffmpeg -v error -y -ss 4 -i "$M/rtmp.flv" -frames:v 1 "$M/fotogramma.png" || true
+      - name: Schermate coi bordi veri
+        run: bash ios/strumenti/giro.sh "$RUNNER_TEMP/uscita/PrimeBroadcaster.app" "$RUNNER_TEMP/foto/vere" 1
       - name: Salva le foto
         if: always()
         run: |

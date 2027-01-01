@@ -6,6 +6,7 @@ S=$(xcrun simctl list devices | grep "pb (" | head -1 | grep -oE "[0-9A-F-]{36}"
 xcrun simctl status_bar $S override --time 9:41 --batteryState charged --batteryLevel 100 || true
 xcrun simctl terminate $S $ID 2>/dev/null; xcrun simctl install $S "$APP" || exit 1
 for p in camera microphone; do xcrun simctl privacy $S grant $p $ID || true; done
+rm -rf "$(xcrun simctl get_app_container $S $ID data)/Library/Application Support/prove"
 P=$(SIMCTL_CHILD_PB_GIRO=$G SIMCTL_CHILD_PB_BORDI=${PB_BORDI:-} xcrun simctl launch --wait-for-debugger --stdout="$O/stdout.txt" --stderr="$O/stderr.txt" $S $ID -AppleLanguages "(it)" -AppleLocale it_IT | awk '{print $2}')
 # col debugger attaccato: se l'app si chiude si vede subito dove
 xcrun lldb -p $P --batch -o "process handle SIGPIPE SIGUSR1 SIGUSR2 -n false -p true -s false" -o "c" -k "bt 60" -k "thread list" -k "quit" > "$O/lldb.txt" 2>&1 &
