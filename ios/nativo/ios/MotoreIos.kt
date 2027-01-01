@@ -86,20 +86,21 @@ fragment float4 f(V i [[stage_in]], texture2d<float> t [[texture(0)]], constant 
         private var s: VTCompressionSessionRef? = null; private val l = Monitor(); private var chiave = true; private var finito = false; private var me: StableRef<Video>? = null; private var ultimaTesta: ByteArray? = null
         private var pb: CVPixelBufferRef? = null
         val numero = conta.addAndGet(1); @kotlin.concurrent.Volatile var soloSchermo = false; private val lu = Monitor(); private var ultUs = 0L; private var aspettaChiave = false
-        private var ultimaImm: CVPixelBufferRef? = null; private val ferme = ArrayList<ByteArray>(); private var contaFerme = 0; private var ultFerma = 0L
+        @kotlin.concurrent.Volatile private var contaChiavi = 0; private val ferme = ArrayList<ByteArray>(); private var contaFerme = 0; private var ultFerma = 0L
         private val remoto get() = SchermoIos.remoto === this
         // tutte le immagini escono da qui, in ordine di tempo: da questo codificatore, da PbSchermo o quella ferma
         private fun esce(a: ByteArray, us: Long, k: Boolean, t: ByteArray?): Unit = lu.con { if (finito) return; if (us <= ultUs || (aspettaChiave && !k)) return; aspettaChiave = false; ultUs = us; if (k && t != null) { ultimaTesta = t; testa(t) }; pezzo(a, us, k) }
         private var testaFuori: ByteArray? = null
         fun daFuori(t: ByteArray) { testaFuori = t }
         fun daFuori(a: ByteArray, ns: Long, k: Boolean) { esce(a, ns / 1000, k, testaFuori) }
-        fun preparaFerma() { if (soloSchermo) return; l.con { val x = s ?: return; val b = ultimaImm ?: return; ferme.clear(); for (i in 0 until 2) { val t = CMTimeMake(System.nanoTime(), 1_000_000_000); diz(c(kVTEncodeFrameOptionKey_ForceKeyFrame) to true) { o -> VTCompressionSessionEncodeFrame(x, b, t, kCMTimeInvalid.readValue(), o, null, null) }; VTCompressionSessionCompleteFrames(x, kCMTimeInvalid.readValue()) } } }
+        // appena prima di andare dietro: due immagini chiave fresche (la fotocamera in quel momento va ancora)
+        fun preparaFerma() { if (soloSchermo || finito || s == null) return; for (i in 0 until 2) { val n = contaChiavi; chiave = true; var k = 0; while (contaChiavi == n && k++ < 25) Thread.sleep(10) } }
         // due immagini chiave uguali, alternate: per chi guarda è un'immagine ferma, ma la live non si interrompe
         fun ferma1() { if (soloSchermo || finito || SchermoIos.acceso) return; val ora = System.nanoTime(); if (ora - ultFerma < 950_000_000) return; val a = lu.con { if (ferme.size < 2) null else ferme[contaFerme++ % 2] } ?: return; ultFerma = ora; esce(a.copyOf(), ora / 1000, true, ultimaTesta) }
         private fun chiudiFuori() { if (remoto) { SchermoIos.lascia(this); lu.con { aspettaChiave = true }; chiave = true } }
         val cod = object : CodVideo { override val ingresso: Any get() = this@Video; override fun avvia() { l.con { crea() }; lv.con { video.add(this@Video) } }; override fun chiave() { chiave = true; SchermoIos.chiave(this@Video) }
             override fun bitrate(b: Int) { l.con { bit = b; s?.let { ritmo(it) } }; SchermoIos.bitrate(this@Video) }
-            override fun ferma() { lv.con { video.remove(this@Video) }; SchermoIos.lascia(this@Video); l.con { finito = true; butta(); ultimaImm?.let { CVPixelBufferRelease(it) }; ultimaImm = null } } }
+            override fun ferma() { lv.con { video.remove(this@Video) }; SchermoIos.lascia(this@Video); l.con { finito = true; butta() } } }
         private fun butta() { s?.let { VTCompressionSessionInvalidate(it); CFRelease(it) }; s = null }
         private fun metti(x: VTCompressionSessionRef, k: CFStringRef?, v: Any) { val q = CFBridgingRetain(v); VTSessionSetProperty(x, k, q); CFRelease(q) }
         private fun ritmo(x: VTCompressionSessionRef) { metti(x, kVTCompressionPropertyKey_AverageBitRate, NSNumber(int = bit)); metti(x, kVTCompressionPropertyKey_DataRateLimits, listOf(NSNumber(double = bit / 8.0 * (if (costante) 1.15 else 1.5)), NSNumber(double = 1.0))) }
@@ -119,7 +120,7 @@ fragment float4 f(V i [[stage_in]], texture2d<float> t [[texture(0)]], constant 
             val t = daPixel(b); if (t == null) { CVPixelBufferRelease(b); return@autoreleasepool false }
             pb = b; comincia(t.t, this.w, this.h); usate.add(t); true }
         override fun fine(ns: Long) = autoreleasepool { fuori?.let { fuori = null; SchermoIos.lista(it); return@autoreleasepool }; val b = pb ?: return@autoreleasepool; pb = null; finisci({ ok -> if (ok) codifica(b, ns); CVPixelBufferRelease(b) }) }
-        private fun codifica(b: CVPixelBufferRef, ns: Long): Unit = l.con { val x = s ?: return@con; if (finito) return@con; ultimaImm?.let { CVPixelBufferRelease(it) }; ultimaImm = CVPixelBufferRetain(b)
+        private fun codifica(b: CVPixelBufferRef, ns: Long): Unit = l.con { val x = s ?: return@con; if (finito) return@con
             val k = chiave; if (k) chiave = false
             val t = CMTimeMake(ns, 1_000_000_000); val e = if (k) diz(c(kVTEncodeFrameOptionKey_ForceKeyFrame) to true) { o -> VTCompressionSessionEncodeFrame(x, b, t, kCMTimeInvalid.readValue(), o, null, null) } else VTCompressionSessionEncodeFrame(x, b, t, kCMTimeInvalid.readValue(), null, null, null)
             val ora = System.nanoTime(); if (e == 0 && ora - ultima > 200_000_000) VTCompressionSessionCompleteFrames(x, kCMTimeInvalid.readValue()); ultima = ora // poche immagini al secondo: escono subito
@@ -136,7 +137,7 @@ fragment float4 f(V i [[stage_in]], texture2d<float> t [[texture(0)]], constant 
             val bb = CMSampleBufferGetDataBuffer(sb) ?: return; val tot = CMBlockBufferGetDataLength(bb).toInt(); val a = ByteArray(tot); a.usePinned { CMBlockBufferCopyDataBytes(bb, 0u, tot.convert(), it.addressOf(0)) }
             var i = 0; while (i + 4 <= tot) { val n = ((a[i].toInt() and 255) shl 24) or ((a[i + 1].toInt() and 255) shl 16) or ((a[i + 2].toInt() and 255) shl 8) or (a[i + 3].toInt() and 255); a[i] = 0; a[i + 1] = 0; a[i + 2] = 0; a[i + 3] = 1; i += 4 + n; if (n < 0) return }
             val us = CMSampleBufferGetPresentationTimeStamp(sb).useContents { if (timescale == 1_000_000_000) value / 1000 else value * 1_000_000 / timescale }
-            if (key) lu.con { if (ferme.size >= 2) ferme.removeAt(0); ferme.add(a.copyOf()) }; esce(a, us, key, mia) }
+            if (key) lu.con { if (ferme.size >= 2) ferme.removeAt(0); ferme.add(a.copyOf()); contaChiavi++ }; esce(a, us, key, mia) }
         override fun chiudi() {}
         companion object { private val inizio = byteArrayOf(0, 0, 0, 1); private val conta = kotlin.concurrent.AtomicInt(0) }
     }

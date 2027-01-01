@@ -35,6 +35,9 @@ sost('PbApp.kt', ('"crash_android"', '"crash_ios"'), ('fun sendPending(c: Contex
 # iOS non ha «una singola app»: si avvia la trasmissione di tutto lo schermo
 sost('LiveController.kt', ("Android chiede questo permesso a ogni diretta (è una regola del telefono, non si può dare una volta per sempre): serve solo per far sentire in diretta i suoni degli overlay, come gli avvisi. Lo schermo non viene registrato.", "L'iPhone chiede di avviare la trasmissione a ogni diretta (è una regola del telefono, non si può dare una volta per sempre): serve solo per far sentire in diretta i suoni degli overlay, come gli avvisi. Lo schermo non va in onda."))
 
+# iPhone piccoli in orizzontale: più posto per il nome nei tasti delle scene
+sost('RegiaController.kt', ('            lp.width = 0\n            lp.height = dp(when (size)', '            activity.resources.displayMetrics.let { if (it.widthPixels > it.heightPixels && it.heightPixels < 380 * it.density) b.setPadding(dp(5), b.paddingTop, dp(5), b.paddingBottom) }\n            lp.width = 0\n            lp.height = dp(when (size)'))
+
 # agganci per le prove automatiche sul simulatore (fuori dalle prove non fanno niente)
 sost('Live.kt', ('    private fun startEncoders() {', '    fun provaVerso(u: String) { if (!pb.ios.Prove.attive || phase != Phase.PREVIEW) return; phase = Phase.STARTING; error = null; userStopped = false; bytesSent = 0L; url = u; viaVps = false; notifyChanged(); startEncoders() }\n    private fun startEncoders() {'))
 sost('StreamServer.kt', ('    fun start() {\n        var lastError', '    fun start() {\n        if (pb.ios.Prove.attive) pb.ios.Autoprova.chiave = passphrase\n        var lastError'))

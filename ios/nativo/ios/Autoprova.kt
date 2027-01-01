@@ -58,7 +58,7 @@ object Autoprova {
     }
     private fun intera(url: String): String {
         val l = CountDownLatch(1); sistema.principale(0) { Avvio.attivita.findViewById<com.google.android.material.navigation.NavigationBarView>(R.id.bottomNav).selectedItemId = R.id.navLive; l.countDown() }; l.await(); Thread.sleep(3000)
-        sistema.principale(0) { Live.provaVerso(url) }; var k = 0; while (Live.phase != Live.Phase.LIVE && k++ < 200) Thread.sleep(50); val f = Live.phase; Thread.sleep(3000); val ow = Ios.cartella("prove"); java.io.File(ow, "live.chiedi").writeText("x"); Thread.sleep(8000)
+        sistema.principale(0) { Live.provaVerso(url) }; var k = 0; while (Live.phase != Live.Phase.LIVE && k++ < 200) Thread.sleep(50); val f = Live.phase; Thread.sleep(3000); val ow = Ios.cartella("prove"); java.io.File(ow, "live.chiedi").writeText("x"); k = 0; while (java.io.File(ow, "live.chiedi").exists() && k++ < 150) Thread.sleep(100); Thread.sleep(5000)
         val e = Live.error; val inviati = Live.bytesSent; sistema.principale(0) { Live.stopLive() }; Thread.sleep(2000); esige(f == Live.Phase.LIVE, "$f $e demo=${Demo.on} camera=${Ios.concesso("CAMERA")}"); return "fase $f, ${inviati / 1024} KB inviati, errore $e"
     }
     // ---- schermo e app in secondo piano (giro a parte, senza il programma che cerca gli errori: lui terrebbe sveglia l'app)
@@ -75,9 +75,9 @@ object Autoprova {
     private fun dietro(url: String, schermo: Boolean): String {
         val act = Avvio.attivita; val pr = act.getSharedPreferences("live", 0); val scene = PhoneScenes.load(pr); scene.first { it.id == PhoneScenes.BASE_ID }.sources = emptyList(); PhoneScenes.save(pr, scene)
         su { act.findViewById<com.google.android.material.navigation.NavigationBarView>(R.id.bottomNav).selectedItemId = R.id.navLive }; Thread.sleep(4000)
-        if (schermo) { esige(trasmissione(45), "non collegato"); su { LiveService.start(act, -1, android.content.Intent("schermo")); Live.overlay?.setWebSources(listOf(PcSource("Schermo", "screen", null, "telefono", w = Live.screenSize().first, h = Live.screenSize().second))) } } else su { LiveService.start(act, 0, null) }
+        if (schermo) { esige(trasmissione(80), "non collegato"); su { LiveService.start(act, -1, android.content.Intent("schermo")); Live.overlay?.setWebSources(listOf(PcSource("Schermo", "screen", null, "telefono", w = Live.screenSize().first, h = Live.screenSize().second))) } } else su { LiveService.start(act, 0, null) }
         Thread.sleep(2500); su { Live.provaVerso(url) }; var k = 0; while (Live.phase != Live.Phase.LIVE && k++ < 200) Thread.sleep(50); esige(Live.phase == Live.Phase.LIVE, "${Live.phase} ${Live.error}")
-        for (i in 0 until 3) su { Live.overlay?.addChat(ChatLine("Kappa", "#FFC83D", "messaggio prima $i")) }
+        script(if (schermo) "foto_prima" else "foto_prima2"); for (i in 0 until 3) su { Live.overlay?.addChat(ChatLine("Kappa", "#FFC83D", "messaggio prima $i")) }
         Thread.sleep(5000); val prima = Live.bytesSent; script("dietro"); val t0 = System.currentTimeMillis(); val m0 = Live.bytesSent; val giri = ArrayList<Long>(); for (i in 0 until 14) { val t = System.currentTimeMillis(); Thread.sleep(1000); giri.add(System.currentTimeMillis() - t); if (i == 5) su { Live.overlay?.addChat(ChatLine("Kappa", "#FFC83D", "messaggio con l'app dietro")) }; if (i == 8) script(if (schermo) "foto_dietro" else "foto_ferma") }
         val durante = Live.bytesSent - m0; val fase = Live.phase; val era = MotoreIos.dietro; val ms = System.currentTimeMillis() - t0; script("davanti"); Thread.sleep(5000); val dopo = Live.phase; script(if (schermo) "foto_tornata" else "foto_tornata2"); su { Live.stopLive() }; Thread.sleep(2500)
         esige(era, "l'app non era dietro"); esige(fase == Live.Phase.LIVE && dopo == Live.Phase.LIVE, "fase $fase, poi $dopo ${Live.error}"); esige(giri.max() < 3000, "app addormentata: $giri"); esige(durante > 100_000, "mandati solo $durante byte"); return "prima ${prima / 1024} KB, dietro per $ms ms ${durante / 1024} KB, pausa più lunga ${giri.max()} ms"

@@ -36,7 +36,7 @@ jobs:
           PROVA="$RUNNER_TEMP/uscita/prova-schermo" bash ios/strumenti/giro.sh "$RUNNER_TEMP/uscita/PrimeBroadcaster.app" "$M" sfondo; sleep 3
           cat "$M/sfondo.txt" "$M/prova-schermo.txt" || true; cd "$M"
           for f in gioco ferma; do ffprobe -v error -count_frames -show_entries stream=codec_name,width,height,nb_read_frames,duration -show_entries format=duration -of compact $f.flv | tee $f.txt; ffmpeg -v error -y -i $f.flv -vf "fps=1/2,scale=-2:480,tile=12x2" -frames:v 1 $f.png || true; ffmpeg -v info -i $f.flv -af volumedetect -vn -f null - 2>&1 | grep max_volume || true; done
-          ffprobe -v error -count_frames -show_entries stream=codec_name,width,height,nb_read_frames -of compact pc.h264 | tee pc.txt; ffmpeg -v error -y -i pc.h264 -vf "fps=1,scale=640:640:force_original_aspect_ratio=decrease,pad=640:640,tile=8x2" -frames:v 1 pc.png || true; ls -la
+          ffprobe -v error -count_frames -show_entries stream=codec_name,width,height,nb_read_frames -of compact pc.h264 | tee pc.txt; ffmpeg -v error -y -i pc.h264 -vf "fps=1,scale=400:400:force_original_aspect_ratio=decrease,pad=400:400" pc_%02d.jpg || true; ls -la
       - name: Schermate coi bordi veri
         run: bash ios/strumenti/giro.sh "$RUNNER_TEMP/uscita/PrimeBroadcaster.app" "$RUNNER_TEMP/foto/vere" vere
       - name: Prova sul simulatore

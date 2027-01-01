@@ -36,12 +36,12 @@ fun main(a: Array<String>) {
     val solo = a.drop(5)
     fun vuoi(s: String) = solo.isEmpty() || solo.any { s.startsWith(it) }
     foto("benvenuto"); tocca("welcomeDemo", 3500); foto("home"); if (solo.firstOrNull() == "x") { finestra("homeAccount", "home_account") }
-    if (solo.firstOrNull() == "gira") { tocca("navRegia", 2000); P.larghezza = 2556; P.altezza = 1179; P.bordi = (System.getenv("BO") ?: "136,72,0,72").split(",").map { it.toInt() }.toIntArray(); Avvio.rifai(); P.aspetta(3000); tocca("navLive", 3000); foto("orizz_diretta"); tocca("navHome", 2000); foto("orizz_home"); tocca("navSend", 2000); foto("orizz_invia"); tocca("navRegia", 2500); foto("orizz_regia"); P.larghezza = 1179; P.altezza = 2556; P.bordi = b; Avvio.rifai(); P.aspetta(3000); foto("gira_dritta") }
+    if (solo.firstOrNull() == "gira") { tocca("navRegia", 2000); val lw = P.larghezza; val lh = P.altezza; P.larghezza = lh; P.altezza = lw; P.bordi = (System.getenv("BO") ?: "136,72,0,72").split(",").map { it.toInt() }.toIntArray(); Avvio.rifai(); P.aspetta(3000); tocca("navLive", 3000); foto("orizz_diretta"); tocca("navHome", 2000); foto("orizz_home"); tocca("navSend", 2000); foto("orizz_invia"); tocca("navRegia", 2500); foto("orizz_regia"); P.larghezza = lw; P.altezza = lh; P.bordi = b; Avvio.rifai(); P.aspetta(3000); foto("gira_dritta") }
     if (vuoi("home")) { su(); foto("home2"); su(-900); finestra("homeAccount", "home_account") }
     if (vuoi("invia")) { tocca("navSend", 2000); foto("invia"); su(1200); foto("invia2"); su(-1400); su(-1400) }
     if (vuoi("regia")) { tocca("navRegia", 3000); foto("regia"); for (v in listOf("viewChat", "viewFeed", "viewPos", "viewControls", "viewBoth")) if (tocca(v, 2000)) foto("regia_$v")
         for ((x, n) in listOf("regiaChannel" to "regia_canale", "regiaTeam" to "regia_team", "regiaAlerts" to "regia_avvisi", "regiaStream" to "regia_stop", "regiaProgram" to "regia_programma", "regiaRecord" to "regia_registra")) finestra(x, n) }
-    if (vuoi("diretta")) { tocca("navLive", 4000); foto("diretta"); for ((x, n) in listOf("fsSettings" to "diretta_impostazioni", "fsTitle" to "diretta_titolo", "fsSources" to "diretta_fonti", "fsCenter" to "diretta_vai", "fsMic" to "diretta_mic")) finestra(x, n)
+    if (vuoi("diretta")) { tocca("navLive", 4000); Window.aperte.first().decorView.findViewById<View?>(com.kappagprime.primebroadcaster.R.id.fsRoot)?.let { com.kappagprime.primebroadcaster.stringiTasti(it) }; P.aspetta(300); foto("diretta"); for ((x, n) in listOf("fsSettings" to "diretta_impostazioni", "fsTitle" to "diretta_titolo", "fsSources" to "diretta_fonti", "fsCenter" to "diretta_vai", "fsMic" to "diretta_mic")) finestra(x, n)
         for ((x, n) in listOf("fsAlerts" to "diretta_avvisi", "fsExposure" to "diretta_luce")) if (tocca(x, 2000)) { foto(n); tocca(x) }
         if (tocca("fsPositions", 2500)) foto("diretta_sposta") }
     kotlin.system.exitProcess(0)

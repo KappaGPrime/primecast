@@ -95,6 +95,7 @@ class MainActivity : AppCompatActivity() {
     private var onAir = false
     private var fullScreen = false
     private var navOver = false
+    private var navVia = false // la Diretta ha tolto la barra
 
     // Nella Diretta la barra dell'app è quasi trasparente e sta sopra all'immagine (restano solo i tasti):
     // la pagina passa sotto la barra, e i tasti della Diretta si spostano per non finirci dietro.
@@ -240,6 +241,7 @@ class MainActivity : AppCompatActivity() {
         // la barra dell'app sparisce solo in diretta
         live.onFullChanged = { on, hideNav ->
             fullScreen = on
+            navVia = hideNav
             nav.visibility = if (hideNav || onAir) View.GONE else View.VISIBLE
             navOverLive(nav, on && !(hideNav || onAir))
             val ctl = androidx.core.view.WindowCompat.getInsetsController(window, window.decorView)
@@ -764,7 +766,8 @@ class MainActivity : AppCompatActivity() {
         loginButton.text = if (Auth.loggedIn) L.t("Esci") else L.t("Accedi")
         // Schermata di benvenuto col logo finché non si entra; niente barra in basso
         findViewById<View>(R.id.welcome).visibility = if (logged) View.GONE else View.VISIBLE
-        findViewById<View>(R.id.bottomNav).visibility = if (logged) View.VISIBLE else View.GONE
+        // in diretta la barra resta nascosta anche quando si rientra nell'app
+        findViewById<View>(R.id.bottomNav).visibility = if (logged && !navVia && !onAir) View.VISIBLE else View.GONE
         if (::home.isInitialized) home.render()
 
         val running = StreamState.running

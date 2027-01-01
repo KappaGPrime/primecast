@@ -11,6 +11,8 @@ fun stringiTasti(root: View) {
     val d = root.resources.displayMetrics.density; val o = IntArray(2); root.getLocationOnScreen(o); val y0 = o[1]; mic.getLocationOnScreen(o)
     val su = info.top + 142 * d; val giu = o[1] - y0 - 8 * d; val serve = 492 * d // dall'ingranaggio all'ultimo tasto della fotocamera, obiettivi compresi
     if (giu - (root.paddingTop + 164 * d) >= 460 * d) return
+    // telefoni molto bassi (iPhone SE): i tasti della fotocamera vanno in una seconda colonna, come in orizzontale, e restano grandi
+    if ((giu - su) / serve < 0.8f) { col.tag = "stretti"; for ((v, x) in listOf(col to 12f, cam to 66f)) { val p = v.layoutParams as ViewGroup.MarginLayoutParams; p.topMargin = (su - root.paddingTop).toInt(); p.marginEnd = (x * d).toInt(); v.layoutParams = p }; root.requestLayout(); return }
     val f = ((giu - su) / serve).coerceIn(0.7f, 1f); col.tag = "stretti"
     fun s(v: View, primo: Boolean) { val p = v.layoutParams; if (!primo && p.height > 0) { p.width = if (p.width > 0) (p.width * f).toInt() else p.width; p.height = (p.height * f).toInt() }
         if (!primo && p is ViewGroup.MarginLayoutParams) { p.topMargin = (p.topMargin * f).toInt(); p.bottomMargin = (p.bottomMargin * f).toInt() }
