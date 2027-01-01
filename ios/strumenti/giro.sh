@@ -8,13 +8,15 @@ xcrun simctl boot $S; xcrun simctl bootstatus $S -b | tail -1
 xcrun simctl status_bar $S override --time 9:41 --batteryState charged --batteryLevel 100 || true
 xcrun simctl install $S "$APP" || exit 1
 for p in camera microphone; do xcrun simctl privacy $S grant $p $ID || true; done
-SIMCTL_CHILD_PB_GIRO=$G SIMCTL_CHILD_PB_BORDI=${PB_BORDI:-} xcrun simctl launch --stdout="$O/stdout.txt" --stderr="$O/stderr.txt" $S $ID -AppleLanguages "(it)" -AppleLocale it_IT || true
-sleep 2; C=$(xcrun simctl get_app_container $S $ID data)/Library/Application\ Support/prove; echo "$C"
+P=$(SIMCTL_CHILD_PB_GIRO=$G SIMCTL_CHILD_PB_BORDI=${PB_BORDI:-} xcrun simctl launch --wait-for-debugger --stdout="$O/stdout.txt" --stderr="$O/stderr.txt" $S $ID -AppleLanguages "(it)" -AppleLocale it_IT | awk '{print $2}')
+# col debugger attaccato: se l'app si chiude si vede subito dove
+xcrun lldb -p $P --batch -o "process handle SIGPIPE SIGUSR1 SIGUSR2 -n false -p true -s false" -o "c" -k "bt 60" -k "thread list" -k "quit" > "$O/lldb.txt" 2>&1 &
+sleep 8; C=$(xcrun simctl get_app_container $S $ID data)/Library/Application\ Support/prove; echo "$C"
 t=0; while [ $t -lt 1500 ]; do
   for r in "$C"/*.chiedi; do [ -f "$r" ] || continue; n=$(basename "$r" .chiedi); xcrun simctl io $S screenshot --type=png "$O/$n.png" > /dev/null 2>&1; rm -f "$r"; echo "foto $n"; done
   [ -f "$C/finito" ] && break; sleep 0.2; t=$((t+1))
-  if [ $((t % 50)) = 0 ] && ! xcrun simctl spawn $S launchctl list | grep -q $ID; then echo "app chiusa da sola"; break; fi
+  if [ $((t % 50)) = 0 ] && ! kill -0 $P 2>/dev/null; then echo "app chiusa da sola"; break; fi
 done
 xcrun simctl io $S screenshot --type=png "$O/fine.png" > /dev/null 2>&1
-[ -f "$C/finito" ] || { sleep 12; xcrun simctl spawn $S log show --last 4m --style compact --predicate 'process == "PrimeBroadcaster"' 2>/dev/null | tail -400 > "$O/sistema.log"; }
+[ -f "$C/finito" ] || { sleep 2; xcrun simctl spawn $S log show --last 4m --style compact --predicate 'process == "PrimeBroadcaster"' 2>/dev/null | tail -400 > "$O/sistema.log"; }
 cp "$C"/*.txt "$C"/diario.log "$O/" 2>/dev/null; ls -t ~/Library/Logs/DiagnosticReports/*.ips 2>/dev/null | head -2 | while read f; do cp "$f" "$O/"; done; tail -40 "$O/diario.log" 2>/dev/null; tail -20 "$O/stderr.txt" 2>/dev/null; true
