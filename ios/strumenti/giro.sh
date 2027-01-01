@@ -3,13 +3,7 @@
 set -uo pipefail
 APP=$1; O=$2; G=${3:-1}; ID=com.kappagprime.primebroadcaster; mkdir -p "$O"
 xcrun simctl list devices available | grep iPhone | head -12
-S=$(xcrun simctl list devices available -j | python3 -c "
-import json,sys
-d=[x for v in json.load(sys.stdin)['devices'].values() for x in v]
-for n in ['iPhone 16','iPhone 15','iPhone 15 Pro','iPhone 14 Pro']:
-    for x in d:
-        if x['name']==n: print(x['udid']); sys.exit()
-print([x for x in d if 'iPhone' in x['name']][0]['udid'])")
+S=$(xcrun simctl create pb "${TELEFONO:-iPhone 16}")
 xcrun simctl boot $S; xcrun simctl bootstatus $S -b | tail -1
 xcrun simctl status_bar $S override --time 9:41 --batteryState charged --batteryLevel 100 || true
 xcrun simctl install $S "$APP" || exit 1

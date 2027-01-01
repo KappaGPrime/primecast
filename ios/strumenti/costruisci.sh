@@ -11,6 +11,7 @@ L=""; for k in "$DIP/$D"/*.klib; do L="$L -l $k"; done
 export JAVA_OPTS="-Xmx6g"
 time "$KN/bin/kotlinc-native" $(cat "$W/sorg.txt") -target $A -p program -e pb.ios.main -o "$W/pb-$T" -nowarn -Xallow-kotlin-package -Xmulti-platform ${OPZ:--g} -Xoverride-konan-properties=minVersion.ios=16.0 $L
 cp "$W/pb-$T.kexe" "$B/PrimeBroadcaster"; cp -R "$W/res/"* "$B/pb/"; cp "$I"/caratteri/*.ttf "$B/pb/fonts/"
-V=$(grep -oE 'versionName = "[^"]+"' "$I/../android/app/build.gradle.kts" | cut -d'"' -f2); N=$(grep -oE 'versionCode = [0-9]+' "$I/../android/app/build.gradle.kts" | grep -oE '[0-9]+')
+read V N < <(python3 -c "
+import re,sys; v=re.search(r'\"version\"\s*:\s*\"(\d+\.\d+\.\d+)\"\s*,\s*\"author\"',open(sys.argv[1]).read()).group(1); a,b,c=map(int,v.split('.')); print(v,a*10000+b*100+c)" "$I/../buildspec.json")
 sed "s/VERSIONE/$V/; s/NUMERO/$N/" "$I/Info.plist" > "$B/Info.plist"; plutil -convert binary1 "$B/Info.plist"; printf 'APPL????' > "$B/PkgInfo"
 codesign --force --sign - "$B"; du -sh "$B"
