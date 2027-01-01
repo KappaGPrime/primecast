@@ -3,7 +3,7 @@
 set -euo pipefail
 D=$RUNNER_TEMP/dip; W=$RUNNER_TEMP/w; mkdir -p "$D" "$W"; cd "$W"
 MC=https://repo1.maven.org/maven2
-SK=$(curl -sL $MC/org/jetbrains/skiko/skiko/maven-metadata.xml | grep -oE '<version>[0-9.]+</version>' | tail -1 | sed 's/<[^>]*>//g'); echo "skiko $SK" | tee "$D/versioni.txt"
+SK=$(curl -sL $MC/org/jetbrains/skiko/skiko/maven-metadata.xml | grep -oE '<version>0\.9\.[0-9.]+</version>' | tail -1 | sed 's/<[^>]*>//g'); echo "skiko $SK" | tee "$D/versioni.txt"
 curl -sL $MC/org/jetbrains/skiko/skiko-iosarm64/$SK/skiko-iosarm64-$SK.pom | tee "$D/skiko.pom"; curl -sL "$MC/org/jetbrains/skiko/skiko-iosarm64/$SK/skiko-iosarm64-$SK.module" > "$D/skiko.module"
 prendi() { # gruppo nome versione
   curl -sfL "$MC/$1/$2/$3/$2-$3.klib" -o "$4" && ls -la "$4"; }
