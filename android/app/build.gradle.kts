@@ -29,6 +29,8 @@ android {
         ndk {
             // Per ora solo i telefoni a 64 bit (Pixel compresi): APK più leggero.
             abiFilters += listOf("arm64-v8a")
+            // nomi delle funzioni native dentro il file del Play Store: i blocchi segnalati da Google si leggono
+            debugSymbolLevel = "SYMBOL_TABLE"
         }
     }
 
