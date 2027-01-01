@@ -32,7 +32,7 @@ object Prove {
     private fun trovaCampo(): IntArray? { var r: IntArray? = null; fun cerca(v: View) { if (r != null || v.visibility != View.VISIBLE) return; if (v is android.widget.EditText) { val o = IntArray(2); v.getLocationOnScreen(o); r = intArrayOf(o[0] + v.width / 2, o[1] + v.height / 2); return }; if (v is ViewGroup) for (c in v.children) cerca(c) }; cerca(Window.aperte.last().decorView); return r }
     private fun finestra(a: String, n: String) { if (tocca(a, 2200)) foto(n); chiudi() }
     private fun giro(g: String) {
-        if (g == "motore") { Thread.sleep(2500); File(out, "motore.txt").writeText(Autoprova.tutto()); return }
+        if (g == "motore") { Thread.sleep(2500); tocca("welcomeDemo", 3000); File(out, "motore.txt").writeText(Autoprova.tutto()); return }
         if (g == "vere") { // coi bordi veri dell'iPhone: tastiera, orizzontale, scrittura in diretta
             Thread.sleep(2500); foto("benvenuto"); tocca("welcomeDemo", 3500); foto("home"); tocca("navSend", 2000); foto("invia"); tocca("navRegia", 3000); foto("regia"); tocca("viewChat", 2000); foto("regia_chat")
             su { trovaCampo() }?.let { q -> dito(0, q[0], q[1]); Thread.sleep(50); dito(1, q[0], q[1]); Thread.sleep(1800) }; foto("regia_scrivi"); su { Ios.tastieraVia() }; Thread.sleep(1200)

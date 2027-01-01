@@ -4,7 +4,7 @@ set -uo pipefail
 APP=$1; O=$2; G=${3:-1}; ID=com.kappagprime.primebroadcaster; mkdir -p "$O"
 S=$(xcrun simctl list devices | grep "pb (" | head -1 | grep -oE "[0-9A-F-]{36}"); [ -n "$S" ] || { S=$(xcrun simctl create pb "${TELEFONO:-iPhone 16}"); xcrun simctl boot $S; }; xcrun simctl bootstatus $S -b | tail -1
 xcrun simctl status_bar $S override --time 9:41 --batteryState charged --batteryLevel 100 || true
-xcrun simctl terminate $S $ID 2>/dev/null; xcrun simctl install $S "$APP" || exit 1
+xcrun simctl terminate $S $ID 2>/dev/null; xcrun simctl uninstall $S $ID 2>/dev/null; xcrun simctl install $S "$APP" || exit 1
 for p in camera microphone; do xcrun simctl privacy $S grant $p $ID || true; done
 rm -rf "$(xcrun simctl get_app_container $S $ID data)/Library/Application Support/prove"
 P=$(SIMCTL_CHILD_PB_GIRO=$G SIMCTL_CHILD_PB_BORDI=${PB_BORDI:-} xcrun simctl launch --wait-for-debugger --stdout="$O/stdout.txt" --stderr="$O/stderr.txt" $S $ID -AppleLanguages "(it)" -AppleLocale it_IT | awk '{print $2}')

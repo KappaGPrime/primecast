@@ -59,7 +59,7 @@ object Autoprova {
     private fun intera(url: String): String {
         val l = CountDownLatch(1); sistema.principale(0) { Avvio.attivita.findViewById<com.google.android.material.navigation.NavigationBarView>(R.id.bottomNav).selectedItemId = R.id.navLive; l.countDown() }; l.await(); Thread.sleep(3000)
         sistema.principale(0) { Live.provaVerso(url) }; var k = 0; while (Live.phase != Live.Phase.LIVE && k++ < 200) Thread.sleep(50); val f = Live.phase; Thread.sleep(3000); val ow = Ios.cartella("prove"); java.io.File(ow, "live.chiedi").writeText("x"); Thread.sleep(8000)
-        val e = Live.error; val inviati = Live.bytesSent; sistema.principale(0) { Live.stopLive() }; Thread.sleep(2000); esige(f == Live.Phase.LIVE, "$f $e"); return "fase $f, ${inviati / 1024} KB inviati, errore $e"
+        val e = Live.error; val inviati = Live.bytesSent; sistema.principale(0) { Live.stopLive() }; Thread.sleep(2000); esige(f == Live.Phase.LIVE, "$f $e demo=${Demo.on} camera=${Ios.concesso("CAMERA")}"); return "fase $f, ${inviati / 1024} KB inviati, errore $e"
     }
     private class Catena(val w: Int, val h: Int, val testa: (ByteArray) -> Unit, val video: (ByteArray, Long, Boolean) -> Unit, val audio: (ByteArray, Long) -> Unit) {
         val cam = CameraCapture(Avvio.attivita, false, 30) { e -> Ios.registro("E", "autoprova", e) }; val enc = VideoEncoder(w, h, 30, 2_500_000, false, false, testa, video, 2f); val aac = AacEncoder(48000, 2, 128000, audio); private var viva = true

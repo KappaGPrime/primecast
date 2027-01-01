@@ -30,10 +30,12 @@ class AiutoWeb(private val w: WebView) : NSObject(), WKNavigationDelegateProtoco
     @ObjCSignatureOverride override fun webView(webView: WKWebView, didFailProvisionalNavigation: WKNavigation?, withError: NSError) { if (withError.code != NSURLErrorCancelled) w.errore(w.url ?: "", withError.localizedDescription) }
     override fun webViewWebContentProcessDidTerminate(webView: WKWebView) { webView.reload() }
 }
-fun configura(w: WebView): WKWebViewConfiguration = WKWebViewConfiguration().apply {
+fun configura(w: WebView, largaFissa: Int = 0): WKWebViewConfiguration = WKWebViewConfiguration().apply {
     allowsInlineMediaPlayback = true; mediaTypesRequiringUserActionForPlayback = if (w.settings.mediaPlaybackRequiresUserGesture) WKAudiovisualMediaTypeAll else WKAudiovisualMediaTypeNone
     // senza questa riga l'iPhone impagina largo 980 e poi rimpicciolisce: Android usa la larghezza vera
-    userContentController.addUserScript(WKUserScript("if(!document.querySelector('meta[name=viewport]')){var m=document.createElement('meta');m.name='viewport';m.content='width=device-width,initial-scale=1';(document.head||document.documentElement).appendChild(m)}", WKUserScriptInjectionTime.WKUserScriptInjectionTimeAtDocumentEnd, true))
+    // (pagine della diretta: larghe quanto l'immagine, un punto della pagina = un punto dell'immagine)
+    if (largaFissa > 0) userContentController.addUserScript(WKUserScript("(function(){var m=document.querySelector('meta[name=viewport]');if(!m){m=document.createElement('meta');m.name='viewport';(document.head||document.documentElement).appendChild(m)}m.content='width=$largaFissa,initial-scale=${1 / Ios.scala},minimum-scale=0.1'})()", WKUserScriptInjectionTime.WKUserScriptInjectionTimeAtDocumentEnd, true))
+    else userContentController.addUserScript(WKUserScript("if(!document.querySelector('meta[name=viewport]')){var m=document.createElement('meta');m.name='viewport';m.content='width=device-width,initial-scale=1';(document.head||document.documentElement).appendChild(m)}", WKUserScriptInjectionTime.WKUserScriptInjectionTimeAtDocumentEnd, true))
     for ((n, o) in w.interfacce) if (o is OggettoJs) userContentController.addUserScript(WKUserScript("window.$n={" + o.nomi.joinToString(",") { "$it:function(){return prompt('pb:$n.$it',JSON.stringify([].slice.call(arguments)))}" } + "};", WKUserScriptInjectionTime.WKUserScriptInjectionTimeAtDocumentStart, false))
 }
 class WebIos(f: FinestraIos, private val w: WebView) : NativaIos(f, w, true) {

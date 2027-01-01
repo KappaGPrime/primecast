@@ -99,10 +99,12 @@ fragment float4 f(V i [[stage_in]], texture2d<float> t [[texture(0)]], constant 
             val t = daPixel(b); if (t == null) { CVPixelBufferRelease(b); return@autoreleasepool false }
             pb = b; comincia(t.t, this.w, this.h); usate.add(t); true }
         override fun fine(ns: Long) = autoreleasepool { val b = pb ?: return@autoreleasepool; pb = null; finisci({ ok -> if (ok) codifica(b, ns); CVPixelBufferRelease(b) }) }
-        private fun codifica(b: CVPixelBufferRef, ns: Long) = l.con { val x = s ?: return@con
+        private fun codifica(b: CVPixelBufferRef, ns: Long): Unit = l.con { val x = s ?: return@con
             val k = chiave; if (k) chiave = false
             val t = CMTimeMake(ns, 1_000_000_000); val e = if (k) diz(c(kVTEncodeFrameOptionKey_ForceKeyFrame) to true) { o -> VTCompressionSessionEncodeFrame(x, b, t, kCMTimeInvalid.readValue(), o, null, null) } else VTCompressionSessionEncodeFrame(x, b, t, kCMTimeInvalid.readValue(), null, null, null)
+            val ora = System.nanoTime(); if (e == 0 && ora - ultima > 200_000_000) VTCompressionSessionCompleteFrames(x, kCMTimeInvalid.readValue()); ultima = ora // poche immagini al secondo: escono subito
             if (e != 0) { sistema.registro("W", "video", "immagine non codificata: $e"); crea() } }
+        private var ultima = 0L
         // dal formato di Apple (lunghezza davanti) a quello di Android (00 00 00 01 davanti)
         fun uscito(sb: CMSampleBufferRef) { if (finito) return
             val at = CMSampleBufferGetSampleAttachmentsArray(sb, false); var key = true
@@ -168,7 +170,7 @@ fragment float4 f(V i [[stage_in]], texture2d<float> t [[texture(0)]], constant 
     }; return null }
     private class Nascosta(private val w: android.webkit.WebView, private val st: SurfaceTexture, private val larga: Int, private val alta: Int) : Nativa {
         private val k = Ios.scala; private val aiuto = AiutoWeb(w); private val guscio = UIView(CGRectMake(0.0, 0.0, larga / k, alta / k)); private var v: WKWebView? = null; private var viva = true; private var prima = 0; private var ferme = 0 // pagina che non cambia: si fotografa più di rado
-        private fun web(): WKWebView = v ?: WKWebView(guscio.bounds, configura(w)).also { x -> v = x; x.navigationDelegate = aiuto; x.UIDelegate = aiuto; x.pageZoom = 1 / k; x.opaque = false; x.backgroundColor = UIColor.clearColor; x.scrollView.backgroundColor = UIColor.clearColor; x.scrollView.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentBehavior.UIScrollViewContentInsetAdjustmentNever; w.settings.userAgentString?.let { u -> x.customUserAgent = u }; guscio.userInteractionEnabled = false; guscio.addSubview(x); Ios.radice.view.insertSubview(guscio, 0); scatta() }
+        private fun web(): WKWebView = v ?: WKWebView(guscio.bounds, configura(w, larga)).also { x -> v = x; x.navigationDelegate = aiuto; x.UIDelegate = aiuto; x.opaque = false; x.backgroundColor = UIColor.clearColor; x.scrollView.backgroundColor = UIColor.clearColor; x.scrollView.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentBehavior.UIScrollViewContentInsetAdjustmentNever; w.settings.userAgentString?.let { u -> x.customUserAgent = u }; guscio.userInteractionEnabled = false; guscio.addSubview(x); Ios.radice.view.insertSubview(guscio, 0); scatta() }
         private fun scatta() { if (!viva) return; val t0 = sistema.adesso(); val x = v ?: return
             if (dietro) { sistema.principale(500) { scatta() }; return }
             x.takeSnapshotWithConfiguration(WKSnapshotConfiguration().apply { snapshotWidth = NSNumber(double = larga / k); afterScreenUpdates = false }) { i, _ -> i?.CGImage?.let { copia(it) }; val d = sistema.adesso() - t0; sistema.principale(if (ferme > 20) maxOf(200L, d) else maxOf(8L, 66 - d, d)) { scatta() } } }
