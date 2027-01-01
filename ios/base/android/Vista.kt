@@ -528,11 +528,11 @@ open class ViewGroup(c: Context, a: AttributeSet? = null, d: Int = 0) : View(c, 
     val children: Sequence<View> get() = figli.toList().asSequence()
 }
 
-class WindowInsets(val barre: IntArray, val tastiera: Int) {
+class WindowInsets(val barre: IntArray, val tastiera: Int, val tagli: IntArray = barre) { // tagli: foro della fotocamera, resta anche con le barre nascoste
     object Type { const val IME = 8; fun statusBars() = 1; fun navigationBars() = 2; fun systemBars() = 7; fun ime() = 8; fun displayCutout() = 128; fun systemGestures() = 16; fun tappableElement() = 64 }
     fun getInsets(t: Int): androidx.core.graphics.Insets {
         var l = 0; var s = 0; var r = 0; var g = 0
-        if (t and 1 != 0) s = maxOf(s, barre[1]); if (t and 2 != 0) g = maxOf(g, barre[3]); if (t and 128 != 0 || t and 2 != 0) { l = maxOf(l, barre[0]); r = maxOf(r, barre[2]) }; if (t and 128 != 0) s = maxOf(s, barre[1]); if (t and 8 != 0) g = maxOf(g, tastiera)
+        if (t and 1 != 0) s = maxOf(s, barre[1]); if (t and 2 != 0) g = maxOf(g, barre[3]); if (t and 2 != 0) { l = maxOf(l, barre[0]); r = maxOf(r, barre[2]) }; if (t and 128 != 0) { l = maxOf(l, tagli[0]); r = maxOf(r, tagli[2]); s = maxOf(s, tagli[1]) }; if (t and 8 != 0) g = maxOf(g, tastiera)
         return androidx.core.graphics.Insets.of(l, s, r, g)
     }
     fun isVisible(t: Int) = if (t and 8 != 0) tastiera > 0 else barre[1] > 0
@@ -612,7 +612,7 @@ class Window(val context: Context, val principale: Boolean) {
     internal fun alFotogramma(f: () -> Unit) { prossimi.add(f); pianifica(false) }
     fun chiediBordi() { bordiDaDare = true; pianifica(true) }
     internal fun insets(): WindowInsets { val b = sistema.bordi
-        return WindowInsets(if (barreVia) intArrayOf(0, 0, 0, 0) else if (principale || !galleggia || foglio) b else intArrayOf(0, 0, 0, 0), tastiera) }
+        return if (principale || !galleggia || foglio) WindowInsets(if (barreVia) intArrayOf(0, 0, 0, 0) else b, tastiera, b) else WindowInsets(intArrayOf(0, 0, 0, 0), tastiera) }
     var barreVia = false
         set(v) { if (field != v) { field = v; sistema.barreNascoste(v); chiediBordi() } }
     private fun giro() {

@@ -1,0 +1,28 @@
+name: iPhone
+# Costruisce l'app per iPhone e la prova sul simulatore; le foto vanno nel ramo ios-foto
+on:
+  push:
+    branches: [ios]
+    paths: ['ios/**', '!ios/dipendenze/**', '!ios/riferimento/**', '!ios/preview/**', '.github/workflows/ios.yaml']
+permissions:
+  contents: write
+concurrency: { group: ios, cancel-in-progress: true }
+jobs:
+  app:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with: { path: "~/.konan", key: konan-2.4.20-a }
+      - name: Pezzi pronti
+        run: git fetch -q --depth 1 origin ios-dip && mkdir -p "$RUNNER_TEMP/dip" && git archive FETCH_HEAD | tar x -C "$RUNNER_TEMP/dip"
+      - name: Costruisce l'app
+        run: bash ios/strumenti/costruisci.sh sim "$RUNNER_TEMP/uscita"
+      - name: Prova sul simulatore
+        run: PB_BORDI=0,136,0,72 bash ios/strumenti/giro.sh "$RUNNER_TEMP/uscita/PrimeBroadcaster.app" "$RUNNER_TEMP/foto"
+      - name: Salva le foto
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/foto" && cd "$RUNNER_TEMP/foto" && git init -q -b ios-foto && git config user.name robot && git config user.email robot@users.noreply.github.com
+          git add -A && git commit -qm "foto ${{ github.sha }}" --allow-empty && git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" ios-foto

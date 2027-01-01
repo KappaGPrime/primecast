@@ -53,6 +53,9 @@ interface Finestra {
     fun nativa(tipo: String, v: android.view.View): Nativa
 }
 
+// Oggetto che una pagina web può chiamare (window.PB)
+interface OggettoJs { val nomi: List<String>; fun chiama(n: String, a: List<Any?>): String? }
+
 interface Nativa {
     fun posizione(l: Int, t: Int, w: Int, h: Int, alpha: Float, visibile: Boolean)
     fun comando(nome: String, a: Any? = null, b: Any? = null): Any?

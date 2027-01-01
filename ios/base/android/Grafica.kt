@@ -257,6 +257,7 @@ class Path {
     // comandi: 0 muovi, 1 linea, 2 quadratica, 3 cubica, 4 chiudi
     val ops = ArrayList<Int>()
     var pts = FloatArray(32)
+    var nativo: Any? = null; var nativoV = -1 // forma già pronta per il disegno, e a quale versione
     var n = 0
     private var x = 0f; private var y = 0f; private var sx = 0f; private var sy = 0f
     var versione = 0
