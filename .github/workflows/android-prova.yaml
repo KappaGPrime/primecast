@@ -4,6 +4,8 @@ on:
   push:
     branches: [discord]
     paths: ['android/**', '.github/workflows/android-prova.yaml']
+permissions:
+  contents: write
 jobs:
   gira:
     runs-on: ubuntu-24.04
@@ -34,6 +36,8 @@ jobs:
           cores: 4
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back virtualscene -camera-front emulated
           script: bash android/prove/gira.sh
-      - uses: actions/upload-artifact@v4
+      - name: Salva le foto
         if: always()
-        with: { name: gira, path: /tmp/gira }
+        run: |
+          cd /tmp/gira && git init -q -b android-foto && git config user.name robot && git config user.email robot@users.noreply.github.com
+          git add -A && git commit -qm "foto ${{ github.sha }}" --allow-empty && git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" android-foto
