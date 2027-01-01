@@ -1,0 +1,19 @@
+name: iPhone pezzi pronti
+# Prepara una volta sola le librerie per iPhone (Skia, SRT) e le mette nel ramo ios-dip
+on:
+  push:
+    branches: [ios]
+    paths: ['.github/workflows/ios-dip.yaml', 'ios/dipendenze/**']
+permissions:
+  contents: write
+jobs:
+  pezzi:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash ios/dipendenze/prepara.sh
+      - name: Salva nel ramo
+        run: |
+          cd "$RUNNER_TEMP/dip" && git init -q -b ios-dip && git config user.name robot && git config user.email robot@users.noreply.github.com
+          git add -A && git commit -qm "pezzi" && git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" ios-dip
