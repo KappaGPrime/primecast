@@ -1,0 +1,1 @@
+/tmp/ios/kb.sh app; grep ': error:' /tmp/ios/err.txt | sed 's#.*/primebroadcaster/##; s#.*/ios/##' | cut -c1-210 > /tmp/ios/e.txt; grep -oE "error: .*" /tmp/ios/e.txt | sort | uniq -c | sort -rn | head -${1:-70}
