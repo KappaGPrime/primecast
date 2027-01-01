@@ -51,8 +51,11 @@ fragment float4 f(V i [[stage_in]], texture2d<float> t [[texture(0)]], constant 
         t.replaceRegion(MTLRegionMake2D(0u, 0u, w.convert(), h.convert()), 0u, b, riga.convert()); return if (t === vecchia?.t) { vecchia.ver++; vecchia } else Tex(t) }
 
     // ---- disegno: un giro = un'immagine dell'uscita
-    private var enc: MTLRenderCommandEncoderProtocol? = null; private var cmd: MTLCommandBufferProtocol? = null; private var uw = 1f; private var uh = 1f; private val usate = ArrayList<Any>()
+    // Ogni filo ha il suo: mentre una fotocamera si chiude e un'altra si apre, per un attimo disegnano in due
+    @kotlin.native.concurrent.ThreadLocal private object Giro { var enc: MTLRenderCommandEncoderProtocol? = null; var cmd: MTLCommandBufferProtocol? = null; var uw = 1f; var uh = 1f; val usate = ArrayList<Any>(); var fuori: ArrayList<SchermoIos.Riquadro>? = null }
+    private var enc by Giro::enc; private var cmd by Giro::cmd; private var uw by Giro::uw; private var uh by Giro::uh; private val usate get() = Giro.usate
     private fun comincia(t: MTLTextureProtocol, w: Int, h: Int) {
+        enc?.endEncoding(); usate.clear() // un giro rimasto a metà per un errore
         val d = MTLRenderPassDescriptor.renderPassDescriptor(); d.colorAttachments.objectAtIndexedSubscript(0u).apply { texture = t; loadAction = MTLLoadActionClear; storeAction = MTLStoreActionStore; clearColor = MTLClearColorMake(0.0, 0.0, 0.0, 1.0) }
         val b = coda.commandBuffer()!!; cmd = b; enc = b.renderCommandEncoderWithDescriptor(d)!!.apply { setRenderPipelineState(tubo) }; uw = w.toFloat(); uh = h.toFloat()
     }
@@ -66,7 +69,7 @@ fragment float4 f(V i [[stage_in]], texture2d<float> t [[texture(0)]], constant 
             q.usePinned { e.setVertexBytes(it.addressOf(0), 64u, 0u) }; memScoped { val a = alloc<FloatVar>(); a.value = alfa; e.setFragmentBytes(a.ptr, 4u, 0u) }; e.setFragmentTexture(t.t, 0u); e.drawPrimitives(MTLPrimitiveTypeTriangleStrip, 0u, 4u) }
     }
     @kotlin.concurrent.Volatile var dietro = false // app non visibile: iOS non lascia usare la scheda grafica
-    private var fuori: ArrayList<SchermoIos.Riquadro>? = null // riquadri da passare a PbSchermo invece di disegnarli qui
+    private var fuori by Giro::fuori // riquadri da passare a PbSchermo invece di disegnarli qui
     private val lv = Monitor(); internal val video = ArrayList<Video>()
     // L'app va dietro: se c'è la trasmissione dello schermo compone PbSchermo; se no l'ultima immagine resta ferma in onda e la voce continua
     fun vaiDietro() { for (v in lv.con { video.toList() }) v.preparaFerma(); dietro = true
