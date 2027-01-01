@@ -24,7 +24,7 @@ class PbScena @OverrideInit constructor() : UIResponder(), UIWindowSceneDelegate
     override fun window() = w
     override fun setWindow(window: UIWindow?) { w = window }
     override fun scene(scene: UIScene, willConnectToSession: UISceneSession, options: UISceneConnectionOptions) {
-        (options.URLContexts.firstOrNull() as? UIOpenURLContext)?.URL?.absoluteString?.let { Ios.link(it) }
+        ((options.valueForKey("URLContexts") as? Set<*>)?.firstOrNull() as? UIOpenURLContext)?.URL?.absoluteString?.let { Ios.link(it) }
         val r = Radice(null, null); Ios.radice = r; r.completa(); r.view.backgroundColor = UIColor.blackColor
         w = UIWindow(windowScene = scene as UIWindowScene).apply { overrideUserInterfaceStyle = UIUserInterfaceStyle.UIUserInterfaceStyleDark; rootViewController = r; makeKeyAndVisible() }
         Prove.parti()
