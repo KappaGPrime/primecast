@@ -1,0 +1,5 @@
+--------- beginning of main
+01-01 12:22:45.655  1409  1770 E HandwritingSuperpacksUtil: HandwritingSuperpacksUtil.getPackMappingPackName():40 No pack mapping pack found in []
+01-01 12:22:45.720  1409  1759 E HandwritingSuperpacksUtil: HandwritingSuperpacksUtil.getPackMappingPackName():40 No pack mapping pack found in []
+--------- beginning of system
+01-01 12:22:47.025   578  2887 E TaskPersister: File error accessing recents directory (directory doesn't exist?).

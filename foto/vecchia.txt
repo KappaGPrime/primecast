@@ -1,0 +1,13 @@
+01-01 12:22:43.990  5781  5781 E AndroidRuntime: FATAL EXCEPTION: main
+01-01 12:22:43.990  5781  5781 E AndroidRuntime: Process: com.kappagprime.primebroadcaster, PID: 5781
+01-01 12:22:43.990  5781  5781 E AndroidRuntime: java.lang.RuntimeException: Unable to start activity ComponentInfo{com.kappagprime.primebroadcaster/com.kappagprime.primebroadcaster.MainActivity}: java.lang.NullPointerException: Attempt to invoke virtual method 'void android.widget.TextView.setText(java.lang.CharSequence)' on a null object reference
+01-01 12:22:43.990  5781  5781 E AndroidRuntime: 	at android.app.ActivityThread.performLaunchActivity(ActivityThread.java:4048)
+01-01 12:22:43.990  5781  5781 E AndroidRuntime: 	at android.app.ActivityThread.handleLaunchActivity(ActivityThread.java:4235)
+01-01 12:22:43.990  5781  5781 E AndroidRuntime: 	at android.app.ActivityThread.handleRelaunchActivityInner(ActivityThread.java:6304)
+01-01 12:22:43.990  5781  5781 E AndroidRuntime: 	at android.app.ActivityThread.handleRelaunchActivity(ActivityThread.java:6195)
+01-01 12:22:43.990  5781  5781 E AndroidRuntime: 	at android.app.servertransaction.ActivityRelaunchItem.execute(ActivityRelaunchItem.java:79)
+01-01 12:22:43.990  5781  5781 E AndroidRuntime: 	at android.app.servertransaction.ActivityTransactionItem.execute(ActivityTransactionItem.java:60)
+01-01 12:22:43.990  5781  5781 E AndroidRuntime: 	at android.app.servertransaction.TransactionExecutor.executeNonLifecycleItem(TransactionExecutor.java:174)
+01-01 12:22:43.990  5781  5781 E AndroidRuntime: 	at android.app.servertransaction.TransactionExecutor.executeTransactionItems(TransactionExecutor.java:109)
+01-01 12:22:43.990  5781  5781 E AndroidRuntime: 	at android.app.servertransaction.TransactionExecutor.execute(TransactionExecutor.java:81)
+01-01 12:22:43.990  5781  5781 E AndroidRuntime: 	at android.app.ActivityThread$H.handleMessage(ActivityThread.java:2636)
