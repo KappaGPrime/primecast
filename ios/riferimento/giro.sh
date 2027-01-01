@@ -14,5 +14,7 @@ adb shell appops set $PK SYSTEM_ALERT_WINDOW allow
 mkdir -p /tmp/rif/fonts; adb pull /system/fonts /tmp/fonti >/dev/null; cp /tmp/fonti/Roboto*.ttf /tmp/fonti/NotoColorEmoji*.ttf /tmp/fonti/NotoSansSymbols* /tmp/rif/fonts/ 2>/dev/null; adb pull /system/etc/fonts.xml /tmp/rif/fonts/; ls -la /tmp/rif/fonts
 adb shell am start -W -n $PK/.MainActivity; sleep 8
 timeout 1500 python3 ios/riferimento/foto.py /tmp/rif/foto
+# prova: la versione pubblicata si chiude girando il telefono?
+if [ -f /tmp/vecchia.apk ]; then adb logcat -c; adb install -r -g /tmp/vecchia.apk; adb shell am start -W -n $PK/.MainActivity; sleep 8; adb shell cmd window user-rotation lock 1; sleep 8; adb exec-out screencap -p > /tmp/rif/foto/vecchia_girata.png; adb logcat -d | grep -A12 "FATAL EXCEPTION" | head -40 | tee /tmp/rif/foto/vecchia.txt; adb shell cmd window user-rotation lock 0; fi
 adb logcat -d -t 400 '*:E' > /tmp/rif/foto/log.txt
 true

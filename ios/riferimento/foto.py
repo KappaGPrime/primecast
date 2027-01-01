@@ -41,7 +41,7 @@ def indietro(): shell('input keyevent 4'); time.sleep(1.2)
 def su(d=900): shell(f'input swipe 590 1700 590 {1700-d} 500'); time.sleep(1.5)
 
 def davanti():
-    if PK not in shell('dumpsys activity activities | grep -m1 ResumedActivity'): print('!! riapro l\'app', flush=True); shell(f'am start -n {PK}/.MainActivity'); time.sleep(4)
+    if PK not in shell('dumpsys activity activities | grep ResumedActivity') + shell('dumpsys window | grep mCurrentFocus'): print('!! riapro l\'app', flush=True); shell(f'am start -n {PK}/.MainActivity'); time.sleep(4)
 def chiudi():  # chiude finestre e fogli, non l'app
     for _ in range(4):
         f = shell('dumpsys window windows | grep -c "Window{.*' + PK + '"').strip()
@@ -72,8 +72,8 @@ for a, b in (('fsAlerts', 'diretta_avvisi'), ('fsExposure', 'diretta_luce')):
 sveglia()
 if tocca('fsPositions'): time.sleep(2); foto('diretta_sposta'); indietro(); time.sleep(1)
 # telefono in orizzontale
-davanti(); shell('settings put system user_rotation 1'); time.sleep(6); foto('orizz_diretta')
+davanti(); shell('settings put system user_rotation 1'); shell('cmd window user-rotation lock 1'); time.sleep(7); foto('orizz_diretta')
 for a, b in (('navHome', 'orizz_home'), ('navSend', 'orizz_invia'), ('navRegia', 'orizz_regia')):
     if tocca(a): time.sleep(2); foto(b)
-davanti(); shell('settings put system user_rotation 0'); time.sleep(5)
+davanti(); shell('settings put system user_rotation 0'); shell('cmd window user-rotation lock 0'); time.sleep(5)
 davanti(); foto('fine')

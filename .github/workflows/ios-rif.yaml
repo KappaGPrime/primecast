@@ -24,6 +24,8 @@ jobs:
         working-directory: android
         run: |
           sed -i 's/listOf("arm64-v8a")/listOf("x86_64")/' app/build.gradle.kts
+          git fetch -q --depth 1 origin discord; L=app/src/main/res/layout-land/activity_main.xml; cp $L /tmp/l.xml; git show FETCH_HEAD:android/$L > $L
+          gradle assembleDebug -Pplay=true --no-daemon -q; cp $(find app/build/outputs/apk/debug -name '*.apk' | head -1) /tmp/vecchia.apk; cp /tmp/l.xml $L
           gradle assembleDebug -Pplay=true --no-daemon -q
       - name: Valori grafici
         run: |
