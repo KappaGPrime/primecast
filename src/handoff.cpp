@@ -28,6 +28,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLabel>
+#include <QLayout>
 #include <QLineEdit>
 #include <QPushButton>
 #include <QSpinBox>
@@ -154,6 +155,34 @@ obs_source_t *maskScene()
 	return sceneSrc; // con riferimento
 }
 
+QString vpsSlot; // posto sulla VPS usato da questa diretta: «pc» o «pcb» (vuoto: non ci passa)
+
+const char *DIALOG_CSS =
+	"QDialog { background: #1E2028; color: #E6E7EE; }"
+	"QLabel { color: #E6E7EE; }"
+	"QLabel#title { font-size: 15px; font-weight: 700; }"
+	"QLabel#hint { color: #8A8D9A; font-size: 12px; }"
+	"QLabel#sec { color: #8A8D9A; font-size: 11px; font-weight: 600; margin-top: 6px; }"
+	"QPushButton { background: #272A34; border: 1px solid #3A3D4A; border-radius: 6px; padding: 8px 14px; color: #E6E7EE; }"
+	"QPushButton:hover { background: #303440; }"
+	"QPushButton#end { background: #E5484D; border: 0; color: #FFFFFF; font-weight: 700; }"
+	"QPushButton#end:hover { background: #F05A5F; }"
+	"QPushButton#pass { background: #FFC83D; border: 0; color: #14110A; font-weight: 700; }"
+	"QPushButton#pass:hover { background: #FFD666; }"
+	"QPushButton#pass:disabled { background: #22242C; color: #5C5F6B; border: 1px solid #2E313C; }"
+	"QPushButton:disabled { background: #22242C; color: #5C5F6B; border: 1px solid #2E313C; }";
+
+// Le scritte che vanno a capo non contano nell'altezza minima: senza questo i tasti finivano tagliati
+void fit(QDialog *dlg, int width)
+{
+	dlg->setFixedWidth(width);
+	dlg->layout()->activate();
+	dlg->setMinimumHeight(0);
+	const int h = dlg->layout()->totalHeightForWidth(width);
+	dlg->setMinimumHeight(h);
+	dlg->resize(width, h);
+}
+
 QString lastScene; // la scena a cui tornare dopo la maschera
 
 } // namespace
@@ -196,11 +225,11 @@ QWidget *page()
 	auto *s3 = new QLabel(TR("Diretta dal server"));
 	s3->setObjectName("hint");
 	lay->addWidget(s3);
-	auto *via = new QCheckBox(TR("Passa dal server (passaggi al telefono senza stacchi)"));
+	auto *via = new QCheckBox(TR("Passa dal server (passaggi al telefono e a un altro PC senza stacchi)"));
 	via->setChecked(c.viaServer);
 	lay->addWidget(via);
 	auto *viaHint = new QLabel(TR("Quando avvii la diretta da OBS, passa dal nostro server invece di andare dritta sulla piattaforma: "
-				      "così il telefono può prenderla senza che la live si stacchi. Con questa opzione "
+				      "così il telefono o un altro PC possono prenderla senza che la live si stacchi. Con questa opzione "
 				      "l'Enhanced Broadcasting di Twitch non si usa e gli spettatori hanno circa un secondo "
 				      "di ritardo in più. Vale per il tasto «Avvia diretta» di OBS."));
 	viaHint->setObjectName("hint");
@@ -247,8 +276,11 @@ QWidget *page()
 				b->setStyleSheet("QPushButton { background: #FFC83D; border: 0; color: #14110A; font-weight: 600; }");
 				QObject::connect(b, &QPushButton::clicked, dlg, [pc, status, dlg]() {
 					if (QMessageBox::question(dlg, QString::fromUtf8("Passaggio"),
-								  TR("Passare la diretta a «%1»? Questo PC si stacca e "
-										    "l'altro parte sulla maschera.").arg(pc)) !=
+								  (liveViaVps() ? TR("Passare la diretta a «%1»? La live non si stacca: "
+										     "questo PC si ferma quando l'altro è in onda.")
+										: TR("Passare la diretta a «%1»? Questo PC si stacca e "
+										     "l'altro parte sulla maschera."))
+									  .arg(pc)) !=
 					    QMessageBox::Yes)
 						return;
 					status->setText(TR("Passo la diretta…"));
@@ -285,7 +317,7 @@ QWidget *page()
 	return dlg;
 }
 
-bool toPc(QString *error)
+bool toPc(QString *error, bool server)
 {
 	if (obs_frontend_streaming_active()) {
 		*error = TR("OBS è già in diretta");
@@ -308,8 +340,11 @@ bool toPc(QString *error)
 			config_save_safe(pc, "tmp", nullptr);
 		}
 	}
-	obs_frontend_streaming_start();
-	obs_log(LOG_INFO, "passaggio: dal telefono al PC%s", mask ? " (con la maschera)" : "");
+	if (server && viaServerOn())
+		startViaServer();
+	else
+		obs_frontend_streaming_start();
+	obs_log(LOG_INFO, "passaggio: la diretta arriva a questo PC%s", mask ? " (con la maschera)" : "");
 	if (mask && !lastScene.isEmpty()) {
 		int ms = load().seconds * 1000;
 		// Si torna alla scena di prima quando la diretta di OBS è partita da qualche secondo
@@ -374,10 +409,11 @@ QString backupPath()
 void restoreService()
 {
 	QFile f(backupPath());
-	if (!f.exists())
-		return;
 	if (obs_frontend_streaming_active())
 		return; // si rimette quando la diretta finisce
+	vpsSlot.clear();
+	if (!f.exists())
+		return;
 	if (!f.open(QIODevice::ReadOnly))
 		return;
 	QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();
@@ -433,6 +469,7 @@ bool toPcVps(const QString &srtUrl, QString *error, const char *why)
 	}
 	obs_frontend_set_streaming_service(svc);
 	obs_service_release(svc);
+	vpsSlot = srtUrl.contains("publish:pcb/") ? "pcb" : "pc";
 	// Con Enhanced Broadcasting la velocità variabile fa uscire una finestra che blocca la partenza
 	if (config_t *pc = obs_frontend_get_profile_config()) {
 		if (config_get_bool(pc, "Stream1", "EnableMultitrackVideo") && config_get_bool(pc, "Output", "DynamicBitrate")) {
@@ -448,6 +485,144 @@ bool toPcVps(const QString &srtUrl, QString *error, const char *why)
 bool viaServerOn()
 {
 	return load().viaServer;
+}
+
+bool liveViaVps()
+{
+	return !vpsSlot.isEmpty() && obs_frontend_streaming_active();
+}
+
+QString otherSlot()
+{
+	return vpsSlot == "pc" ? "pcb" : "pc";
+}
+
+namespace {
+// Va in onda dalla VPS nel posto indicato e risponde quando la diretta è stabile da qualche secondo: se la VPS
+// rifiuta, OBS risulta «in diretta» per un attimo e poi cade, e l'altro PC non deve staccarsi per questo.
+void goLiveInSlot(const QString &slot, std::function<void(bool, const QString &)> done)
+{
+	std::thread([slot, done]() {
+		QString terr;
+		QString token = Auth::instance().accessToken(terr);
+		HttpResponse res;
+		if (!token.isEmpty())
+			res = http_request("GET", std::string(PRIMECAST_FILES_URL) + "/v1/irl",
+					   {{"Authorization", "Bearer " + token.toStdString()}}, "");
+		QJsonObject o = res.ok() ? QJsonDocument::fromJson(QByteArray::fromStdString(res.body)).object() : QJsonObject();
+		QString url;
+		if (o.value("ready").toBool())
+			url = QString("srt://%1:%2?streamid=publish:%3/%4&passphrase=%5&pbkeylen=16&latency=800000")
+				      .arg(o.value("host").toString())
+				      .arg(o.value("srt_port").toInt(9001))
+				      .arg(slot)
+				      .arg(o.value("key").toString())
+				      .arg(QString::fromUtf8(QUrl::toPercentEncoding(o.value("pass").toString())));
+		QMetaObject::invokeMethod(qApp, [url, done]() {
+			QString err;
+			if (url.isEmpty())
+				return done(false, TR("il server non risponde"));
+			if (!toPcVps(url, &err, "passaggio: la diretta arriva da un altro PC, passando dalla VPS"))
+				return done(false, err);
+			auto *t = new QTimer(qApp);
+			auto good = std::make_shared<int>(0), total = std::make_shared<int>(0);
+			QObject::connect(t, &QTimer::timeout, qApp, [t, good, total, done]() {
+				*total += 250;
+				bool ok = false;
+				if (obs_output_t *out = obs_frontend_get_streaming_output()) {
+					ok = obs_output_active(out) && !obs_output_reconnecting(out) && obs_output_get_total_bytes(out) > 0;
+					obs_output_release(out);
+				}
+				*good = ok ? *good + 250 : 0;
+				if (*good < 2500 && *total < 20000)
+					return;
+				t->stop();
+				t->deleteLater();
+				if (*good >= 2500)
+					return done(true, QString());
+				if (obs_frontend_streaming_active())
+					obs_frontend_streaming_stop();
+				else
+					restoreService();
+				done(false, TR("OBS non è riuscito a collegarsi al server"));
+			});
+			t->start(250);
+		});
+	}).detach();
+}
+} // namespace
+
+void takeFromPc(const QString &from, const QString &slot, std::function<void(bool, const QString &)> done)
+{
+	static QPointer<QDialog> open;
+	if (obs_frontend_streaming_active())
+		return done(false, TR("è già in diretta"));
+	if (open && open->isVisible())
+		return done(false, TR("sta già ricevendo una diretta"));
+	auto *mainWin = static_cast<QWidget *>(obs_frontend_get_main_window());
+	auto *dlg = new QDialog(mainWin);
+	open = dlg;
+	dlg->setAttribute(Qt::WA_DeleteOnClose);
+	dlg->setObjectName("pbTakeFromPc");
+	dlg->setWindowTitle(TR("Passaggio della diretta · Prime Broadcaster"));
+	dlg->setStyleSheet(DIALOG_CSS);
+	auto *lay = new QVBoxLayout(dlg);
+	lay->setContentsMargins(18, 16, 18, 16);
+	lay->setSpacing(8);
+	auto *title = new QLabel(TR("«%1» ti passa la diretta").arg(from));
+	title->setObjectName("title");
+	lay->addWidget(title);
+	auto *hint = new QLabel();
+	hint->setObjectName("hint");
+	hint->setWordWrap(true);
+	lay->addWidget(hint);
+	auto *row = new QHBoxLayout();
+	auto *no = new QPushButton(TR("Non ora"));
+	no->setObjectName("no");
+	auto *yes = new QPushButton(TR("Vai in onda subito"));
+	yes->setObjectName("pass");
+	row->addWidget(no);
+	row->addStretch(1);
+	row->addWidget(yes);
+	lay->addLayout(row);
+	auto left = std::make_shared<int>(10);
+	auto answered = std::make_shared<bool>(false);
+	auto text = [hint, left]() {
+		hint->setText(TR("Tra %1 secondi questo PC va in onda con la scena che hai adesso in OBS. Chi guarda non vede stacchi.")
+				      .arg(*left));
+	};
+	text();
+	auto go = [dlg, answered, slot, done]() {
+		if (*answered)
+			return;
+		*answered = true;
+		dlg->close();
+		Assistant::instance().toast(TR("Prendo la diretta…"));
+		goLiveInSlot(slot, done);
+	};
+	auto *t = new QTimer(dlg);
+	QObject::connect(t, &QTimer::timeout, dlg, [left, text, go]() {
+		if (--*left <= 0)
+			go();
+		else
+			text();
+	});
+	QObject::connect(yes, &QPushButton::clicked, dlg, go);
+	QObject::connect(no, &QPushButton::clicked, dlg, &QDialog::close);
+	QObject::connect(dlg, &QDialog::finished, qApp, [answered, done](int) {
+		if (*answered)
+			return;
+		*answered = true;
+		done(false, TR("dall'altro PC hanno risposto «Non ora»"));
+	});
+	dlg->ensurePolished();
+	fit(dlg, 420);
+	dlg->show();
+	fit(dlg, 420);
+	dlg->raise();
+	dlg->activateWindow();
+	QApplication::alert(mainWin);
+	t->start(1000);
 }
 
 namespace {
@@ -636,18 +811,7 @@ void stopDialog(QWidget *parent)
 	dlg->setAttribute(Qt::WA_DeleteOnClose);
 	dlg->setWindowTitle(TR("Diretta in corso · Prime Broadcaster"));
 	dlg->setStyleSheet(
-		"QDialog { background: #1E2028; color: #E6E7EE; }"
-		"QLabel { color: #E6E7EE; }"
-		"QLabel#title { font-size: 15px; font-weight: 700; }"
-		"QLabel#hint { color: #8A8D9A; font-size: 12px; }"
-		"QLabel#sec { color: #8A8D9A; font-size: 11px; font-weight: 600; margin-top: 6px; }"
-		"QPushButton { background: #272A34; border: 1px solid #3A3D4A; border-radius: 6px; padding: 8px 14px; color: #E6E7EE; }"
-		"QPushButton:hover { background: #303440; }"
-		"QPushButton#end { background: #E5484D; border: 0; color: #FFFFFF; font-weight: 700; }"
-		"QPushButton#end:hover { background: #F05A5F; }"
-		"QPushButton#pass { background: #FFC83D; border: 0; color: #14110A; font-weight: 700; }"
-		"QPushButton#pass:hover { background: #FFD666; }"
-		"QPushButton:disabled { background: #22242C; color: #5C5F6B; border: 1px solid #2E313C; }");
+		DIALOG_CSS);
 	auto *lay = new QVBoxLayout(dlg);
 	lay->setContentsMargins(18, 16, 18, 16);
 	lay->setSpacing(8);
@@ -707,16 +871,28 @@ void stopDialog(QWidget *parent)
 			b->setEnabled(!*busy);
 			QObject::connect(b, &QPushButton::clicked, dlg, [dlg, pc, status, busy]() {
 				*busy = true;
-				status->setText(TR("Passo la diretta all'altro PC…"));
+				const bool smooth = liveViaVps();
+				for (QPushButton *x : dlg->findChildren<QPushButton *>())
+					if (x->objectName() == "pass")
+						x->setEnabled(false);
+				status->setText(smooth ? TR("Aspetto che «%1» sia in onda: poi questo PC si ferma da solo.").arg(pc)
+						       : TR("Passo la diretta all'altro PC…"));
+				QTimer::singleShot(0, dlg, [dlg]() { fit(dlg, 420); });
 				Regia::instance().passToPc(pc);
-				QTimer::singleShot(1200, dlg, [dlg]() { dlg->close(); });
+				if (!smooth)
+					QTimer::singleShot(1200, dlg, [dlg]() { dlg->close(); });
 			});
 			listBox->addWidget(b);
 		}
+		QTimer::singleShot(0, dlg, [dlg]() { fit(dlg, 420); });
 		if (*busy)
 			return;
 		if (!Regia::instance().connected())
 			status->setText(TR("Per passarla al telefono serve la regia collegata: entra con il tuo account nel plugin."));
+		else if (!pcs.isEmpty())
+			status->setText(liveViaVps() ? TR("La live non si stacca.")
+						     : TR("All'altro PC passa con un breve stacco. Per passarla senza stacchi accendi «Passa dal "
+							  "server» (Impostazioni → Passaggio) prima di andare in diretta."));
 		else if (phones.isEmpty())
 			status->setText(TR("Nessun telefono pronto: apri l'app Prime Broadcaster sul telefono e il tasto compare qui in pochi secondi."));
 		else
@@ -725,6 +901,18 @@ void stopDialog(QWidget *parent)
 	refresh();
 	QObject::connect(&Regia::instance(), &Regia::phonesChanged, dlg, refresh);
 	QObject::connect(&Regia::instance(), &Regia::pcsChanged, dlg, refresh);
+	QObject::connect(&Regia::instance(), &Regia::passResult, dlg, [dlg, status, busy, refresh](bool ok, const QString &err) {
+		if (!*busy)
+			return;
+		if (ok) {
+			QTimer::singleShot(800, dlg, [dlg]() { dlg->close(); });
+			return;
+		}
+		*busy = false;
+		refresh();
+		status->setText(TR("Non riuscito: %1. La diretta resta su questo PC.").arg(err));
+		QTimer::singleShot(0, dlg, [dlg]() { fit(dlg, 420); });
+	});
 	QObject::connect(&Regia::instance(), &Regia::phoneResult, dlg, [dlg, status, busy, refresh](bool ok, const QString &err) {
 		if (!*busy)
 			return;
@@ -751,9 +939,9 @@ void stopDialog(QWidget *parent)
 	row->addStretch(1);
 	row->addWidget(cancel);
 	lay->addLayout(row);
-	dlg->resize(400, 0);
 	dlg->setModal(true);
 	dlg->show();
+	fit(dlg, 420);
 }
 
 } // namespace handoff

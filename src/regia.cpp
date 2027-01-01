@@ -1178,6 +1178,19 @@ void Regia::runCommand(const QString &json)
 		emit pcsChanged();
 		return;
 	}
+	if (t == "handoff_pc_result" && (passing || m.value("done").toBool())) {
+		// passaggio senza stacchi: l'altro PC è in onda da qualche secondo (o non ce l'ha fatta)
+		passing = false;
+		const bool done = m.value("ok").toBool();
+		const QString err = m.value("error").toString();
+		obs_log(LOG_INFO, "passaggio all'altro PC: %s", done ? "è in onda, questo si ferma" : err.toUtf8().constData());
+		if (done && handoff::liveViaVps())
+			obs_frontend_streaming_stop();
+		if (done)
+			Assistant::instance().toast(TR("Fatto: la diretta è passata all'altro PC."));
+		emit passResult(done, err);
+		return;
+	}
 	if (t == "handoff_pc_result") {
 		emit passResult(m.value("ok").toBool(), m.value("error").toString());
 		return;
@@ -1309,7 +1322,15 @@ void Regia::runCommand(const QString &json)
 		else if (!on && obs_frontend_streaming_active())
 			obs_frontend_streaming_stop();
 	} else if (cmd == "handoff_to_pc") {
-		ok = handoff::toPc(&error);
+		ok = handoff::toPc(&error, m.value("id").toString().startsWith("pc-")); // «pc-»: arriva da un altro PC
+	} else if (cmd == "pc_take_vps") {
+		const QString from = m.value("by").toString();
+		handoff::takeFromPc(from, m.value("slot").toString() == "pcb" ? "pcb" : "pc", [this, from](bool on, const QString &err) {
+			sendRaw(QJsonObject{{"t", "handoff_pc_done"}, {"to", from}, {"ok", on}, {"error", err}});
+			Assistant::instance().toast(on ? TR("La diretta è passata a questo PC: sei in onda.")
+						       : TR("La diretta resta a «%1»: %2").arg(from, err));
+		});
+		return;
 	} else if (cmd == "handoff_to_phone") {
 		ok = handoff::toPhone(&error);
 	} else if (cmd == "handoff_to_pc_vps") {
@@ -1585,6 +1606,47 @@ void Regia::sendRaw(const QJsonObject &o)
 }
 
 void Regia::passToPc(const QString &pc)
+{
+	// La diretta passa dal nostro server: prima va in onda l'altro PC, poi si ferma questo (niente stacco)
+	if (handoff::liveViaVps()) {
+		if (passing)
+			return;
+		passing = true;
+		const int turn = ++passTurn;
+		// 10 secondi per prepararsi + il collegamento: oltre, l'altro PC non ha risposto
+		QTimer::singleShot(45000, this, [this, turn]() {
+			if (!passing || turn != passTurn)
+				return;
+			passing = false;
+			emit passResult(false, TR("l'altro PC non risponde (il plugin lì è aggiornato?)"));
+		});
+		std::thread([this, pc]() {
+			QString terr;
+			QString token = Auth::instance().accessToken(terr);
+			HttpResponse res;
+			if (!token.isEmpty())
+				res = http_request("GET", std::string(PRIMECAST_FILES_URL) + "/v1/irl?pc2=1",
+						   {{"Authorization", "Bearer " + token.toStdString()}}, "");
+			const QJsonObject o = res.ok() ? QJsonDocument::fromJson(QByteArray::fromStdString(res.body)).object() : QJsonObject();
+			const bool can = o.value("pc2").toBool();
+			QMetaObject::invokeMethod(this, [this, pc, can]() {
+				if (!passing)
+					return;
+				if (can) {
+					sendRaw(QJsonObject{{"t", "handoff_pc"}, {"to", pc}, {"via", "vps"}, {"slot", handoff::otherSlot()}});
+					return;
+				}
+				passing = false; // la VPS non è ancora aggiornata: si passa come prima, con la maschera
+				obs_log(LOG_INFO, "passaggio all'altro PC: la VPS non lo sa fare senza stacchi, uso la maschera");
+				passToPcMask(pc);
+			});
+		}).detach();
+		return;
+	}
+	passToPcMask(pc);
+}
+
+void Regia::passToPcMask(const QString &pc)
 {
 	// Come col telefono: maschera, poi la diretta di questo PC si chiude e l'altro parte sulla maschera
 	QString err;

@@ -88,7 +88,7 @@ def live_now():
     for it in items:
         if it.get("ready") or it.get("available"):
             name = it.get("name", "")
-            for pre in ("irl/", "tel/", "pc/"):
+            for pre in ("irl/", "tel/", "pc/", "pcb/"):
                 if name.startswith(pre):
                     out.add(name[len(pre):])
     return out
@@ -120,7 +120,7 @@ def api(path):
 
 
 def hide(text):
-    text = re.sub(r"(irl|tel|pc|out)/([a-z0-9]{4})[a-z0-9]+", r"\1/\2…", str(text))
+    text = re.sub(r"(irl|tel|pcb|pc|out)/([a-z0-9]{4})[a-z0-9]+", r"\1/\2…", str(text))
     # chiavi di Twitch/YouTube negli indirizzi rtmp
     return re.sub(r"(rtmps?://[^\s/]+/[^\s/]+/)[^\s\"']+", r"\1…", text)
 
@@ -196,6 +196,7 @@ def reporter():
                 "rx_total_gb": round(rx / 1e9, 2),
                 "tx_total_gb": round(tx / 1e9, 2),
                 "max_lives": MAX_LIVES,
+                "pc2": True,  # questa versione sa passare la diretta tra due PC (il plugin lo chiede al cloud)
             }
             last_net, last_cpu, last_t = (rx, tx), (tot, idle), now
             paths = api("/v3/paths/list?itemsPerPage=1000") or []
@@ -251,9 +252,9 @@ class Handler(BaseHTTPRequestHandler):
         path = req.get("path", "")
         if action in ("api", "metrics", "pprof") and req.get("ip") in ("127.0.0.1", "::1"):
             return self.answer(200)
-        # irl/<chiave>: telefono -> OBS; tel/<chiave> e pc/<chiave>: telefono o OBS -> Twitch dalla VPS
+        # irl/<chiave>: telefono -> OBS; tel/, pc/ e pcb/<chiave>: telefono, OBS o secondo PC -> Twitch dalla VPS
         pre = path.split("/", 1)[0] + "/" if "/" in path else ""
-        if action not in ("publish", "read") or pre not in ("irl/", "tel/", "pc/"):
+        if action not in ("publish", "read") or pre not in ("irl/", "tel/", "pc/", "pcb/"):
             return self.answer(401)
         if pre != "irl/" and action != "publish":
             return self.answer(401)

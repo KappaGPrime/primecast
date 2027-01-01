@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QString>
+#include <functional>
 
 class QWidget;
 
@@ -12,7 +13,8 @@ namespace handoff {
 QWidget *page(); // pagina «Passaggio» della finestra Impostazioni
 
 // Dal telefono al PC: OBS parte sulla maschera e dopo qualche secondo torna alla scena di prima.
-bool toPc(QString *error);
+// server: parte passando dalla VPS, se l'opzione è accesa su questo PC (così il passaggio dopo è senza stacchi).
+bool toPc(QString *error, bool server = false);
 
 // Dal PC al telefono: OBS mette la maschera, aspetta un attimo e chiude la diretta.
 bool toPhone(QString *error);
@@ -26,6 +28,13 @@ bool toPcVps(const QString &srtUrl, QString *error, const char *why = nullptr);
 // (o a un altro PC). Da chiamare quando OBS ha finito di caricare.
 void guardStopButton();
 bool viaServerOn();
+
+// Passaggio tra due PC dello stesso account senza staccare la live: serve che questa diretta passi dalla VPS.
+// Per un attimo trasmettono tutti e due (ognuno nel suo posto sulla VPS), poi questo si stacca.
+bool liveViaVps();
+QString otherSlot(); // il posto sulla VPS per il PC che prende la diretta («pc» o «pcb»)
+// Sul PC che la riceve: finestra con 10 secondi per prepararsi o dire di no, poi va in onda.
+void takeFromPc(const QString &from, const QString &slot, std::function<void(bool, const QString &)> done);
 void startViaServer(); // «Avvia diretta» passando dalla VPS (opzione «Passa dal server»)
 void stopDialog(QWidget *parent);
 

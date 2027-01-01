@@ -35,7 +35,7 @@ public:
 	// Passaggio della diretta a un altro PC dello stesso account (stesso canale, città diverse)
 	QStringList otherPcs() const;   // PC collegati diversi da questo
 	QString pcName() const;         // nome di questo PC
-	void passToPc(const QString &pc); // maschera, stacca la diretta e la fa partire sull'altro PC
+	void passToPc(const QString &pc); // dal server: senza stacchi; se no maschera, stacca e parte sull'altro
 	// Telefoni con l'app aperta (pronti a prendere la diretta): coppie id → nome
 	QList<QPair<QString, QString>> readyPhones() const;
 	void passToPhone(const QString &id); // il telefono parte e poi chiude OBS da solo
@@ -51,6 +51,9 @@ signals:
 
 private:
 	Regia() = default;
+	bool passing = false; // aspetto che l'altro PC sia in onda
+	int passTurn = 0;
+	void passToPcMask(const QString &pc);
 	QStringList pcList;
 	QList<QPair<QString, QString>> phoneList;
 	void runCommand(const QString &json);

@@ -243,10 +243,12 @@ static bool parseSid(const std::string &sid, bool &publish, std::string &key)
 	}
 	// irl/<chiave>: telefono -> OBS (lo legge il plugin)
 	// tel/<chiave>, pc/<chiave>: telefono o OBS -> la VPS lo manda a Twitch (solo invio)
+	// pcb/<chiave>: il secondo PC dello stesso account, mentre il primo gli passa la diretta (se usassero lo
+	// stesso posto il secondo butterebbe fuori il primo, che ricollegandosi butterebbe fuori il secondo...)
 	std::string pre;
 	if (rest.rfind("irl/", 0) == 0)
 		pre = "irl/";
-	else if (rest.rfind("tel/", 0) == 0 || rest.rfind("pc/", 0) == 0)
+	else if (rest.rfind("tel/", 0) == 0 || rest.rfind("pc/", 0) == 0 || rest.rfind("pcb/", 0) == 0)
 		pre = rest.substr(0, rest.find('/') + 1);
 	else
 		return false;
@@ -350,12 +352,19 @@ static std::string crcSection(int tableId, const std::string &body)
 	return sec;
 }
 
+// da dove può arrivare la diretta di un account
+static const char *const OUT_SRC[] = {"tel/", "pc/", "pcb/"};
+static const char *chi(const std::string &src)
+{
+	return src == "pc/" ? "OBS" : src == "pcb/" ? "OBS (secondo PC)" : "telefono";
+}
+
 struct Out {
 	std::string acct;
 	std::string target;
 	pid_t pid = -1;
 	int fd = -1;
-	std::string active, pending;  // "tel/" o "pc/"
+	std::string active, pending;  // uno di OUT_SRC
 	bool haveOffset = false;
 	int64_t offset = 0;
 	int64_t lastPts = -1, lastAudio = -1;
@@ -541,7 +550,7 @@ static void outFeed(Out &o, const std::string &src, const TsWatch &ts, const uin
 {
 	if (src == o.pending && key) {
 		if (o.active != src)
-			logf("%s: passaggio a %s", hidden("out/" + o.acct).c_str(), src == "pc/" ? "OBS" : "telefono");
+			logf("%s: passaggio a %s", hidden("out/" + o.acct).c_str(), chi(src));
 		o.active = src;
 		o.pending.clear();
 		o.haveOffset = false;
@@ -674,7 +683,13 @@ static void outFeed(Out &o, const std::string &src, const TsWatch &ts, const uin
 
 static std::string acctOf(const std::string &path) { return path.substr(path.find('/') + 1); }
 static std::string srcOf(const std::string &path) { return path.substr(0, path.find('/') + 1); }
-static bool isOutSrc(const std::string &path) { return path.rfind("tel/", 0) == 0 || path.rfind("pc/", 0) == 0; }
+static bool isOutSrc(const std::string &path)
+{
+	for (const char *src : OUT_SRC)
+		if (path.rfind(src, 0) == 0)
+			return true;
+	return false;
+}
 
 // giro di controllo (ogni secondo): processi finiti, ripartenze, dirette senza più sorgenti
 static void outSweep()
@@ -703,7 +718,7 @@ static void outSweep()
 			}
 		}
 		// sorgenti andate via: OBS dopo 8 s, il telefono dopo 45 s (rete persa, si sta ricollegando)
-		if (o.fd >= 0 && o.goneAt && nowMs() - o.goneAt > (o.goneSrc == "pc/" ? 8000 : 45000))
+		if (o.fd >= 0 && o.goneAt && nowMs() - o.goneAt > (o.goneSrc != "tel/" ? 8000 : 45000))
 			outStop(o, "nessuna sorgente");
 		else if (o.fd >= 0 && nowMs() - o.lastData > 45000)
 			outStop(o, "nessun dato");
@@ -719,16 +734,26 @@ static void removePub(Stream &st, const char *why)
 {
 	if (st.pub == SRT_INVALID_SOCK)
 		return;
-	logf("%s: %s staccato (%s)", hidden(st.key).c_str(), srcOf(st.key) == "pc/" ? "OBS" : "telefono", why);
+	logf("%s: %s staccato (%s)", hidden(st.key).c_str(), chi(srcOf(st.key)), why);
 	if (isOutSrc(st.key)) {
 		auto oi = outs.find(acctOf(st.key));
 		if (oi != outs.end()) {
 			Out &o = *oi->second;
-			// era quella in onda: se l'altra sorgente c'è, si passa a lei al suo primo fotogramma intero
+			// era quella in onda: se ce n'è un'altra (l'ultima arrivata), si passa a lei al suo primo
+			// fotogramma intero
 			if (o.active == srcOf(st.key)) {
-				std::string other = srcOf(st.key) == "pc/" ? "tel/" : "pc/";
-				auto si = streams.find(other + acctOf(st.key));
-				if (si != streams.end() && si->second->pub != SRT_INVALID_SOCK) {
+				std::string other;
+				int64_t since = -1;
+				for (const char *src : OUT_SRC) {
+					if (o.active == src)
+						continue;
+					auto si = streams.find(src + acctOf(st.key));
+					if (si != streams.end() && si->second->pub != SRT_INVALID_SOCK && si->second->pubSince > since) {
+						other = src;
+						since = si->second->pubSince;
+					}
+				}
+				if (!other.empty()) {
 					o.pending = other;
 				} else {
 					// nessun'altra sorgente: OBS (rete fissa) che si stacca = fine diretta tra poco;
@@ -789,7 +814,7 @@ static void attach(const Pending &p)
 		st.pubSince = nowMs();
 		st.lastData = nowMs();
 		pubOf[p.s] = p.key;
-		logf("%s: %s collegato da %s", hidden(p.key).c_str(), srcOf(p.key) == "pc/" ? "OBS" : "telefono", p.ip.c_str());
+		logf("%s: %s collegato da %s", hidden(p.key).c_str(), chi(srcOf(p.key)), p.ip.c_str());
 		if (isOutSrc(p.key)) {
 			Out &o = outFor(acctOf(p.key));
 			if (!p.out.empty())

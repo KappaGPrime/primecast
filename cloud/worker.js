@@ -642,7 +642,13 @@ export default {
 				await env.FILES.put(`_irl/${key}`, uid);
 			}
 			const ready = !!(env.IRL_HOST && env.IRL_PASS);
-			return json({ ready, host: env.IRL_HOST || '', srtla_port: 9000, srt_port: 9001, key,
+			// la VPS sa passare la diretta tra due PC? (lo dice lei nello stato; prima va aggiornata)
+			let pc2 = false;
+			if (ready && url.searchParams.get('pc2')) {
+				const st = await env.FILES.get('_config/vps-status.json');
+				if (st) { try { pc2 = (await st.json()).pc2 === true; } catch (e) {} }
+			}
+			return json({ ready, pc2, host: env.IRL_HOST || '', srtla_port: 9000, srt_port: 9001, key,
 				// ritardo di sicurezza SRT: telefono→VPS su rete mobile (serve margine per rimandare i
 				// pacchetti persi) e VPS→OBS sul PC (rete fissa, basta poco). Prima 1,5 s per tratto:
 				// in tutto 3 s solo di attesa, più il resto.
@@ -1453,10 +1459,27 @@ export class RegiaRoom {
 					ws.send(JSON.stringify({ t: 'handoff_pc_result', ok: false, error: 'PC non collegato' }));
 					return;
 				}
+				// Passando dal nostro server: l'altro PC va in onda mentre questo trasmette ancora, e avvisa quando
+				// è pronto (handoff_pc_done). Solo allora questo PC si stacca: la live non si interrompe.
+				if (msg.via === 'vps') {
+					const slot = msg.slot === 'pcb' ? 'pcb' : 'pc';
+					target.send(JSON.stringify({ t: 'cmd', cmd: 'pc_take_vps', id: 'pc-' + crypto.randomUUID(), by: info.pc, slot }));
+					return;
+				}
 				await this.setActive(msg.to);
 				target.send(JSON.stringify({ t: 'cmd', cmd: 'handoff_to_pc', id: 'pc-' + crypto.randomUUID(), by: info.pc }));
 				ws.send(JSON.stringify({ t: 'handoff_pc_result', ok: true }));
 				await this.sendPcs();
+				return;
+			}
+			if (msg.t === 'handoff_pc_done' && typeof msg.to === 'string') {
+				if (msg.ok) {
+					await this.setActive(info.pc);
+					await this.sendPcs();
+				}
+				const text = JSON.stringify({ t: 'handoff_pc_result', ok: !!msg.ok, done: true, error: msg.error || null, pc: info.pc });
+				for (const w of this.ctx.getWebSockets('obs'))
+					if ((w.deserializeAttachment() || {}).pc === msg.to) try { w.send(text); } catch (e) {}
 				return;
 			}
 			if (msg.t === 'perms_changed') {
