@@ -19,7 +19,9 @@ internal class Serbatoio(n: Int) { private val d = ShortArray(n); private var p 
 object Fonico {
     private val l = Monitor(); private var e: AVAudioEngine? = null; private val mici = ArrayList<MicroIos>(); private val casse = ArrayList<CassaIos>(); private var filtri = false; private var oss: Any? = null; private var sveglio = false
     // trasmissione in corso: l'audio resta acceso anche senza microfono, così iOS non addormenta l'app quando si passa a un gioco
-    fun sveglio(si: Boolean) { l.con { if (sveglio != si) { sveglio = si; if (si && mici.isEmpty() && casse.isEmpty() || !si) rifai() } } }
+    // (in un filo a parte: accendere l'audio può metterci un po' e non deve fermare la schermata)
+    private val fila = platform.darwin.dispatch_queue_create("pb.suono", null)
+    fun sveglio(si: Boolean) { platform.darwin.dispatch_async(fila) { l.con { if (sveglio != si) { sveglio = si; if (mici.isEmpty() && casse.isEmpty()) rifai() } } } }
     fun microfono(canali: Int): Micro? = if (!Ios.concesso("RECORD_AUDIO")) null else MicroIos(canali)
     fun cassa(f: Int, c: Int): Cassa = CassaIos(f, c).also { l.con { casse.add(it); rifai() } }
     // Un solo motore per microfono e casse: così l'eco delle casse si può togliere dalla voce
