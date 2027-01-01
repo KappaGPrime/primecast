@@ -32,7 +32,7 @@ jobs:
         run: bash ios/strumenti/giro.sh "$RUNNER_TEMP/uscita/PrimeBroadcaster.app" "$RUNNER_TEMP/foto/vere" vere
       - name: Prova sul simulatore
         if: contains(github.event.head_commit.message, '[tutto]')
-        run: PB_BORDI=0,136,0,72 bash ios/strumenti/giro.sh "$RUNNER_TEMP/uscita/PrimeBroadcaster.app" "$RUNNER_TEMP/foto"
+        run: PB_BORDI=0,72,0,72 bash ios/strumenti/giro.sh "$RUNNER_TEMP/uscita/PrimeBroadcaster.app" "$RUNNER_TEMP/foto"
       - name: Versione per iPhone vero (non firmata)
         if: contains(github.event.head_commit.message, '[tel]')
         run: |

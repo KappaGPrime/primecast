@@ -46,6 +46,6 @@ object Prove {
         if (vuoi("regia")) { tocca("navRegia", 3000); foto("regia"); for (v in listOf("viewChat", "viewFeed", "viewPos", "viewControls", "viewBoth")) if (tocca(v, 2000)) foto("regia_$v")
             for ((x, n) in listOf("regiaChannel" to "regia_canale", "regiaStream" to "regia_stop", "regiaProgram" to "regia_programma", "regiaRecord" to "regia_registra")) finestra(x, n) }
         if (vuoi("diretta")) { tocca("navLive", 4000); foto("diretta"); for ((x, n) in listOf("fsSettings" to "diretta_impostazioni", "fsTitle" to "diretta_titolo", "fsSources" to "diretta_fonti", "fsCenter" to "diretta_vai", "fsMic" to "diretta_mic")) finestra(x, n)
-            su { Ios.bordiFinti = intArrayOf(136, 0, 72, 0); Ios.gira(0) }; Thread.sleep(5000); foto("orizz_diretta"); for ((x, n) in listOf("navHome" to "orizz_home", "navSend" to "orizz_invia", "navRegia" to "orizz_regia")) if (tocca(x, 2500)) foto(n) }
+            su { Ios.bordiFinti = intArrayOf(0, 72, 0, 72); Ios.gira(0) }; Thread.sleep(5000); foto("orizz_diretta"); for ((x, n) in listOf("navHome" to "orizz_home", "navSend" to "orizz_invia", "navRegia" to "orizz_regia")) if (tocca(x, 2500)) foto(n) }
     }
 }
