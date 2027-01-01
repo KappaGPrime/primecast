@@ -396,7 +396,9 @@ open class View(val context: Context, attrs: AttributeSet? = null, def: Int = 0)
         }
         o[0] = kotlin.math.round(a).toInt(); o[1] = kotlin.math.round(b).toInt()
     }
-    fun getGlobalVisibleRect(r: Rect): Boolean { val o = IntArray(2); getLocationOnScreen(o); r.set(o[0], o[1], o[0] + width, o[1] + height); return isShown }
+    fun getGlobalVisibleRect(r: Rect): Boolean { val o = IntArray(2); getLocationOnScreen(o); r.set(o[0], o[1], o[0] + width, o[1] + height); if (!isShown) return false
+        var v = parent as? View; while (v != null) { v.getLocationOnScreen(o); r.set(maxOf(r.left, o[0]), maxOf(r.top, o[1]), minOf(r.right, o[0] + v.width), minOf(r.bottom, o[1] + v.height)); if (r.left >= r.right || r.top >= r.bottom) { r.set(0, 0, 0, 0); return false }; v = v.parent as? View }
+        return true }
     fun getLocalVisibleRect(r: Rect): Boolean { r.set(0, 0, width, height); return isShown }
     fun getHitRect(r: Rect) = r.set(left, top, right, bottom)
     fun getWindowVisibleDisplayFrame(r: Rect) = r.set(0, 0, sistema.larghezza, sistema.altezza - (finestra?.tastiera ?: 0))
