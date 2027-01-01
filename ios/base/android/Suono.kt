@@ -1,0 +1,11 @@
+package android.media
+class AudioAttributes { class Builder { fun setUsage(i: Int) = this; fun setAllowedCapturePolicy(i: Int) = this; fun setContentType(i: Int) = this; fun setLegacyStreamType(i: Int) = this; fun build() = AudioAttributes() }
+    companion object { const val ALLOW_CAPTURE_BY_NONE = 3; const val ALLOW_CAPTURE_BY_ALL = 1; const val USAGE_MEDIA = 1; const val USAGE_GAME = 14; const val USAGE_UNKNOWN = 0; const val USAGE_ASSISTANT = 16; const val USAGE_VOICE_COMMUNICATION = 2; const val USAGE_ASSISTANCE_ACCESSIBILITY = 11; const val CONTENT_TYPE_SPEECH = 1; const val CONTENT_TYPE_MUSIC = 2 } }
+class AudioDeviceInfo(val id: Int, val type: Int, val productName: CharSequence) { val isSink = true; val isSource = false; companion object { const val TYPE_BUILTIN_SPEAKER = 2; const val TYPE_BUILTIN_EARPIECE = 1; const val TYPE_WIRED_HEADSET = 3; const val TYPE_WIRED_HEADPHONES = 4; const val TYPE_BLUETOOTH_A2DP = 8; const val TYPE_BLUETOOTH_SCO = 7; const val TYPE_BLE_HEADSET = 26; const val TYPE_USB_HEADSET = 22; const val TYPE_USB_DEVICE = 11; const val TYPE_BUILTIN_MIC = 15 } }
+abstract class AudioDeviceCallback { open fun onAudioDevicesAdded(a: Array<out AudioDeviceInfo>?) {}; open fun onAudioDevicesRemoved(a: Array<out AudioDeviceInfo>?) {} }
+class AudioManager { companion object { const val GET_DEVICES_OUTPUTS = 2; const val GET_DEVICES_INPUTS = 1; const val STREAM_MUSIC = 3; const val STREAM_VOICE_CALL = 0; const val MODE_IN_COMMUNICATION = 3; const val MODE_NORMAL = 0; const val PROPERTY_SUPPORT_AUDIO_SOURCE_UNPROCESSED = "u" }
+    fun getProperty(s: String): String? = "false"
+    @Suppress("UNCHECKED_CAST") fun getDevices(f: Int): Array<AudioDeviceInfo> = ((pb.ponte.sistema.altro("uscite") as? List<List<String>>) ?: emptyList()).map { AudioDeviceInfo(it[0].toInt(), it[1].toInt(), it[2]) }.toTypedArray()
+    fun registerAudioDeviceCallback(c: AudioDeviceCallback, h: android.os.Handler?) { pb.ponte.sistema.altro("segui_uscite", { -> c.onAudioDevicesAdded(getDevices(2)) }) }
+    fun unregisterAudioDeviceCallback(c: AudioDeviceCallback) { pb.ponte.sistema.altro("segui_uscite", null) }
+    var mode = 0; var isSpeakerphoneOn = false; var isMicrophoneMute = false; fun getStreamVolume(i: Int) = 10; fun getStreamMaxVolume(i: Int) = 15 }

@@ -41,7 +41,7 @@ def indietro(): shell('input keyevent 4'); time.sleep(1.2)
 def su(d=900): shell(f'input swipe 590 1700 590 {1700-d} 500'); time.sleep(1.5)
 
 def davanti():
-    if PK not in shell('dumpsys window | grep mCurrentFocus'): print('!! riapro l\'app', flush=True); shell(f'am start -n {PK}/.MainActivity'); time.sleep(4)
+    if PK not in shell('dumpsys activity activities | grep -m1 ResumedActivity'): print('!! riapro l\'app', flush=True); shell(f'am start -n {PK}/.MainActivity'); time.sleep(4)
 def chiudi():  # chiude finestre e fogli, non l'app
     for _ in range(4):
         f = shell('dumpsys window windows | grep -c "Window{.*' + PK + '"').strip()
@@ -63,8 +63,8 @@ for v in ('viewChat', 'viewFeed', 'viewPos', 'viewControls', 'viewBoth'):
     if tocca(v): time.sleep(1); foto('regia_' + v)
 finestra('regiaChannel', 'regia_canale'); finestra('regiaTeam', 'regia_team'); finestra('regiaAlerts', 'regia_avvisi'); finestra('regiaStream', 'regia_stop'); finestra('regiaProgram', 'regia_programma'); finestra('regiaRecord', 'regia_registra')
 davanti(); tocca('navLive'); time.sleep(5); foto('diretta')
-for a, b in (('liveSettings', 'diretta_impostazioni'), ('liveAccount', 'diretta_account'), ('liveSources', 'diretta_fonti'), ('liveLayout', 'diretta_menu'), ('liveChatToggle', 'diretta_chat'), ('liveGo', 'diretta_vai')): finestra(a, b)
-davanti(); tocca('navLive'); tocca('liveEdit'); time.sleep(1); foto('diretta_sposta'); indietro(); davanti()
-tocca('navLive'); tocca('liveFullBtn'); time.sleep(3); foto('intero')
-for a, b in (('fsSettings', 'intero_impostazioni'), ('fsSources', 'intero_fonti'), ('fsTitle', 'intero_titolo'), ('fsAlerts', 'intero_avvisi')): finestra(a, b)
-foto('fine')
+for a, b in (('fsSettings', 'diretta_impostazioni'), ('fsTitle', 'diretta_titolo'), ('fsSources', 'diretta_fonti'), ('fsCenter', 'diretta_vai'), ('fsMic', 'diretta_mic')): finestra(a, b)
+for a, b in (('fsAlerts', 'diretta_avvisi'), ('fsExposure', 'diretta_luce')):
+    if tocca(a): time.sleep(1); foto(b); tocca(a)
+if tocca('fsPositions'): time.sleep(2); foto('diretta_sposta'); indietro(); time.sleep(1)
+davanti(); foto('fine')

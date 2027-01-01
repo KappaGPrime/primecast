@@ -69,6 +69,7 @@ open class GradientDrawable() : Drawable() {
     fun setGradientCenter(x: Float, y: Float) { gcx = x; gcy = y; rifai() }
     private var pieno: ColorStateList? = null
     val color: ColorStateList? get() = pieno
+    fun setColors(c: IntArray, p: FloatArray?) { colors = c; posizioni = p; rifai() }
     fun setColor(c: Int) { pieno = ColorStateList.valueOf(c); colors = null; invalidateSelf() }
     fun setColor(c: ColorStateList?) { pieno = c; colors = null; invalidateSelf() }
     var spessore = 0; var coloreBordo: ColorStateList? = null; var tratto = 0f; var vuoto = 0f
@@ -167,9 +168,10 @@ open class LayerDrawable(val strati: Array<Drawable>) : Drawable(), Drawable.Cal
     override fun copia(): Drawable = LayerDrawable(Array(strati.size) { strati[it].copia() }).also { for (i in inset.indices) it.inset[i].set(inset[i]) }
 }
 
-class InsetDrawable(val dentro: Drawable, val l: Int, val t: Int, val r: Int, val b: Int) : Drawable(), Drawable.Callback {
+class InsetDrawable(val dentro: Drawable, var l: Int, var t: Int, var r: Int, var b: Int) : Drawable(), Drawable.Callback {
     constructor(d: Drawable, i: Int) : this(d, i, i, i, i)
     init { dentro.callback = this }
+    fun inset(a: Int, c: Int, d: Int, e: Int) { l = a; t = c; r = d; b = e; onBoundsChange(bounds) }
     override fun invalidateDrawable(who: Drawable) = invalidateSelf()
     override fun onBoundsChange(b: Rect) = dentro.setBounds(b.left + l, b.top + t, b.right - r, b.bottom - this.b)
     override fun onStateChange(s: IntArray) = dentro.setState(s)

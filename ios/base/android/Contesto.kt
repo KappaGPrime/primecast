@@ -34,6 +34,11 @@ class AssetManager { fun open(n: String): java.io.InputStream = java.io.ByteArra
 class TypedArray(val v: Map<String, String>) { fun recycle() {} }
 
 class Resources internal constructor() {
+    companion object { val comune: Resources get() = android.content.Context.risorse }
+    fun testoXml(v: String): String = if (v.startsWith("@string/")) testi[v.substring(8)] ?: "" else v.replace("\\n", "\n").replace("\\'", "'")
+    fun fileFont(n: String) = percorsi.first { it.startsWith("res/font/$n.") }
+    private val liberi = HashMap<String, Int>()
+    fun idLibero(n: String) = liberi.getOrPut(n) { 0x01f00000 + liberi.size }
     class Theme { fun resolveAttribute(a: Int, o: TypedValue, r: Boolean): Boolean { o.resourceId = a; return true } }
     class NotFoundException(m: String) : RuntimeException(m)
     val displayMetrics = DisplayMetrics()
@@ -184,7 +189,8 @@ class Resources internal constructor() {
         "selector" -> StateListDrawable().apply { for (i in x.figli) addState(stati(i), i["android:drawable"]?.let { sfondo(it) } ?: i["android:color"]?.let { ColorDrawable(colore(it)) } ?: disegna(i.figli.first())) }
         "layer-list" -> {
             val v = x.figli.map { i -> i["android:drawable"]?.let { sfondo(it)!! } ?: disegna(i.figli.first()) }
-            LayerDrawable(v.toTypedArray()).apply { for ((k, i) in x.figli.withIndex()) { fun q(a: String) = i["android:$a"]?.let { pixel(it) } ?: 0; setLayerInset(k, q("left"), q("top"), q("right"), q("bottom")) } }
+            LayerDrawable(v.toTypedArray()).apply { for ((k, i) in x.figli.withIndex()) { fun q(a: String) = i["android:$a"]?.let { pixel(it) } ?: 0
+                setLayerInset(k, q("left"), q("top"), q("right"), q("bottom")) } }
         }
         "ripple" -> RippleDrawable(coloreStati(x["android:color"] ?: "#33FFFFFF"), x.figli.firstOrNull { it["android:id"]?.contains("mask") != true }?.let { i -> i["android:drawable"]?.let { sfondo(it) } ?: disegna(i.figli.first()) }, null)
         "inset" -> InsetDrawable(x["android:drawable"]?.let { sfondo(it)!! } ?: disegna(x.figli.first()), x["android:inset"]?.let { pixel(it) } ?: 0)

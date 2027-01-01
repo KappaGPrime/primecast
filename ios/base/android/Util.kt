@@ -31,6 +31,7 @@ open class LruCache<K : Any, V : Any>(val max: Int) {
 object Base64 {
     const val DEFAULT = 0; const val NO_PADDING = 1; const val NO_WRAP = 2; const val URL_SAFE = 8
     private const val A = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+    fun encodeToString(b: ByteArray, o: Int, n: Int, f: Int) = encodeToString(b.copyOfRange(o, o + n), f)
     fun encodeToString(b: ByteArray, f: Int): String {
         val o = StringBuilder((b.size + 2) / 3 * 4); var i = 0
         while (i < b.size) {
@@ -51,3 +52,4 @@ object Base64 {
     }
     fun decode(b: ByteArray, f: Int) = decode(b.decodeToString(), f)
 }
+open class Property<T, V>(val name: String)

@@ -61,6 +61,7 @@ open class Intent(var action: String? = null, var data: Uri? = null) {
     fun putExtra(k: String, v: Long): Intent { extra[k] = v; return this }
     fun putExtra(k: String, v: Array<String>): Intent { extra[k] = v; return this }
     fun putExtra(k: String, v: Intent?): Intent { extra[k] = v; return this }
+    @Suppress("UNCHECKED_CAST") fun <T> getParcelableExtra(k: String): T? = extra[k] as? T
     fun getStringExtra(k: String) = extra[k] as? String
     fun getIntExtra(k: String, d: Int) = extra[k] as? Int ?: d
     fun getBooleanExtra(k: String, d: Boolean) = extra[k] as? Boolean ?: d
@@ -76,7 +77,7 @@ open class Intent(var action: String? = null, var data: Uri? = null) {
 class ClipData(val t: String) { companion object { fun newPlainText(l: CharSequence, t: CharSequence) = ClipData(t.toString()) } }
 class ClipboardManager { fun setPrimaryClip(c: ClipData) = sistema.copia(c.t) }
 class ContentResolver { fun openInputStream(u: Uri): java.io.InputStream? = Scelte.dati[u.toString()]?.let { java.io.ByteArrayInputStream(it) }; fun getType(u: Uri): String? = Scelte.tipi[u.toString()]; fun takePersistableUriPermission(u: Uri, f: Int) {} }
-object Scelte { val dati = HashMap<String, ByteArray>(); val tipi = HashMap<String, String>() }
+object Scelte { val dati = HashMap<String, ByteArray>(); val tipi = HashMap<String, String>(); private var n = 0; fun metti(b: ByteArray, t: String): Uri { val u = "content://scelta/${++n}"; dati[u] = b; tipi[u] = t; return Uri.parse(u) } }
 
 interface DialogInterface {
     fun dismiss(); fun cancel()

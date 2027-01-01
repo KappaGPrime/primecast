@@ -96,13 +96,14 @@ object Build {
 class Bundle {
     private val m = HashMap<String, Any?>()
     fun remove(k: String) { m.remove(k) }
+    fun putFloat(k: String, v: Float) { m[k] = v }
+    fun getFloat(k: String, d: Float = 0f) = m[k] as? Float ?: d
     fun putString(k: String, v: String?) { m[k] = v }
     fun getString(k: String): String? = m[k] as? String
     fun getString(k: String, d: String): String = m[k] as? String ?: d
     fun putBoolean(k: String, v: Boolean) { m[k] = v }
     fun getBoolean(k: String, d: Boolean = false) = m[k] as? Boolean ?: d
     fun putInt(k: String, v: Int) { m[k] = v }
-    fun putFloat(k: String, v: Float) { m[k] = v }
     fun getInt(k: String, d: Int = 0) = m[k] as? Int ?: d
     fun containsKey(k: String) = k in m
 }

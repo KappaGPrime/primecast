@@ -144,14 +144,10 @@ class Typeface internal constructor(val nome: String, val dati: Any, val style: 
         const val NORMAL = 0; const val BOLD = 1; const val ITALIC = 2; const val BOLD_ITALIC = 3
         private val noti = HashMap<String, Typeface>()
         private fun famiglia(n: String, style: Int): Typeface = noti.getOrPut("$n/$style") {
-            // il grassetto delle famiglie di sistema è un carattere suo, non uno ingrossato
-            val file = when {
-                n.startsWith("sans-serif-condensed") -> if (style and BOLD != 0) "sans-serif-condensed-bold" else "sans-serif-condensed"
-                n == "sans-serif-medium" -> if (style and BOLD != 0) "sans-serif-bold" else n
-                n == "sans-serif-black" -> n
-                n == "monospace" -> n
-                else -> if (style and BOLD != 0) "sans-serif-bold" else "sans-serif"
-            }
+            // pesi veri di Roboto, come fa Android: il grassetto vale «peso della famiglia + 300»
+            val base = when (n) { "sans-serif-thin" -> 100; "sans-serif-light", "sans-serif-condensed-light" -> 300; "sans-serif-medium", "sans-serif-condensed-medium" -> 500; "sans-serif-black" -> 900; else -> 400 }
+            val peso = minOf(900, if (style and BOLD != 0) base + 300 else base)
+            val file = (if (n.startsWith("sans-serif-condensed")) "stretto" else if (n == "monospace") "fisso" else "roboto") + "@" + peso + (if (style and ITALIC != 0) "i" else "")
             Typeface(n, sistema.grafica.typeface(file, null), style)
         }
         val DEFAULT: Typeface get() = famiglia("sans-serif", NORMAL)
@@ -166,7 +162,8 @@ class Typeface internal constructor(val nome: String, val dati: Any, val style: 
         }
         fun create(t: Typeface?, weight: Int, italic: Boolean): Typeface = create(t, if (weight >= 600) BOLD else NORMAL)
         private val file = HashMap<String, Typeface>()
-        fun daRisorsa(nome: String): Typeface = file.getOrPut(nome) { Typeface("file:$nome", sistema.grafica.typeface(nome, sistema.risorsa(nome))) }
+        fun daRisorsa(r: android.content.res.Resources, nome: String): Typeface = daFile(nome.substringBefore('.').let { n -> r.fileFont(n) })
+        fun daFile(nome: String): Typeface = file.getOrPut(nome) { Typeface("file:$nome", sistema.grafica.typeface(nome, sistema.risorsa(nome))) }
     }
 }
 
@@ -211,6 +208,11 @@ open class Paint(flags: Int = 0) {
         get() = color ushr 24
         set(v) { color = (color and 0xFFFFFF) or (v.coerceIn(0, 255) shl 24) }
 
+    var fontFeatureSettings: String? = null
+    var flags: Int
+        get() = (if (isAntiAlias) 1 else 0) or (if (isUnderlineText) 8 else 0) or (if (isBarrato) 16 else 0) or (if (isFakeBoldText) 32 else 0)
+        set(v) { isAntiAlias = v and 1 != 0; isUnderlineText = v and 8 != 0; isBarrato = v and 16 != 0; isFakeBoldText = v and 32 != 0 }
+    var isBarrato = false
     fun reset() { set(Paint()) }
     fun set(p: Paint) {
         color = p.color; style = p.style; strokeWidth = p.strokeWidth; strokeCap = p.strokeCap; strokeJoin = p.strokeJoin; textAlign = p.textAlign
@@ -326,7 +328,8 @@ class Path {
         val a0 = kotlin.math.atan2((yp - cyp) / ry, (xp - cxp) / rx); var da = kotlin.math.atan2((-yp - cyp) / ry, (-xp - cxp) / rx) - a0
         if (verso && da < 0) da += 2 * kotlin.math.PI; if (!verso && da > 0) da -= 2 * kotlin.math.PI
         val pz = kotlin.math.ceil(kotlin.math.abs(da) / (kotlin.math.PI / 2) - 1e-6).toInt().coerceAtLeast(1); val d = da / pz; val k = 4.0 / 3 * kotlin.math.tan(d / 4)
-        fun px(u: Double, v: Double) = (c * rx * u - s * ry * v + cx).toFloat(); fun py(u: Double, v: Double) = (s * rx * u + c * ry * v + cy).toFloat()
+        fun px(u: Double, v: Double) = (c * rx * u - s * ry * v + cx).toFloat()
+        fun py(u: Double, v: Double) = (s * rx * u + c * ry * v + cy).toFloat()
         var a = a0
         repeat(pz) { val b = a + d
             val ca = kotlin.math.cos(a); val sa = kotlin.math.sin(a); val cb = kotlin.math.cos(b); val sb = kotlin.math.sin(b)
@@ -396,6 +399,7 @@ open class Canvas(val tela: Tela, val width: Int = 0, val height: Int = 0) {
     fun scale(x: Float, y: Float, px: Float, py: Float) { tela.translate(px, py); tela.scale(x, y); tela.translate(-px, -py) }
     fun rotate(d: Float) = tela.rotate(d)
     fun rotate(d: Float, px: Float, py: Float) { tela.translate(px, py); tela.rotate(d); tela.translate(-px, -py) }
+    fun concat(m: Matrix?) { if (m != null) tela.concat(m.m) }
     fun clipRect(l: Float, t: Float, r: Float, b: Float): Boolean { tela.clipRect(l, t, r, b); return true }
     fun clipRect(l: Int, t: Int, r: Int, b: Int): Boolean = clipRect(l.toFloat(), t.toFloat(), r.toFloat(), b.toFloat())
     fun clipRect(r: RectF) = clipRect(r.left, r.top, r.right, r.bottom)

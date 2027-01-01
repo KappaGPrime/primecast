@@ -81,7 +81,7 @@ open class ValueAnimator : Animator() {
 class ObjectAnimator private constructor(val v: android.view.View, val prop: String) : ValueAnimator() {
     override fun applica(v: Any) { val x = v as? Float ?: return; val o = this.v; when (prop) { "alpha" -> o.alpha = x; "translationX" -> o.translationX = x; "translationY" -> o.translationY = x; "scaleX" -> o.scaleX = x; "scaleY" -> o.scaleY = x; "rotation" -> o.rotation = x } }
     companion object { fun ofFloat(v: Any?, p: String, vararg f: Float): ObjectAnimator = ObjectAnimator(v as android.view.View, p).apply { this.f = if (f.size == 1) floatArrayOf(when (p) { "alpha" -> v.alpha; "translationX" -> v.translationX; "translationY" -> v.translationY; "scaleX" -> v.scaleX; "scaleY" -> v.scaleY; else -> v.rotation }, f[0]) else f }
-        fun ofFloat(v: Any?, p: android.util.Property, vararg f: Float) = ofFloat(v, p.nome, *f) }
+        fun ofFloat(v: Any?, p: android.util.Property<*, *>, vararg f: Float) = ofFloat(v, p.name, *f) }
 }
 class AnimatorSet : Animator() {
     private val l = ArrayList<Animator>(); private var insieme = true; private var k = 0; private var on = false; private var d = -1L

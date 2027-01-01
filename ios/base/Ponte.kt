@@ -17,6 +17,7 @@ interface Tela {
     fun translate(x: Float, y: Float)
     fun scale(x: Float, y: Float)
     fun rotate(deg: Float)
+    fun concat(m: FloatArray) // matrice 3x3, per righe
     fun clipRect(l: Float, t: Float, r: Float, b: Float)
     fun clipPath(p: android.graphics.Path)
     fun rect(l: Float, t: Float, r: Float, b: Float, p: Paint)
@@ -98,6 +99,9 @@ interface Rete {
     fun presa(url: String, testa: Map<String, String>, a: PresaAscolta): Presa
 }
 
+// i vettori tipizzati di Java: su iPhone non c'è differenza
+lateinit var vettore: (Class<*>, List<Any>) -> Any
+@Suppress("UNCHECKED_CAST") fun <T : Any> arrayDi(c: Class<T>, l: List<T>): Array<T> = vettore(c, l) as Array<T>
 lateinit var sistema: Sistema
 
 // Albero XML piccolo piccolo, per schermate, sfondi e stili

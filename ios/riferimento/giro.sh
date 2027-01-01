@@ -11,7 +11,7 @@ sleep 45; adb shell am kill-all; adb shell input keyevent 3; sleep 3
 adb install -r -g "$(find android/app/build/outputs/apk/debug -name '*.apk' | head -1)"
 adb shell cmd locale set-app-locales $PK --locales it-IT
 adb shell appops set $PK SYSTEM_ALERT_WINDOW allow
-mkdir -p /tmp/rif/fonts; adb pull /system/fonts /tmp/fonti >/dev/null; cp /tmp/fonti/Roboto*.ttf /tmp/fonti/NotoColorEmoji*.ttf /tmp/rif/fonts/ 2>/dev/null; adb pull /system/etc/fonts.xml /tmp/rif/fonts/; ls -la /tmp/rif/fonts
+mkdir -p /tmp/rif/fonts; adb pull /system/fonts /tmp/fonti >/dev/null; cp /tmp/fonti/Roboto*.ttf /tmp/fonti/NotoColorEmoji*.ttf /tmp/fonti/NotoSansSymbols* /tmp/rif/fonts/ 2>/dev/null; adb pull /system/etc/fonts.xml /tmp/rif/fonts/; ls -la /tmp/rif/fonts
 adb shell am start -W -n $PK/.MainActivity; sleep 8
 timeout 1500 python3 ios/riferimento/foto.py /tmp/rif/foto
 adb logcat -d -t 400 '*:E' > /tmp/rif/foto/log.txt

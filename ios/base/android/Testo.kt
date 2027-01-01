@@ -3,8 +3,8 @@ package android.text
 import android.graphics.*
 import android.text.style.*
 
-object InputType { const val TYPE_CLASS_TEXT = 1; const val TYPE_CLASS_NUMBER = 2; const val TYPE_CLASS_PHONE = 3; const val TYPE_TEXT_VARIATION_URI = 16; const val TYPE_TEXT_VARIATION_PASSWORD = 128; const val TYPE_TEXT_VARIATION_VISIBLE_PASSWORD = 144; const val TYPE_TEXT_FLAG_CAP_SENTENCES = 0x4000; const val TYPE_TEXT_FLAG_MULTI_LINE = 0x20000; const val TYPE_TEXT_FLAG_NO_SUGGESTIONS = 0x80000; const val TYPE_NUMBER_FLAG_DECIMAL = 0x2000; const val TYPE_TEXT_VARIATION_EMAIL_ADDRESS = 32; const val TYPE_TEXT_FLAG_AUTO_CORRECT = 0x8000; const val TYPE_TEXT_VARIATION_SHORT_MESSAGE = 64; const val TYPE_NULL = 0 }
-interface Editable : CharSequence { fun clear(); fun append(s: CharSequence): Editable; fun insert(i: Int, s: CharSequence): Editable; fun replace(a: Int, b: Int, s: CharSequence): Editable }
+object InputType { const val TYPE_CLASS_TEXT = 1; const val TYPE_CLASS_NUMBER = 2; const val TYPE_CLASS_PHONE = 3; const val TYPE_TEXT_VARIATION_URI = 16; const val TYPE_TEXT_VARIATION_PASSWORD = 128; const val TYPE_TEXT_VARIATION_VISIBLE_PASSWORD = 144; const val TYPE_TEXT_FLAG_CAP_SENTENCES = 0x4000; const val TYPE_TEXT_FLAG_MULTI_LINE = 0x20000; const val TYPE_TEXT_FLAG_NO_SUGGESTIONS = 0x80000; const val TYPE_NUMBER_FLAG_DECIMAL = 0x2000; const val TYPE_NUMBER_FLAG_SIGNED = 0x1000; const val TYPE_TEXT_VARIATION_EMAIL_ADDRESS = 32; const val TYPE_TEXT_FLAG_AUTO_CORRECT = 0x8000; const val TYPE_TEXT_VARIATION_SHORT_MESSAGE = 64; const val TYPE_NULL = 0 }
+interface Editable : Spannable { fun clear(); fun append(s: CharSequence): Editable; fun insert(i: Int, s: CharSequence): Editable; fun replace(a: Int, b: Int, s: CharSequence): Editable }
 interface TextWatcher { fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int); fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int); fun afterTextChanged(s: Editable?) }
 interface InputFilter { class LengthFilter(val max: Int) : InputFilter; class AllCaps : InputFilter }
 object TextUtils { enum class TruncateAt { START, MIDDLE, END, MARQUEE }; fun isEmpty(s: CharSequence?) = s.isNullOrEmpty(); fun htmlEncode(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
@@ -19,7 +19,7 @@ interface Spanned : CharSequence {
 }
 class Tratto(val cosa: Any, var a: Int, var b: Int, val f: Int)
 interface Spannable : Spanned { fun setSpan(s: Any, a: Int, b: Int, f: Int); fun removeSpan(s: Any) }
-open class SpannableStringBuilder(t: CharSequence = "") : Spannable, Editable {
+open class SpannableStringBuilder(t: CharSequence = "") : Editable {
     private val sb = StringBuilder(t.toString())
     private val lista = ArrayList<Tratto>()
     init { if (t is Spanned) for (x in t.spans) lista.add(Tratto(x.cosa, x.a, x.b, x.f)) }
@@ -66,7 +66,7 @@ object TextDirectionHeuristics { val LTR = 0 }
 // Righe di testo: a capo, righe massime, puntini, interlinea. Stesse regole di Android.
 open class Layout(val text: CharSequence, val paint: TextPaint, val width: Int, val alignment: Alignment, val mult: Float, val add: Float, val pad: Boolean, val maxLines: Int = Int.MAX_VALUE, val ell: TextUtils.TruncateAt? = null, ellW: Int = width, val ottimo: Boolean = false) {
     enum class Alignment { ALIGN_NORMAL, ALIGN_CENTER, ALIGN_OPPOSITE }
-    class Pezzo(val s: String, val x: Float, val w: Float, val p: Paint, val a: Int, val bg: Int, val link: Any?, val sotto: Boolean)
+    class Pezzo(val s: String, val x: Float, val w: Float, val p: Paint, val a: Int, val bg: Int, val link: Any?, val sotto: Boolean, val cambio: ReplacementSpan? = null)
     class Riga(val a: Int, val b: Int, val pezzi: List<Pezzo>, val w: Float, var top: Int = 0, var base: Int = 0, var bottom: Int = 0, val ellissi: Boolean = false)
     val righe = ArrayList<Riga>()
     val lineCount get() = righe.size
@@ -88,9 +88,11 @@ open class Layout(val text: CharSequence, val paint: TextPaint, val width: Int, 
                     is ScaleXSpan -> q.textScaleX = c.s } } }
         return Triple(p ?: paint, bg, link)
     }
-    private fun largo(a: Int, b: Int): Float { if (a >= b) return 0f; val g = tagli(a, b); var w = 0f; for (i in 0 until g.size - 1) w += penna(g[i]).first.measureText(t.substring(g[i], g[i + 1])); return w }
+    private fun cambio(a: Int): Tratto? = if (sp.isEmpty()) null else sp.firstOrNull { it.cosa is ReplacementSpan && it.a <= a && it.b > a }
+    private fun largo(a: Int, b: Int): Float { if (a >= b) return 0f; val g = tagli(a, b); var w = 0f; for (i in 0 until g.size - 1) { val r = cambio(g[i]); w += if (r != null) (if (r.a == g[i]) (r.cosa as ReplacementSpan).getSize(penna(g[i]).first, text, r.a, r.b, null).toFloat() else 0f) else penna(g[i]).first.measureText(t.substring(g[i], g[i + 1])) }; return w }
     private fun spazio(c: Char) = c == ' ' || c == '\t'
     private fun dopo(i: Int): Boolean { // si può andare a capo prima di i?
+        if (sp.isNotEmpty() && sp.any { it.cosa is ReplacementSpan && it.a < i && it.b > i }) return false
         val p = t[i - 1]; val c = t[i]
         if (spazio(p) && !spazio(c)) return true
         if (spazio(c)) return false
@@ -113,7 +115,7 @@ open class Layout(val text: CharSequence, val paint: TextPaint, val width: Int, 
             fine = n
         }
         val g = tagli(a, maxOf(a, fine))
-        for (i in 0 until g.size - 1) { if (g[i] == g[i + 1]) continue; val (p, bg, link) = penna(g[i]); val s = t.substring(g[i], g[i + 1]); val w = p.measureText(s); l.add(Pezzo(s, x, w, p, g[i], bg, link, p.isUnderlineText)); x += w }
+        for (i in 0 until g.size - 1) { if (g[i] == g[i + 1]) continue; val (p, bg, link) = penna(g[i]); val cb = cambio(g[i]); if (cb != null) { if (cb.a == g[i]) { val w = (cb.cosa as ReplacementSpan).getSize(p, text, cb.a, cb.b, null).toFloat(); l.add(Pezzo(t.substring(cb.a, cb.b), x, w, p, g[i], bg, link, false, cb.cosa)); x += w }; continue }; val s = t.substring(g[i], g[i + 1]); val w = p.measureText(s); l.add(Pezzo(s, x, w, p, g[i], bg, link, p.isUnderlineText)); x += w }
         if (taglia) { val (p, _, _) = penna(maxOf(a, fine - 1)); val w = p.measureText("…"); l.add(Pezzo("…", x, w, p, fine, 0, null, false)); x += w }
         // gli spazi in fondo non contano nella larghezza
         var w = x; var k = fine; if (!taglia) while (k > a && spazio(t[k - 1])) k--; if (k < fine && !taglia) w = largo(a, k)
@@ -186,6 +188,8 @@ open class Layout(val text: CharSequence, val paint: TextPaint, val width: Int, 
     fun getEllipsisCount(i: Int) = if (righe[i].ellissi) 1 else 0
     fun getLineForVertical(y: Int) = righe.indexOfFirst { y < it.bottom }.let { if (it < 0) righe.size - 1 else it }
     fun getLineLeft(i: Int) = inizio(righe[i])
+    fun getPrimaryHorizontal(i: Int): Float { val r = righe.lastOrNull { i >= it.a } ?: return 0f; return inizio(r) + largo(r.a, minOf(i, r.b)) }
+    fun getLineForOffset(i: Int) = righe.indexOfLast { i >= it.a }.coerceAtLeast(0)
     fun getLineRight(i: Int) = inizio(righe[i]) + righe[i].w
     private fun inizio(r: Riga) = when (alignment) { Alignment.ALIGN_NORMAL -> 0f; Alignment.ALIGN_CENTER -> kotlin.math.floor((width - r.w) / 2); else -> width - r.w }
     fun linkIn(x: Float, y: Float): Any? { val r = righe.firstOrNull { y >= it.top && y < it.bottom } ?: return null; val q = x - inizio(r); return r.pezzi.firstOrNull { q >= it.x && q < it.x + it.w }?.link }
@@ -193,6 +197,7 @@ open class Layout(val text: CharSequence, val paint: TextPaint, val width: Int, 
     fun draw(c: Canvas) {
         for (r in righe) { val x0 = inizio(r)
             for (p in r.pezzi) { if (p.bg != 0) { riempi.color = p.bg; c.drawRect(x0 + p.x, r.top.toFloat(), x0 + p.x + p.w, r.bottom.toFloat(), riempi) }
+                if (p.cambio != null) { p.cambio.draw(c, text, p.a, p.a + p.s.length, x0 + p.x, r.top, r.base, r.bottom, p.p); continue }
                 val al = p.p.textAlign; p.p.textAlign = Paint.Align.LEFT; c.drawText(p.s, x0 + p.x, r.base.toFloat(), p.p); p.p.textAlign = al
                 if (p.sotto) { riempi.color = p.p.color; val s = p.p.textSize / 18f; c.drawRect(x0 + p.x, r.base + p.p.textSize / 9f, x0 + p.x + p.w, r.base + p.p.textSize / 9f + maxOf(1f, s), riempi) } } }
     }

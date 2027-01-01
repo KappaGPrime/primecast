@@ -76,6 +76,8 @@ open class View(val context: Context, attrs: AttributeSet? = null, def: Int = 0)
         const val OVER_SCROLL_NEVER = 2; const val OVER_SCROLL_ALWAYS = 0; const val FOCUS_DOWN = 130; const val FOCUS_UP = 33; const val FOCUS_RIGHT = 66; const val FOCUS_LEFT = 17; const val TEXT_ALIGNMENT_CENTER = 4; const val TEXT_ALIGNMENT_VIEW_START = 5
         const val IMPORTANT_FOR_ACCESSIBILITY_NO = 2; const val SYSTEM_UI_FLAG_LAYOUT_STABLE = 256; const val LAYOUT_DIRECTION_LTR = 0; const val LAYOUT_DIRECTION_RTL = 1; const val HAPTIC = 0
         private var prossimo = 1
+        private val SENZA = ViewGroup.LayoutParams(-2, -2)
+        val SCALE_X = android.util.Property<View, Float>("scaleX"); val SCALE_Y = android.util.Property<View, Float>("scaleY"); val ALPHA = android.util.Property<View, Float>("alpha"); val ROTATION = android.util.Property<View, Float>("rotation"); val TRANSLATION_X = android.util.Property<View, Float>("translationX"); val TRANSLATION_Y = android.util.Property<View, Float>("translationY")
         fun generateViewId() = prossimo++
         fun resolveSize(s: Int, spec: Int) = when (MeasureSpec.getMode(spec)) { MeasureSpec.EXACTLY -> MeasureSpec.getSize(spec); MeasureSpec.AT_MOST -> minOf(s, MeasureSpec.getSize(spec)); else -> s }
         fun getDefaultSize(s: Int, spec: Int) = if (MeasureSpec.getMode(spec) == MeasureSpec.UNSPECIFIED) s else MeasureSpec.getSize(spec)
@@ -129,8 +131,10 @@ open class View(val context: Context, attrs: AttributeSet? = null, def: Int = 0)
     val width get() = right - left
     val height get() = bottom - top
     var measuredWidth = 0; var measuredHeight = 0
-    var layoutParams: ViewGroup.LayoutParams? = null
-        set(v) { field = v; requestLayout() }
+    internal var lp: ViewGroup.LayoutParams? = null
+    @Suppress("SetterBackingFieldAssignment") var layoutParams: ViewGroup.LayoutParams
+        get() = lp ?: SENZA
+        set(v) { lp = v; requestLayout() }
     var paddingLeft = 0; private set
     var paddingTop = 0; private set
     var paddingRight = 0; private set
@@ -147,6 +151,7 @@ open class View(val context: Context, attrs: AttributeSet? = null, def: Int = 0)
     protected open val suggestedMinimumHeight get() = maxOf(minimumHeight, background?.intrinsicHeight ?: 0)
     var isLayoutRequested = true
     private var ultimaW = -1; private var ultimaH = -1
+    open val baseline: Int get() = -1
     val isLaidOut get() = posata
     private var posata = false
     fun measure(w: Int, h: Int) {
@@ -268,13 +273,16 @@ open class View(val context: Context, attrs: AttributeSet? = null, def: Int = 0)
     protected open fun drawableStateChanged() {}
 
     // --- fuoco (scrivere)
-    var onFocusChangeListener: OnFocusChangeListener? = null
+    private var suFuoco: OnFocusChangeListener? = null
+    fun setOnFocusChangeListener(l: OnFocusChangeListener?) { suFuoco = l }
+    var outlineSpotShadowColor = 0xFF000000.toInt()
+    var outlineAmbientShadowColor = 0xFF000000.toInt()
     open val isFocused: Boolean get() = finestra?.fuoco === this
     fun hasFocus() = isFocused
     open fun requestFocus(): Boolean { if (!isFocusable && this !is android.widget.EditText) return false; finestra?.daiFuoco(this); return true }
     fun requestFocus(d: Int) = requestFocus()
     open fun clearFocus() { if (isFocused) finestra?.daiFuoco(null) }
-    internal open fun fuocoCambiato(f: Boolean) { onFocusChangeListener?.onFocusChange(this, f); refreshDrawableState() }
+    internal open fun fuocoCambiato(f: Boolean) { suFuoco?.onFocusChange(this, f); refreshDrawableState() }
     fun requestRectangleOnScreen(r: Rect, im: Boolean = false) = true
 
     // --- disegno
@@ -331,6 +339,7 @@ open class View(val context: Context, attrs: AttributeSet? = null, def: Int = 0)
     fun hasOnClickListeners() = click != null
     open fun performClick(): Boolean { val c = click ?: return false; c.onClick(this); return true }
     open fun callOnClick() = performClick()
+    protected fun soloClick() { click?.onClick(this) }
     open fun performLongClick(): Boolean = lungo?.onLongClick(this) ?: false
     fun performHapticFeedback(t: Int): Boolean { sistema.vibra(t == HapticFeedbackConstants.LONG_PRESS); return true }
     fun performHapticFeedback(t: Int, f: Int) = performHapticFeedback(t)
@@ -432,7 +441,8 @@ open class ViewGroup(c: Context, a: AttributeSet? = null, d: Int = 0) : View(c, 
     }
     internal val figli = ArrayList<View>()
     val childCount get() = figli.size
-    fun getChildAt(i: Int): View? = figli.getOrNull(i)
+    fun getChildAt(i: Int): View = figli.getOrNull(i) ?: fantasma
+    private val fantasma: View get() = throw IndexOutOfBoundsException("figlio")
     fun indexOfChild(v: View?) = figli.indexOf(v)
     var clipChildren = true
     var clipToPadding = true
@@ -450,7 +460,7 @@ open class ViewGroup(c: Context, a: AttributeSet? = null, d: Int = 0) : View(c, 
     }
     private fun dim(v: String, r: android.content.res.Resources) = when (v) { "match_parent", "fill_parent" -> -1; "wrap_content" -> -2; else -> r.pixel(v) }
     fun addView(v: View) = addView(v, -1)
-    fun addView(v: View, i: Int) = addView(v, i, v.layoutParams ?: generateDefaultLayoutParams())
+    fun addView(v: View, i: Int) = addView(v, i, v.lp ?: generateDefaultLayoutParams())
     fun addView(v: View, p: LayoutParams) = addView(v, -1, p)
     fun addView(v: View, w: Int, h: Int) = addView(v, -1, generateDefaultLayoutParams().apply { width = w; height = h })
     open fun addView(v: View, i: Int, p: LayoutParams) {
@@ -529,7 +539,7 @@ class WindowInsets(val barre: IntArray, val tastiera: Int) {
     val displayCutout: Any? get() = null
 }
 
-class Display { val rotation: Int get() = if (sistema.larghezza > sistema.altezza) 1 else 0; fun getRealSize(p: Point) { p.x = sistema.larghezza; p.y = sistema.altezza }; fun getRealMetrics(m: android.util.DisplayMetrics) { m.density = sistema.density; m.widthPixels = sistema.larghezza; m.heightPixels = sistema.altezza }; val refreshRate get() = 60f }
+class Display(val superficie: Surface? = null, val larga: Int = 0, val alta: Int = 0) { companion object { const val DEFAULT_DISPLAY = 0 }; class Mode { val physicalWidth get() = minOf(sistema.larghezza, sistema.altezza); val physicalHeight get() = maxOf(sistema.larghezza, sistema.altezza) }; val mode get() = Mode(); val rotation: Int get() = if (sistema.larghezza > sistema.altezza) 1 else 0; fun getRealSize(p: Point) { p.x = sistema.larghezza; p.y = sistema.altezza }; fun getRealMetrics(m: android.util.DisplayMetrics) { m.density = sistema.density; m.widthPixels = sistema.larghezza; m.heightPixels = sistema.altezza }; val refreshRate get() = 60f }
 class WindowMetrics { val bounds get() = Rect(0, 0, sistema.larghezza, sistema.altezza) }
 class WindowManager {
     val defaultDisplay = Display()
@@ -556,6 +566,9 @@ class Window(val context: Context, val principale: Boolean) {
     var dialogo: android.app.Dialog? = null
     var galleggia = true
     var foglio = false
+    var larghezzaMinima = 0f // parte dello schermo (finestre di dialogo)
+    var avviso = false // avviso a comparsa: non prende i tocchi
+    var daSopra = false; var fuori: (() -> Unit)? = null
     private var vera: pb.ponte.Finestra? = null
     val nativa: pb.ponte.Finestra? get() = vera
     internal val osserva = ViewTreeObserver()
@@ -588,7 +601,7 @@ class Window(val context: Context, val principale: Boolean) {
     fun requestFeature(f: Int) = true
     fun <T : View?> findViewById(i: Int): T = decor.findViewById(i)
 
-    fun metti(v: View) { decor.removeAllViews(); val p = v.layoutParams; decor.addView(v, if (p is android.widget.FrameLayout.LayoutParams) p else android.widget.FrameLayout.LayoutParams(p?.width ?: -1, p?.height ?: (if (principale || !galleggia) -1 else -2))) }
+    fun metti(v: View) { decor.removeAllViews(); val p = v.lp; decor.addView(v, if (p is android.widget.FrameLayout.LayoutParams) p else android.widget.FrameLayout.LayoutParams(p?.width ?: -1, p?.height ?: (if (principale || !galleggia) -1 else -2))) }
     fun apri() { if (vera != null) return; aperte.add(this); vera = sistema.apri(this); decor.attaccata(this); bordiDaDare = true; pianifica(true) }
     fun chiudi() { val f = vera ?: return; decor.staccata(); aperte.remove(this); vera = null; f.chiudi(); aperte.lastOrNull()?.pianifica(false) }
 
@@ -625,6 +638,7 @@ class Window(val context: Context, val principale: Boolean) {
                 val disp = H - b[1] - maxOf(b[3], tastiera)
                 fun s(d: Int, tot: Int) = if (d >= 0) View.MeasureSpec.makeMeasureSpec(minOf(d, tot), View.MeasureSpec.EXACTLY) else if (d == -1) View.MeasureSpec.makeMeasureSpec(tot, View.MeasureSpec.EXACTLY) else View.MeasureSpec.makeMeasureSpec(tot, View.MeasureSpec.AT_MOST)
                 decor.measure(s(a.width, W), s(a.height, if (a.height == -1) H else disp))
+                if (larghezzaMinima > 0 && a.width == -2 && decor.measuredWidth < (W * larghezzaMinima).toInt()) decor.measure(View.MeasureSpec.makeMeasureSpec((W * (if (W > H) 0.65f else larghezzaMinima)).toInt(), View.MeasureSpec.EXACTLY), s(a.height, disp))
                 val w = decor.measuredWidth; val h = decor.measuredHeight
                 posX = when (Gravity.orizz(a.gravity)) { Gravity.LEFT -> a.x; Gravity.RIGHT -> W - w - a.x; else -> (W - w) / 2 + a.x }
                 posY = when (Gravity.vert(a.gravity)) { Gravity.TOP -> b[1] + a.y; Gravity.BOTTOM -> H - maxOf(b[3], tastiera) - h - a.y; else -> b[1] + (disp - h) / 2 + a.y }
@@ -645,7 +659,7 @@ class Window(val context: Context, val principale: Boolean) {
         val q = MotionEvent(e.action, FloatArray(e.xs.size) { e.xs[it] - posX }, FloatArray(e.ys.size) { e.ys[it] - posY }, e.ids, e.rawX, e.rawY, e.eventTime)
         if (e.actionMasked == MotionEvent.ACTION_DOWN) { dentro = q.x >= 0 && q.y >= 0 && q.x < decor.width && q.y < decor.height
             val f = fuoco; if (f != null && dentro && principale.not()) {} }
-        if (!dentro) { if (e.actionMasked == MotionEvent.ACTION_UP && !principale) dialogo?.toccoFuori(); return true }
+        if (!dentro) { if (e.actionMasked == MotionEvent.ACTION_UP && !principale) { dialogo?.toccoFuori(); fuori?.invoke() }; return true }
         decor.dispatchTouchEvent(q)
         return true
     }
@@ -670,6 +684,7 @@ class Window(val context: Context, val principale: Boolean) {
 
 // Superficie per il video (fotocamera): un buco nella schermata, sotto c'è il video vero
 class Surface(val dati: Any?) { val isValid get() = dati != null; fun release() {}
+    fun lockHardwareCanvas(): Canvas = Canvas(Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888)); fun unlockCanvasAndPost(c: Canvas) { pb.ponte.sistema.altro("fotogramma_nero", dati) }
     companion object { const val ROTATION_0 = 0; const val ROTATION_90 = 1; const val ROTATION_180 = 2; const val ROTATION_270 = 3 } }
 interface SurfaceHolder { val surface: Surface; fun addCallback(c: Callback); fun removeCallback(c: Callback); fun setFixedSize(w: Int, h: Int); fun setFormat(f: Int); fun setKeepScreenOn(b: Boolean) {}
     interface Callback { fun surfaceCreated(holder: SurfaceHolder); fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int); fun surfaceDestroyed(holder: SurfaceHolder) } }
@@ -722,10 +737,10 @@ abstract class VistaNativa(c: Context, a: AttributeSet?, val tipo: String) : Vie
 class OrientationHelper
 abstract class OrientationEventListener(val c: Context, rate: Int = 0) { companion object { const val ORIENTATION_UNKNOWN = -1 }; abstract fun onOrientationChanged(o: Int); fun enable() { sistema.altro("orienta", { g: Int -> onOrientationChanged(g) }) }; fun disable() { sistema.altro("orienta", null) }; fun canDetectOrientation() = true }
 
-interface MenuItem { val itemId: Int; var title: CharSequence?; var isChecked: Boolean; var isEnabled: Boolean; var isVisible: Boolean; fun setIcon(i: Int): MenuItem; fun setOnMenuItemClickListener(l: OnMenuItemClickListener?): MenuItem
+interface MenuItem { var isCheckable: Boolean; val itemId: Int; var title: CharSequence?; var isChecked: Boolean; var isEnabled: Boolean; var isVisible: Boolean; fun setIcon(i: Int): MenuItem; fun setOnMenuItemClickListener(l: OnMenuItemClickListener?): MenuItem
     var icon: Drawable?
     fun interface OnMenuItemClickListener { fun onMenuItemClick(i: MenuItem): Boolean } }
-class Voce(override val itemId: Int, override var title: CharSequence?) : MenuItem { override var isChecked = false; override var isEnabled = true; override var isVisible = true; override var icon: Drawable? = null; var click: MenuItem.OnMenuItemClickListener? = null
+class Voce(override val itemId: Int, override var title: CharSequence?) : MenuItem { override var isCheckable = false; override var isChecked = false; override var isEnabled = true; override var isVisible = true; override var icon: Drawable? = null; var click: MenuItem.OnMenuItemClickListener? = null
     override fun setIcon(i: Int): MenuItem = this; override fun setOnMenuItemClickListener(l: MenuItem.OnMenuItemClickListener?): MenuItem { click = l; return this } }
 class Menu { val voci = ArrayList<Voce>(); fun add(t: CharSequence) = add(0, voci.size, 0, t); fun add(g: Int, id: Int, o: Int, t: CharSequence): MenuItem = Voce(id, t).also { voci.add(it) }; fun size() = voci.size; fun getItem(i: Int): MenuItem = voci[i]; fun findItem(id: Int): MenuItem? = voci.firstOrNull { it.itemId == id }; fun clear() = voci.clear(); companion object { const val NONE = 0 } }
 
@@ -736,10 +751,11 @@ class LayoutInflater(val context: Context) {
     companion object { fun from(c: Context) = (c as? android.app.Activity)?.layoutInflater ?: LayoutInflater(c)
         // viste scritte da noi nell'app (es. AspectFrame): su iPhone vanno elencate
         val nostre = HashMap<String, (Context, AttributeSet) -> View>() }
+    fun createView(c: Context, n: String, p: String?, a: AttributeSet): View? = nuova(n, a)
     fun inflate(id: Int, root: ViewGroup?): View = inflate(id, root, root != null)
     fun inflate(id: Int, root: ViewGroup?, attacca: Boolean): View {
         val v = crea(context.resources.nodo(id), root)
-        if (root != null && attacca) { root.addView(v, v.layoutParams ?: root.generateDefaultLayoutParams()); return root }
+        if (root != null && attacca) { root.addView(v, v.lp ?: root.generateDefaultLayoutParams()); return root }
         return v
     }
     private fun attributi(n: pb.ponte.Nodo): Map<String, String> { val s = n["style"]; return if (s != null) context.resources.stile(s.removePrefix("@style/")) + n.attr else n.attr }
@@ -756,7 +772,8 @@ class LayoutInflater(val context: Context) {
         val v = factory2?.onCreateView(padre, n.nome, context, a) ?: nuova(n.nome, a)
         applica(v, a, context.resources)
         if (padre != null) v.layoutParams = padre.daXml(a, context.resources)
-        else { fun d(k: String) = when (val q = a["android:$k"]) { null, "wrap_content" -> -2; "match_parent" -> -1; else -> context.resources.pixel(q) }; v.layoutParams = ViewGroup.LayoutParams(d("layout_width"), d("layout_height")) }
+        else { fun d(k: String) = when (val q = a["android:$k"]) { null, "wrap_content" -> -2; "match_parent" -> -1; else -> context.resources.pixel(q) }
+            v.layoutParams = ViewGroup.LayoutParams(d("layout_width"), d("layout_height")) }
         if (v is ViewGroup) for (f in n.figli) { val c = crea(f, v); v.addView(c) }
         return v
     }
@@ -776,7 +793,9 @@ class LayoutInflater(val context: Context) {
         a["android:id"]?.let { v.id = r.id(it) }
         if (a["android:background"] != null && v !is com.google.android.material.button.MaterialButton) v.background = r.sfondo(a["android:background"]!!)
         val p = m("padding")
-        val l = m("paddingLeft") ?: m("paddingStart") ?: m("paddingHorizontal") ?: p; val t = m("paddingTop") ?: m("paddingVertical") ?: p; val d = m("paddingRight") ?: m("paddingEnd") ?: m("paddingHorizontal") ?: p; val b = m("paddingBottom") ?: m("paddingVertical") ?: p
+        // su Android «padding» vince su quelli dei singoli lati (non su inizio e fine)
+        val po = p ?: m("paddingHorizontal"); val pv = p ?: m("paddingVertical")
+        val l = m("paddingStart") ?: po ?: m("paddingLeft"); val t = pv ?: m("paddingTop"); val d = m("paddingEnd") ?: po ?: m("paddingRight"); val b = pv ?: m("paddingBottom")
         if (l != null || t != null || d != null || b != null) v.setPadding(l ?: v.paddingLeft, t ?: v.paddingTop, d ?: v.paddingRight, b ?: v.paddingBottom)
         m("minWidth")?.let { v.minimumWidth = it }; m("minHeight")?.let { v.minimumHeight = it }
         a["android:visibility"]?.let { v.visibility = vis(it) }

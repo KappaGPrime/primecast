@@ -1,0 +1,6 @@
+package androidx.core.app
+import android.app.PendingIntent
+import android.content.Context
+object NotificationCompat { const val PRIORITY_LOW = -1; const val PRIORITY_DEFAULT = 0; const val PRIORITY_HIGH = 1; const val CATEGORY_SERVICE = "service"; const val FOREGROUND_SERVICE_IMMEDIATE = 1; const val VISIBILITY_PUBLIC = 1
+    class Builder(c: Context, canale: String) { fun setContentTitle(s: CharSequence?) = this; fun setContentText(s: CharSequence?) = this; fun setSmallIcon(i: Int) = this; fun setOngoing(b: Boolean) = this; fun setContentIntent(p: PendingIntent?) = this; fun addAction(i: Int, t: CharSequence, p: PendingIntent?) = this; fun setPriority(i: Int) = this; fun setCategory(s: String) = this; fun setOnlyAlertOnce(b: Boolean) = this; fun setForegroundServiceBehavior(i: Int) = this; fun setSilent(b: Boolean) = this; fun setVisibility(i: Int) = this; fun setColor(i: Int) = this; fun setShowWhen(b: Boolean) = this; fun setAutoCancel(b: Boolean) = this; fun build() = android.app.Notification() } }
+object ActivityCompat { fun requestPermissions(a: android.app.Activity, p: Array<String>, c: Int) = a.requestPermissions(p, c); fun shouldShowRequestPermissionRationale(a: android.app.Activity, p: String) = false }

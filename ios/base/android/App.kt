@@ -16,7 +16,8 @@ open class Application : ContextWrapper(null) {
 }
 
 open class Activity : ContextWrapper(null) {
-    companion object { const val RESULT_OK = -1; const val RESULT_CANCELED = 0
+    val display: Display? get() = Display()
+    companion object { const val MODE_PRIVATE = 0; const val RESULT_OK = -1; const val RESULT_CANCELED = 0
         var davanti: Activity? = null }
     val window: Window = Window(this, true)
     var intent = Intent()
@@ -77,7 +78,7 @@ class Notification { class Builder(c: Context, canale: String) { fun setContentT
     class Action { class Builder(i: android.graphics.drawable.Icon?, t: CharSequence, p: PendingIntent?) { fun build() = Action() } }
     companion object { const val CATEGORY_SERVICE = "service"; const val FOREGROUND_SERVICE_IMMEDIATE = 1 } }
 class NotificationChannel(id: String, n: CharSequence, i: Int) { var description: String? = null; fun setShowBadge(b: Boolean) {}; fun setSound(u: android.net.Uri?, a: android.media.AudioAttributes?) {} }
-class NotificationManager { companion object { const val IMPORTANCE_LOW = 2; const val IMPORTANCE_DEFAULT = 3; const val IMPORTANCE_HIGH = 4 }; fun createNotificationChannel(c: NotificationChannel) {}; fun notify(i: Int, n: Notification) {}; fun cancel(i: Int) {}; fun deleteNotificationChannel(s: String) {} }
+class NotificationManager { fun getNotificationChannel(s: String): NotificationChannel? = null; companion object { const val IMPORTANCE_LOW = 2; const val IMPORTANCE_DEFAULT = 3; const val IMPORTANCE_HIGH = 4 }; fun createNotificationChannel(c: NotificationChannel) {}; fun notify(i: Int, n: Notification) {}; fun cancel(i: Int) {}; fun deleteNotificationChannel(s: String) {} }
 class PendingIntent { companion object { const val FLAG_IMMUTABLE = 1; const val FLAG_UPDATE_CURRENT = 2; const val FLAG_MUTABLE = 4; fun getActivity(c: Context, r: Int, i: Intent, f: Int) = PendingIntent(); fun getService(c: Context, r: Int, i: Intent, f: Int) = PendingIntent(); fun getBroadcast(c: Context, r: Int, i: Intent, f: Int) = PendingIntent() } }
 
 // Finestra di dialogo: una finestra sopra la schermata, col fondo scurito
