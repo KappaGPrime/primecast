@@ -40,21 +40,31 @@ def testo(t):
 def indietro(): shell('input keyevent 4'); time.sleep(1.2)
 def su(d=900): shell(f'input swipe 590 1700 590 {1700-d} 500'); time.sleep(1.5)
 
+def davanti():
+    if PK not in shell('dumpsys window | grep mCurrentFocus'): print('!! riapro l\'app', flush=True); shell(f'am start -n {PK}/.MainActivity'); time.sleep(4)
+def chiudi():  # chiude finestre e fogli, non l'app
+    for _ in range(4):
+        f = shell('dumpsys window windows | grep -c "Window{.*' + PK + '"').strip()
+        if int(f or 0) <= 1: return
+        indietro()
 def finestra(i, n, k=0, lungo=False):
-    if tocca(i, k, lungo): foto(n); indietro()
+    davanti()
+    if tocca(i, k, lungo): time.sleep(1); foto(n)
+    chiudi(); davanti()
+def dentro(t, n):  # dentro una finestra: tocca una scritta e fotografa
+    if testo(t): time.sleep(1); foto(n); return True
 
-foto('benvenuto')
+davanti(); foto('benvenuto')
 tocca('welcomeDemo'); time.sleep(3); foto('home'); su(); foto('home2'); su(-900)
 finestra('homeAccount', 'home_account')
-tocca('navSend'); time.sleep(1); foto('invia'); su(1200); foto('invia2'); su(1200); foto('invia3'); su(-1400); su(-1400)
+tocca('navSend'); time.sleep(1); foto('invia'); su(1200); foto('invia2'); su(-1400); su(-1400)
 tocca('navRegia'); time.sleep(3); foto('regia')
 for v in ('viewChat', 'viewFeed', 'viewPos', 'viewControls', 'viewBoth'):
     if tocca(v): time.sleep(1); foto('regia_' + v)
-finestra('regiaTeam', 'regia_team'); finestra('regiaChannel', 'regia_canale'); finestra('regiaAlerts', 'regia_avvisi'); finestra('regiaStream', 'regia_stop')
-shell('input swipe 590 1500 590 700 400'); time.sleep(1); foto('regia2')
-tocca('navLive'); time.sleep(4); foto('diretta')
-finestra('liveSettings', 'diretta_impostazioni'); finestra('liveSources', 'diretta_fonti'); finestra('liveLayout', 'diretta_menu'); finestra('liveGo', 'diretta_vai')
-tocca('navLive'); tocca('liveFullBtn'); time.sleep(2); foto('intero')
-for a, b in (('fsSettings', 'intero_impostazioni'), ('fsSources', 'intero_fonti'), ('fsTitle', 'intero_titolo')): finestra(a, b)
-tocca('fsAlerts'); foto('intero_avvisi'); indietro()
+finestra('regiaChannel', 'regia_canale'); finestra('regiaTeam', 'regia_team'); finestra('regiaAlerts', 'regia_avvisi'); finestra('regiaStream', 'regia_stop'); finestra('regiaProgram', 'regia_programma'); finestra('regiaRecord', 'regia_registra')
+davanti(); tocca('navLive'); time.sleep(5); foto('diretta')
+for a, b in (('liveSettings', 'diretta_impostazioni'), ('liveAccount', 'diretta_account'), ('liveSources', 'diretta_fonti'), ('liveLayout', 'diretta_menu'), ('liveChatToggle', 'diretta_chat'), ('liveGo', 'diretta_vai')): finestra(a, b)
+davanti(); tocca('navLive'); tocca('liveEdit'); time.sleep(1); foto('diretta_sposta'); indietro(); davanti()
+tocca('navLive'); tocca('liveFullBtn'); time.sleep(3); foto('intero')
+for a, b in (('fsSettings', 'intero_impostazioni'), ('fsSources', 'intero_fonti'), ('fsTitle', 'intero_titolo'), ('fsAlerts', 'intero_avvisi')): finestra(a, b)
 foto('fine')
