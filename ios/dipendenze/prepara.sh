@@ -13,6 +13,7 @@ for a in iosarm64 iossimulatorarm64; do
 import re,sys
 s=open(sys.argv[1]).read()
 for d in re.findall(r'<dependency>(.*?)</dependency>',s,re.S):
+    if '<version>' not in d or 'stdlib' in d: continue
     g,n,v=[re.search(f'<{k}>(.*?)</{k}>',d).group(1) for k in('groupId','artifactId','version')]
     if 'stdlib' not in n: print(g.replace('.','/'),n if n.endswith('iosarm64') else n+'-iosarm64',v)
 P
@@ -26,13 +27,13 @@ for a in iosarm64:iphoneos iossimulatorarm64:iphonesimulator; do t=${a%:*}; sdk=
   cmake -S mbedtls -B b-m-$t $C -DENABLE_PROGRAMS=OFF -DENABLE_TESTING=OFF -DMBEDTLS_FATAL_WARNINGS=OFF > /dev/null && cmake --build b-m-$t -j4 --target install > /dev/null
   cmake -S srt -B b-s-$t $C -DENABLE_APPS=OFF -DENABLE_SHARED=OFF -DENABLE_STATIC=ON -DUSE_ENCLIB=mbedtls -DENABLE_STDCXX_SYNC=ON -DMBEDTLS_PREFIX=$P -DMBEDTLS_INCLUDE_DIR=$P/include -DMBEDTLS_INCLUDE_DIRS=$P/include "-DMBEDTLS_LIBRARIES=$P/lib/libmbedtls.a;$P/lib/libmbedx509.a;$P/lib/libmbedcrypto.a" "-DSSL_INCLUDE_DIRS=$P/include" "-DSSL_LIBRARIES=$P/lib/libmbedtls.a;$P/lib/libmbedx509.a;$P/lib/libmbedcrypto.a" -DENABLE_BONDING=OFF > cfg-$t.txt 2>&1 || { tail -50 cfg-$t.txt; exit 1; }
   cmake --build b-s-$t -j4 --target install > bld-$t.txt 2>&1 || { tail -60 bld-$t.txt; exit 1; }
-  mkdir -p "$D/$t/srt"; libtool -static -o "$D/$t/srt/libsrt_tutto.a" $P/lib/libsrt.a $P/lib/libmbedtls.a $P/lib/libmbedx509.a $P/lib/libmbedcrypto.a 2>/dev/null; cp -R $P/include/srt "$D/$t/srt/include"
+  mkdir -p "$D/$t/srt"; libtool -static -o "$D/$t/srt/libsrt_tutto.a" $P/lib/libsrt.a $P/lib/libmbedtls.a $P/lib/libmbedx509.a $P/lib/libmbedcrypto.a 2>/dev/null; cp -R $P/include "$D/$t/srt/include"
 done
 # --- ponte C per Kotlin (cinterop): SRT
-KV=2.3.0; curl -sL https://github.com/JetBrains/kotlin/releases/download/v$KV/kotlin-native-prebuilt-macos-aarch64-$KV.tar.gz | tar xz; KN=$W/kotlin-native-prebuilt-macos-aarch64-$KV
+KV=2.4.20; curl -sL https://github.com/JetBrains/kotlin/releases/download/v$KV/kotlin-native-prebuilt-macos-aarch64-$KV.tar.gz | tar xz; KN=$W/kotlin-native-prebuilt-macos-aarch64-$KV
 cat > srt.def <<'F'
-headers = srt.h
-headerFilter = srt.h logging_api.h access_control.h
+headers = srt/srt.h mbedtls/gcm.h
+headerFilter = srt/** mbedtls/gcm.h mbedtls/cipher.h
 package = pb.csrt
 linkerOpts = -lc++
 F
