@@ -95,7 +95,7 @@ object SchermoIos : Schermo {
                 if (m == null || (m.ver != t.ver && ora - m.quando > 120 && inCoda < 3_000_000)) { if (!spedisci(t)) continue; mandate[t.numero] = Mandata(t.ver, ora, ora) } else m.usata = ora }
             o.write(n(t?.numero ?: 0, q.x, q.y, q.w, q.h)); for (f in q.uv) o.write(n(f.toRawBits())); o.write(n(q.alfa.toRawBits())) }
         val b = o.toByteArray(); if (!b.contentEquals(ultimaLista)) { ultimaLista = b; manda(5, b) }
-        for (k in mandate.filterValues { ora - it.usata > 5000 }.keys.toList()) { mandate.remove(k); manda(4, n(k)) } } }
+        for (k in mandate.filterValues { ora - it.usata > 5000 }.keys.toList()) { mandate.remove(k); manda(4, n(k)) } }
     // solo la parte non trasparente, e dimezzata se è grande: PbSchermo ha poca memoria (limite di iOS)
     private fun spedisci(t: Tex): Boolean { val w = t.t.width.toInt(); val h = t.t.height.toInt(); if (w < 1 || h < 1) return false; val d = IntArray(w * h)
         d.usePinned { t.t.getBytes(it.addressOf(0), (w * 4).convert(), platform.Metal.MTLRegionMake2D(0u, 0u, w.convert(), h.convert()), 0u) }
