@@ -36,7 +36,7 @@ enum Tasti {
     static func conferma(_ si: Bool) async {
         for a in Activity<PbLive>.activities { var s = a.content.state; s.conferma = si; await a.update(ActivityContent(state: s, staleDate: nil)) }
         guard si else { return }
-        Task.detached { try? await Task.sleep(nanoseconds: 12_000_000_000) // nessuna risposta: torna com'era
+        Task.detached { try? await Task.sleep(nanoseconds: 20_000_000_000) // nessuna risposta: torna com'era
             for a in Activity<PbLive>.activities where a.content.state.conferma { var s = a.content.state; s.conferma = false; await a.update(ActivityContent(state: s, staleDate: nil)) } }
     }
 }
