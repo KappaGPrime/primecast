@@ -342,6 +342,7 @@ class LiveFull(private val activity: AppCompatActivity, container: ViewGroup, pr
         attached = true
         scenesKey = ""
         showKeys(true)
+        for (t in longArrayOf(60, 300, 900, 2500)) root.postDelayed({ stringiTasti(root) }, t)
         host.fsKeysShown(true)
         main.removeCallbacks(meterTick)
         main.post(meterTick)
@@ -443,7 +444,7 @@ class LiveFull(private val activity: AppCompatActivity, container: ViewGroup, pr
         cam?.onControlsChanged = { main.post { update() } }
         torch.visibility = if (cam != null && cam.hasFlash && !cam.front) View.VISIBLE else View.GONE
         val torchOn = cam?.torch == true
-        torch.background.mutate().setTint(if (torchOn) 0xFFFFC83D.toInt() else 0x6B0A0A0F)
+        torch.background?.mutate()?.setTint(if (torchOn) 0xFFFFC83D.toInt() else 0x6B0A0A0F)
         torch.setColorFilter(if (torchOn) 0xFF14110A.toInt() else Color.WHITE)
         val zMin = cam?.zoomMin ?: 1f
         val zMax = cam?.zoomMax ?: 1f
