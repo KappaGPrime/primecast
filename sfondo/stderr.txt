@@ -1,0 +1,25 @@
+2027-01-02 06:50:35.090 PrimeBroadcaster[23054:70611] PB I/schermo: cartella in comune: true
+2027-01-02 06:50:38.977 PrimeBroadcaster[23054:71904] PB I/schermo: collegato
+2027-01-02 06:50:39.559 PrimeBroadcaster[23054:70611] PB I/PB-Screen: cattura 880x1904 (Android 36)
+2027-01-02 06:50:41.046 PrimeBroadcaster[23054:72619] PB I/PB-Server: OBS collegato da 127.0.0.1
+2027-01-02 06:50:51.001 PrimeBroadcaster[23054:70611] PB I/PB-Service: rotazione: ora 1904x880
+2027-01-02 06:50:57.220 PrimeBroadcaster[23054:72509] PB I/schermo: finita
+2027-01-02 06:51:01.076 PrimeBroadcaster[23054:70647] PB I/autoprova: schermo al PC: ok in 16 s: video 455 (chiavi 17), audio 1601, 4551 KB decifrati
+2027-01-02 06:51:06.149 PrimeBroadcaster[23054:70611] PB I/schermo: cartella in comune: true
+2027-01-02 06:51:13.987 PrimeBroadcaster[23054:75016] PB I/schermo: collegato
+2027-01-02 06:51:57.469 PrimeBroadcaster[23054:76310] PB W/PB-Audio: lettura audio: -1
+2027-01-02 06:51:59.968 PrimeBroadcaster[23054:70647] PB I/autoprova: live col gioco, app dietro: ok prima 493 KB, dietro per 17878 ms 1495 KB, pausa più lunga 1035 ms
+2027-01-02 06:51:59.974 PrimeBroadcaster[23054:76166] PB I/schermo: finita
+2027-01-02 06:52:45.461 PrimeBroadcaster[23054:82245] PB W/PB-Audio: lettura audio: -1
+2027-01-02 06:52:47.965 PrimeBroadcaster[23054:70647] PB I/autoprova: live con la fotocamera, app dietro: ok prima 3014 KB, dietro per 15718 ms 883 KB, pausa più lunga 1514 ms
+2027-01-02 06:52:53.002 PrimeBroadcaster[23054:70611] PB I/finestrella: questo iPhone non la permette
+objc[23054]: Class UIAccessibilityLoaderWebShared is implemented in both /Library/Developer/CoreSimulator/Volumes/iOS_23F77/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 26.5.simruntime/Contents/Resources/RuntimeRoot/System/Library/AccessibilityBundles/WebCore.axbundle/WebCore (0x10b370310) and /Library/Developer/CoreSimulator/Volumes/iOS_23F77/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 26.5.simruntime/Contents/Resources/RuntimeRoot/System/Library/AccessibilityBundles/WebKit.axbundle/WebKit (0x115560398). This may cause spurious casting failures and mysterious crashes. One of the duplicates must be removed or renamed.
+2027-01-02 06:54:39.892 PrimeBroadcaster[23054:70611] PB I/PB-Live: rete lenta: bitrate 2975 kbps
+2027-01-02 06:54:46.027 PrimeBroadcaster[23054:70611] PB I/PB-Live: rete lenta: bitrate 2528 kbps
+2027-01-02 06:54:47.151 PrimeBroadcaster[23054:70611] PB I/PB-Live: rete lenta: bitrate 2149 kbps
+2027-01-02 06:54:48.274 PrimeBroadcaster[23054:70611] PB I/PB-Live: rete lenta: bitrate 1827 kbps
+2027-01-02 06:54:54.611 PrimeBroadcaster[23054:70611] PB I/PB-Live: rete tranquilla: bitrate 1973 kbps
+2027-01-02 06:54:55.581 PrimeBroadcaster[23054:70611] PB I/avviso: tasto premuto
+2027-01-02 06:54:56.189 PrimeBroadcaster[23054:87107] PB W/gira: Impossibile completare l’operazione. (Errore BSActionErrorDomain 1).
+2027-01-02 06:54:56.664 PrimeBroadcaster[23054:88259] PB W/PB-Audio: lettura audio: -1
+2027-01-02 06:55:09.210 PrimeBroadcaster[23054:70647] PB I/autoprova: fotocamera viva con l'app dietro, e tasto Termina nell'avviso: ok video con l'app dietro 30,1 al secondo, fotocamera senza posto 0 volte, dopo «Sì» PREVIEW

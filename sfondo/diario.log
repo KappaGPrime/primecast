@@ -1,0 +1,24 @@
+I/schermo: cartella in comune: true
+I/schermo: collegato
+I/PB-Screen: cattura 880x1904 (Android 36)
+I/PB-Server: OBS collegato da 127.0.0.1
+I/PB-Service: rotazione: ora 1904x880
+I/schermo: finita
+I/autoprova: schermo al PC: ok in 16 s: video 455 (chiavi 17), audio 1601, 4551 KB decifrati
+I/schermo: cartella in comune: true
+I/schermo: collegato
+W/PB-Audio: lettura audio: -1
+I/autoprova: live col gioco, app dietro: ok prima 493 KB, dietro per 17878 ms 1495 KB, pausa più lunga 1035 ms
+I/schermo: finita
+W/PB-Audio: lettura audio: -1
+I/autoprova: live con la fotocamera, app dietro: ok prima 3014 KB, dietro per 15718 ms 883 KB, pausa più lunga 1514 ms
+I/finestrella: questo iPhone non la permette
+I/PB-Live: rete lenta: bitrate 2975 kbps
+I/PB-Live: rete lenta: bitrate 2528 kbps
+I/PB-Live: rete lenta: bitrate 2149 kbps
+I/PB-Live: rete lenta: bitrate 1827 kbps
+I/PB-Live: rete tranquilla: bitrate 1973 kbps
+I/avviso: tasto premuto
+W/gira: Impossibile completare l’operazione. (Errore BSActionErrorDomain 1).
+W/PB-Audio: lettura audio: -1
+I/autoprova: fotocamera viva con l'app dietro, e tasto Termina nell'avviso: ok video con l'app dietro 30,1 al secondo, fotocamera senza posto 0 volte, dopo «Sì» PREVIEW

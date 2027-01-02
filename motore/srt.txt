@@ -1,0 +1,6 @@
+Media path: 'srt://127.0.0.1:9710?mode=listener&passphrase=primebroadcaster1' --> 'file://con'
+06:48:14.814778/*E:SRT.ea: remove_usock: @958606045 not found as either socket or group. Removing only from epoll system.
+Accepted SRT source connection
+06:48:15.888009/*E:SRT.ei: epoll/update: IPE: update struck E1 which is NOT SUBSCRIBED to @958606045
+06:48:15.888074/*E:SRT.ei: epoll/update: IPE: update struck E1 which is NOT SUBSCRIBED to @958606045
+SRT source disconnected

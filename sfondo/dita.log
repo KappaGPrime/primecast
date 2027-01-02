@@ -1,0 +1,141 @@
+Command line invocation:
+    /Applications/Xcode_26.6.app/Contents/Developer/usr/bin/xcodebuild test-without-building -xctestrun /Users/runner/work/_temp/dita/Build/Products/Dita_iphonesimulator26.5-arm64-x86_64.xctestrun -destination id=DA97B2E5-14C7-4E48-A0E0-64BF77A090B5
+
+2027-01-02 06:53:20.503 xcodebuild[31162:91134] [MT] IDERunDestination: Supported platforms for the buildables in the current scheme is empty.
+2027-01-02 06:53:20.570 xcodebuild[31162:91134] [MT] IDERunDestination: Supported platforms for the buildables in the current scheme is empty.
+--- xcodebuild: WARNING: Using the first of multiple matching destinations:
+{ platform:iOS Simulator, arch:arm64, id:DA97B2E5-14C7-4E48-A0E0-64BF77A090B5, OS:26.5, name:pb }
+{ platform:iOS Simulator, arch:x86_64, id:DA97B2E5-14C7-4E48-A0E0-64BF77A090B5, OS:26.5, name:pb }
+2027-01-02 06:53:34.679 xcodebuild[31162:91134] [MT] IDERunDestination: Supported platforms for the buildables in the current scheme is empty.
+2027-01-02 06:53:49.363144+0000 Dita-Runner[31975:93405] [Default] Running tests...
+objc[31975]: Class UIAccessibilityLoaderWebShared is implemented in both /Library/Developer/CoreSimulator/Volumes/iOS_23F77/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 26.5.simruntime/Contents/Resources/RuntimeRoot/System/Library/AccessibilityBundles/WebCore.axbundle/WebCore (0x105a34310) and /Library/Developer/CoreSimulator/Volumes/iOS_23F77/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 26.5.simruntime/Contents/Resources/RuntimeRoot/System/Library/AccessibilityBundles/WebKit.axbundle/WebKit (0x102bc8398). This may cause spurious casting failures and mysterious crashes. One of the duplicates must be removed or renamed.
+    t =      nans Interface orientation changed to Portrait
+Test Suite 'All tests' started at 2027-01-02 06:54:01.278.
+Test Suite 'Dita.xctest' started at 2027-01-02 06:54:01.279.
+Test Suite 'Dita' started at 2027-01-02 06:54:01.280.
+Test Case '-[Dita.Dita testAvviso]' started.
+    t =     0.00s Start Test at 2027-01-02 06:54:01.281
+    t =     2.69s Set Up
+    t =     2.69s Press Application 'com.apple.springboard'[0.50, 0.03] for 1.5 seconds
+    t =     2.69s     Wait for com.apple.springboard to idle
+    t =     6.18s     Find the Application 'com.apple.springboard'
+    t =     7.30s     Check for interrupting elements affecting " " Application
+    t =     7.40s         Wait for com.apple.Preferences to idle
+    t =     7.96s     Synthesize event
+    t =     7.97s         Find the Application 'com.apple.springboard'
+    t =     8.02s         Find the Application 'com.apple.springboard'
+    t =     8.09s         Find the Application 'com.apple.springboard'
+    t =    10.08s     Wait for com.apple.springboard to idle
+    t =    12.34s Requesting snapshot of accessibility hierarchy for app with pid 9222
+    t =    12.70s Requesting snapshot of accessibility hierarchy for app with pid 9222
+    t =    12.77s Waiting 8.0s for Any (First Match) to exist
+    t =    13.86s     Checking `Expect predicate `existsNoRetry == 1` for object Any (First Match)`
+    t =    13.87s         Checking existence of `Any (First Match)`
+    t =    13.95s Find the Any (First Match)
+    t =    14.03s Tap "Termina la diretta" Button[0.50, 0.50]
+    t =    14.03s     Wait for com.apple.springboard to idle
+    t =    14.03s     Find the "Termina la diretta" Button
+    t =    14.09s     Check for interrupting elements affecting "Termina la diretta" Button
+    t =    14.10s         Wait for com.apple.Preferences to idle
+    t =    14.18s     Synthesize event
+    t =    14.19s         Find the "Termina la diretta" Button
+    t =    14.25s         Find the "Termina la diretta" Button
+    t =    14.33s         Find the "Termina la diretta" Button
+    t =    14.68s     Wait for com.apple.springboard to idle
+    t =    14.69s Waiting 12.0s for Any (First Match) to exist
+    t =    15.79s     Checking `Expect predicate `existsNoRetry == 1` for object Any (First Match)`
+    t =    15.80s         Checking existence of `Any (First Match)`
+    t =    15.99s         Capturing element debug description
+    t =    16.79s     Checking `Expect predicate `existsNoRetry == 1` for object Any (First Match)`
+    t =    16.81s         Checking existence of `Any (First Match)`
+    t =    16.95s         Capturing element debug description
+    t =    17.72s     Checking `Expect predicate `existsNoRetry == 1` for object Any (First Match)`
+    t =    17.72s         Checking existence of `Any (First Match)`
+    t =    19.92s Waiting 8.0s for Any (First Match) to exist
+    t =    21.01s     Checking `Expect predicate `existsNoRetry == 1` for object Any (First Match)`
+    t =    21.01s         Checking existence of `Any (First Match)`
+    t =    21.10s Find the Any (First Match)
+    t =    21.16s Tap "No" Button[0.50, 0.50]
+    t =    21.16s     Wait for com.apple.springboard to idle
+    t =    21.17s     Find the "No" Button
+    t =    21.24s     Check for interrupting elements affecting "No" Button
+    t =    21.25s         Wait for com.apple.Preferences to idle
+    t =    21.33s     Synthesize event
+    t =    21.35s         Find the "No" Button
+    t =    21.42s         Find the "No" Button
+    t =    21.48s         Find the "No" Button
+    t =    21.84s     Wait for com.apple.springboard to idle
+    t =    21.84s Waiting 12.0s for Any (First Match) to exist
+    t =    22.93s     Checking `Expect predicate `existsNoRetry == 1` for object Any (First Match)`
+    t =    22.93s         Checking existence of `Any (First Match)`
+    t =    23.01s         Capturing element debug description
+    t =    23.87s     Checking `Expect predicate `existsNoRetry == 1` for object Any (First Match)`
+    t =    23.88s         Checking existence of `Any (First Match)`
+    t =    24.16s Pressing Home button
+    t =    26.25s Pressing lock button
+    t =    29.12s Pressing lock button
+    t =    33.01s Requesting snapshot of accessibility hierarchy for app with pid 9222
+    t =    35.46s Requesting snapshot of accessibility hierarchy for app with pid 9222
+    t =    35.59s Checking existence of `"Allow" Button`
+    t =    35.68s Checking existence of `"Consenti" Button`
+    t =    35.78s Tap "Consenti" Button
+    t =    35.78s     Wait for com.apple.springboard to idle
+    t =    35.79s     Find the "Consenti" Button
+    t =    35.91s     Check for interrupting elements affecting "swipe-action-button-identifier" Button
+    t =    36.01s     Synthesize event
+    t =    36.52s     Wait for com.apple.springboard to idle
+    t =    40.32s Waiting 8.0s for Any (First Match) to exist
+    t =    41.42s     Checking `Expect predicate `existsNoRetry == 1` for object Any (First Match)`
+    t =    41.42s         Checking existence of `Any (First Match)`
+    t =    41.59s Find the Any (First Match)
+    t =    41.81s Tap "Termina la diretta" Button[0.50, 0.50]
+    t =    41.81s     Wait for com.apple.springboard to idle
+    t =    41.82s     Find the "Termina la diretta" Button
+    t =    41.99s     Check for interrupting elements affecting "Termina la diretta" Button
+    t =    42.19s     Synthesize event
+    t =    42.36s         Find the "Termina la diretta" Button
+    t =    42.52s         Find the "Termina la diretta" Button
+    t =    42.74s         Find the "Termina la diretta" Button
+    t =    43.23s     Wait for com.apple.springboard to idle
+    t =    43.23s Waiting 12.0s for Any (First Match) to exist
+    t =    44.30s     Checking `Expect predicate `existsNoRetry == 1` for object Any (First Match)`
+    t =    44.30s         Checking existence of `Any (First Match)`
+    t =    44.51s         Capturing element debug description
+    t =    45.24s     Checking `Expect predicate `existsNoRetry == 1` for object Any (First Match)`
+    t =    45.24s         Checking existence of `Any (First Match)`
+    t =    45.38s         Capturing element debug description
+    t =    46.25s     Checking `Expect predicate `existsNoRetry == 1` for object Any (First Match)`
+    t =    46.26s         Checking existence of `Any (First Match)`
+    t =    47.04s Waiting 8.0s for Any (First Match) to exist
+    t =    48.12s     Checking `Expect predicate `existsNoRetry == 1` for object Any (First Match)`
+    t =    48.13s         Checking existence of `Any (First Match)`
+    t =    48.40s Find the Any (First Match)
+    t =    48.70s Tap "Sì" Button[0.50, 0.50]
+    t =    48.70s     Wait for com.apple.springboard to idle
+    t =    48.71s     Find the "Sì" Button
+    t =    49.04s     Check for interrupting elements affecting "Sì" Button
+    t =    49.42s     Synthesize event
+    t =    49.57s         Find the "Sì" Button
+    t =    49.96s         Find the "Sì" Button
+    t =    50.23s         Find the "Sì" Button
+    t =    50.77s     Wait for com.apple.springboard to idle
+    t =    54.11s Requesting snapshot of accessibility hierarchy for app with pid 9222
+    t =    56.48s Requesting snapshot of accessibility hierarchy for app with pid 9222
+    t =    56.65s Tear Down
+Test Case '-[Dita.Dita testAvviso]' passed (58.469 seconds).
+Test Suite 'Dita' passed at 2027-01-02 06:54:59.753.
+	 Executed 1 test, with 0 failures (0 unexpected) in 58.469 (58.473) seconds
+Test Suite 'Dita.xctest' passed at 2027-01-02 06:54:59.754.
+	 Executed 1 test, with 0 failures (0 unexpected) in 58.469 (58.475) seconds
+Test Suite 'All tests' passed at 2027-01-02 06:54:59.755.
+	 Executed 1 test, with 0 failures (0 unexpected) in 58.469 (58.477) seconds
+2027-01-02 06:55:00.853 xcodebuild[31162:91134] [MT] IDETestOperationsObserverDebug: 86.147 elapsed -- Testing started completed.
+2027-01-02 06:55:00.853 xcodebuild[31162:91134] [MT] IDETestOperationsObserverDebug: 0.000 sec, +0.000 sec -- start
+2027-01-02 06:55:00.853 xcodebuild[31162:91134] [MT] IDETestOperationsObserverDebug: 86.147 sec, +86.147 sec -- end
+
+Test session results, code coverage, and logs:
+	/Users/runner/Library/Developer/Xcode/DerivedData/Dita-fgkjndirblirwvfhvltunwjktmnw/Logs/Test/Test-Dita-2027.01.02_06-53-20-+0000.xcresult
+
+** TEST EXECUTE SUCCEEDED **
+
+Testing started

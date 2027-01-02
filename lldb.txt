@@ -1,0 +1,19 @@
+(lldb) process attach --pid 55288
+Process 55288 stopped
+* thread #1, stop reason = signal SIGSTOP
+    frame #0: 0x00000001043e09c0 dyld`_dyld_start
+dyld`_dyld_start:
+->  0x1043e09c0 <+0>:  mov    x0, sp
+    0x1043e09c4 <+4>:  and    sp, x0, #0xfffffffffffffff0
+    0x1043e09c8 <+8>:  mov    x29, #0x0                 ; =0 
+    0x1043e09cc <+12>: mov    x30, #0x0                 ; =0 
+Target 0: (PrimeBroadcaster) stopped.
+Executable binary set to "/Users/runner/Library/Developer/CoreSimulator/Devices/DA97B2E5-14C7-4E48-A0E0-64BF77A090B5/data/Containers/Bundle/Application/C0702B45-F8CF-40CA-9A8B-82AC3D9329CA/PrimeBroadcaster.app/PrimeBroadcaster".
+Architecture set to: arm64-apple-ios-simulator.
+(lldb) process handle SIGPIPE SIGUSR1 SIGUSR2 -n false -p true -s false
+NAME         PASS   STOP   NOTIFY
+===========  =====  =====  ======
+SIGPIPE      true   false  false
+SIGUSR1      true   false  false
+SIGUSR2      true   false  false
+(lldb) c

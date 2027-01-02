@@ -1,0 +1,80 @@
+======================================================================
+prova-memoria [34334]: 64-bit    Footprint: 30 MB (16384 bytes per page)
+======================================================================
+
+  Dirty      Clean  Reclaimable    Regions    Category
+    ---        ---          ---        ---    ---
+  19 MB        0 B          0 B          7    IOSurface
+5536 KB        0 B          0 B         13    IOAccelerator (graphics)
+2928 KB        0 B          0 B          5    MALLOC_SMALL
+ 656 KB        0 B          0 B        566    __DATA_DIRTY
+ 418 KB        0 B          0 B          1    page table
+ 312 KB        0 B          0 B        602    __DATA
+ 256 KB        0 B          0 B          8    MALLOC metadata
+ 208 KB        0 B          0 B         15    untagged (VM_ALLOCATE)
+ 192 KB        0 B          0 B          1    MALLOC_TINY
+ 192 KB        0 B          0 B          7    IOKit
+ 168 KB        0 B          0 B       1654    unused dyld shared cache area
+ 128 KB        0 B          0 B          3    IOAccelerator
+  96 KB        0 B          0 B          8    stack
+  64 KB        0 B          0 B          2    __TPRO_CONST
+  32 KB        0 B          0 B          1    Activity Tracing
+  16 KB      16 KB          0 B        656    __DATA_CONST
+  16 KB        0 B          0 B          1    tag 22
+  16 KB        0 B          0 B        354    __AUTH
+  16 KB        0 B          0 B          1    os_alloc_once
+  16 KB        0 B          0 B          1    MALLOC_NANO
+    0 B     544 KB          0 B          8    mapped file
+    0 B     384 KB          0 B        669    __TEXT
+    0 B      32 KB          0 B          4    __LINKEDIT
+    0 B        0 B          0 B          1    __CTF
+    0 B        0 B          0 B        650    __AUTH_CONST
+    0 B        0 B          0 B          1    __FONT_DATA
+    ---        ---          ---        ---    ---
+  30 MB     976 KB          0 B       5241    TOTAL
+
+Auxiliary data:
+    phys_footprint: 30 MB
+    phys_footprint_peak: 33 MB
+
+memoria senza codifica: prima 15 MB, pronta 17 MB, al massimo 33 MB (di cui nostra 18 MB, scheda grafica 46 MB), 344 immagini composte
+======================================================================
+prova-memoria [34334]: 64-bit    Footprint: 31 MB (16384 bytes per page)
+======================================================================
+
+  Dirty      Clean  Reclaimable    Regions    Category
+    ---        ---          ---        ---    ---
+  19 MB        0 B          0 B          7    IOSurface
+5536 KB        0 B          0 B         13    IOAccelerator (graphics)
+3376 KB        0 B          0 B          5    MALLOC_SMALL
+ 672 KB        0 B          0 B        566    __DATA_DIRTY
+ 418 KB        0 B          0 B          1    page table
+ 312 KB        0 B          0 B        602    __DATA
+ 256 KB        0 B          0 B          8    MALLOC metadata
+ 208 KB        0 B          0 B          1    MALLOC_TINY
+ 208 KB        0 B          0 B         15    untagged (VM_ALLOCATE)
+ 192 KB        0 B          0 B          7    IOKit
+ 168 KB        0 B          0 B       1654    unused dyld shared cache area
+ 144 KB        0 B        16 KB         10    stack
+ 128 KB        0 B          0 B          3    IOAccelerator
+  64 KB        0 B          0 B          2    __TPRO_CONST
+  32 KB        0 B          0 B          1    Activity Tracing
+  16 KB      16 KB          0 B        656    __DATA_CONST
+  16 KB        0 B          0 B          1    tag 22
+  16 KB        0 B          0 B        354    __AUTH
+  16 KB        0 B          0 B          1    os_alloc_once
+  16 KB        0 B          0 B          1    MALLOC_NANO
+    0 B     528 KB          0 B          8    mapped file
+    0 B     384 KB          0 B        669    __TEXT
+    0 B        0 B          0 B          1    __CTF
+    0 B        0 B          0 B        650    __AUTH_CONST
+    0 B        0 B          0 B          1    __FONT_DATA
+    0 B        0 B          0 B          4    __LINKEDIT
+    ---        ---          ---        ---    ---
+  31 MB     928 KB        16 KB       5243    TOTAL
+
+Auxiliary data:
+    phys_footprint: 31 MB
+    phys_footprint_peak: 43 MB
+
+memoria con la codifica: prima 26 MB, pronta 26 MB, al massimo 42 MB (di cui nostra 16 MB, scheda grafica 43 MB), 342 immagini composte

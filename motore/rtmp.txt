@@ -1,0 +1,2 @@
+stream|codec_name=h264|profile=High|width=720|height=1280|nb_read_frames=322
+stream|codec_name=aac|profile=LC|sample_rate=48000|nb_read_frames=531

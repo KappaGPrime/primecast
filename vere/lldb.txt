@@ -1,0 +1,133 @@
+(lldb) process attach --pid 48732
+Process 48732 stopped
+* thread #1, stop reason = signal SIGSTOP
+    frame #0: 0x00000001064309c0 dyld`_dyld_start
+dyld`_dyld_start:
+->  0x1064309c0 <+0>:  mov    x0, sp
+    0x1064309c4 <+4>:  and    sp, x0, #0xfffffffffffffff0
+    0x1064309c8 <+8>:  mov    x29, #0x0                 ; =0 
+    0x1064309cc <+12>: mov    x30, #0x0                 ; =0 
+Target 0: (PrimeBroadcaster) stopped.
+Executable binary set to "/Users/runner/Library/Developer/CoreSimulator/Devices/DA97B2E5-14C7-4E48-A0E0-64BF77A090B5/data/Containers/Bundle/Application/44CF7172-1959-4CC1-8226-8527D16ACCB0/PrimeBroadcaster.app/PrimeBroadcaster".
+Architecture set to: arm64-apple-ios-simulator.
+(lldb) process handle SIGPIPE SIGUSR1 SIGUSR2 -n false -p true -s false
+NAME         PASS   STOP   NOTIFY
+===========  =====  =====  ======
+SIGPIPE      true   false  false
+SIGUSR1      true   false  false
+SIGUSR2      true   false  false
+(lldb) c
+Process 48732 resuming
+Process 48732 stopped
+* thread #1, queue = 'com.apple.main-thread', stop reason = signal SIGKILL
+    frame #0: 0x00000001061b0b70 libsystem_kernel.dylib`mach_msg2_trap + 8
+libsystem_kernel.dylib`mach_msg2_trap:
+->  0x1061b0b70 <+8>: ret    
+
+libsystem_kernel.dylib`macx_swapon:
+    0x1061b0b74 <+0>: mov    x16, #-0x30               ; =-48 
+    0x1061b0b78 <+4>: svc    #0x80
+    0x1061b0b7c <+8>: ret    
+Target 0: (PrimeBroadcaster) stopped.
+(lldb) bt 60
+* thread #1, queue = 'com.apple.main-thread', stop reason = signal SIGKILL
+  * frame #0: 0x00000001061b0b70 libsystem_kernel.dylib`mach_msg2_trap + 8
+    frame #1: 0x00000001061c1e84 libsystem_kernel.dylib`mach_msg2_internal + 72
+    frame #2: 0x00000001061b8c44 libsystem_kernel.dylib`mach_msg_overwrite + 484
+    frame #3: 0x00000001061b0ef0 libsystem_kernel.dylib`mach_msg + 20
+    frame #4: 0x00000001804227c0 CoreFoundation`__CFRunLoopServiceMachPort + 156
+    frame #5: 0x0000000180421978 CoreFoundation`__CFRunLoopRun + 1128
+    frame #6: 0x000000018041c904 CoreFoundation`_CFRunLoopRunSpecificWithOptions + 496
+    frame #7: 0x00000001933599c0 GraphicsServices`GSEventRunModal + 116
+    frame #8: 0x00000001864a54cc UIKitCore`-[UIApplication _run] + 776
+    frame #9: 0x0000000186b9f910 UIKitCore`UIApplicationMain + 120
+    frame #10: 0x000000010498e5f4 PrimeBroadcaster`kfun:pb.ios#main(kotlin.Array<kotlin.String>){} + 1612
+    frame #11: 0x000000010498e950 PrimeBroadcaster`Konan_start + 128
+    frame #12: 0x0000000104a9b01c PrimeBroadcaster`Init_and_run_start + 100
+    frame #13: 0x00000001062fb0e4 dyld_sim`start_sim + 20
+    frame #14: 0x000000010644c4e4 dyld`start + 6992
+(lldb) thread list
+Process 48732 stopped
+* thread #1: tid = 0x22bb2, 0x00000001061b0b70 libsystem_kernel.dylib`mach_msg2_trap + 8, queue = 'com.apple.main-thread', stop reason = signal SIGKILL
+  thread #2: tid = 0x23d5d, 0x00000001061b402c libsystem_kernel.dylib`__psynch_cvwait + 8, name = 'GC Timer thread'
+  thread #3: tid = 0x23d5e, 0x00000001061b402c libsystem_kernel.dylib`__psynch_cvwait + 8, name = 'Main GC thread'
+  thread #8: tid = 0x23d67, 0x00000001061b0b70 libsystem_kernel.dylib`mach_msg2_trap + 8, name = 'com.apple.uikit.eventfetch-thread'
+  thread #12: tid = 0x23ea8, 0x00000001061b0b70 libsystem_kernel.dylib`mach_msg2_trap + 8, name = 'GC finalizer processor'
+  thread #21: tid = 0x24e21, 0x00000001061b0aec libsystem_kernel.dylib`semaphore_wait_trap + 8, name = 'Log work queue'
+  thread #25: tid = 0x2537d, 0x00000001061b2698 libsystem_kernel.dylib`__workq_kernreturn + 8
+  thread #28: tid = 0x2584c, 0x00000001061b402c libsystem_kernel.dylib`__psynch_cvwait + 8, name = 'JavaScriptCore libpas scavenger'
+  thread #29: tid = 0x266aa, 0x00000001061b2698 libsystem_kernel.dylib`__workq_kernreturn + 8
+(lldb) thread backtrace all
+* thread #1, queue = 'com.apple.main-thread', stop reason = signal SIGKILL
+  * frame #0: 0x00000001061b0b70 libsystem_kernel.dylib`mach_msg2_trap + 8
+    frame #1: 0x00000001061c1e84 libsystem_kernel.dylib`mach_msg2_internal + 72
+    frame #2: 0x00000001061b8c44 libsystem_kernel.dylib`mach_msg_overwrite + 484
+    frame #3: 0x00000001061b0ef0 libsystem_kernel.dylib`mach_msg + 20
+    frame #4: 0x00000001804227c0 CoreFoundation`__CFRunLoopServiceMachPort + 156
+    frame #5: 0x0000000180421978 CoreFoundation`__CFRunLoopRun + 1128
+    frame #6: 0x000000018041c904 CoreFoundation`_CFRunLoopRunSpecificWithOptions + 496
+    frame #7: 0x00000001933599c0 GraphicsServices`GSEventRunModal + 116
+    frame #8: 0x00000001864a54cc UIKitCore`-[UIApplication _run] + 776
+    frame #9: 0x0000000186b9f910 UIKitCore`UIApplicationMain + 120
+    frame #10: 0x000000010498e5f4 PrimeBroadcaster`kfun:pb.ios#main(kotlin.Array<kotlin.String>){} + 1612
+    frame #11: 0x000000010498e950 PrimeBroadcaster`Konan_start + 128
+    frame #12: 0x0000000104a9b01c PrimeBroadcaster`Init_and_run_start + 100
+    frame #13: 0x00000001062fb0e4 dyld_sim`start_sim + 20
+    frame #14: 0x000000010644c4e4 dyld`start + 6992
+  thread #2, name = 'GC Timer thread'
+    frame #0: 0x00000001061b402c libsystem_kernel.dylib`__psynch_cvwait + 8
+    frame #1: 0x00000001063b2b00 libsystem_pthread.dylib`_pthread_cond_wait + 972
+    frame #2: 0x0000000180300698 libc++.1.dylib`std::__1::condition_variable::__do_timed_wait(std::__1::unique_lock<std::__1::mutex>&, std::__1::chrono::time_point<std::__1::chrono::system_clock, std::__1::chrono::duration<long long, std::__1::ratio<1l, 1000000000l>>>) + 100
+    frame #3: 0x0000000104a935bc PrimeBroadcaster`std::__1::cv_status std::__1::condition_variable::wait_until[abi:nqe210106]<std::__1::chrono::steady_clock, std::__1::chrono::duration<long long, std::__1::ratio<1l, 1000000000l>>>(std::__1::unique_lock<std::__1::mutex>&, std::__1::chrono::time_point<std::__1::chrono::steady_clock, std::__1::chrono::duration<long long, std::__1::ratio<1l, 1000000000l>>> const&) + 320
+    frame #4: 0x0000000104a929c0 PrimeBroadcaster`void kotlin::RepeatedTimer<kotlin::steady_clock>::Run<kotlin::gcScheduler::internal::GCSchedulerDataAdaptive<kotlin::steady_clock>::GCSchedulerDataAdaptive(kotlin::gcScheduler::GCSchedulerConfig&, std::__1::function<long long ()>)::'lambda'()>(kotlin::gcScheduler::internal::GCSchedulerDataAdaptive<kotlin::steady_clock>::GCSchedulerDataAdaptive(kotlin::gcScheduler::GCSchedulerConfig&, std::__1::function<long long ()>)::'lambda'()&&) + 296
+    frame #5: 0x0000000104a93228 PrimeBroadcaster`void* std::__1::__thread_proxy[abi:nqe210106]<std::__1::tuple<std::__1::unique_ptr<std::__1::__thread_struct, std::__1::default_delete<std::__1::__thread_struct>>, void (*)(kotlin::ScopedThread::attributes, void (*&&)(void (kotlin::RepeatedTimer<kotlin::steady_clock>::*&&)(kotlin::gcScheduler::internal::GCSchedulerDataAdaptive<kotlin::steady_clock>::GCSchedulerDataAdaptive(kotlin::gcScheduler::GCSchedulerConfig&, std::__1::function<long long ()>)::'lambda'()&&) noexcept, kotlin::RepeatedTimer<kotlin::steady_clock>*&&, kotlin::gcScheduler::internal::GCSchedulerDataAdaptive<kotlin::steady_clock>::GCSchedulerDataAdaptive(kotlin::gcScheduler::GCSchedulerConfig&, std::__1::function<long long ()>)::'lambda'()&&), void (kotlin::RepeatedTimer<kotlin::steady_clock>::*&&)(kotlin::gcScheduler::internal::GCSchedulerDataAdaptive<kotlin::steady_clock>::GCSchedulerDataAdaptive(kotlin::gcScheduler::GCSchedulerConfig&, std::__1::function<long long ()>)::'lambda'()&&) noexcept, kotlin::RepeatedTimer<kotlin::steady_clock>*&&, kotlin::gcScheduler::internal::GCSchedulerDataAdaptive<kotlin::steady_clock>::GCSchedulerDataAdaptive(kotlin::gcScheduler::GCSchedulerConfig&, std::__1::function<long long ()>)::'lambda'()&&), kotlin::ScopedThread::attributes, void (*)(void (kotlin::RepeatedTimer<kotlin::steady_clock>::*&&)(kotlin::gcScheduler::internal::GCSchedulerDataAdaptive<kotlin::steady_clock>::GCSchedulerDataAdaptive(kotlin::gcScheduler::GCSchedulerConfig&, std::__1::function<long long ()>)::'lambda'()&&) noexcept, kotlin::RepeatedTimer<kotlin::steady_clock>*&&, kotlin::gcScheduler::internal::GCSchedulerDataAdaptive<kotlin::steady_clock>::GCSchedulerDataAdaptive(kotlin::gcScheduler::GCSchedulerConfig&, std::__1::function<long long ()>)::'lambda'()&&), void (kotlin::RepeatedTimer<kotlin::steady_clock>::*)(kotlin::gcScheduler::internal::GCSchedulerDataAdaptive<kotlin::steady_clock>::GCSchedulerDataAdaptive(kotlin::gcScheduler::GCSchedulerConfig&, std::__1::function<long long ()>)::'lambda'()&&) noexcept, kotlin::RepeatedTimer<kotlin::steady_clock>*, kotlin::gcScheduler::internal::GCSchedulerDataAdaptive<kotlin::steady_clock>::GCSchedulerDataAdaptive(kotlin::gcScheduler::GCSchedulerConfig&, std::__1::function<long long ()>)::'lambda'()>>(void*) + 232
+    frame #6: 0x00000001063b263c libsystem_pthread.dylib`_pthread_start + 104
+  thread #3, name = 'Main GC thread'
+    frame #0: 0x00000001061b402c libsystem_kernel.dylib`__psynch_cvwait + 8
+    frame #1: 0x00000001063b2b00 libsystem_pthread.dylib`_pthread_cond_wait + 972
+    frame #2: 0x0000000180300604 libc++.1.dylib`std::__1::condition_variable::wait(std::__1::unique_lock<std::__1::mutex>&) + 28
+    frame #3: 0x0000000104a87a1c PrimeBroadcaster`kotlin::gc::internal::MainGCThread<kotlin::gc::internal::CmsGCTraits>::body() + 180
+    frame #4: 0x0000000104a876bc PrimeBroadcaster`void* std::__1::__thread_proxy[abi:nqe210106]<std::__1::tuple<std::__1::unique_ptr<std::__1::__thread_struct, std::__1::default_delete<std::__1::__thread_struct>>, void (*)(kotlin::ScopedThread::attributes, void (*&&)(kotlin::gc::internal::MainGCThread<kotlin::gc::internal::CmsGCTraits>::MainGCThread(GCStateHolder&, kotlin::alloc::Allocator&, kotlin::gcScheduler::GCScheduler&, kotlin::gc::mark::ConcurrentMark&)::'lambda'()&&), kotlin::gc::internal::MainGCThread<kotlin::gc::internal::CmsGCTraits>::MainGCThread(GCStateHolder&, kotlin::alloc::Allocator&, kotlin::gcScheduler::GCScheduler&, kotlin::gc::mark::ConcurrentMark&)::'lambda'()&&), kotlin::ScopedThread::attributes, void (*)(kotlin::gc::internal::MainGCThread<kotlin::gc::internal::CmsGCTraits>::MainGCThread(GCStateHolder&, kotlin::alloc::Allocator&, kotlin::gcScheduler::GCScheduler&, kotlin::gc::mark::ConcurrentMark&)::'lambda'()&&), kotlin::gc::internal::MainGCThread<kotlin::gc::internal::CmsGCTraits>::MainGCThread(GCStateHolder&, kotlin::alloc::Allocator&, kotlin::gcScheduler::GCScheduler&, kotlin::gc::mark::ConcurrentMark&)::'lambda'()>>(void*) + 208
+    frame #5: 0x00000001063b263c libsystem_pthread.dylib`_pthread_start + 104
+  thread #8, name = 'com.apple.uikit.eventfetch-thread'
+    frame #0: 0x00000001061b0b70 libsystem_kernel.dylib`mach_msg2_trap + 8
+    frame #1: 0x00000001061c1e84 libsystem_kernel.dylib`mach_msg2_internal + 72
+    frame #2: 0x00000001061b8c44 libsystem_kernel.dylib`mach_msg_overwrite + 484
+    frame #3: 0x00000001061b0ef0 libsystem_kernel.dylib`mach_msg + 20
+    frame #4: 0x00000001804227c0 CoreFoundation`__CFRunLoopServiceMachPort + 156
+    frame #5: 0x0000000180421978 CoreFoundation`__CFRunLoopRun + 1128
+    frame #6: 0x000000018041c904 CoreFoundation`_CFRunLoopRunSpecificWithOptions + 496
+    frame #7: 0x000000018112fa4c Foundation`-[NSRunLoop(NSRunLoop) runMode:beforeDate:] + 208
+    frame #8: 0x000000018112fc68 Foundation`-[NSRunLoop(NSRunLoop) runUntilDate:] + 60
+    frame #9: 0x00000001861d7ad4 UIKitCore`-[UIEventFetcher threadMain] + 404
+    frame #10: 0x0000000181154edc Foundation`__NSThread__start__ + 716
+    frame #11: 0x00000001063b263c libsystem_pthread.dylib`_pthread_start + 104
+  thread #12, name = 'GC finalizer processor'
+    frame #0: 0x00000001061b0b70 libsystem_kernel.dylib`mach_msg2_trap + 8
+    frame #1: 0x00000001061c1e84 libsystem_kernel.dylib`mach_msg2_internal + 72
+    frame #2: 0x00000001061b8c44 libsystem_kernel.dylib`mach_msg_overwrite + 484
+    frame #3: 0x00000001061b0ef0 libsystem_kernel.dylib`mach_msg + 20
+    frame #4: 0x00000001804227c0 CoreFoundation`__CFRunLoopServiceMachPort + 156
+    frame #5: 0x0000000180421978 CoreFoundation`__CFRunLoopRun + 1128
+    frame #6: 0x000000018041c904 CoreFoundation`_CFRunLoopRunSpecificWithOptions + 496
+    frame #7: 0x000000018041c9e4 CoreFoundation`CFRunLoopRun + 60
+    frame #8: 0x0000000104a92104 PrimeBroadcaster`kotlin::alloc::FinalizerProcessor<kotlin::alloc::AtomicStack<kotlin::alloc::ExtraObjectCell>, kotlin::alloc::FinalizerQueueTraits>::ProcessingLoopWithCFImpl::body() + 112
+    frame #9: 0x0000000104a8b2c0 PrimeBroadcaster`std::__1::__invoke_result_impl<void, kotlin::alloc::FinalizerProcessor<kotlin::alloc::AtomicStack<kotlin::alloc::ExtraObjectCell>, kotlin::alloc::FinalizerQueueTraits>::StartFinalizerThreadIfNone()::'lambda'()>::type kotlin::ScopedThread::Run<kotlin::alloc::FinalizerProcessor<kotlin::alloc::AtomicStack<kotlin::alloc::ExtraObjectCell>, kotlin::alloc::FinalizerQueueTraits>::StartFinalizerThreadIfNone()::'lambda'()>(kotlin::ScopedThread::attributes, kotlin::alloc::FinalizerProcessor<kotlin::alloc::AtomicStack<kotlin::alloc::ExtraObjectCell>, kotlin::alloc::FinalizerQueueTraits>::StartFinalizerThreadIfNone()::'lambda'()&&) + 216
+    frame #10: 0x0000000104a8b5c8 PrimeBroadcaster`void* std::__1::__thread_proxy[abi:nqe210106]<std::__1::tuple<std::__1::unique_ptr<std::__1::__thread_struct, std::__1::default_delete<std::__1::__thread_struct>>, void (*)(kotlin::ScopedThread::attributes, kotlin::alloc::FinalizerProcessor<kotlin::alloc::AtomicStack<kotlin::alloc::ExtraObjectCell>, kotlin::alloc::FinalizerQueueTraits>::StartFinalizerThreadIfNone()::'lambda'()&&), kotlin::ScopedThread::attributes, kotlin::alloc::FinalizerProcessor<kotlin::alloc::AtomicStack<kotlin::alloc::ExtraObjectCell>, kotlin::alloc::FinalizerQueueTraits>::StartFinalizerThreadIfNone()::'lambda'()>>(void*) + 196
+    frame #11: 0x00000001063b263c libsystem_pthread.dylib`_pthread_start + 104
+  thread #21, name = 'Log work queue'
+    frame #0: 0x00000001061b0aec libsystem_kernel.dylib`semaphore_wait_trap + 8
+    frame #1: 0x000000018ee3cb44 WebKit`WTF::Detail::CallableWrapper<IPC::StreamConnectionWorkQueue::startProcessingThread()::$_0, void>::call() + 48
+    frame #2: 0x000000019ab98258 JavaScriptCore`WTF::Thread::entryPoint(WTF::Thread::NewThreadContext*) + 280
+    frame #3: 0x000000019ab9b8c0 JavaScriptCore`WTF::wtfThreadEntryPoint(void*) + 12
+    frame #4: 0x00000001063b263c libsystem_pthread.dylib`_pthread_start + 104
+  thread #25
+    frame #0: 0x00000001061b2698 libsystem_kernel.dylib`__workq_kernreturn + 8
+  thread #28, name = 'JavaScriptCore libpas scavenger'
+    frame #0: 0x00000001061b402c libsystem_kernel.dylib`__psynch_cvwait + 8
+    frame #1: 0x00000001063b2b00 libsystem_pthread.dylib`_pthread_cond_wait + 972
+    frame #2: 0x000000019c38b940 JavaScriptCore`scavenger_thread_main + 1148
+    frame #3: 0x00000001063b263c libsystem_pthread.dylib`_pthread_start + 104
+  thread #29
+    frame #0: 0x00000001061b2698 libsystem_kernel.dylib`__workq_kernreturn + 8
+(lldb) quit

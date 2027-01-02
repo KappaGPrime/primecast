@@ -1,0 +1,23 @@
+I/autoprova: numeri: ok 12,50 € 06:47
+I/autoprova: sha256: ok ba7816bf
+I/autoprova: aes-gcm: ok 1 MB in 20 ms, 4c051456099f9fb05c67173b44130b5587aa2243ae
+I/autoprova: fili: ok kotlin.Unit
+I/autoprova: indirizzi: ok 192.168.64.21
+I/autoprova: https: ok {"twitch_client_id":"54t0r19ckxk87mzmtcceoxr1c10x8a","featur
+I/autoprova: tls: ok HTTP/1.1 200 OK
+I/autoprova: chat twitch: ok aperta :tmi.twitch.tv 001 justinfan12345 :Welco
+I/autoprova: server sul telefono: ok prime
+I/autoprova: udp: ok /127.0.0.1:52738
+I/autoprova: pagina web nascosta: ok pronta in 5035 ms, 4.375 immagini al secondo, innerWidth+'x'+innerHeight="1080x1920"; typeof PB="object"; document.readyState="complete"; document.body.innerHTML.length=240.0; document.getElementById('a').textContent="42"; 
+I/autoprova: diretta rtmp: ok in 10 s: video 300, audio 469, conti 300, 0, 0, 3477217, 301, 73411, 300, 0
+I/autoprova: srt: ok pacchetti 300, persi 0, 0.045 ms
+I/autoprova: audio acceso e spento 60 volte: ok letti 163 KB
+I/PB-Server: OBS collegato da 127.0.0.1
+W/PB-Audio: lettura audio: -1
+I/autoprova: invia al PC (fotocamera): ok in 6 s: video 126 (chiavi 6), audio 600, 2025 KB decifrati
+I/PB-Server: OBS collegato da 127.0.0.1
+I/PB-Server: OBS scollegato: sendto: Broken pipe
+W/PB-Audio: lettura audio: -1
+I/autoprova: invia al PC (solo microfono): ok in 6 s: video 6 (chiavi 3), audio 601, 1136 KB decifrati
+W/PB-Audio: lettura audio: -1
+I/autoprova: live intera, con scena e scritte: ok fase LIVE, 5557 KB inviati, errore null

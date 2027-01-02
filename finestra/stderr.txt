@@ -1,0 +1,30 @@
+2027-01-02 07:01:33.051 PrimeBroadcaster[45136:129397] PB I/finestrella: pronta
+2027-01-02 07:01:43.209 PrimeBroadcaster[45136:129397] PB finestrella aperta
+2027-01-02 07:01:54.688 PrimeBroadcaster[45136:129397] PB I/PB-Live: rete lenta: bitrate 2975 kbps
+2027-01-02 07:01:55.689 PrimeBroadcaster[45136:129397] PB I/PB-Live: rete lenta: bitrate 2528 kbps
+2027-01-02 07:01:56.719 PrimeBroadcaster[45136:129397] PB I/PB-Live: rete lenta: bitrate 2149 kbps
+2027-01-02 07:01:57.745 PrimeBroadcaster[45136:129397] PB I/PB-Live: rete lenta: bitrate 1827 kbps
+2027-01-02 07:01:58.798 PrimeBroadcaster[45136:129397] PB I/PB-Live: rete intasata: bitrate 1096 kbps
+2027-01-02 07:01:59.829 PrimeBroadcaster[45136:129397] PB I/PB-Live: rete intasata: bitrate 1000 kbps
+2027-01-02 07:02:08.045 PrimeBroadcaster[45136:129397] PB I/PB-Live: rete tranquilla: bitrate 1080 kbps
+2027-01-02 07:02:11.097 PrimeBroadcaster[45136:129397] PB I/PB-Live: rete tranquilla: bitrate 1166 kbps
+2027-01-02 07:02:14.127 PrimeBroadcaster[45136:129397] PB I/PB-Live: rete tranquilla: bitrate 1259 kbps
+2027-01-02 07:02:17.174 PrimeBroadcaster[45136:129397] PB I/PB-Live: rete tranquilla: bitrate 1360 kbps
+2027-01-02 07:02:20.197 PrimeBroadcaster[45136:129397] PB finestrella chiusa
+2027-01-02 07:02:20.280 PrimeBroadcaster[45136:129397] PB I/PB-Live: rete tranquilla: bitrate 1469 kbps
+2027-01-02 07:02:23.311 PrimeBroadcaster[45136:129397] PB I/PB-Live: rete tranquilla: bitrate 1586 kbps
+2027-01-02 07:02:26.369 PrimeBroadcaster[45136:129397] PB I/PB-Live: rete tranquilla: bitrate 1713 kbps
+2027-01-02 07:02:28.952 PrimeBroadcaster[45136:129973] PB W/PB-Audio: lettura audio: -1
+2027-01-02 07:02:30.512 PrimeBroadcaster[45136:129445] PB I/autoprova: finestrella con la faccia: ERRORE kotlin.IllegalStateException: non torna fase LIVE, video 7.285429141716567
+kotlin.IllegalStateException: non torna fase LIVE, video 7.285429141716567
+    at 0   PrimeBroadcaster                    0x104c28c13        kfun:kotlin.Throwable#<init>(kotlin.String?){} + 99 <NOTE: unable to find file names and line numbers, see https://youtrack.jetbrains.com/issue/KT-85559>
+    at 1   PrimeBroadcaster                    0x104c23947        kfun:kotlin.Exception#<init>(kotlin.String?){} + 95 
+    at 2   PrimeBroadcaster                    0x104c23bcb        kfun:kotlin.RuntimeException#<init>(kotlin.String?){} + 95 
+    at 3   PrimeBroadcaster                    0x104c23a43        kfun:kotlin.IllegalStateException#<init>(kotlin.String?){} + 95 
+    at 4   PrimeBroadcaster                    0x10509a4cb        kfun:pb.ios.Autoprova.esige#internal + 243 
+    at 5   PrimeBroadcaster                    0x10509f387        kfun:pb.ios.Autoprova.faccia#internal + 2495 
+    at 6   PrimeBroadcaster                    0x1050aa4bb        kfun:pb.ios.Autoprova.Autoprova$finestra$1.invoke#internal + 123 
+    at 7   PrimeBroadcaster                    0x1051be6d7        kfun:kotlin.Function0#invoke(){}1:0 + 91 
+    at 8   PrimeBroadcaster                    0x105099fcb        kfun:pb.ios.Autoprova.p#internal + 587 
+    at 9   PrimeBroadcaster                    0x10509d1b7        kfun:pb.ios.Autoprova#finestra(){}kotlin.String + 131 
+    at 10  PrimeBroadcaster                    0x10511dcef        kfun:pb.ios.Prove.giro#internal + 1487 

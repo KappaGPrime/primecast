@@ -1,0 +1,22 @@
+memoria 1: 5 MB
+memoria 101: 262 MB
+memoria 201: 263 MB
+memoria 301: 264 MB
+memoria 401: 226 MB
+2027-01-02 06:50:57.194 prova-schermo[23813:72507] finita: (null)
+memoria 501: 9 MB
+immagini date 501, memoria massima 264 MB
+memoria 1: 9 MB
+memoria 101: 6 MB
+memoria 201: 7 MB
+memoria 301: 7 MB
+memoria 401: 7 MB
+memoria 501: 160 MB
+memoria 601: 160 MB
+memoria 701: 160 MB
+memoria 801: 160 MB
+memoria 901: 8 MB
+memoria 1001: 8 MB
+memoria 1101: 8 MB
+2027-01-02 06:51:59.969 prova-schermo[25323:76164] finita: (null)
+immagini date 1156, memoria massima 160 MB
