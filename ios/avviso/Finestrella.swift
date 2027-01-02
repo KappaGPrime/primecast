@@ -43,4 +43,10 @@ private final class Finestrella: NSObject, AVPictureInPictureControllerDelegate 
     if s.status == .failed { s.flush() }; if s.isReadyForMoreMediaData { s.enqueue(sb) }
 }
 @_cdecl("pb_finestrella_gira") public func pbFinestrellaGira(_ verso: Int32) { DispatchQueue.main.async { Finestrella.verso = Int(verso); Finestrella.una?.gira() } }
-@_cdecl("pb_finestrella_chiudi") public func pbFinestrellaChiudi() { Finestrella.una?.pip.stopPictureInPicture() }
+// si torna nell'app: la finestrella non serve più. iOS la chiude solo quando l'app è davvero davanti, quindi si riprova per qualche secondo
+@_cdecl("pb_finestrella_chiudi") public func pbFinestrellaChiudi() { DispatchQueue.main.async { chiudi(12) } }
+@MainActor private func chiudi(_ volte: Int) {
+    guard let f = Finestrella.una, volte > 0 else { return }
+    if UIApplication.shared.applicationState == .active, f.pip.isPictureInPictureActive { f.pip.stopPictureInPicture() }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { chiudi(volte - 1) }
+}
