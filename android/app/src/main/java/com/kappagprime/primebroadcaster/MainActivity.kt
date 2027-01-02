@@ -101,7 +101,7 @@ class MainActivity : AppCompatActivity() {
     // la pagina passa sotto la barra, e i tasti della Diretta si spostano per non finirci dietro.
     private fun navOverLive(nav: View, on: Boolean) {
         val pages = findViewById<View>(R.id.pages)
-        val lp = pages.layoutParams as ViewGroup.MarginLayoutParams
+        val lp = pages.layoutParams as android.widget.LinearLayout.LayoutParams
         val navLp = nav.layoutParams as ViewGroup.MarginLayoutParams
         val land = resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
         navOver = on
@@ -112,6 +112,14 @@ class MainActivity : AppCompatActivity() {
             }
             val bottom = if (land) 0 else nav.height + navLp.topMargin + navLp.bottomMargin
             val end = if (land) nav.width + navLp.leftMargin + navLp.rightMargin else 0
+            // in verticale Android non conta i margini negativi quando divide lo spazio: l'altezza va data intera,
+            // se no sotto la barra resta una fascia nera alta quanto la barra
+            val full = (pages.parent as View).height
+            if (!land && full > 0 && (lp.height != full || lp.weight != 0f)) {
+                lp.height = full
+                lp.weight = 0f
+                pages.layoutParams = lp
+            }
             if (lp.bottomMargin != -bottom || lp.rightMargin != -end) {
                 lp.bottomMargin = -bottom
                 lp.rightMargin = -end
@@ -120,9 +128,13 @@ class MainActivity : AppCompatActivity() {
             live.setNavSpace(bottom, end)
         } else {
             nav.setBackgroundResource(R.drawable.nav_island)
-            if (lp.bottomMargin != 0 || lp.rightMargin != 0) {
+            if (lp.bottomMargin != 0 || lp.rightMargin != 0 || (!land && lp.weight == 0f)) {
                 lp.bottomMargin = 0
                 lp.rightMargin = 0
+                if (!land) {
+                    lp.height = 0
+                    lp.weight = 1f
+                }
                 pages.layoutParams = lp
             }
             live.setNavSpace(0, 0)
