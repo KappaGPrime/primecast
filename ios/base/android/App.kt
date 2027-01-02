@@ -61,7 +61,10 @@ abstract class Service : ContextWrapper(null) {
     companion object { const val START_NOT_STICKY = 2; const val START_STICKY = 1; const val STOP_FOREGROUND_REMOVE = 1
         private val vivi = HashMap<Class<*>, Service>()
         val fabbriche = HashMap<Class<*>, () -> Service>()
-        fun avvia(i: Intent) { val k = i.classe!!; val s = vivi[k] ?: (fabbriche[k] ?: throw IllegalStateException("servizio sconosciuto"))().also { vivi[k] = it; it.onCreate() }; s.onStartCommand(i, 0, 1) }
+        // come su Android partono un attimo dopo la richiesta: l'avviso della diretta prende il titolo giusto
+        fun avvia(i: Intent) { sistema.principale(0) { parti(i) } }
+        private fun parti(i: Intent) { val k = i.classe!!; val s = vivi[k] ?: (fabbriche[k] ?: throw IllegalStateException("servizio sconosciuto"))().also { vivi[k] = it; it.onCreate() }; s.onStartCommand(i, 0, 1) }
+        fun fermaDopo(k: Class<*>) { sistema.principale(0) { ferma(k) } }
         fun ferma(k: Class<*>) { vivi.remove(k)?.let { s -> s.onDestroy(); s.spenta() } } }
     private var avviso = 0
     private fun spenta() { if (avviso != 0) { sistema.altro("avviso_via", avviso); avviso = 0; sistema.altro("sfondo", false) } }

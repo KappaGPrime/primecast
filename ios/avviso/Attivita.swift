@@ -8,10 +8,11 @@ public func pbAvviso(_ titolo: UnsafePointer<CChar>?, _ testo: UnsafePointer<CCh
     let t = titolo.map { String(cString: $0) }, s = testo.map { String(cString: $0) } ?? "", k = tasto.map { String(cString: $0) }
     Coda.metti {
         guard let t else { for a in Activity<PbLive>.activities { await a.end(nil, dismissalPolicy: .immediate) }; return }
-        let c = ActivityContent(state: PbLive.ContentState(titolo: t, testo: s, tasto: k), staleDate: nil)
-        if let a = Activity<PbLive>.activities.first(where: { $0.activityState == .active }) { await a.update(c); return }
+        let a = Activity<PbLive>.activities.first(where: { $0.activityState == .active }), prima = a?.content.state // il tempo riparte quando cambia quello che sta facendo (dallo schermo pronto alla diretta)
+        let c = ActivityContent(state: PbLive.ContentState(titolo: t, testo: s, tasto: k, inizio: prima?.titolo == t ? prima!.inizio : Date()), staleDate: nil)
+        if let a { await a.update(c); return }
         guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
-        do { _ = try Activity.request(attributes: PbLive(inizio: Date()), content: c) } catch { NSLog("PB avviso: \(error)") }
+        do { _ = try Activity.request(attributes: PbLive(), content: c) } catch { NSLog("PB avviso: \(error)") }
     }
 }
 @_cdecl("pb_avviso_tasto")

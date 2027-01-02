@@ -13,7 +13,13 @@ Le librerie pronte (Skia, SRT) stanno nel ramo `ios-dip`, le foto Android in `io
 - `schermo/` la parte che iOS accende con «Avvia trasmissione» (ReplayKit): prende schermo e suoni, compone la scena quando l'app è dietro (lì l'app non può usare la scheda grafica), codifica e passa tutto all'app (`nativo/ios/SchermoIos.kt`) su una porta interna, con parola d'ordine nella cartella in comune (`diritti.plist`). `prova.m` fa la parte di iOS sul simulatore.
 - `avviso/` l'avviso fisso «sei in diretta» (attività in tempo reale), in Swift.
 
-Con l'app dietro e senza trasmissione dello schermo: ultima immagine ferma (due immagini chiave alternate) e voce.
+Con l'app dietro e senza trasmissione dello schermo: se iOS lascia accesa la fotocamera (finestrella aperta) la scena la compone il processore (`SfondoIos.kt`), se no ultima immagine ferma (due immagini chiave alternate) e voce.
 
 Da provare su un iPhone vero: «Avvia trasmissione», memoria di `PbSchermo` (limite 50 MB), fotocamera, microfono, accessi, Bluetooth. Per firmare servono tre identificativi (app, `.schermo`, `.avviso`) e il gruppo `group.com.kappagprime.primebroadcaster`.
-Su iPhone non c'è: il riquadro con la faccia mentre si gioca, la scelta di una sola app, il tasto «Termina» nell'avviso.
+La faccia mentre si gioca: `avviso/Finestrella.swift`, un riquadro come quello delle videochiamate (iOS 18 o più nuovo); chi guarda la vede perché è sullo schermo, e per questo il riquadro della fotocamera della scena non si manda a `PbSchermo` (si vedrebbe due volte). Funziona solo con `voip` in `UIBackgroundModes` (`Info.plist`): Apple lo vuole nelle app che fanno chiamate, quindi per l'App Store pubblico potrebbe chiedere di toglierlo; tolta quella riga sparisce solo la finestrella.
+
+L'audio si accende e si spegne solo nella fila «pb.suono» e senza serrature (`Fonico.kt`): prima poteva bloccare l'app.
+
+`strumenti/dita/` è un dito vero (XCTest) che preme l'avviso fuori dall'app. Nel messaggio del commit `[dietro]` salta le schermate.
+
+Su iPhone non c'è: la scelta di una sola app nella cattura (iOS manda tutto lo schermo).

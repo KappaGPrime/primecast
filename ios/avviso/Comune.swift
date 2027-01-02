@@ -5,8 +5,7 @@ import Foundation
 
 @available(iOS 16.2, *)
 struct PbLive: ActivityAttributes {
-    struct ContentState: Codable, Hashable { var titolo: String; var testo: String; var tasto: String?; var conferma = false }
-    var inizio: Date
+    struct ContentState: Codable, Hashable { var titolo: String; var testo: String; var tasto: String?; var conferma = false; var inizio: Date }
 }
 
 // I tasti dell'avviso. Li preme chi guarda la schermata di blocco, ma girano dentro l'app.

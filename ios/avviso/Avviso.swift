@@ -26,20 +26,20 @@ struct PbAvviso: Widget {
             VStack(spacing: 10) {
                 HStack(spacing: 12) {
                     Marchio(lato: 44)
-                    VStack(alignment: .leading, spacing: 2) { Text(c.state.titolo).font(.system(size: 16, weight: .bold)).foregroundColor(.white).lineLimit(1); Text(c.state.testo).font(.system(size: 13)).foregroundColor(Color(white: 0.65)).lineLimit(2) }
+                    VStack(alignment: .leading, spacing: 2) { HStack(spacing: 7) { Circle().fill(rosso).frame(width: 8, height: 8); Text(c.state.titolo).font(.system(size: 16, weight: .bold)).foregroundColor(.white).lineLimit(1).minimumScaleFactor(0.75) }; Text(c.state.testo).font(.system(size: 13)).foregroundColor(Color(white: 0.65)).lineLimit(2) }
                     Spacer(minLength: 8)
-                    HStack(spacing: 6) { Circle().fill(rosso).frame(width: 8, height: 8); Tempo(da: c.attributes.inizio).font(.system(size: 16, weight: .bold)).frame(maxWidth: 76, alignment: .trailing).multilineTextAlignment(.trailing) }
+                    Tempo(da: c.state.inizio).font(.system(size: 16, weight: .bold)).frame(maxWidth: 76, alignment: .trailing).multilineTextAlignment(.trailing)
                 }
                 Ferma(s: c.state)
             }.padding(14).activityBackgroundTint(Color(red: 10 / 255, green: 10 / 255, blue: 15 / 255)).activitySystemActionForegroundColor(.white)
         } dynamicIsland: { c in
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) { Marchio(lato: 40) }
-                DynamicIslandExpandedRegion(.trailing) { Tempo(da: c.attributes.inizio).font(.system(size: 16, weight: .bold)).frame(maxWidth: 76).multilineTextAlignment(.trailing) }
-                DynamicIslandExpandedRegion(.center) { Text(c.state.titolo).font(.system(size: 15, weight: .bold)).lineLimit(1) }
+                DynamicIslandExpandedRegion(.trailing) { Tempo(da: c.state.inizio).font(.system(size: 16, weight: .bold)).frame(maxWidth: 76).multilineTextAlignment(.trailing) }
+                DynamicIslandExpandedRegion(.center) { Text(c.state.titolo).font(.system(size: 15, weight: .bold)).lineLimit(1).minimumScaleFactor(0.75) }
                 DynamicIslandExpandedRegion(.bottom) { VStack(spacing: 8) { Text(c.state.testo).font(.system(size: 13)).foregroundColor(Color(white: 0.65)).lineLimit(1); Ferma(s: c.state) } }
             } compactLeading: { HStack(spacing: 5) { Circle().fill(rosso).frame(width: 8, height: 8); Marchio(lato: 20) } }
-              compactTrailing: { Tempo(da: c.attributes.inizio).font(.system(size: 13, weight: .bold)).frame(maxWidth: 48).multilineTextAlignment(.trailing) }
+              compactTrailing: { Tempo(da: c.state.inizio).font(.system(size: 13, weight: .bold)).frame(maxWidth: 48).multilineTextAlignment(.trailing) }
               minimal: { Circle().fill(rosso).frame(width: 10, height: 10) }
               .keylineTint(rosso)
         }

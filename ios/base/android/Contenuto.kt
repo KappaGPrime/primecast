@@ -125,7 +125,7 @@ abstract class Context {
     // I «servizi» qui sono oggetti normali: su iPhone non serve una parte separata dell'app
     open fun startService(i: Intent): ComponentName? { android.app.Service.avvia(i); return null }
     fun startForegroundService(i: Intent): ComponentName? = startService(i)
-    fun stopService(i: Intent): Boolean { android.app.Service.ferma(i.classe!!); return true }
+    fun stopService(i: Intent): Boolean { android.app.Service.fermaDopo(i.classe!!); return true }
     fun registerReceiver(r: BroadcastReceiver?, f: IntentFilter, fl: Int = 0): Intent? { if (f.a == Intent.ACTION_BATTERY_CHANGED) return Intent(f.a).putExtra("level", sistema.altro("batteria") as? Int ?: 100).putExtra("scale", 100).putExtra("status", if (sistema.altro("carica") == true) 2 else 3).putExtra("temperature", 300); return null }
     fun unregisterReceiver(r: BroadcastReceiver) {}
     open fun getSystemService(n: String): Any? = servizi.getOrPut(n) { when (n) {
