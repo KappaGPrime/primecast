@@ -181,7 +181,7 @@ object Ios : Sistema {
         "uscite" -> return SuonoIos.uscite(); "uscita" -> SuonoIos.uscita(a as Int); "segui_uscite" -> uscite = a as? () -> Unit
         "cookie_via" -> WKWebsiteDataStore.defaultDataStore().let { s -> s.removeDataOfTypes(WKWebsiteDataStore.allWebsiteDataTypes(), NSDate.dateWithTimeIntervalSince1970(0.0)) {} }
         "sfondo" -> SuonoIos.sfondo(a == true)
-        "avviso" -> { val l = a as List<*>; AvvisoIos.mostra(l[1] as String, l[2] as String) }; "avviso_via" -> AvvisoIos.via()
+        "avviso" -> { val l = a as List<*>; @Suppress("UNCHECKED_CAST") AvvisoIos.mostra(l[1] as String, l[2] as String, l[3] as String?, l[4] as (() -> Unit)?) }; "avviso_via" -> AvvisoIos.via()
         else -> return motoreAltro?.invoke(nome, a)
     }; return null }
     var motoreAltro: ((String, Any?) -> Any?)? = null
@@ -189,7 +189,12 @@ object Ios : Sistema {
 
 // Avviso fisso «sei in diretta»: sta in un pezzo a parte (scritto in Swift, come vuole iOS)
 object AvvisoIos {
-    private val f by lazy { dlopen(NSBundle.mainBundle.privateFrameworksPath + "/PbAttivita.framework/PbAttivita", RTLD_NOW)?.let { dlsym(it, "pb_avviso") }?.reinterpret<CFunction<(CPointer<kotlinx.cinterop.ByteVar>?, CPointer<kotlinx.cinterop.ByteVar>?) -> Unit>>().also { if (it == null) sistema.registro("W", "avviso", dlerror()?.toKString() ?: "manca") } }
-    fun mostra(titolo: String, testo: String) { memScoped { val g = f; if (g != null) g(titolo.cstr.ptr, testo.cstr.ptr) } }
-    fun via() { val g = f; if (g != null) g(null, null) }
+    internal val libro: COpaquePointer? by lazy { dlopen(NSBundle.mainBundle.privateFrameworksPath + "/PbAttivita.framework/PbAttivita", RTLD_NOW).also { if (it == null) sistema.registro("W", "avviso", dlerror()?.toKString() ?: "manca") } }
+    private val f by lazy { libro?.let { dlsym(it, "pb_avviso") }?.reinterpret<CFunction<(CPointer<kotlinx.cinterop.ByteVar>?, CPointer<kotlinx.cinterop.ByteVar>?, CPointer<kotlinx.cinterop.ByteVar>?) -> Unit>>() }
+    private var tasto: (() -> Unit)? = null
+    // il tasto dell'avviso («Termina la diretta», «Ferma») chiede conferma lì stesso, poi fa quello che fa la notifica di Android
+    fun mostra(titolo: String, testo: String, nome: String?, azione: (() -> Unit)?) { tasto = azione; memScoped { val g = f; if (g != null) g(titolo.cstr.ptr, testo.cstr.ptr, nome?.cstr?.ptr) } }
+    fun via() { tasto = null; val g = f; if (g != null) g(null, null, null) }
+    fun pronto() { val g = libro?.let { dlsym(it, "pb_avviso_tasto") }?.reinterpret<CFunction<(CPointer<CFunction<() -> Unit>>) -> Unit>>(); if (g != null) g(staticCFunction<Unit> { premuto() }); via() } // «via»: eventuale avviso rimasto da un'app chiusa male
+    private fun premuto() { sistema.principale(0) { val t = tasto; sistema.registro("I", "avviso", "tasto premuto"); t?.invoke() } }
 }

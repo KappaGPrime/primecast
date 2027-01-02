@@ -31,7 +31,7 @@ add('mipmap', 'ic_launcher')
 if os.path.isdir(os.path.join(main, 'assets')): shutil.copytree(os.path.join(main, 'assets'), os.path.join(dst, 'assets'))
 # frasi che valgono solo su Android, riscritte per iPhone (e la traduzione inglese)
 FRASI = {
-    'Quando Android lo chiede scegli «Una singola app»: notifiche e messaggi non finiscono in live.': ('Quando l’iPhone lo chiede premi «Avvia trasmissione». Si vede tutto lo schermo: accendi Non disturbare per non mostrare le notifiche.', 'When iPhone asks, tap «Start Broadcast». The whole screen is shown: turn on Do Not Disturb to keep notifications out.'),
+    'Quando Android lo chiede scegli «Una singola app»: notifiche e messaggi non finiscono in live.': ('Quando l’iPhone lo chiede premi «Avvia trasmissione»: si vede tutto lo schermo. Per non mostrare le notifiche: Impostazioni → Notifiche → Condivisione schermo, spegni «Consenti notifiche» (basta una volta).', 'When iPhone asks, tap «Start Broadcast»: the whole screen is shown. To keep notifications out: Settings → Notifications → Screen Sharing, turn off «Allow Notifications» (just once).'),
     'Quando Android lo chiede scegli «Una singola app».': ('Quando l’iPhone lo chiede premi «Avvia trasmissione».', 'When iPhone asks, tap «Start Broadcast».'),
 }
 for d in os.listdir(os.path.join(dst, 'res')):

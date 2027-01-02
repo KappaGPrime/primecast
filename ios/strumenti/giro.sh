@@ -14,7 +14,12 @@ P=$(SIMCTL_CHILD_PB_GIRO=$G SIMCTL_CHILD_PB_BORDI=${PB_BORDI:-} xcrun simctl lau
 sleep 8; C=$(xcrun simctl get_app_container $S $ID data)/Library/Application\ Support/prove; echo "$C"
 t=0; while [ $t -lt 1500 ]; do
   for r in "$C"/*.chiedi; do [ -f "$r" ] || continue; n=$(basename "$r" .chiedi); xcrun simctl io $S screenshot --type=png "$O/$n.png" > /dev/null 2>&1; rm -f "$r"; echo "foto $n"; done
-  for r in "$C"/*.vai; do [ -f "$r" ] || continue; n=$(basename "$r" .vai); case $n in dietro) xcrun simctl launch $S com.apple.Preferences; sleep 1;; davanti) xcrun simctl launch $S $ID; sleep 1;; *) xcrun simctl io $S screenshot --type=png "$O/$n.png" > /dev/null 2>&1;; esac; rm -f "$r"; done
+  for r in "$C"/*.vai; do [ -f "$r" ] || continue; n=$(basename "$r" .vai); case $n in dietro) xcrun simctl launch $S com.apple.Preferences; sleep 1;; davanti) xcrun simctl launch $S $ID; sleep 1;;
+      # dita finte sull'avviso fuori dall'app: lo si allarga, si blocca il telefono, si preme «Termina» e poi «Sì»
+      isola) axe touch -x 200 -y 30 --down --up --delay 1.2 --udid $S >> "$O/axe.txt" 2>&1; sleep 1.5; xcrun simctl io $S screenshot --type=png "$O/isola.png" > /dev/null 2>&1;;
+      blocca) axe button lock --udid $S >> "$O/axe.txt" 2>&1; sleep 2; axe button lock --udid $S >> "$O/axe.txt" 2>&1; sleep 2.5; xcrun simctl io $S screenshot --type=png "$O/blocco.png" > /dev/null 2>&1; axe describe-ui --udid $S > "$O/blocco.json" 2>> "$O/axe.txt";;
+      termina) axe tap --label "Termina la diretta" --udid $S >> "$O/axe.txt" 2>&1; sleep 2; xcrun simctl io $S screenshot --type=png "$O/blocco_conferma.png" > /dev/null 2>&1;;
+      si) axe tap --label "Sì" --udid $S >> "$O/axe.txt" 2>&1; sleep 2; xcrun simctl io $S screenshot --type=png "$O/blocco_dopo.png" > /dev/null 2>&1;; *) xcrun simctl io $S screenshot --type=png "$O/$n.png" > /dev/null 2>&1;; esac; rm -f "$r"; done
   # la parte di iOS nella trasmissione dello schermo, che il simulatore non ha
   if [ -n "${PROVA:-}" ] && [ -f "$C/schermo.txt" ]; then K=$(cat "$C/schermo.txt"); rm -f "$C/schermo.txt"; (xcrun simctl spawn $S "$PROVA" "$K" "$(cat "$C/secondi.txt")" >> "$O/prova-schermo.txt" 2>&1 &); fi
   [ -f "$C/finito" ] && break; sleep 0.2; t=$((t+1))

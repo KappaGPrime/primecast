@@ -87,7 +87,7 @@ static NSData *prova(NSString *chiave, const char *chi, const uint8_t *caso) { N
         BOOL ok = connect(f, (struct sockaddr *)&a, sizeof a) == 0 && scrivi(f, io, 16) && leggi(f, suo, 48) && memcmp(suo, prova(chiave, "app", io).bytes, 32) == 0 && scrivi(f, prova(chiave, "est", suo + 32).bytes, 32);
         if (!ok) { close(f); [self chiudi:@"niente"]; return; }
         struct timeval z = {0, 0}; setsockopt(f, SOL_SOCKET, SO_RCVTIMEO, &z, sizeof z);
-        self->_fd = f; [self->_l lock]; int w = self->_lw, h = self->_lh; [self->_l unlock]; if (w) [self misura:w alta:h];
+        self->_fd = f; [self->_l lock]; int w = self->_lw, h = self->_lh; uint32_t v = self->_verso; [self->_l unlock]; if (w) [self misura:w alta:h verso:v];
         [self ascolta];
     });
 }
@@ -100,7 +100,7 @@ static NSData *prova(NSString *chiave, const char *chi, const uint8_t *caso) { N
     _inCoda += tot; dispatch_async(_invio, ^{ if (!self->_via && !(scrivi(f, h.bytes, h.length) && (!d.length || scrivi(f, d.bytes, d.length)))) [self chiudi:@"app"]; self->_inCoda -= tot; });
 }
 - (void)diario:(NSString *)s { NSLog(@"PB schermo: %@", s); [self manda:E_DIARIO testa:NULL lunga:0 dati:[s dataUsingEncoding:NSUTF8StringEncoding]]; }
-- (void)misura:(int)w alta:(int)h { int32_t m[2] = {w, h}; [self manda:E_MISURA testa:m lunga:8 dati:nil]; }
+- (void)misura:(int)w alta:(int)h verso:(uint32_t)v { int32_t m[3] = {w, h, (int32_t)v}; [self manda:E_MISURA testa:m lunga:12 dati:nil]; }
 
 - (void)ascolta {
     int f = _fd; while (!_via) { @autoreleasepool {
@@ -131,8 +131,8 @@ static NSData *prova(NSString *chiave, const char *chi, const uint8_t *caso) { N
 
 - (void)schermo:(CMSampleBufferRef)b verso:(uint32_t)verso {
     CVPixelBufferRef p = CMSampleBufferGetImageBuffer(b); if (!p || _via) return; int w = (int)CVPixelBufferGetWidth(p), h = (int)CVPixelBufferGetHeight(p); BOOL girato = verso == 6 || verso == 8; if (girato) { int x = w; w = h; h = x; }
-    CVPixelBufferRetain(p); [_l lock]; CVPixelBufferRef v = _ult; _ult = p; _verso = verso; BOOL nuova = w != _lw || h != _lh; _lw = w; _lh = h; [_l unlock]; if (v) CVPixelBufferRelease(v);
-    if (nuova) [self misura:w alta:h];
+    CVPixelBufferRetain(p); [_l lock]; CVPixelBufferRef v = _ult; _ult = p; BOOL nuova = w != _lw || h != _lh || verso != _verso; _verso = verso; _lw = w; _lh = h; [_l unlock]; if (v) CVPixelBufferRelease(v);
+    if (nuova) [self misura:w alta:h verso:verso];
 }
 - (void)suono:(CMSampleBufferRef)b { @autoreleasepool {
     if (_fd < 0 || _via || _inCoda > MAX_CODA) return; const AudioStreamBasicDescription *d = CMAudioFormatDescriptionGetStreamBasicDescription(CMSampleBufferGetFormatDescription(b)); CMItemCount n = CMSampleBufferGetNumSamples(b); if (!d || n <= 0) return;
@@ -223,6 +223,9 @@ static void uscito(void *io, void *f, OSStatus st, VTEncodeInfoFlags fl, CMSampl
     VTCompressionSessionPrepareToEncodeFrames(_vt); _chiave = YES; _testa = nil; _errori = 0;
 }
 - (void)codifica:(CVPixelBufferRef)b tempo:(int64_t)ns id:(uint32_t)id_ {
+#ifdef PB_PROVA
+    if (getenv("PB_SENZA")) return; // misura della memoria: il codificatore del simulatore lavora dentro al programma, quello dell'iPhone no
+#endif
     if (!_vt || id_ != _id || CVPixelBufferGetWidth(b) != _w || CVPixelBufferGetHeight(b) != _h || ns <= _ultVideo) return; _ultVideo = ns; NSDictionary *o = _chiave ? @{(id)kVTEncodeFrameOptionKey_ForceKeyFrame: @YES} : nil; _chiave = NO;
     OSStatus e = VTCompressionSessionEncodeFrame(_vt, b, CMTimeMake(ns, 1000000000), kCMTimeInvalid, (__bridge CFDictionaryRef)o, (void *)(uintptr_t)id_, NULL); if (e) { if (++_errori % 30 == 1) [self diario:[NSString stringWithFormat:@"immagine non codificata: %d", (int)e]]; if (_errori == 1 || _errori % 60 == 0) { int q = _errori; [self creaVideo:0]; _errori = q; } } else _errori = 0;
 }

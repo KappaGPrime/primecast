@@ -13,7 +13,7 @@ import pb.ponte.*
 class PbDelegato @OverrideInit constructor() : UIResponder(), UIApplicationDelegateProtocol {
     companion object : UIResponderMeta(), UIApplicationDelegateProtocolMeta
     override fun application(application: UIApplication, didFinishLaunchingWithOptions: Map<Any?, *>?): Boolean {
-        sistema = Ios; vettore = { _, l -> l.toTypedArray<Any>() }; Ios.prepara(); Prove.prepara(); accendiMotore(); AvvisoIos.via(); return true
+        sistema = Ios; vettore = { _, l -> l.toTypedArray<Any>() }; Ios.prepara(); Prove.prepara(); accendiMotore(); AvvisoIos.pronto(); return true
     }
     override fun application(application: UIApplication, configurationForConnectingSceneSession: UISceneSession, options: UISceneConnectionOptions): UISceneConfiguration = UISceneConfiguration(name = "Default", sessionRole = configurationForConnectingSceneSession.role).apply { delegateClass = PbScena }
 }

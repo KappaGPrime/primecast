@@ -71,17 +71,20 @@ abstract class Service : ContextWrapper(null) {
     abstract fun onBind(intent: Intent?): android.os.IBinder?
     open fun onTaskRemoved(i: Intent?) {}
     fun stopSelf() { vivi.entries.firstOrNull { it.value === this }?.let { ferma(it.key) } }
-    fun startForeground(id: Int, n: Notification, t: Int = 0) { avviso = id; sistema.altro("sfondo", true); sistema.altro("avviso", listOf(id, n.titolo, n.testo)) }
+    fun startForeground(id: Int, n: Notification, t: Int = 0) { avviso = id; sistema.altro("sfondo", true); sistema.altro("avviso", n.perAvviso(id)) }
     fun stopForeground(f: Int) { spenta() }
 }
 
-class Notification(val titolo: String = "", val testo: String = "") { class Builder(c: Context, canale: String) { private var a = ""; private var b = ""; fun setContentTitle(s: CharSequence?): Builder { a = s?.toString() ?: ""; return this }; fun setContentText(s: CharSequence?): Builder { b = s?.toString() ?: ""; return this }; fun setSmallIcon(i: Int) = this; fun setOngoing(b: Boolean) = this; fun setContentIntent(p: PendingIntent?) = this
-    fun addAction(a: Action) = this; fun setCategory(s: String) = this; fun setVisibility(i: Int) = this; fun setOnlyAlertOnce(b: Boolean) = this; fun setShowWhen(b: Boolean) = this; fun setAutoCancel(b: Boolean) = this; fun setColor(i: Int) = this; fun setForegroundServiceBehavior(i: Int) = this; fun build() = Notification(a, b) }
-    class Action { class Builder(i: android.graphics.drawable.Icon?, t: CharSequence, p: PendingIntent?) { fun build() = Action() } }
+class Notification(val titolo: String = "", val testo: String = "", private val tasto: Action? = null) { internal fun perAvviso(id: Int): List<Any?> = listOf(id, titolo, testo, tasto?.nome, tasto?.p?.let { p -> { p.manda() } })
+    class Builder(c: Context, canale: String) { private var ultimo: Action? = null; private var a = ""; private var b = ""; fun setContentTitle(s: CharSequence?): Builder { a = s?.toString() ?: ""; return this }; fun setContentText(s: CharSequence?): Builder { b = s?.toString() ?: ""; return this }; fun setSmallIcon(i: Int) = this; fun setOngoing(b: Boolean) = this; fun setContentIntent(p: PendingIntent?) = this
+    fun addAction(a: Action): Builder { ultimo = a; return this }; // su iPhone c'è posto per un tasto: l'ultimo, che è sempre quello che ferma
+     fun setCategory(s: String) = this; fun setVisibility(i: Int) = this; fun setOnlyAlertOnce(b: Boolean) = this; fun setShowWhen(b: Boolean) = this; fun setAutoCancel(b: Boolean) = this; fun setColor(i: Int) = this; fun setForegroundServiceBehavior(i: Int) = this; fun build() = Notification(a, b, ultimo) }
+    class Action(val nome: String, internal val p: PendingIntent?) { class Builder(i: android.graphics.drawable.Icon?, private val t: CharSequence, private val p: PendingIntent?) { fun build() = Action(t.toString(), p) } }
     companion object { const val CATEGORY_SERVICE = "service"; const val FOREGROUND_SERVICE_IMMEDIATE = 1 } }
 class NotificationChannel(id: String, n: CharSequence, i: Int) { var description: String? = null; fun setShowBadge(b: Boolean) {}; fun setSound(u: android.net.Uri?, a: android.media.AudioAttributes?) {} }
-class NotificationManager { fun getNotificationChannel(s: String): NotificationChannel? = null; companion object { const val IMPORTANCE_LOW = 2; const val IMPORTANCE_DEFAULT = 3; const val IMPORTANCE_HIGH = 4 }; fun createNotificationChannel(c: NotificationChannel) {}; fun notify(i: Int, n: Notification) { sistema.altro("avviso", listOf(i, n.titolo, n.testo)) }; fun cancel(i: Int) { sistema.altro("avviso_via", i) }; fun deleteNotificationChannel(s: String) {} }
-class PendingIntent { companion object { const val FLAG_IMMUTABLE = 1; const val FLAG_UPDATE_CURRENT = 2; const val FLAG_MUTABLE = 4; fun getActivity(c: Context, r: Int, i: Intent, f: Int) = PendingIntent(); fun getService(c: Context, r: Int, i: Intent, f: Int) = PendingIntent(); fun getBroadcast(c: Context, r: Int, i: Intent, f: Int) = PendingIntent() } }
+class NotificationManager { fun getNotificationChannel(s: String): NotificationChannel? = null; companion object { const val IMPORTANCE_LOW = 2; const val IMPORTANCE_DEFAULT = 3; const val IMPORTANCE_HIGH = 4 }; fun createNotificationChannel(c: NotificationChannel) {}; fun notify(i: Int, n: Notification) { sistema.altro("avviso", n.perAvviso(i)) }; fun cancel(i: Int) { sistema.altro("avviso_via", i) }; fun deleteNotificationChannel(s: String) {} }
+class PendingIntent(private val servizio: Intent? = null) { internal fun manda() { servizio?.let { Service.avvia(it) } }
+    companion object { const val FLAG_IMMUTABLE = 1; const val FLAG_UPDATE_CURRENT = 2; const val FLAG_MUTABLE = 4; fun getActivity(c: Context, r: Int, i: Intent, f: Int) = PendingIntent(); fun getService(c: Context, r: Int, i: Intent, f: Int) = PendingIntent(i); fun getBroadcast(c: Context, r: Int, i: Intent, f: Int) = PendingIntent() } }
 
 // Finestra di dialogo: una finestra sopra la schermata, col fondo scurito
 open class Dialog(val context: Context, stile: Int = 0) : DialogInterface {

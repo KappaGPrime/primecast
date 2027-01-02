@@ -39,7 +39,7 @@ object SuonoIos {
         else ses.setCategory(AVAudioSessionCategoryPlayback, AVAudioSessionModeDefault, AVAudioSessionCategoryOptionMixWithOthers, e.ptr)
         e.value?.let { sistema.registro("W", "suono", it.localizedDescription) }; e.value = null
         ses.setActive(true, e.ptr); acceso = e.value == null; e.value?.let { sistema.registro("W", "suono", it.localizedDescription) } }
-    fun sfondo(si: Boolean) { Fonico.sveglio(si) }
+    fun sfondo(si: Boolean) { Fonico.sveglio(si); Finestrella.lavoro(si) }
     fun uscite(): List<List<String>> { val o = ArrayList<List<String>>(); o.add(listOf("1", "2", "iPhone")); for (x in ses.currentRoute.outputs) { val p = x as AVAudioSessionPortDescription; val t = when (p.portType) { AVAudioSessionPortHeadphones -> 4; AVAudioSessionPortBluetoothA2DP -> 8; AVAudioSessionPortBluetoothHFP -> 7; AVAudioSessionPortBluetoothLE -> 26; AVAudioSessionPortUSBAudio -> 22; else -> 0 }; if (t != 0) o.add(listOf("2", "$t", p.portName)) }; return o }
     fun uscita(i: Int) { ses.overrideOutputAudioPort(if (i == 1) AVAudioSessionPortOverrideSpeaker else AVAudioSessionPortOverrideNone, null) }
 }

@@ -69,6 +69,7 @@ object Autoprova {
         p("schermo al PC") { esige(trasmissione(24), "non collegato"); Thread.sleep(500); versoPc("screen", java.io.File(dove, "pc.h264")).also { Thread.sleep(2500); esige(!SchermoIos.acceso, "non si spegne") } }
         p("live col gioco, app dietro") { dietro("rtmp://127.0.0.1:1937/live/gioco", true) }
         p("live con la fotocamera, app dietro") { dietro("rtmp://127.0.0.1:1938/live/ferma", false) }
+        p("fotocamera viva con l'app dietro, e tasto Termina nell'avviso") { faccia("rtmp://127.0.0.1:1939/live/faccia") }
         return righe.toString()
     }
     private fun <T> su(f: () -> T): T { var r: T? = null; val l = CountDownLatch(1); sistema.principale(0) { try { r = f() } finally { l.countDown() } }; l.await(); @Suppress("UNCHECKED_CAST") return r as T }
@@ -82,6 +83,12 @@ object Autoprova {
         val durante = Live.bytesSent - m0; val fase = Live.phase; val era = MotoreIos.dietro; val ms = System.currentTimeMillis() - t0; script("davanti"); Thread.sleep(5000); val dopo = Live.phase; script(if (schermo) "foto_tornata" else "foto_tornata2"); su { Live.stopLive() }; Thread.sleep(2500)
         esige(era, "l'app non era dietro"); esige(fase == Live.Phase.LIVE && dopo == Live.Phase.LIVE, "fase $fase, poi $dopo ${Live.error}"); esige(giri.max() < 3000, "app addormentata: $giri"); esige(durante > 100_000, "mandati solo $durante byte"); return "prima ${prima / 1024} KB, dietro per $ms ms ${durante / 1024} KB, pausa più lunga ${giri.max()} ms"
     }
+    // come se iOS lasciasse accesa la fotocamera (finestrella aperta): la scena la compone il processore
+    private fun faccia(url: String): String { val act = Avvio.attivita; FotoFinta.dietroViva = true
+        su { act.findViewById<com.google.android.material.navigation.NavigationBarView>(R.id.bottomNav).selectedItemId = R.id.navLive }; Thread.sleep(3000); su { LiveService.start(act, 0, null) }; Thread.sleep(2000); su { Live.provaVerso(url) }; var k = 0; while (Live.phase != Live.Phase.LIVE && k++ < 200) Thread.sleep(50); esige(Live.phase == Live.Phase.LIVE, "${Live.phase} ${Live.error}")
+        su { Live.overlay?.addChat(ChatLine("Kappa", "#FFC83D", "messaggio prima")) }; Thread.sleep(4000); val v0 = MotoreIos.conti[6]; val p0 = FotoFinta.senzaPosto; script("dietro"); val v1 = MotoreIos.conti[6]; val t1 = System.currentTimeMillis(); Thread.sleep(4000); su { Live.overlay?.addChat(ChatLine("Kappa", "#FFC83D", "messaggio con l'app dietro")) }; Thread.sleep(6000)
+        val al = (MotoreIos.conti[6] - v1) * 1000.0 / (System.currentTimeMillis() - t1); script("isola"); script("blocca"); script("termina"); esige(Live.phase == Live.Phase.LIVE, "chiusa senza conferma"); script("si"); k = 0; while (Live.phase == Live.Phase.LIVE && k++ < 100) Thread.sleep(100); val fine = Live.phase; script("davanti"); Thread.sleep(2000); FotoFinta.dietroViva = false
+        val s = "video con l'app dietro %.1f al secondo, fotocamera senza posto ${FotoFinta.senzaPosto - p0} volte, dopo «Sì» $fine".format(al); esige(al > 8, s); esige(fine != Live.Phase.LIVE, s); return s }
     private class Catena(val w: Int, val h: Int, val testa: (ByteArray) -> Unit, val video: (ByteArray, Long, Boolean) -> Unit, val audio: (ByteArray, Long) -> Unit) {
         val cam = CameraCapture(Avvio.attivita, false, 30) { e -> Ios.registro("E", "autoprova", e) }; val enc = VideoEncoder(w, h, 30, 2_500_000, false, false, testa, video, 2f); val aac = AacEncoder(48000, 2, 128000, audio); private var viva = true
         private val suono = Thread { var n = 0L; val t0 = System.nanoTime(); while (viva) { val b = ByteArray(480 * 4); for (i in 0 until 480) { val v = (kotlin.math.sin((n + i) * 2 * kotlin.math.PI * 440 / 48000) * 8000).toInt(); for (c in 0..1) { b[i * 4 + c * 2] = v.toByte(); b[i * 4 + c * 2 + 1] = (v shr 8).toByte() } }; aac.feed(b, (t0 + n * 1_000_000_000 / 48000) / 1000); n += 480; val m = (t0 + n * 1_000_000_000 / 48000 - System.nanoTime()) / 1_000_000; if (m > 0) Thread.sleep(m) } }

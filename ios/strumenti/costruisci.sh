@@ -23,9 +23,18 @@ SDK=$(xcrun --sdk $P --show-sdk-path); X=""; [ "$T" = sim ] && X=-simulator
 # PbSchermo: cattura dello schermo
 S="$B/PlugIns/PbSchermo.appex"; mkdir -p "$S"; PZ "$I/schermo/Info.plist" "$S"; CF="-isysroot $SDK -target arm64-apple-ios16.0$X -fobjc-arc -Os -Wall -Werror=return-type -framework Foundation -framework CoreMedia -framework CoreVideo -framework Metal -framework VideoToolbox -framework AVFAudio -framework AudioToolbox"
 xcrun clang $CF -fapplication-extension -e _NSExtensionMain -framework ReplayKit "$I"/schermo/PbMotore.m "$I"/schermo/PbSchermo.m -o "$S/PbSchermo"
-[ "$T" = tel ] || xcrun clang $CF -framework CoreGraphics -framework CoreText "$I"/schermo/PbMotore.m "$I"/schermo/prova.m -o "$O/prova-schermo"
+[ "$T" = tel ] || xcrun clang $CF -DPB_PROVA -framework CoreGraphics -framework CoreText "$I"/schermo/PbMotore.m "$I"/schermo/prova.m -o "$O/prova-schermo"
 # avviso fisso «sei in diretta»
 A="$B/PlugIns/PbAvviso.appex"; Q="$B/Frameworks/PbAttivita.framework"; mkdir -p "$A" "$Q"; PZ "$I/avviso/Info.plist" "$A"; PZ "$I/avviso/Quadro.plist" "$Q"; cp "$I"/Assets.xcassets/AppIcon.appiconset/*.png "$W/icona.png" 2>/dev/null || true; sips -Z 180 "$W/icona.png" --out "$A/marchio.png" > /dev/null
 xcrun swiftc -O -sdk "$SDK" -target arm64-apple-ios16.2$X -application-extension -parse-as-library -module-name PbAvviso "$I"/avviso/Comune.swift "$I"/avviso/Avviso.swift -Xlinker -e -Xlinker _NSExtensionMain -o "$A/PbAvviso"
-xcrun swiftc -O -sdk "$SDK" -target arm64-apple-ios16.0$X -parse-as-library -emit-library -module-name PbAttivita "$I"/avviso/Comune.swift "$I"/avviso/Attivita.swift -Xlinker -weak_framework -Xlinker ActivityKit -Xlinker -install_name -Xlinker @rpath/PbAttivita.framework/PbAttivita -o "$Q/PbAttivita"
+xcrun swiftc -O -sdk "$SDK" -target arm64-apple-ios16.0$X -parse-as-library -emit-library -module-name PbAttivita "$I"/avviso/Comune.swift "$I"/avviso/Attivita.swift "$I"/avviso/Finestrella.swift -Xlinker -weak_framework -Xlinker ActivityKit -Xlinker -install_name -Xlinker @rpath/PbAttivita.framework/PbAttivita -o "$Q/PbAttivita"
+# elenco dei tasti dell'avviso, per iOS (lo fa Xcode nei suoi progetti; qui a mano): dentro l'app e dentro l'avviso
+echo '["AnyResolverProviding","AppEntity","AppEnum","AppExtension","AppIntent","AppIntentsPackage","AppShortcutProviding","AppShortcutsProvider","DynamicOptionsProvider","EntityQuery","ExtensionPointDefining","IntentValueQuery","Resolver","TransientEntity","_AssistantIntentsProvider","_GenerativeFunctionExtractable","_IntentValueRepresentable"]' > "$W/protocolli.json"
+TASTI() { # modulo minimo programma dove id sorgenti...
+  local m=$1 min=$2 bin=$3 dove=$4 id=$5; shift 5; xcrun swiftc -typecheck -wmo -sdk "$SDK" -target arm64-apple-ios$min$X -module-name $m -parse-as-library "$@" -emit-const-values-path "$W/$m.swiftconstvalues" -Xfrontend -const-gather-protocols-file -Xfrontend "$W/protocolli.json"
+  printf '%s\n' "$@" > "$W/$m.sorgenti"; echo "$W/$m.swiftconstvalues" > "$W/$m.valori"
+  xcrun appintentsmetadataprocessor --output "$dove" --toolchain-dir "$(xcode-select -p)/Toolchains/XcodeDefault.xctoolchain" --module-name $m --sdk-root "$SDK" --xcode-version "$(xcodebuild -version | awk '/Build version/{print $3}')" --platform-family iOS --deployment-target $min --bundle-identifier $id --target-triple arm64-apple-ios$min$X --binary-file "$bin" --stringsdata-file "$W/$m.stringsdata" --source-file-list "$W/$m.sorgenti" --swift-const-vals-list "$W/$m.valori" --compile-time-extraction --deployment-aware-processing --no-app-shortcuts-localization --force
+  ls "$dove/Metadata.appintents"; }
+TASTI PbAvviso 16.2 "$A/PbAvviso" "$A" com.kappagprime.primebroadcaster.avviso "$I"/avviso/Comune.swift "$I"/avviso/Avviso.swift
+TASTI PbAttivita 16.0 "$Q/PbAttivita" "$B" com.kappagprime.primebroadcaster "$I"/avviso/Comune.swift "$I"/avviso/Attivita.swift "$I"/avviso/Finestrella.swift
 codesign --force --sign - "$Q"; codesign --force --sign - "$A"; codesign --force --sign - --entitlements "$I/diritti.plist" "$S"; codesign --force --sign - --entitlements "$I/diritti.plist" "$B"; du -sh "$B" "$S" "$A" "$Q"

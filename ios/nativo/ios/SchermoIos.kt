@@ -51,7 +51,7 @@ object SchermoIos : Schermo {
         sistema.registro("I", "schermo", "collegato"); sistema.principale(0) { if (esito != null) rispondi(true) else sistema.principale(8000) { if (acceso && misura == null) ferma() } } // accesa da sola: senza nessuno che la usa si spegne
         Thread({ try { leggi(i) } catch (_: Exception) {}; finita(c) }, "schermo").start()
     }
-    private fun finita(c: java.net.Socket) { l.con { if (presa !== c) return; presa = null; l.sveglia() }; acceso = false; try { c.close() } catch (_: Exception) {}; remoto = null; su = null; val f = fine; misura = null; fine = null; chiudiPorta(); sistema.registro("I", "schermo", "finita"); f?.invoke() }
+    private fun finita(c: java.net.Socket) { l.con { if (presa !== c) return; presa = null; l.sveglia() }; acceso = false; Finestrella.gira(1); try { c.close() } catch (_: Exception) {}; remoto = null; su = null; val f = fine; misura = null; fine = null; chiudiPorta(); sistema.registro("I", "schermo", "finita"); f?.invoke() }
     override fun segui(misura: (Int, Int) -> Unit, fine: () -> Unit) { this.misura = misura; this.fine = fine; if (larga > 0 && acceso) misura(larga, alta) }
     override fun ferma() { if (!acceso) return; val c = presa ?: return; manda(9, ByteArray(0)); Thread({ Thread.sleep(700); if (presa === c) try { c.close() } catch (_: Exception) {} }, "schermo-fine").start() }
 
@@ -65,7 +65,7 @@ object SchermoIos : Schermo {
     private fun leggi(i: DataInputStream) { fun q(b: ByteArray, o: Int) = (b[o].toInt() and 255) or ((b[o + 1].toInt() and 255) shl 8) or ((b[o + 2].toInt() and 255) shl 16) or (b[o + 3].toInt() shl 24)
         val h = ByteArray(5); while (true) { i.readFully(h); val n = q(h, 0) - 1; if (n < 0 || n > 64_000_000) break; val b = ByteArray(n); i.readFully(b)
             when (h[4].toInt()) {
-                1 -> { larga = q(b, 0); alta = q(b, 4); misura?.invoke(larga, alta) }
+                1 -> { larga = q(b, 0); alta = q(b, 4); misura?.invoke(larga, alta); Finestrella.gira(q(b, 8)) }
                 2 -> remoto?.takeIf { it.numero == q(b, 0) }?.daFuori(b.copyOfRange(4, n))
                 3 -> remoto?.takeIf { it.numero == q(b, 0) }?.daFuori(b.copyOfRange(13, n), (q(b, 4).toLong() and 0xffffffffL) or (q(b, 8).toLong() shl 32), b[12].toInt() != 0)
                 4 -> suoni.arriva(b)
