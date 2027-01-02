@@ -2,7 +2,7 @@
 # costruisci.sh sim|tel <uscita>: crea PrimeBroadcaster.app (su macOS)
 set -euo pipefail
 T=$1; O=$2; I=$(cd "$(dirname "$0")/.." && pwd); W=${RUNNER_TEMP:-/tmp}; KN=$W/kn; DIP=$W/dip
-if [ "$T" = sim ]; then A=ios_simulator_arm64; D=iossimulatorarm64; else A=ios_arm64; D=iosarm64; fi
+if [ "$T" = sim ]; then BT=ios_simulator_arm64; D=iossimulatorarm64; else BT=ios_arm64; D=iosarm64; fi
 [ -d "$KN" ] || { mkdir -p "$KN"; curl -sL https://github.com/JetBrains/kotlin/releases/download/v2.4.20/kotlin-native-prebuilt-macos-aarch64-2.4.20.tar.gz | tar xz -C "$KN" --strip-components 1; }
 B="$O/PrimeBroadcaster.app"; rm -rf "$B"; mkdir -p "$B/pb/fonts"
 python3 "$I/strumenti/risorse.py" "$I/../android/app/src/main" "$I/gen" "$W/res" > /dev/null
@@ -37,6 +37,6 @@ TASTI() { # modulo minimo programma dove id sorgenti...
 TASTI PbAvviso 16.2 "$A/PbAvviso" "$A" com.kappagprime.primebroadcaster.avviso "$I"/avviso/Comune.swift "$I"/avviso/Avviso.swift
 TASTI PbAttivita 16.0 "$Q/PbAttivita" "$B" com.kappagprime.primebroadcaster "$I"/avviso/Comune.swift "$I"/avviso/Attivita.swift "$I"/avviso/Finestrella.swift
 # il programma vero per ultimo: è la parte lunga, e gli errori delle altre si vedono subito
-time "$KN/bin/kotlinc-native" $(cat "$W/sorg.txt") -target $A -p program -e pb.ios.main -o "$W/pb-$T" -nowarn -Xallow-kotlin-package -Xmulti-platform ${OPZ:--g} -Xoverride-konan-properties=minVersion.ios=16.0 $L $DIR
+time "$KN/bin/kotlinc-native" $(cat "$W/sorg.txt") -target $BT -p program -e pb.ios.main -o "$W/pb-$T" -nowarn -Xallow-kotlin-package -Xmulti-platform ${OPZ:--g} -Xoverride-konan-properties=minVersion.ios=16.0 $L $DIR
 cp "$W/pb-$T.kexe" "$B/PrimeBroadcaster"
 codesign --force --sign - "$Q"; codesign --force --sign - "$A"; codesign --force --sign - --entitlements "$I/diritti.plist" "$S"; codesign --force --sign - --entitlements "$I/diritti.plist" "$B"; du -sh "$B" "$S" "$A" "$Q"
