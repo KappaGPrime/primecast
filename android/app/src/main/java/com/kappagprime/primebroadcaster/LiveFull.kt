@@ -342,6 +342,7 @@ class LiveFull(private val activity: AppCompatActivity, container: ViewGroup, pr
         attached = true
         scenesKey = ""
         showKeys(true)
+        for (t in longArrayOf(60, 300, 900, 2500)) root.postDelayed({ stringiTasti(root) }, t)
         host.fsKeysShown(true)
         main.removeCallbacks(meterTick)
         main.post(meterTick)

@@ -29,7 +29,6 @@ sost('WebOverlay.kt', ('w.addJavascriptInterface(object {', '''w.addJavascriptIn
 
 sost('CassaPage.kt', ('Nessuna voce trovata: installa «Servizi di sintesi vocale di Google» dal Play Store.', 'Nessuna voce trovata: scaricala da Impostazioni, Accessibilità, Contenuto letto ad alta voce.'))
 sost('LiveService.kt', ('Android non ha permesso', "L'iPhone non ha permesso")); sost('StreamService.kt', ('Android non ha permesso', "L'iPhone non ha permesso"))
-sost('LiveFull.kt', ('        scenesKey = ""\n        showKeys(true)\n', '        scenesKey = ""\n        showKeys(true)\n        for (t in longArrayOf(60, 300, 900, 2500)) root.postDelayed({ stringiTasti(root) }, t)\n'))
 sost('PbApp.kt', ('"crash_android"', '"crash_ios"'), ('fun sendPending(c: Context) {', 'fun sendPending(c: Context) {\n        if (pb.ios.Prove.attive) return'))
 
 # iOS non ha «una singola app»: si avvia la trasmissione di tutto lo schermo
