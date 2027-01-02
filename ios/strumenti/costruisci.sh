@@ -11,8 +11,7 @@ L=""; for k in "$DIP/$D"/*.klib; do L="$L -l $k"; done
 # sul simulatore i permessi speciali (cartella in comune con PbSchermo) stanno dentro il programma; sul telefono li mette la firma
 DIR=""; [ "$T" = sim ] && DIR="-linker-options -sectcreate -linker-options __TEXT -linker-options __entitlements -linker-options $I/diritti.plist"
 export JAVA_OPTS="-Xmx6g"
-time "$KN/bin/kotlinc-native" $(cat "$W/sorg.txt") -target $A -p program -e pb.ios.main -o "$W/pb-$T" -nowarn -Xallow-kotlin-package -Xmulti-platform ${OPZ:--g} -Xoverride-konan-properties=minVersion.ios=16.0 $L $DIR
-cp "$W/pb-$T.kexe" "$B/PrimeBroadcaster"; cp -R "$W/res/"* "$B/pb/"; cp "$I"/caratteri/*.ttf "$B/pb/fonts/"
+cp -R "$W/res/"* "$B/pb/"; cp "$I"/caratteri/*.ttf "$B/pb/fonts/"
 read V N < <(python3 -c "
 import re,sys; v=re.search(r'\"version\"\s*:\s*\"(\d+\.\d+\.\d+)\"\s*,\s*\"author\"',open(sys.argv[1]).read()).group(1); a,b,c=map(int,v.split('.')); print(v,a*10000+b*100+c)" "$I/../buildspec.json")
 sed "s/VERSIONE/$V/; s/NUMERO/$N/" "$I/Info.plist" > "$B/Info.plist"; P=iphonesimulator; [ "$T" = sim ] || P=iphoneos
@@ -37,4 +36,7 @@ TASTI() { # modulo minimo programma dove id sorgenti...
   ls "$dove/Metadata.appintents"; }
 TASTI PbAvviso 16.2 "$A/PbAvviso" "$A" com.kappagprime.primebroadcaster.avviso "$I"/avviso/Comune.swift "$I"/avviso/Avviso.swift
 TASTI PbAttivita 16.0 "$Q/PbAttivita" "$B" com.kappagprime.primebroadcaster "$I"/avviso/Comune.swift "$I"/avviso/Attivita.swift "$I"/avviso/Finestrella.swift
+# il programma vero per ultimo: è la parte lunga, e gli errori delle altre si vedono subito
+time "$KN/bin/kotlinc-native" $(cat "$W/sorg.txt") -target $A -p program -e pb.ios.main -o "$W/pb-$T" -nowarn -Xallow-kotlin-package -Xmulti-platform ${OPZ:--g} -Xoverride-konan-properties=minVersion.ios=16.0 $L $DIR
+cp "$W/pb-$T.kexe" "$B/PrimeBroadcaster"
 codesign --force --sign - "$Q"; codesign --force --sign - "$A"; codesign --force --sign - --entitlements "$I/diritti.plist" "$S"; codesign --force --sign - --entitlements "$I/diritti.plist" "$B"; du -sh "$B" "$S" "$A" "$Q"

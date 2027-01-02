@@ -24,9 +24,9 @@ static long memoria(void) { task_vm_info_data_t v; mach_msg_type_number_t c = TA
 // quanta memoria usa la parte che prende lo schermo componendo una scena 1080x1920 con due scritte grandi (iOS ne concede 50 MB)
 static void misura(CVPixelBufferPoolRef pool) {
     setenv("PB_SENZA", "1", 1); CMSampleBufferRef f[3]; for (int i = 0; i < 3; i++) f[i] = immagine(pool, i * 9, NO); long m0 = memoria(); PbMotore *m = [PbMotore new]; dispatch_queue_t q = [m valueForKey:@"fila"];
-    int32_t v[7] = {7, 1080, 1920, 30, 6000000, 0, 0}; float s = 2; memcpy(&v[5], &s, 4); dispatch_sync(q, ^{ [m ordine:1 dati:(const uint8_t *)v lunghi:28]; }); long m1 = memoria();
+    int32_t v[7] = {7, 1080, 1920, 30, 6000000, 0, 0}; float s = 2; memcpy(&v[5], &s, 4); NSData *dv = [NSData dataWithBytes:v length:28]; dispatch_sync(q, ^{ [m ordine:1 dati:dv.bytes lunghi:28]; }); long m1 = memoria();
     for (int k = 1; k <= 2; k++) @autoreleasepool { NSMutableData *d = [NSMutableData dataWithLength:28 + 540 * 960 * 4]; int32_t h[3] = {k, 540, 960}; float r[4] = {0, 0, 1, 1}; memcpy(d.mutableBytes, h, 12); memcpy((uint8_t *)d.mutableBytes + 12, r, 16); memset((uint8_t *)d.mutableBytes + 28, 60, 540 * 960 * 4); dispatch_sync(q, ^{ [m ordine:3 dati:d.bytes lunghi:d.length]; }); }
-    struct { uint32_t i; int32_t x, y, w, h; float uv[8], a; } l[3] = {{0, 0, 0, 1080, 1920, {0, 1, 1, 1, 0, 0, 1, 0}, 1}, {1, 0, 0, 1080, 1920, {0, 1, 1, 1, 0, 0, 1, 0}, 1}, {2, 40, 40, 800, 900, {0, 1, 1, 1, 0, 0, 1, 0}, 1}}; dispatch_sync(q, ^{ [m ordine:5 dati:(const uint8_t *)l lunghi:sizeof l]; });
+    struct { uint32_t i; int32_t x, y, w, h; float uv[8], a; } l[3] = {{0, 0, 0, 1080, 1920, {0, 1, 1, 1, 0, 0, 1, 0}, 1}, {1, 0, 0, 1080, 1920, {0, 1, 1, 1, 0, 0, 1, 0}, 1}, {2, 40, 40, 800, 900, {0, 1, 1, 1, 0, 0, 1, 0}, 1}}; NSData *dl = [NSData dataWithBytes:l length:sizeof l]; dispatch_sync(q, ^{ [m ordine:5 dati:dl.bytes lunghi:dl.length]; });
     long alta = 0; for (int i = 0; i < 300; i++) { @autoreleasepool { [m schermo:f[i % 3] verso:1]; } usleep(33000); alta = MAX(alta, memoria()); }
     printf("memoria: prima %ld MB, col codificatore %ld MB, componendo %ld MB (di cui nostra %ld MB)\n", m0, m1, alta, alta - m0); [m ferma]; usleep(300000); for (int i = 0; i < 3; i++) CFRelease(f[i]);
 }
