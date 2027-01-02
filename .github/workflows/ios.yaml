@@ -30,6 +30,7 @@ jobs:
           cat "$M/motore.txt" || true; ls -la "$M" "$RUNNER_TEMP/srt.ts"; ffprobe -v error -count_frames -show_entries stream=codec_name,profile,width,height,nb_read_frames,sample_rate -of compact "$M/rtmp.flv" | tee "$M/rtmp.txt"; ffmpeg -v error -y -ss 4 -i "$M/rtmp.flv" -frames:v 1 "$M/fotogramma.png" || true
           ffprobe -v error -count_frames -show_entries stream=codec_name,width,height,nb_read_frames -of compact "$M/intera.flv" | tee "$M/intera.txt"; ffmpeg -v error -y -ss 5 -i "$M/intera.flv" -frames:v 1 "$M/fotogramma2.png" || true
       - name: Prova dello schermo e dell'app in secondo piano
+        if: ${{ !contains(github.event.head_commit.message, '[solo finestra]') }}
         run: |
           M="$RUNNER_TEMP/foto/sfondo"; mkdir -p "$M"
           ffmpeg -v warning -y -listen 1 -i rtmp://127.0.0.1:1937/live/gioco -c copy "$M/gioco.flv" > "$M/ffmpeg1.txt" 2>&1 &
@@ -46,8 +47,8 @@ jobs:
         run: |
           M="$RUNNER_TEMP/foto/finestra"; mkdir -p "$M"; xcrun simctl shutdown all || true
           ffmpeg -v warning -y -listen 1 -i rtmp://127.0.0.1:1940/live/finestra -c copy "$M/finestra.flv" > "$M/ffmpeg.txt" 2>&1 &
-          T=$(xcrun simctl list devicetypes | grep -oE "iPad[^(]*" | grep -iE "air|pro" | tail -1 | sed 's/ *$//'); echo "$T"; xcrun simctl list devicetypes | grep iPad | tail -4
-          SIM=pad TELEFONO=$(xcrun simctl list devicetypes | grep -E "iPad (Air|Pro)" | tail -1 | grep -oE "com\.apple[^)]*") bash ios/strumenti/giro.sh "$RUNNER_TEMP/uscita/PrimeBroadcaster.app" "$M" finestra; grep -i "finestrella" "$M/stderr.txt" || true; cat "$M/finestra.txt" || true; xcrun simctl shutdown all || true; xcrun simctl boot pb || true
+          xcrun simctl list devices available | grep iPad; export SIM=$(xcrun simctl list devices available | grep iPad | head -1 | sed -E 's/^ *(.*) \([0-9A-F-]{36}\).*/\1/'); echo "uso: $SIM"
+          bash ios/strumenti/giro.sh "$RUNNER_TEMP/uscita/PrimeBroadcaster.app" "$M" finestra; grep -i "finestrella" "$M/stderr.txt" || true; cat "$M/finestra.txt" || true; xcrun simctl shutdown all || true; xcrun simctl boot pb || true
       - name: Schermate coi bordi veri
         if: ${{ !contains(github.event.head_commit.message, '[dietro]') }}
         run: bash ios/strumenti/giro.sh "$RUNNER_TEMP/uscita/PrimeBroadcaster.app" "$RUNNER_TEMP/foto/vere" vere

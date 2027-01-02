@@ -12,7 +12,7 @@ final class Dita: XCTestCase {
     func blocco() { let d = XCUIDevice.shared, s = NSSelectorFromString("pressLockButton"); if d.responds(to: s) { d.perform(s) } else { dico("manca il tasto laterale") } }
     func testAvviso() { continueAfterFailure = true
         sb.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.033)).press(forDuration: 1.5); Thread.sleep(forTimeInterval: 1.5); foto("isola"); scrivi("isola", sb.debugDescription)
-        if premi("Termina la diretta") { attendi("No"); foto("isola_conferma"); premi("No"); attendi("Termina la diretta"); foto("isola_no") }
+        if premi("Termina la diretta") { attendi("No"); Thread.sleep(forTimeInterval: 1.2); foto("isola_conferma"); premi("No"); attendi("Termina la diretta"); foto("isola_no") }
         XCUIDevice.shared.press(.home); Thread.sleep(forTimeInterval: 1.5)
         blocco(); Thread.sleep(forTimeInterval: 2.5); blocco(); Thread.sleep(forTimeInterval: 3); foto("blocco"); scrivi("blocco", sb.debugDescription)
         for t in ["Allow", "Consenti", "Always Allow", "Consenti sempre"] where sb.buttons[t].exists { dico("iOS chiede il permesso"); sb.buttons[t].tap(); Thread.sleep(forTimeInterval: 1.5); foto("blocco"); break }
