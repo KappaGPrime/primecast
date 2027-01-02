@@ -36,11 +36,11 @@ object Fonico {
         if (mm.isEmpty() && cc.isEmpty() && !sveglio) return@autoreleasepool
         SuonoIos.modo(mm.isNotEmpty(), filtri); val x = AVAudioEngine()
         if (mm.isNotEmpty()) { val n = x.inputNode; if (filtri) memScoped { n.setVoiceProcessingEnabled(true, null) }
-            val f = n.outputFormatForBus(0u); if (f.sampleRate > 0 && f.channelCount > 0u) { ascolta = true; val sr = f.sampleRate; n.installTapOnBus(0u, 960u, f) { b, _ -> if (b != null) arriva(b, sr) } } else sistema.registro("W", "suono", "nessun microfono") }
-        for (c in cc) { x.attachNode(c.nodo); x.connect(c.nodo, x.mainMixerNode, c.formato) }
+            val f = n.outputFormatForBus(0u); if (f.sampleRate > 0 && f.channelCount > 0u) { ascolta = true; n.installTapOnBus(0u, 960u, null) { b, _ -> if (b != null) arriva(b, b.format.sampleRate) } } else sistema.registro("W", "suono", "nessun microfono") }
+        for (c in cc) { c.nodo = AVAudioPlayerNode(); x.attachNode(c.nodo); x.connect(c.nodo, x.mainMixerNode, c.formato) }
         if (cc.isEmpty()) x.mainMixerNode.outputVolume = 0f
         x.prepare(); val ok = memScoped { val r = alloc<ObjCObjectVar<NSError?>>(); x.startAndReturnError(r.ptr).also { if (!it) sistema.registro("W", "suono", r.value?.localizedDescription ?: "audio non partito") } }
-        if (ok) for (c in cc) { c.nodo.volume = c.vol; c.riparti() }; e = x
+        if (ok && x.running) for (c in cc) { c.nodo.volume = c.vol; c.riparti() }; e = x
         if (!oss) { oss = true; NSNotificationCenter.defaultCenter.addObserverForName(AVAudioEngineConfigurationChangeNotification, null, null) { _ -> infila(300) { if (e?.running == false) rifai() } }
             // telefonata o altra app che si prende l'audio: appena finisce si riparte
             for (n in listOf(AVAudioSessionInterruptionNotification, AVAudioSessionMediaServicesWereResetNotification)) NSNotificationCenter.defaultCenter.addObserverForName(n, null, null) { x -> val t = (x?.userInfo?.get(AVAudioSessionInterruptionTypeKey) as? NSNumber)?.intValue; if (t != 1) { sistema.registro("I", "suono", "audio di nuovo libero"); riprova(0) } } }
@@ -57,7 +57,8 @@ object Fonico {
         override fun leggi(b: ByteArray, o: Int, n: Int): Int = s.prendi(b, o, n, if (sentito) 200 else 3000) // il motore audio ci mette un attimo ad accendersi: come su Android la prima lettura aspetta
         override fun ferma() { val era = l.con { val a = acceso; acceso = false; mici = mici - this; a }; if (era) cambia(); s.chiudi() }
         override fun filtri(si: Boolean) { l.con { if (Fonico.filtri == si) return; Fonico.filtri = si }; if (acceso) cambia() } }
-    class CassaIos(private val f: Int, private val c: Int) : Cassa { val nodo = AVAudioPlayerNode(); val formato = AVAudioFormat(standardFormatWithSampleRate = f.toDouble(), channels = c.convert()); var vol = 1f; private val m = Monitor(); private var dentro = 0; private var via = false
+    // il nodo è nuovo per ogni motore: staccare quello in uso mentre qualcuno ci scrive farebbe chiudere l'app
+    class CassaIos(private val f: Int, private val c: Int) : Cassa { @kotlin.concurrent.Volatile var nodo = AVAudioPlayerNode(); val formato = AVAudioFormat(standardFormatWithSampleRate = f.toDouble(), channels = c.convert()); var vol = 1f; private val m = Monitor(); private var dentro = 0; private var via = false
         fun riparti() { m.con { dentro = 0; m.sveglia() }; nodo.play() }
         override fun scrivi(b: ShortArray, o: Int, n: Int): Int = autoreleasepool { val q = n / c; if (q == 0 || via) return@autoreleasepool n
             m.con { val t = System.nanoTime() + 400_000_000L; while (dentro > f / 10 && !via) { val r = (t - System.nanoTime()) / 1_000_000; if (r <= 0) { dentro = 0; break }; m.attendi(r) } }

@@ -8,6 +8,10 @@
 #import <netinet/tcp.h>
 #import <sys/socket.h>
 #import <time.h>
+#import <TargetConditionals.h>
+#if !TARGET_OS_OSX
+#import <os/proc.h>
+#endif
 
 // dall'app
 enum { A_VIDEO = 1, A_VIDEO_VIA, A_IMMAGINE, A_IMMAGINE_VIA, A_LISTA, A_BITRATE, A_CHIAVE, A_ANTEPRIMA, A_FINE };
@@ -58,6 +62,7 @@ static NSString *const CODICE = @"#include <metal_stdlib>\nusing namespace metal
     id<MTLDevice> _dev; id<MTLCommandQueue> _coda; id<MTLRenderPipelineState> _iY, _iC, _sY, _sC, _sA; CVMetalTextureCacheRef _cache; int _gpuKo; dispatch_semaphore_t _liberi;
     VTPixelTransferSessionRef _tra; VTPixelRotationSessionRef _rot; CVPixelBufferRef _girata;
     // anteprima
+    int64_t _ultMem; long _minMem; int _giriMem; BOOL _stretta;
     int _aw, _ah; int64_t _ultAnt; id<MTLTexture> _ant; BOOL _antInCorso;
     // suono
     AVAudioConverter *_conv; AVAudioFormat *_formato;
@@ -153,8 +158,20 @@ static NSData *prova(NSString *chiave, const char *chi, const uint8_t *caso) { N
 - (void)giro {
     [_l lock]; CVPixelBufferRef s = _ult; if (s) CVPixelBufferRetain(s); uint32_t verso = _verso; [_l unlock]; if (!s) return;
     if (_vt && _lista) { if (_inCoda > MAX_CODA) { if (!_salta) { _salta = YES; [self diario:@"app lenta: salto immagini"]; } } else { if (_salta) { _salta = NO; _chiave = YES; } [self componi:s verso:verso]; } }
+    if (_cache) CVMetalTextureCacheFlush(_cache, 0); // se no tiene in memoria le immagini già usate
+    [self memoria];
     if (_aw && !_antInCorso && adesso() - _ultAnt > 80000000 && _inCoda < 2 * 1024 * 1024) { _ultAnt = adesso(); [self anteprima:s verso:verso]; }
     CVPixelBufferRelease(s);
+}
+
+// iOS chiude questa parte se passa i 50 MB: si scrive nel diario quanta ne resta e, se sta per finire, si rinuncia all'anteprima e alle scritte più pesanti
+- (void)memoria {
+#if !TARGET_OS_OSX
+    int64_t ora = adesso(); if (ora - _ultMem < 2000000000) return; _ultMem = ora; size_t n = os_proc_available_memory(); if (!n) return; long mb = (long)(n >> 20); if (!_minMem || mb < _minMem) _minMem = mb;
+    if (++_giriMem == 5 || _giriMem % 60 == 0) [self diario:[NSString stringWithFormat:@"memoria ancora libera: %ld MB (minimo %ld)", mb, _minMem]];
+    if (mb < 6 && !_stretta) { _stretta = YES; _aw = 0; _ant = nil; PbImm *g = nil; NSNumber *k = nil; for (NSNumber *q in _imm) { PbImm *i = _imm[q]; if (!g || i.t.width * i.t.height > g.t.width * g.t.height) { g = i; k = q; } } if (k) [_imm removeObjectForKey:k]; [self diario:[NSString stringWithFormat:@"memoria quasi finita (%ld MB): tolgo anteprima e scritta più grande", mb]]; }
+    else if (mb > 14) _stretta = NO;
+#endif
 }
 
 // ---------------------------------------------------------------- disegno

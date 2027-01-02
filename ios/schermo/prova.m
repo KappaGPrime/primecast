@@ -31,6 +31,9 @@ static void misura(CVPixelBufferPoolRef pool, BOOL codifica) { @autoreleasepool 
     for (int k = 1; k <= 2; k++) @autoreleasepool { NSMutableData *d = [NSMutableData dataWithLength:28 + 540 * 960 * 4]; int32_t h[3] = {k, 540, 960}; float r[4] = {0, 0, 1, 1}; memcpy(d.mutableBytes, h, 12); memcpy((uint8_t *)d.mutableBytes + 12, r, 16); memset((uint8_t *)d.mutableBytes + 28, 60, 540 * 960 * 4); dispatch_sync(q, ^{ [m ordine:3 dati:d.bytes lunghi:d.length]; }); }
     struct { uint32_t i; int32_t x, y, w, h; float uv[8], a; } l[3] = {{0, 0, 0, 1080, 1920, {0, 1, 1, 1, 0, 0, 1, 0}, 1}, {1, 0, 0, 1080, 1920, {0, 1, 1, 1, 0, 0, 1, 0}, 1}, {2, 40, 40, 800, 900, {0, 1, 1, 1, 0, 0, 1, 0}, 1}}; NSData *dl = [NSData dataWithBytes:l length:sizeof l]; dispatch_sync(q, ^{ [m ordine:5 dati:dl.bytes lunghi:dl.length]; });
     long alta = 0; for (int i = 0; i < 300; i++) { @autoreleasepool { [m schermo:f[i % 3] verso:1]; } usleep(33000); alta = MAX(alta, memoria()); } id<MTLDevice> g = [m valueForKey:@"dev"];
+#if TARGET_OS_OSX
+    char co[80]; snprintf(co, 80, "footprint %d | head -45", getpid()); fflush(stdout); system(co);
+#endif
     printf("memoria %s codifica: prima %ld MB, pronta %ld MB, al massimo %ld MB (di cui nostra %ld MB, scheda grafica %lu MB), %d immagini composte\n", codifica ? "con la" : "senza", m0, m1, alta, alta - m0, (unsigned long)(g.currentAllocatedSize >> 20), pb_fatte); fflush(stdout); [m ferma]; usleep(300000); for (int i = 0; i < 3; i++) CFRelease(f[i]); unsetenv("PB_SENZA");
 } }
 int main(int n, char **a) { @autoreleasepool {

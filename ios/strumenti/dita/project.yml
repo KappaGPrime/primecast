@@ -1,0 +1,13 @@
+# Solo per le prove: un «dito» di Apple (XCTest) che preme l'avviso «sei in diretta» fuori dall'app
+name: Dita
+options: { bundleIdPrefix: com.kappagprime.prove, deploymentTarget: { iOS: "17.0" } }
+targets:
+  Dita:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [Dita.swift]
+    settings: { GENERATE_INFOPLIST_FILE: YES, PRODUCT_BUNDLE_IDENTIFIER: com.kappagprime.prove.dita, SWIFT_VERSION: "5.0", CODE_SIGN_IDENTITY: "-", CODE_SIGNING_REQUIRED: NO }
+schemes:
+  Dita:
+    build: { targets: { Dita: [test] } }
+    test: { targets: [Dita] }

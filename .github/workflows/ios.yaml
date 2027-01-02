@@ -35,7 +35,8 @@ jobs:
           ffmpeg -v warning -y -listen 1 -i rtmp://127.0.0.1:1937/live/gioco -c copy "$M/gioco.flv" > "$M/ffmpeg1.txt" 2>&1 &
           ffmpeg -v warning -y -listen 1 -i rtmp://127.0.0.1:1938/live/ferma -c copy "$M/ferma.flv" > "$M/ffmpeg2.txt" 2>&1 &
           ffmpeg -v warning -y -listen 1 -i rtmp://127.0.0.1:1939/live/faccia -c copy "$M/faccia.flv" > "$M/ffmpeg3.txt" 2>&1 &
-          brew tap -q cameroncooke/axe > /dev/null 2>&1 || true; brew trust cameroncooke/axe > "$M/axe.txt" 2>&1 || true; brew install -q cameroncooke/axe/axe >> "$M/axe.txt" 2>&1 || true; axe --version || true
+          brew install -q xcodegen > /dev/null 2>&1 || true; (cd ios/strumenti/dita && xcodegen -q && xcodebuild build-for-testing -project Dita.xcodeproj -scheme Dita -destination "generic/platform=iOS Simulator" -derivedDataPath "$RUNNER_TEMP/dita" > "$M/dita_costruzione.txt" 2>&1) || tail -30 "$M/dita_costruzione.txt"
+          export DITA=$(ls "$RUNNER_TEMP"/dita/Build/Products/*.xctestrun | head -1); echo "dito: $DITA"
           PROVA="$RUNNER_TEMP/uscita/prova-schermo" bash ios/strumenti/giro.sh "$RUNNER_TEMP/uscita/PrimeBroadcaster.app" "$M" sfondo; sleep 3
           "$RUNNER_TEMP/uscita/prova-memoria" misura | tee "$M/memoria.txt" || true
           cat "$M/sfondo.txt" "$M/prova-schermo.txt" || true; cd "$M"
