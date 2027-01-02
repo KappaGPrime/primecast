@@ -23,6 +23,8 @@ SDK=$(xcrun --sdk $P --show-sdk-path); X=""; [ "$T" = sim ] && X=-simulator
 S="$B/PlugIns/PbSchermo.appex"; mkdir -p "$S"; PZ "$I/schermo/Info.plist" "$S"; CF="-isysroot $SDK -target arm64-apple-ios16.0$X -fobjc-arc -Os -Wall -Werror=return-type -framework Foundation -framework CoreMedia -framework CoreVideo -framework Metal -framework VideoToolbox -framework AVFAudio -framework AudioToolbox"
 xcrun clang $CF -fapplication-extension -e _NSExtensionMain -framework ReplayKit "$I"/schermo/PbMotore.m "$I"/schermo/PbSchermo.m -o "$S/PbSchermo"
 [ "$T" = tel ] || xcrun clang $CF -DPB_PROVA -framework CoreGraphics -framework CoreText "$I"/schermo/PbMotore.m "$I"/schermo/prova.m -o "$O/prova-schermo"
+# la stessa parte costruita per il Mac, per misurarne la memoria
+[ "$T" = tel ] || xcrun --sdk macosx clang -target arm64-apple-macos14.0 -fobjc-arc -Os -w -DPB_PROVA -framework Foundation -framework CoreMedia -framework CoreVideo -framework Metal -framework VideoToolbox -framework AVFAudio -framework AudioToolbox -framework CoreGraphics -framework CoreText "$I"/schermo/PbMotore.m "$I"/schermo/prova.m -o "$O/prova-memoria"
 # avviso fisso «sei in diretta»
 A="$B/PlugIns/PbAvviso.appex"; Q="$B/Frameworks/PbAttivita.framework"; mkdir -p "$A" "$Q"; PZ "$I/avviso/Info.plist" "$A"; PZ "$I/avviso/Quadro.plist" "$Q"; cp "$I"/Assets.xcassets/AppIcon.appiconset/*.png "$W/icona.png" 2>/dev/null || true; sips -Z 180 "$W/icona.png" --out "$A/marchio.png" > /dev/null
 xcrun swiftc -O -sdk "$SDK" -target arm64-apple-ios16.2$X -application-extension -parse-as-library -module-name PbAvviso "$I"/avviso/Comune.swift "$I"/avviso/Avviso.swift -Xlinker -e -Xlinker _NSExtensionMain -o "$A/PbAvviso"

@@ -73,7 +73,8 @@ object Autoprova {
         return righe.toString()
     }
     private fun <T> su(f: () -> T): T { var r: T? = null; val l = CountDownLatch(1); sistema.principale(0) { try { r = f() } finally { l.countDown() } }; l.await(); @Suppress("UNCHECKED_CAST") return r as T }
-    private fun dietro(url: String, schermo: Boolean): String {
+    private fun senzaSchermo() { su { Live.overlay?.setWebSources(emptyList()) }; SchermoIos.ferma(); var k = 0; while (SchermoIos.acceso && k++ < 100) Thread.sleep(100); esige(!SchermoIos.acceso, "lo schermo non si spegne") }
+    private fun dietro(url: String, schermo: Boolean): String { if (!schermo) senzaSchermo()
         val act = Avvio.attivita; val pr = act.getSharedPreferences("live", 0); val scene = PhoneScenes.load(pr); scene.first { it.id == PhoneScenes.BASE_ID }.sources = emptyList(); PhoneScenes.save(pr, scene)
         su { act.findViewById<com.google.android.material.navigation.NavigationBarView>(R.id.bottomNav).selectedItemId = R.id.navLive }; Thread.sleep(4000)
         if (schermo) { esige(trasmissione(170), "non collegato"); su { LiveService.start(act, -1, android.content.Intent("schermo")); Live.overlay?.setWebSources(listOf(PcSource("Schermo", "screen", null, "telefono", w = Live.screenSize().first, h = Live.screenSize().second))) } } else su { LiveService.start(act, 0, null) }
@@ -84,10 +85,10 @@ object Autoprova {
         esige(era, "l'app non era dietro"); esige(fase == Live.Phase.LIVE && dopo == Live.Phase.LIVE, "fase $fase, poi $dopo ${Live.error}"); esige(giri.max() < 3000, "app addormentata: $giri"); esige(durante > 100_000, "mandati solo $durante byte"); return "prima ${prima / 1024} KB, dietro per $ms ms ${durante / 1024} KB, pausa più lunga ${giri.max()} ms"
     }
     // come se iOS lasciasse accesa la fotocamera (finestrella aperta): la scena la compone il processore
-    private fun faccia(url: String): String { val act = Avvio.attivita; FotoFinta.dietroViva = true
+    private fun faccia(url: String): String { val act = Avvio.attivita; senzaSchermo(); FotoFinta.dietroViva = true; Finestrella.fotocamera(true)
         su { act.findViewById<com.google.android.material.navigation.NavigationBarView>(R.id.bottomNav).selectedItemId = R.id.navLive }; Thread.sleep(3000); su { LiveService.start(act, 0, null) }; Thread.sleep(2000); su { Live.provaVerso(url) }; var k = 0; while (Live.phase != Live.Phase.LIVE && k++ < 200) Thread.sleep(50); esige(Live.phase == Live.Phase.LIVE, "${Live.phase} ${Live.error}")
         su { Live.overlay?.addChat(ChatLine("Kappa", "#FFC83D", "messaggio prima")) }; Thread.sleep(4000); val v0 = MotoreIos.conti[6]; val p0 = FotoFinta.senzaPosto; script("dietro"); val v1 = MotoreIos.conti[6]; val t1 = System.currentTimeMillis(); Thread.sleep(4000); su { Live.overlay?.addChat(ChatLine("Kappa", "#FFC83D", "messaggio con l'app dietro")) }; Thread.sleep(6000)
-        val al = (MotoreIos.conti[6] - v1) * 1000.0 / (System.currentTimeMillis() - t1); script("isola"); script("blocca"); script("termina"); esige(Live.phase == Live.Phase.LIVE, "chiusa senza conferma"); script("si"); k = 0; while (Live.phase == Live.Phase.LIVE && k++ < 100) Thread.sleep(100); val fine = Live.phase; script("davanti"); Thread.sleep(2000); FotoFinta.dietroViva = false
+        val al = (MotoreIos.conti[6] - v1) * 1000.0 / (System.currentTimeMillis() - t1); script("isola"); script("blocca"); script("termina"); esige(Live.phase == Live.Phase.LIVE, "chiusa senza conferma"); script("si"); k = 0; while (Live.phase == Live.Phase.LIVE && k++ < 100) Thread.sleep(100); val fine = Live.phase; script("davanti"); Thread.sleep(2000); FotoFinta.dietroViva = false; Finestrella.fotocamera(false)
         val s = "video con l'app dietro %.1f al secondo, fotocamera senza posto ${FotoFinta.senzaPosto - p0} volte, dopo «Sì» $fine".format(al); esige(al > 8, s); esige(fine != Live.Phase.LIVE, s); return s }
     private class Catena(val w: Int, val h: Int, val testa: (ByteArray) -> Unit, val video: (ByteArray, Long, Boolean) -> Unit, val audio: (ByteArray, Long) -> Unit) {
         val cam = CameraCapture(Avvio.attivita, false, 30) { e -> Ios.registro("E", "autoprova", e) }; val enc = VideoEncoder(w, h, 30, 2_500_000, false, false, testa, video, 2f); val aac = AacEncoder(48000, 2, 128000, audio); private var viva = true

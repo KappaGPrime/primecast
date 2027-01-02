@@ -224,7 +224,7 @@ static void uscito(void *io, void *f, OSStatus st, VTEncodeInfoFlags fl, CMSampl
 }
 - (void)codifica:(CVPixelBufferRef)b tempo:(int64_t)ns id:(uint32_t)id_ {
 #ifdef PB_PROVA
-    if (getenv("PB_SENZA")) return; // misura della memoria: il codificatore del simulatore lavora dentro al programma, quello dell'iPhone no
+    extern int pb_fatte; pb_fatte++; if (getenv("PB_SENZA")) return; // misura della memoria: il codificatore del simulatore lavora dentro al programma, quello dell'iPhone no
 #endif
     if (!_vt || id_ != _id || CVPixelBufferGetWidth(b) != _w || CVPixelBufferGetHeight(b) != _h || ns <= _ultVideo) return; _ultVideo = ns; NSDictionary *o = _chiave ? @{(id)kVTEncodeFrameOptionKey_ForceKeyFrame: @YES} : nil; _chiave = NO;
     OSStatus e = VTCompressionSessionEncodeFrame(_vt, b, CMTimeMake(ns, 1000000000), kCMTimeInvalid, (__bridge CFDictionaryRef)o, (void *)(uintptr_t)id_, NULL); if (e) { if (++_errori % 30 == 1) [self diario:[NSString stringWithFormat:@"immagine non codificata: %d", (int)e]]; if (_errori == 1 || _errori % 60 == 0) { int q = _errori; [self creaVideo:0]; _errori = q; } } else _errori = 0;

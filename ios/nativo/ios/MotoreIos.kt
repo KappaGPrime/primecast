@@ -251,9 +251,11 @@ class FotoFinta : Foto {
     private fun passo() { n++; val b = memScoped { val p = alloc<CVPixelBufferRefVar>(); val e = diz(c(kCVPixelBufferPoolAllocationThresholdKey) to NSNumber(int = 12)) { a -> CVPixelBufferPoolCreatePixelBufferWithAuxAttributes(null, pool, a, p.ptr) }; if (e != kCVReturnSuccess) null else p.value }
         if (b == null) { senzaPosto++; return }; CVPixelBufferLockBaseAddress(b, 0u); val d = CVPixelBufferGetBaseAddress(b)!!.reinterpret<IntVar>(); val r = CVPixelBufferGetBytesPerRow(b).toInt() / 4
         for (y in 0 until H) for (x in 0 until W) d[y * r + x] = (255 shl 24) or ((if ((y + n) / 12 % 2 == 0) 90 else 60) shl 16) or ((40 + y) shl 8) or (60 + (x + n) % W * 2)
-        CVPixelBufferUnlockBaseAddress(b, 0u); val k = MotoreIos.daPixel(b); CVPixelBufferRelease(b); l.con { val v = t; t = k; v }?.molla() }
+        CVPixelBufferUnlockBaseAddress(b, 0u); val k = MotoreIos.daPixel(b); if (dietroViva) allaFinestrella(b); CVPixelBufferRelease(b); l.con { val v = t; t = k; v }?.molla() }
     override fun chiudi() { viva = false; l.con { val v = t; t = null; v }?.molla() }
     override fun immagine(): Any? = l.con { t?.tieni() }?.let { MotoreIos.usata(it) }
     override fun controlli(zoom: Float, torcia: Boolean, esposizione: Int, fuocoAuto: Boolean, fuoco: Float) {}
+    private fun allaFinestrella(b: CVPixelBufferRef) = memScoped { val f = alloc<CMVideoFormatDescriptionRefVar>(); if (CMVideoFormatDescriptionCreateForImageBuffer(null, b, f.ptr) != 0) return@memScoped; val t = alloc<CMSampleTimingInfo>(); CMTimeMake(1, 30).place(t.duration.ptr); CMClockGetTime(CMClockGetHostTimeClock()).place(t.presentationTimeStamp.ptr); kCMTimeInvalid.readValue().place(t.decodeTimeStamp.ptr)
+        val s = alloc<CMSampleBufferRefVar>(); if (CMSampleBufferCreateReadyWithImageBuffer(null, b, f.value, t.ptr, s.ptr) == 0) { Finestrella.immagine(s.value); CFRelease(s.value) }; CFRelease(f.value) }
     companion object { val serve: Boolean by lazy { Prove.attive }; var dietroViva = false; var senzaPosto = 0; private const val W = 54; private const val H = 96 }
 }

@@ -20,6 +20,7 @@ jobs:
       - name: Costruisce l'app
         run: bash ios/strumenti/costruisci.sh sim "$RUNNER_TEMP/uscita"
       - name: Prova di rete, video e audio
+        if: ${{ !contains(github.event.head_commit.message, '[dietro]') }}
         run: |
           brew install -q ffmpeg srt > /dev/null 2>&1 || true; M="$RUNNER_TEMP/foto/motore"; mkdir -p "$M"
           ffmpeg -v warning -y -listen 1 -i rtmp://127.0.0.1:1935/live/prova -c copy "$M/rtmp.flv" > "$M/ffmpeg.txt" 2>&1 &
@@ -34,13 +35,14 @@ jobs:
           ffmpeg -v warning -y -listen 1 -i rtmp://127.0.0.1:1937/live/gioco -c copy "$M/gioco.flv" > "$M/ffmpeg1.txt" 2>&1 &
           ffmpeg -v warning -y -listen 1 -i rtmp://127.0.0.1:1938/live/ferma -c copy "$M/ferma.flv" > "$M/ffmpeg2.txt" 2>&1 &
           ffmpeg -v warning -y -listen 1 -i rtmp://127.0.0.1:1939/live/faccia -c copy "$M/faccia.flv" > "$M/ffmpeg3.txt" 2>&1 &
-          brew tap -q cameroncooke/axe > /dev/null 2>&1; brew install -q axe > "$M/axe.txt" 2>&1 || true; axe --version || true
+          brew tap -q cameroncooke/axe > /dev/null 2>&1 || true; brew trust cameroncooke/axe > "$M/axe.txt" 2>&1 || true; brew install -q cameroncooke/axe/axe >> "$M/axe.txt" 2>&1 || true; axe --version || true
           PROVA="$RUNNER_TEMP/uscita/prova-schermo" bash ios/strumenti/giro.sh "$RUNNER_TEMP/uscita/PrimeBroadcaster.app" "$M" sfondo; sleep 3
-          S=$(xcrun simctl list devices | grep "pb (" | head -1 | grep -oE "[0-9A-F-]{36}"); xcrun simctl spawn $S "$RUNNER_TEMP/uscita/prova-schermo" misura | tee "$M/memoria.txt" || true
+          "$RUNNER_TEMP/uscita/prova-memoria" misura | tee "$M/memoria.txt" || true
           cat "$M/sfondo.txt" "$M/prova-schermo.txt" || true; cd "$M"
           for f in gioco ferma faccia; do ffprobe -v error -count_frames -show_entries stream=codec_name,width,height,nb_read_frames,duration -show_entries format=duration -of compact $f.flv | tee $f.txt; ffmpeg -v error -y -i $f.flv -vf "fps=1/2,scale=-2:480,tile=12x2" -frames:v 1 $f.png || true; ffmpeg -v info -i $f.flv -af volumedetect -vn -f null - 2>&1 | grep max_volume || true; done
           ffprobe -v error -count_frames -show_entries stream=codec_name,width,height,nb_read_frames -of compact pc.h264 | tee pc.txt; ffmpeg -v error -y -i pc.h264 -vf "fps=1,scale=400:400:force_original_aspect_ratio=decrease,pad=400:400" pc_%02d.jpg || true; ls -la
       - name: Schermate coi bordi veri
+        if: ${{ !contains(github.event.head_commit.message, '[dietro]') }}
         run: bash ios/strumenti/giro.sh "$RUNNER_TEMP/uscita/PrimeBroadcaster.app" "$RUNNER_TEMP/foto/vere" vere
       - name: Prova sul simulatore
         if: contains(github.event.head_commit.message, '[tutto]')
