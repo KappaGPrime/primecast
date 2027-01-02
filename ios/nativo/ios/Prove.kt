@@ -34,6 +34,7 @@ object Prove {
     private fun finestra(a: String, n: String) { if (tocca(a, 2200)) foto(n); chiudi() }
     private fun giro(g: String) {
         if (g == "motore") { Thread.sleep(2500); tocca("welcomeDemo", 3000); File(out, "motore.txt").writeText(Autoprova.tutto()); return }
+        if (g == "finestra") { Thread.sleep(2500); tocca("welcomeDemo", 3000); File(out, "finestra.txt").writeText(Autoprova.finestra()); return } // su iPad: il simulatore dell'iPhone non ha le finestrelle
         if (g == "sfondo") { Thread.sleep(2500); tocca("welcomeDemo", 3000); File(out, "sfondo.txt").writeText(Autoprova.sfondo()); return }
         if (g == "vere") { // coi bordi veri dell'iPhone: tastiera, orizzontale, scrittura in diretta
             Thread.sleep(2500); foto("benvenuto"); tocca("welcomeDemo", 3500); foto("home"); tocca("navSend", 2000); foto("invia"); tocca("navRegia", 3000); foto("regia"); tocca("viewChat", 2000); foto("regia_chat")

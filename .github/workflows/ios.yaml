@@ -42,6 +42,12 @@ jobs:
           cat "$M/sfondo.txt" "$M/prova-schermo.txt" || true; cd "$M"
           for f in gioco ferma faccia; do ffprobe -v error -count_frames -show_entries stream=codec_name,width,height,nb_read_frames,duration -show_entries format=duration -of compact $f.flv | tee $f.txt; ffmpeg -v error -y -i $f.flv -vf "fps=1/2,scale=-2:480,tile=12x2" -frames:v 1 $f.png || true; ffmpeg -v info -i $f.flv -af volumedetect -vn -f null - 2>&1 | grep max_volume || true; done
           ffprobe -v error -count_frames -show_entries stream=codec_name,width,height,nb_read_frames -of compact pc.h264 | tee pc.txt; ffmpeg -v error -y -i pc.h264 -vf "fps=1,scale=400:400:force_original_aspect_ratio=decrease,pad=400:400" pc_%02d.jpg || true; ls -la
+      - name: Finestrella con la faccia (simulatore iPad)
+        run: |
+          M="$RUNNER_TEMP/foto/finestra"; mkdir -p "$M"; xcrun simctl shutdown all || true
+          ffmpeg -v warning -y -listen 1 -i rtmp://127.0.0.1:1940/live/finestra -c copy "$M/finestra.flv" > "$M/ffmpeg.txt" 2>&1 &
+          T=$(xcrun simctl list devicetypes | grep -oE "iPad[^(]*" | grep -iE "air|pro" | tail -1 | sed 's/ *$//'); echo "$T"; xcrun simctl list devicetypes | grep iPad | tail -4
+          SIM=pad TELEFONO=$(xcrun simctl list devicetypes | grep -E "iPad (Air|Pro)" | tail -1 | grep -oE "com\.apple[^)]*") bash ios/strumenti/giro.sh "$RUNNER_TEMP/uscita/PrimeBroadcaster.app" "$M" finestra; grep -i "finestrella" "$M/stderr.txt" || true; cat "$M/finestra.txt" || true; xcrun simctl shutdown all || true; xcrun simctl boot pb || true
       - name: Schermate coi bordi veri
         if: ${{ !contains(github.event.head_commit.message, '[dietro]') }}
         run: bash ios/strumenti/giro.sh "$RUNNER_TEMP/uscita/PrimeBroadcaster.app" "$RUNNER_TEMP/foto/vere" vere
