@@ -46,6 +46,7 @@ jobs:
       - name: Finestrella con la faccia (simulatore iPad)
         run: |
           M="$RUNNER_TEMP/foto/finestra"; mkdir -p "$M"; xcrun simctl shutdown all || true
+          which ffmpeg > /dev/null || brew install -q ffmpeg > /dev/null 2>&1 || true
           ffmpeg -v warning -y -listen 1 -i rtmp://127.0.0.1:1940/live/finestra -c copy "$M/finestra.flv" > "$M/ffmpeg.txt" 2>&1 &
           xcrun simctl list devices available | grep iPad; export SIM=$(xcrun simctl list devices available | grep iPad | head -1 | sed -E 's/^ *(.*) \([0-9A-F-]{36}\).*/\1/'); echo "uso: $SIM"
           bash ios/strumenti/giro.sh "$RUNNER_TEMP/uscita/PrimeBroadcaster.app" "$M" finestra; grep -i "finestrella" "$M/stderr.txt" || true; cat "$M/finestra.txt" || true; xcrun simctl shutdown all || true; xcrun simctl boot pb || true
