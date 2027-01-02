@@ -20,7 +20,7 @@ jobs:
       - name: Costruisce l'app
         run: bash ios/strumenti/costruisci.sh sim "$RUNNER_TEMP/uscita"
       - name: Prova di rete, video e audio
-        if: ${{ !contains(github.event.head_commit.message, '[dietro]') }}
+        if: ${{ !contains(github.event.head_commit.message, '[salta motore]') }}
         run: |
           brew install -q ffmpeg srt > /dev/null 2>&1 || true; M="$RUNNER_TEMP/foto/motore"; mkdir -p "$M"
           ffmpeg -v warning -y -listen 1 -i rtmp://127.0.0.1:1935/live/prova -c copy "$M/rtmp.flv" > "$M/ffmpeg.txt" 2>&1 &

@@ -34,6 +34,8 @@ object Autoprova {
             val ms = System.currentTimeMillis() - t0; esige(pronta, "pagina non pronta, $n immagini"); val n0 = n; Thread.sleep(8000); val fps = (n - n0) / 8.0; val d = StringBuilder(); for (q in listOf("innerWidth+'x'+innerHeight", "typeof PB", "document.readyState", "document.body.innerHTML.length", "document.getElementById('a').textContent")) { var t = "(nessuna risposta)"; val f = CountDownLatch(1); sistema.principale(0) { w!!.evaluateJavascript(q) { t = it; f.countDown() } }; f.await(6, TimeUnit.SECONDS); d.append("$q=$t; ") }; val t = d.toString(); esige("1080x1920" in t, t); sistema.principale(0) { MotoreIos.altro("pagina_nascosta_via", w!!) }; esige("\"42\"" in t, t); "pronta in $ms ms, $fps immagini al secondo, $t" }
         for (u in listOf("rtmp://127.0.0.1:1935/live/prova")) p("diretta rtmp") { diretta(u) }
         p("srt") { srt() }
+        p("audio acceso e spento 60 volte") { var letti = 0; val c = Fonico.cassa(48000, 2); var suona_ = true; val suona = Thread { val b = ShortArray(960); while (suona_) c.scrivi(b, 0, 960) }; suona.start()
+            for (i in 0 until 60) { val m = Fonico.microfono(1)!!; m.avvia(); val b = ByteArray(960); for (k in 0 until i % 7) letti += m.leggi(b, 0, 960); m.ferma() }; val m = Fonico.microfono(2)!!; m.avvia(); val b = ByteArray(1920); val fine = m.leggi(b, 0, 1920); m.ferma(); suona_ = false; suona.join(2000); c.ferma(); esige(fine == 1920, "microfono muto alla fine: $fine"); "letti ${letti / 1024} KB" }
         p("invia al PC (fotocamera)") { versoPc("camera") }
         p("invia al PC (solo microfono)") { versoPc("mic") }
         p("live intera, con scena e scritte") { intera("rtmp://127.0.0.1:1936/live/intera") }

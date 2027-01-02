@@ -4,6 +4,7 @@
 #import <CoreVideo/CoreVideo.h>
 #import <CoreGraphics/CoreGraphics.h>
 #import <CoreText/CoreText.h>
+#import <Metal/Metal.h>
 #include <mach/mach.h>
 
 static CMSampleBufferRef immagine(CVPixelBufferPoolRef pool, int n, BOOL girato) {
